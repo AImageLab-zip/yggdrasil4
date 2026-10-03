@@ -31,14 +31,15 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
 - `specs/` is the pnpm package `@yggdrasil/specs`.
   - It holds shared `valid/` and `invalid/` fixtures.
   - TS types are generated with json-schema-to-typescript into `specs/src/generated/` and committed; never edit them by hand.
-  - It exports Ajv validators (`validate(id, data)`), compiled at runtime.
+  - It exports Ajv validators (`validate(id, data)`) as standalone code that `make gen` emits, so nothing compiles at runtime and the CSP needs no `'unsafe-eval'`.
   - Schema `$id`s are URNs derived from file paths (`urn:ygg:schema:manifest:1`). Patterns are written to behave identically in ECMA-262 and Python `re`, and `format` is never asserted. `specs/README.md` lists these rules and the semantic rules that JSON Schema cannot express.
 - Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture. The API reads them at runtime from the repository's `specs/` (`ygg_api.contracts`), so a deployment ships that directory with the API.
 - `make gen` regenerates all generated code deterministically, and CI fails on any diff.
 - Contracts are versioned per schema with semantic versioning. v1 froze at gate G1 (tag `specs-v1.0.0`): a breaking change now needs a new major schema file; additions (a new optional field, a new schema) are minor releases (`specs-v1.N.0`).
 - `specs/` stays in this repository; at G1 the user chose not to extract it into a public `yggdrasil-specs` repository yet (§15).
 - **Manifest text is plaintext by default** (decided at G1, spec §18). The wizard offers a project-level switch that encrypts names and guideline texts as `EncryptedText`; per-label progress and processors with per-job access then see only IDs.
-- **Built-in plugin descriptors** are JSON files in their plugin packages (`plugins/modality-*`). The API reads the built-in ones to check manifest rule 3, as it reads `specs/`.
+- **Built-in plugin descriptors** are JSON files in their plugin packages (`plugins/modality-*/descriptor.json`, with the de-identification catalog in `deid.json`). The API reads them to check manifest rule 3, as it reads `specs/` (`ygg_api.contracts`), so a deployment ships `plugins/modality-*/` next to the API.
+- **Plugin contract** (`packages/plugin-api`, spec §1 principle 3): `ModalityPlugin` and `AnnotationTypePlugin` types, a `PluginRegistry` resolving `id@major` refs, the client-side payload rules (`validatePayload`) and the show-if evaluator (`ShowIf`). Built-in plugins live in `plugins/modality-{volume,image2d,forms}` and `plugins/annotation-{classification,values,geometry,segmentation}` and use only this contract. Annotation types bring their own `SchemaCheck` validators, so third-party types need no runtime schema compilation either.
 
 ## 4. Cryptography (YGG1)
 

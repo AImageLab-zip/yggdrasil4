@@ -1,7 +1,7 @@
-"""The public JSON Schemas in `specs/`, loaded for validation with `jsonschema`.
+"""The public JSON Schemas in `specs/` and the built-in plugin descriptors in `plugins/`.
 
-The schema files are read from the repository's `specs/` directory, which a deployment ships next
-to the API. Ajv validates the same files in TypeScript; both must agree on every fixture.
+Both are read from the repository, so a deployment ships `specs/` and `plugins/modality-*/` next
+to the API. Ajv validates the same schema files in TypeScript; both must agree on every fixture.
 """
 
 import functools
@@ -12,9 +12,12 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-SPECS_DIR = Path(__file__).resolve().parents[4] / "specs"
+REPOSITORY = Path(__file__).resolve().parents[4]
+SPECS_DIR = REPOSITORY / "specs"
+PLUGINS_DIR = REPOSITORY / "plugins"
 
 MANIFEST = "urn:ygg:schema:manifest:1"
+MODALITY_DESCRIPTOR = "urn:ygg:schema:modality:descriptor:1"
 
 
 @functools.cache
@@ -38,3 +41,24 @@ def validator(schema_id: str) -> Draft202012Validator:
     """A validator for the schema with this `$id` (formats are never asserted)."""
     registry, schemas = _registry()
     return Draft202012Validator(schemas[schema_id], registry=registry)
+
+
+@functools.cache
+def modality_descriptors() -> dict[str, Any]:
+    """The built-in modality descriptors (`plugins/modality-*/descriptor.json`) by `id@major`."""
+    check = validator(MODALITY_DESCRIPTOR)
+    descriptors: dict[str, Any] = {}
+    for path in sorted(PLUGINS_DIR.glob("modality-*/descriptor.json")):
+        descriptor = json.loads(path.read_text(encoding="utf-8"))
+        if errors := [error.message for error in check.iter_errors(descriptor)]:
+            raise RuntimeError(f"{path} is not a valid modality descriptor: {errors}")
+        descriptors[f"{descriptor['id']}@{descriptor['version'].split('.')[0]}"] = descriptor
+    if not descriptors:
+        raise RuntimeError(f"No modality descriptors under {PLUGINS_DIR}")
+    return descriptors
+
+
+def builtin_annotation_type(ref: str) -> bool:
+    """Whether a type ref such as `ygg.value.number@1` has a body schema in `specs/types/`."""
+    plugin, _, major = ref.partition("@")
+    return f"urn:ygg:schema:types:{plugin}:body:{major}" in _registry()[1]

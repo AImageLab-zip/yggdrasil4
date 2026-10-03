@@ -11,13 +11,19 @@ from conftest import NewProject, ProjectSetup
 from signing import Identity
 from test_projects import problem_type
 
+from ygg_api import contracts
 from ygg_api.projects.manifests import rule_problems
 
-SPECS = Path(__file__).resolve().parents[3] / "specs"
+REPOSITORY = Path(__file__).resolve().parents[3]
+SPECS = REPOSITORY / "specs"
 BRAIN = json.loads((SPECS / "templates/brain-tumour-mri.json").read_text(encoding="utf-8"))
-VALID = sorted(SPECS.glob("templates/*.json")) + sorted(
-    SPECS.glob("fixtures/manifest/v1/valid/*.json")
-)
+# The spec §11 excerpt is schema-valid but names `ygg.mri@1`, which no built-in plugin provides.
+SPEC_EXCERPT = SPECS / "fixtures/manifest/v1/valid/spec-11-excerpt.json"
+VALID = [
+    *sorted(SPECS.glob("templates/*.json")),
+    *sorted(p for p in SPECS.glob("fixtures/manifest/v1/valid/*.json") if p != SPEC_EXCERPT),
+    REPOSITORY / "scripts/seed/manifest.json",
+]
 
 
 def manifest(version: int = 1, **changes: Any) -> dict[str, Any]:
@@ -47,11 +53,100 @@ def publication(
     return {"manifest": text, "record": record}
 
 
-@pytest.mark.parametrize("path", VALID, ids=[p.name for p in VALID])
-def test_rules_accept_every_valid_fixture_and_template(path: Path) -> None:
+@pytest.mark.parametrize("path", VALID, ids=[str(p.relative_to(REPOSITORY)) for p in VALID])
+def test_rules_accept_the_templates_the_seed_and_valid_fixtures(path: Path) -> None:
     document = json.loads(path.read_text(encoding="utf-8"))
     latest = document["manifestVersion"] - 1
     assert rule_problems(document, latest_version=latest, epoch=2**32 - 1) == []
+
+
+def test_rules_reject_unknown_builtin_plugins() -> None:
+    document = json.loads(SPEC_EXCERPT.read_text(encoding="utf-8"))
+    found = {(p.pointer, p.code) for p in rule_problems(document, latest_version=2, epoch=1)}
+    assert found == {("/manifest/modalities/0/plugin", "unknown-plugin")}
+
+
+def test_builtin_descriptors_load_and_name_builtin_types() -> None:
+    descriptors = contracts.modality_descriptors()
+    assert sorted(descriptors) == ["ygg.forms@1", "ygg.image2d@1", "ygg.volume@1"]
+    for descriptor in descriptors.values():
+        assert all(contracts.builtin_annotation_type(t) for t in descriptor["annotationTypes"])
+    assert not contracts.builtin_annotation_type("ygg.value.number@2")
+
+
+def test_rule_3_plugin_ids() -> None:
+    document = manifest()
+    mri = document["modalities"][0]
+    mri["formats"] = ["dicom", "png"]
+    mri["deid"] = {"profile": "strip-metadata", "options": ["retain-patient-chars", "blur-faces"]}
+    mri["layout"] = "single"
+    mri["hangingProtocol"] = "mammo-4up"
+    document["modalities"] += [
+        {"id": "forms", "plugin": "ygg.forms@1", "layout": "single"},
+        {"id": "photo", "plugin": "ygg.image2d@1", "deid": {"profile": "strip-metadata"}},
+        {"id": "old", "plugin": "ygg.volume@2"},
+        # Third-party plugins are left to their authors.
+        {"id": "scope", "plugin": "org.example.scope@1", "formats": ["svs"], "layout": "x"},
+    ]
+    tasks = document["tasks"]
+    tasks += [
+        {
+            "id": "form-seg",
+            "name": "On a form",
+            "type": "ygg.segmentation.labelmap@1",
+            "level": "series",
+            "modality": "forms",
+            "config": {"labels": [{"id": "a", "name": "A", "color": "#000000"}]},
+        },
+        {
+            "id": "form-region",
+            "name": "Region of a form",
+            "type": "ygg.value.text@1",
+            "level": "region",
+            "regionOf": "form-seg",
+        },
+        {"id": "future", "name": "Future", "type": "ygg.value.text@2", "level": "patient"},
+        {
+            "id": "ecog",
+            "name": "ECOG",
+            "type": "org.example.ecog@2",
+            "level": "series",
+            "modality": "mri",
+        },
+        {
+            "id": "scope-note",
+            "name": "Note",
+            "type": "ygg.value.text@1",
+            "level": "asset",
+            "modality": "scope",
+        },
+        {
+            "id": "photo-note",
+            "name": "Note",
+            "type": "ygg.value.text@1",
+            "level": "asset",
+            "modality": "photo",
+        },
+        {"id": "study-note", "name": "Note", "type": "ygg.value.text@1", "level": "study"},
+    ]
+    document["structure"]["clinicalForm"].append(
+        {"id": "unknown", "name": "Unknown", "type": "ygg.value.date@1"}
+    )
+
+    found = {(p.pointer, p.code) for p in rule_problems(document, latest_version=0, epoch=1)}
+    assert found == {
+        ("/manifest/modalities/0/formats/1", "plugin-id"),
+        ("/manifest/modalities/0/deid/profile", "plugin-id"),
+        ("/manifest/modalities/0/deid/options/1", "plugin-id"),
+        ("/manifest/modalities/0/layout", "plugin-id"),
+        ("/manifest/modalities/0/hangingProtocol", "plugin-id"),
+        ("/manifest/modalities/1/layout", "plugin-id"),
+        ("/manifest/modalities/3/plugin", "unknown-plugin"),
+        ("/manifest/tasks/2/type", "plugin-id"),
+        ("/manifest/tasks/3/type", "plugin-id"),
+        ("/manifest/tasks/4/type", "unknown-plugin"),
+        ("/manifest/structure/clinicalForm/2/type", "unknown-plugin"),
+    }
 
 
 def test_rules_beyond_json_schema() -> None:

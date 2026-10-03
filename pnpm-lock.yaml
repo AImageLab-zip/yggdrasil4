@@ -463,6 +463,28 @@ importers:
         specifier: 'catalog:'
         version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
 
+  packages/plugin-api:
+    dependencies:
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.0
+      react:
+        specifier: 'catalog:'
+        version: 19.3.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
   packages/ui:
     dependencies:
       '@fontsource/ibm-plex-mono':
@@ -526,6 +548,139 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.2(@types/node@26.6.4)(jiti@2.7.0)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/annotation-classification:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/annotation-geometry:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/annotation-segmentation:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/annotation-values:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/modality-forms:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/modality-image2d:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))
+
+  plugins/modality-volume:
+    dependencies:
+      '@yggdrasil/plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/plugin-api
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../../specs
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.4
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.3(@types/node@26.6.4)(jsdom@30.1.1(@noble/hashes@2.4.0))(vite@8.3.2(@types/node@26.6.4))

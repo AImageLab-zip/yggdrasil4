@@ -1,0 +1,34 @@
+{
+  "profiles": [
+    {
+      "id": "ps3.15-basic",
+      "name": "DICOM Basic Profile",
+      "description": "PS3.15 Annex E Basic Application Confidentiality Profile: removes or replaces identifying attributes, removes private tags and remaps UIDs. PNG and JPEG metadata is stripped."
+    },
+    {
+      "id": "strip-metadata",
+      "name": "Strip metadata",
+      "description": "Removes EXIF, XMP, IPTC, GPS and container metadata from PNG and JPEG images."
+    }
+  ],
+  "options": [
+    {
+      "id": "retain-long-modified-dates",
+      "name": "Keep shifted dates",
+      "description": "Retain Longitudinal Temporal Information with Modified Dates: dates and times are shifted by a per-patient offset instead of removed.",
+      "default": false
+    },
+    {
+      "id": "retain-patient-chars",
+      "name": "Keep age and sex",
+      "description": "Retain Patient Characteristics: keeps age, sex, height, weight and similar attributes.",
+      "default": false
+    },
+    {
+      "id": "clean-descriptors",
+      "name": "Keep cleaned descriptions",
+      "description": "Clean Descriptors: keeps study, series and protocol descriptions after cleaning them, instead of removing them.",
+      "default": false
+    }
+  ]
+}

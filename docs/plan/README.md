@@ -59,7 +59,7 @@ Update this table in the same PR as the work.
 
 | WP | Title | Depends on | Status |
 | --- | --- | --- | --- |
-| [13](wp-13-plugin-api.md) | Plugin API, catalog and validators | 01 | todo |
+| [13](wp-13-plugin-api.md) | Plugin API, catalog and validators | 01 | done-with-followups |
 | [13b](wp-13b-field-plugins.md) | Classification and value plugins, field renderer | 06, 13 | todo |
 | [14](wp-14-projects-ui.md) | Projects UI and project keys | 08, 10, 11 | todo |
 | [14b](wp-14b-members-ui.md) | Members UI and key re-share | 14 | todo |

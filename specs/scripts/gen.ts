@@ -1,8 +1,10 @@
-// Regenerates src/generated/ from the JSON Schemas: TS types (json-schema-to-typescript) and a
-// schema index for the validators. Deterministic; CI fails if the committed output differs.
+// Regenerates src/generated/ from the JSON Schemas: TS types (json-schema-to-typescript), a schema
+// index, and Ajv standalone validators. Deterministic; CI fails if the committed output differs.
 // Run with `make gen`.
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import standaloneCode from "ajv/dist/standalone/index.js";
 import { compile, type JSONSchema } from "json-schema-to-typescript";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -148,6 +150,56 @@ function tidy(types: string): string {
     .replace(/\/\*\*\n \*\/\n/g, "");
 }
 
+/**
+ * Ajv standalone code for every document schema and every top-level `$defs` entry, so validators
+ * never compile at runtime: Ajv's compiler uses `new Function`, which a CSP without
+ * `'unsafe-eval'` forbids. Ajv emits CommonJS `require`s of its runtime helpers; they become
+ * imports that work under both Node's and bundlers' CommonJS interop.
+ */
+function validatorsModule(schemas: SchemaFile[]): string {
+  const ajv = new Ajv2020({
+    strict: true,
+    allErrors: true,
+    // `common/v1#/$defs/scalar` is a union of primitive types.
+    allowUnionTypes: true,
+    // Conditional branches (`if`/`then`/`else`) constrain the enclosing object without restating
+    // its type or its properties.
+    strictRequired: false,
+    strictTypes: false,
+    // One function per referenced definition, shared by every schema that uses it.
+    inlineRefs: false,
+    code: { source: true, esm: true, lines: true },
+    schemas: schemas.map((s) => s.schema),
+  });
+  const ids = schemas.flatMap((s) => [
+    ...(s.id === "urn:ygg:schema:common:1" ? [] : [s.id]),
+    ...Object.keys(isNode(s.schema.$defs) ? s.schema.$defs : {}).map((d) => `${s.id}#/$defs/${d}`),
+  ]);
+  const exports = Object.fromEntries(ids.map((id, i) => [`v${i}`, id]));
+  const helpers = new Set<string>();
+  const code = standaloneCode(ajv, exports).replace(
+    /require\("ajv\/dist\/runtime\/(\w+)"\)\.default/g,
+    (_, name: string) => {
+      helpers.add(name);
+      return `cjs(runtime_${name})`;
+    },
+  );
+  if (/\brequire\(/.test(code)) throw new Error("unexpected require() in Ajv standalone code");
+  return [
+    banner,
+    "// @ts-nocheck",
+    ...[...helpers].sort().map((h) => `import runtime_${h} from "ajv/dist/runtime/${h}.js";`),
+    "const cjs = (m) => m.default ?? m;",
+    code.replace(/^"use strict";/, ""),
+    "",
+    "/** The validator of each schema or top-level definition, keyed by `$id` or `$id#/$defs/<name>`. */",
+    "export const validators = {",
+    ...ids.map((id, i) => `  "${id}": v${i},`),
+    "};",
+    "",
+  ].join("\n");
+}
+
 async function main(): Promise<void> {
   const schemas = await loadSchemas();
   const { root: bundled, titles } = bundle(schemas);
@@ -191,6 +243,7 @@ async function main(): Promise<void> {
   await mkdir(outDir, { recursive: true });
   await writeFile(path.join(outDir, "types.ts"), tidy(types));
   await writeFile(path.join(outDir, "schemas.ts"), index);
+  await writeFile(path.join(outDir, "validators.ts"), validatorsModule(schemas));
 }
 
 await main();

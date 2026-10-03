@@ -6,9 +6,9 @@ hash covers the text's UTF-8 bytes (specs/ygg1 §13.3). The server checks, in or
 1. the text is JSON without duplicate members or non-finite numbers;
 2. the record continues the log and passes its rules (409 when the head moved);
 3. the JSON Schema (errors carry the instance pointer and the failing keyword's schema path);
-4. the rules beyond JSON Schema in specs/README.md that need no plugin descriptors: unique IDs,
-   references, show-if scope and cycles, bounds and the version increment. Encrypted text must
-   use an epoch the project has reached. (Rule 3, plugin IDs, needs the descriptors: WP-13.)
+4. the rules beyond JSON Schema in specs/README.md: unique IDs, references, show-if scope and
+   cycles, plugin IDs against the built-in descriptors, bounds and the version increment.
+   Encrypted text must use an epoch the project has reached.
 5. ``orphan_problems`` (WP-25: removed tasks, options, levels or labels still in use);
 6. the record names this version and the SHA-256 of these bytes.
 
@@ -107,6 +107,7 @@ def schema_problems(document: Json) -> list[InvalidParam]:
 
 _OPTION_LISTS = ("options", "scale", "labels")
 _REGION_TYPE_PREFIXES = ("ygg.geometry.", "ygg.segmentation.")
+_BUILTIN = "ygg."  # The namespace reserved for built-in plugins.
 
 
 def _unique(items: list[Json], path: list[str | int], what: str) -> Iterator[InvalidParam]:
@@ -187,6 +188,67 @@ def _reaches(edges: Mapping[str, set[str]], start: str, target: str) -> bool:
             seen.add(node)
             stack.extend(edges.get(node, ()))
     return False
+
+
+def _plugin_ids(
+    modalities: list[Json], tasks: list[Json], form: list[Json]
+) -> Iterator[InvalidParam]:
+    """Rule 3: IDs a modality entry picks come from its descriptor, and the types of series-,
+    asset- and region-level tasks are among the descriptor's `annotationTypes`. Refs in the
+    reserved `ygg` namespace must name built-in plugins; other plugins are left to their authors.
+    """
+    descriptors = contracts.modality_descriptors()
+    by_entry: dict[str, Json] = {}
+    for index, entry in enumerate(modalities):
+        path: list[str | int] = ["modalities", index]
+        plugin = entry["plugin"]
+        if not plugin.startswith(_BUILTIN):
+            continue
+        descriptor = descriptors.get(plugin)
+        if descriptor is None:
+            yield _problem([*path, "plugin"], f"No built-in plugin {plugin}.", "unknown-plugin")
+            continue
+        by_entry.setdefault(entry["id"], descriptor)
+        deid = descriptor.get("deid", {})
+        picks: list[tuple[list[str | int], str, list[str], str]] = [
+            ([*path, "formats", i], value, [f["id"] for f in descriptor["formats"]], "format")
+            for i, value in enumerate(entry.get("formats", []))
+        ]
+        if "deid" in entry:
+            profile = entry["deid"]["profile"]
+            picks.append(([*path, "deid", "profile"], profile, deid.get("profiles", []), "profile"))
+            picks += [
+                ([*path, "deid", "options", i], value, deid.get("options", []), "option")
+                for i, value in enumerate(entry["deid"].get("options", []))
+            ]
+        for key, what in (("layout", "layout"), ("hangingProtocol", "hanging protocol")):
+            if key in entry:
+                choices = descriptor.get(key + "s", [])
+                picks.append(([*path, key], entry[key], choices, what))
+        for pick_path, value, choices, what in picks:
+            if value not in choices:
+                yield _problem(pick_path, f"{plugin} has no {what} {value!r}.", "plugin-id")
+
+    by_id = {task["id"]: task for task in tasks}
+    for list_path, items in ((["tasks"], tasks), (["structure", "clinicalForm"], form)):
+        for index, item in enumerate(items):
+            path = [*list_path, index, "type"]
+            ref = item["type"]
+            if not ref.startswith(_BUILTIN):
+                continue
+            if not contracts.builtin_annotation_type(ref):
+                yield _problem(path, f"No built-in annotation type {ref}.", "unknown-plugin")
+                continue
+            level = item.get("level")
+            if level in ("series", "asset"):
+                entry_id = item["modality"]
+            elif level == "region":
+                entry_id = by_id.get(item["regionOf"], {}).get("modality")
+            else:  # Patient and study levels, and form fields, fit every modality.
+                continue
+            descriptor = by_entry.get(entry_id)
+            if descriptor is not None and ref not in descriptor["annotationTypes"]:
+                yield _problem(path, f"{descriptor['id']} viewers cannot use {ref}.", "plugin-id")
 
 
 def _encrypted_epochs(value: Json, path: list[str | int]) -> Iterator[tuple[int, list[str | int]]]:
@@ -276,6 +338,9 @@ def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[In
             add([_problem(["guides", "tasks", task_id], "No such task.", "unknown-ref")])
     add(_show_if(tasks, ["tasks"], "task"))
     add(_show_if(form, ["structure", "clinicalForm"], "form field"))
+
+    # 3. Plugin IDs.
+    add(_plugin_ids(modalities, tasks, form))
 
     # Encrypted text needs a key the project has.
     for used, path in _encrypted_epochs(document, []):

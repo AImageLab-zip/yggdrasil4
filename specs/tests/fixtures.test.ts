@@ -89,4 +89,14 @@ describe("validate", () => {
   it("rejects unknown schema IDs", () => {
     expect(() => validate("urn:ygg:schema:nope:1", {})).toThrow("unknown schema");
   });
+
+  it("compiles nothing at runtime, so a CSP without 'unsafe-eval' holds", () => {
+    const code = readFileSync(path.join(root, "src/generated/validators.ts"), "utf8");
+    expect(code).not.toMatch(/new Function|\beval\(|\brequire\(/);
+    // Only types come from Ajv's compiler package.
+    const source = readFileSync(path.join(root, "src/validate.ts"), "utf8");
+    expect(source.match(/^import .* from "ajv.*";$/gm)).toEqual([
+      'import type { ErrorObject } from "ajv";',
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
-import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
+import type { ErrorObject } from "ajv";
 import { type SchemaId, type SchemaTypes, schemas } from "./generated/schemas.ts";
+import { validators as generated } from "./generated/validators.ts";
 
 export type { ErrorObject };
 
@@ -8,20 +9,13 @@ export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: 
 /** Schemas with a TS type: every schema except the shared definitions. */
 export type DocumentSchemaId = keyof SchemaTypes;
 
-const ajv = new Ajv2020({
-  strict: true,
-  allErrors: true,
-  // `common/v1#/$defs/scalar` is a union of primitive types.
-  allowUnionTypes: true,
-  // Conditional branches (`if`/`then`/`else`) constrain the enclosing object without restating
-  // its type or its properties.
-  strictRequired: false,
-  strictTypes: false,
-  schemas: Object.values(schemas),
-});
+type Validator = ((data: unknown) => boolean) & { errors?: ErrorObject[] | null };
+
+/** Ajv standalone code emitted by `make gen`: nothing compiles at runtime, so a strict CSP holds. */
+const validators: Readonly<Record<string, Validator>> = generated;
 
 /**
- * Validates `data` against the schema with `$id` `id`. A JSON pointer fragment selects a
+ * Validates `data` against the schema with `$id` `id`. A JSON pointer fragment selects a top-level
  * definition, for example `urn:ygg:schema:common:1#/$defs/uuid`.
  */
 export function validate<K extends DocumentSchemaId>(
@@ -30,7 +24,7 @@ export function validate<K extends DocumentSchemaId>(
 ): ValidationResult<SchemaTypes[K]>;
 export function validate(id: string, data: unknown): ValidationResult<unknown>;
 export function validate(id: string, data: unknown): ValidationResult<unknown> {
-  const check = ajv.getSchema(id);
+  const check = validators[id];
   if (!check) throw new Error(`unknown schema ${id}`);
   return check(data) ? { ok: true, value: data } : { ok: false, errors: check.errors ?? [] };
 }

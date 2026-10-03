@@ -1,0 +1,11 @@
+{
+  "id": "ygg.forms",
+  "version": "1.0.0",
+  "name": "Forms only",
+  "description": "Clinical forms without images.",
+  "icon": "clipboard-list",
+  "category": "forms",
+  "coordinateSpaces": [],
+  "formats": [],
+  "annotationTypes": []
+}

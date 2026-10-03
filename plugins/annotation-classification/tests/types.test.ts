@@ -1,0 +1,98 @@
+import { PluginRegistry, validatePayload } from "@yggdrasil/plugin-api";
+import { describe, expect, it } from "vitest";
+import {
+  classificationTypes,
+  multipleChoice,
+  ordinalScale,
+  singleChoice,
+  yesNo,
+} from "../src/index.ts";
+
+const options = [
+  { id: "benign", name: "Benign" },
+  { id: "malignant", name: "Malignant" },
+  { id: "unsure", name: "Unsure" },
+];
+const problems = (result: ReturnType<typeof validatePayload>) =>
+  result.ok ? [] : result.problems.map((p) => [p.pointer, p.code]);
+
+it("registers the four classification types", () => {
+  const registry = new PluginRegistry();
+  for (const type of classificationTypes) registry.registerAnnotationType(type);
+  expect(registry.annotationTypes().map((t) => `${t.id}@1`)).toEqual([
+    "ygg.classification.single@1",
+    "ygg.classification.multi@1",
+    "ygg.classification.boolean@1",
+    "ygg.classification.ordinal@1",
+  ]);
+});
+
+describe("single choice", () => {
+  it("needs a configured option", () => {
+    expect(
+      problems(validatePayload(singleChoice, { body: { choice: "benign" } }, { options })),
+    ).toEqual([]);
+    expect(
+      problems(validatePayload(singleChoice, { body: { choice: "other" } }, { options })),
+    ).toEqual([["/body/choice", "unknown-option"]]);
+  });
+
+  it("takes a selector only without geometry", () => {
+    const body = { choice: "benign" };
+    const frame = { space: "pixel", frame: 3 };
+    expect(problems(validatePayload(singleChoice, { body, selector: frame }, { options }))).toEqual(
+      [],
+    );
+    const point = { ...frame, geometry: { type: "Point", coordinates: [1, 2] } };
+    expect(problems(validatePayload(singleChoice, { body, selector: point }, { options }))).toEqual(
+      [["/selector/geometry/type", "selector-geometry"]],
+    );
+  });
+
+  it("gives show-if its option ID", () => {
+    expect(singleChoice.conditionValue?.({ choice: "benign" })).toBe("benign");
+  });
+});
+
+describe("multiple choice", () => {
+  const config = { options, minSelected: 1, maxSelected: 2 };
+
+  it("needs configured options within the bounds", () => {
+    const check = (choices: string[], conf: object = config) =>
+      problems(validatePayload(multipleChoice, { body: { choices } }, conf));
+    expect(check(["benign", "unsure"])).toEqual([]);
+    expect(check(["benign", "other"])).toEqual([["/body/choices/1", "unknown-option"]]);
+    expect(check([])).toEqual([["/body/choices", "too-few"]]);
+    expect(check(["benign", "malignant", "unsure"])).toEqual([["/body/choices", "too-many"]]);
+    // Without bounds, any subset of the options.
+    expect(check([], { options })).toEqual([]);
+    expect(check(["benign", "malignant", "unsure"], { options })).toEqual([]);
+  });
+
+  it("gives show-if its selection", () => {
+    expect(multipleChoice.conditionValue?.({ choices: ["benign"] })).toEqual(["benign"]);
+  });
+});
+
+describe("yes or no", () => {
+  it("takes no configuration", () => {
+    expect(problems(validatePayload(yesNo, { body: { value: false } }, undefined))).toEqual([]);
+    expect(problems(validatePayload(yesNo, { body: { value: "no" } }, {}))).toEqual([
+      ["/body/value", "schema"],
+    ]);
+    expect(yesNo.conditionValue?.({ value: false })).toBe(false);
+  });
+});
+
+describe("ordinal scale", () => {
+  it("needs a configured level", () => {
+    const config = { scale: options };
+    expect(problems(validatePayload(ordinalScale, { body: { level: "unsure" } }, config))).toEqual(
+      [],
+    );
+    expect(problems(validatePayload(ordinalScale, { body: { level: "5" } }, config))).toEqual([
+      ["/body/level", "unknown-level"],
+    ]);
+    expect(ordinalScale.conditionValue?.({ level: "unsure" })).toBe("unsure");
+  });
+});
