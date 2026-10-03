@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:job:1",
+  "title": "Job",
+  "description": "A job as returned by job, complete and fail endpoints.",
+  "type": "object",
+  "required": ["id", "processor", "status", "targets", "outputs", "created", "updated"],
+  "properties": {
+    "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "processor": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "status": {
+      "enum": [
+        "queued",
+        "claimed",
+        "running",
+        "uploading",
+        "succeeded",
+        "failed",
+        "expired",
+        "cancelled"
+      ]
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/target" }
+    },
+    "outputs": {
+      "description": "Annotations and assets the job wrote.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }
+    },
+    "created": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" },
+    "updated": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" }
+  },
+  "additionalProperties": false
+}

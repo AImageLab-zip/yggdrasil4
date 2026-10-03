@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.boolean:body:1",
+  "title": "ClassificationBooleanBody",
+  "description": "Annotation body of `ygg.classification.boolean@1`, carried in the encrypted payload. Yes or no. No configuration.",
+  "type": "object",
+  "required": ["value"],
+  "properties": { "value": { "type": "boolean" } },
+  "additionalProperties": false
+}

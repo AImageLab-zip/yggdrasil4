@@ -1,0 +1,11 @@
+{
+  "slots": [
+    {
+      "asset": "0192f0c4-0008-7a51-9b3e-5c2a1f0e0008",
+      "mode": "put",
+      "url": "https://x",
+      "parts": [{ "number": 1, "url": "https://x" }],
+      "expires": "2026-10-03T10:14:30.250Z"
+    }
+  ]
+}

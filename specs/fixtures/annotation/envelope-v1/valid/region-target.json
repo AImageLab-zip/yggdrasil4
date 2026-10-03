@@ -1,0 +1,14 @@
+{
+  "id": "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001",
+  "task": "foramen-visible@1",
+  "type": "ygg.classification.boolean@1",
+  "target": { "kind": "annotation", "id": "0192f0c4-001e-7a51-9b3e-5c2a1f0e001e" },
+  "provenance": {
+    "actor": { "kind": "user", "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007" },
+    "method": "manual"
+  },
+  "status": "draft",
+  "revision": 1,
+  "created": "2026-10-03T10:12:00Z",
+  "modified": "2026-10-03T10:14:30.250Z"
+}

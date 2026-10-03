@@ -1,0 +1,15 @@
+{
+  "id": "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001",
+  "task": "tumor-seg@4",
+  "type": "ygg.segmentation.labelmap@1",
+  "target": { "kind": "series", "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004" },
+  "provenance": {
+    "actor": { "kind": "user", "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007" },
+    "method": "semi-automatic",
+    "derivedFrom": ["0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77"]
+  },
+  "status": "accepted",
+  "revision": 2,
+  "created": "2026-10-03T10:12:00Z",
+  "modified": "2026-10-03T10:14:30.250Z"
+}

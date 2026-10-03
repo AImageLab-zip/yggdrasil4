@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:annotation:payload:1",
+  "title": "AnnotationPayload",
+  "description": "The encrypted part of an annotation (spec §6): the body, validated by the body schema of the envelope's type, and the optional selector. Only clients and processors see it; the server stores it as ciphertext.",
+  "type": "object",
+  "required": ["body"],
+  "properties": {
+    "body": {
+      "description": "Validated against `urn:ygg:schema:types:<type id>:body:<major>` for the envelope's `type`.",
+      "type": "object"
+    },
+    "selector": { "$ref": "urn:ygg:schema:annotation:selectors:1" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.box:body:1",
+  "title": "GeometryBoxBody",
+  "description": "Annotation body of `ygg.geometry.box@1`, carried in the encrypted payload. Axis-aligned boxes, each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The rectangle or cuboid travels in the encrypted payload's selector as a `Box` geometry.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,25 @@
+{
+  "lease": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "entries": [
+    {
+      "id": "0192f0c4-0032-7a51-9b3e-5c2a1f0e0032",
+      "seq": 0,
+      "time": "2026-10-03T10:12:00Z",
+      "content": {
+        "epoch": 2,
+        "sealedKey": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+        "ciphertext": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA=="
+      }
+    },
+    {
+      "id": "0192f0c4-0033-7a51-9b3e-5c2a1f0e0033",
+      "seq": 1,
+      "time": "2026-10-03T10:14:30.250Z",
+      "content": {
+        "epoch": 2,
+        "sealedKey": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+        "ciphertext": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA=="
+      }
+    }
+  ]
+}

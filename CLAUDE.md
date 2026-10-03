@@ -40,6 +40,7 @@ make setup      # pnpm install + uv sync --all-packages
 make dev-up     # start services + configure Garage (idempotent)
 make check      # lint + typecheck + tests (what PRs must pass)
 make fmt        # Biome + ruff fixes
+make gen        # regenerate code from specs/ (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
 ```

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:heartbeat-request:1",
+  "title": "HeartbeatRequest",
+  "description": "`POST /v1/processors/{processorId}/jobs/{jobId}:heartbeat`.",
+  "type": "object",
+  "required": ["lease"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "status": {
+      "description": "Moves the job forward; omitted means unchanged.",
+      "enum": ["running", "uploading"]
+    }
+  },
+  "additionalProperties": false
+}

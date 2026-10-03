@@ -1,0 +1,66 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "photo",
+      "plugin": "ygg.image2d@1",
+      "name": "Clinical photo",
+      "formats": ["jpeg", "png"],
+      "deid": { "profile": "strip-metadata" },
+      "layout": "single"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "diagnosis",
+      "name": "Diagnosis",
+      "type": "ygg.classification.single@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": {
+        "options": [
+          { "id": "melanoma", "name": "Melanoma" },
+          { "id": "nevus", "name": "Nevus" },
+          { "id": "bcc", "name": "Basal cell carcinoma" },
+          { "id": "scc", "name": "Squamous cell carcinoma" },
+          { "id": "sk", "name": "Seborrhoeic keratosis" },
+          { "id": "other", "name": "Other" }
+        ]
+      },
+      "required": true,
+      "readers": 3
+    },
+    {
+      "id": "abcd",
+      "name": "ABCD criteria",
+      "type": "ygg.classification.multi@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": {
+        "options": [
+          { "id": "asymmetry", "name": "Asymmetry" },
+          { "id": "border", "name": "Irregular border" },
+          { "id": "color", "name": "Colour variegation" },
+          { "id": "diameter", "name": "Diameter > 6 mm" }
+        ]
+      },
+      "showIf": { "op": "and", "args": [{ "op": "eq", "ref": "diagnosis", "value": "nevus" }] }
+    },
+    {
+      "id": "lesion",
+      "name": "Lesion",
+      "type": "ygg.geometry.box@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": { "labels": [{ "id": "lesion", "name": "Lesion", "color": "#E5484D" }] }
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "type": "ygg.value.text@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": { "multiline": true }
+    }
+  ]
+}

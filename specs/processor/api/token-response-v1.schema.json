@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:token-response:1",
+  "title": "TokenResponse",
+  "description": "Response to `POST /v1/projects/{projectId}/processors/{processorId}/token` (rotation). The previous token stops working at once.",
+  "type": "object",
+  "required": ["token"],
+  "properties": {
+    "token": { "$ref": "urn:ygg:schema:processor:api:registration-response:1#/$defs/token" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.single:config:1",
+  "title": "ClassificationSingleConfig",
+  "description": "Task configuration of `ygg.classification.single@1`. Single choice: exactly one option.",
+  "type": "object",
+  "required": ["options"],
+  "properties": {
+    "options": {
+      "description": "Options in display order. Number keys select them.",
+      "type": "array",
+      "minItems": 2,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/option" }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.ordinal:config:1",
+  "title": "ClassificationOrdinalConfig",
+  "description": "Task configuration of `ygg.classification.ordinal@1`. Ordinal scale such as Likert, BI-RADS or PI-RADS: one level of an ordered scale.",
+  "type": "object",
+  "required": ["scale"],
+  "properties": {
+    "scale": {
+      "description": "Levels from lowest to highest.",
+      "type": "array",
+      "minItems": 2,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/option" }
+    }
+  },
+  "additionalProperties": false
+}

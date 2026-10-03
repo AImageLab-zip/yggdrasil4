@@ -41,7 +41,7 @@ Update this table in the same PR as the work.
 | WP | Title | Depends on | Status |
 | --- | --- | --- | --- |
 | [00](wp-00-bootstrap.md) | Bootstrap and plan | — | done |
-| [01](wp-01-contracts.md) | Contracts v1 | 00 | todo |
+| [01](wp-01-contracts.md) | Contracts v1 | 00 | done-with-followups |
 | [02](wp-02-ygg1-container.md) | YGG1 container and sealing | 00 | todo |
 | [03](wp-03-ygg1-keys.md) | YGG1 key management | 02 | todo |
 | [04](wp-04-api-foundation.md) | API foundation | 00 | todo |

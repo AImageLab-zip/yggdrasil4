@@ -18,16 +18,18 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["apps/api/src", "apps/api/tests"]
+files = ["apps/api/src", "apps/api/tests", "specs/tests"]
 
 [tool.pytest.ini_options]
-testpaths = ["apps/api/tests"]
+testpaths = ["apps/api/tests", "specs/tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 
 [dependency-groups]
 dev = [
     "httpx2>=2.13.1",
+    "jsonschema>=4.26.0",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
     "ruff>=0.16.10",
+    "types-jsonschema>=4.26.0.20260518",
 ]

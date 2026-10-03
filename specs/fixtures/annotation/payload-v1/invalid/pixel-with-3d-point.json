@@ -1,0 +1,4 @@
+{
+  "body": { "label": "x" },
+  "selector": { "space": "pixel", "geometry": { "type": "Point", "coordinates": [1, 2, 3] } }
+}

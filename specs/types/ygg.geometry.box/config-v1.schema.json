@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.box:config:1",
+  "title": "GeometryBoxConfig",
+  "description": "Task configuration of `ygg.geometry.box@1`. Axis-aligned boxes, each with a label.",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

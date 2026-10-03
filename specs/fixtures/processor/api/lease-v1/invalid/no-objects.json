@@ -1,0 +1,12 @@
+{
+  "job": "0192f0c4-0006-7a51-9b3e-5c2a1f0e0006",
+  "lease": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "expires": "2026-10-03T10:14:30.250Z",
+  "heartbeatSeconds": 30,
+  "epoch": 2,
+  "manifestVersion": 3,
+  "targets": [{ "kind": "series", "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004" }],
+  "outputs": [{ "output": "segmentation", "task": "tumor-seg@3" }],
+  "parameters": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+  "objects": []
+}

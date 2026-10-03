@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:geometry:volume:1",
+  "title": "VolumeGeometry",
+  "description": "Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.",
+  "type": "object",
+  "required": ["dimensions", "spacing", "origin", "direction"],
+  "properties": {
+    "dimensions": {
+      "description": "Voxel counts along i, j and k.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "integer", "minimum": 1 }
+    },
+    "spacing": {
+      "description": "Voxel spacing in millimetres along i, j and k.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number", "exclusiveMinimum": 0 }
+    },
+    "origin": {
+      "description": "LPS position, in millimetres, of the centre of voxel `[0, 0, 0]`.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "direction": {
+      "description": "Unit vectors, in LPS, of the i, j and k index axes. They are orthonormal.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": { "type": "number", "minimum": -1, "maximum": 1 }
+      }
+    }
+  },
+  "additionalProperties": false
+}

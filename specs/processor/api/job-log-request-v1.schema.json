@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:job-log-request:1",
+  "title": "JobLogRequest",
+  "description": "`POST /v1/processors/{processorId}/jobs/{jobId}/logs`: encrypted progress and log lines. Answered with 204.",
+  "type": "object",
+  "required": ["lease", "entries"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "title": "JobLogLine",
+        "type": "object",
+        "required": ["id", "seq", "time", "content"],
+        "properties": {
+          "id": {
+            "description": "Object ID bound into the encryption.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "seq": {
+            "description": "Increasing per job, starting at 0; duplicates are ignored, so retries are safe.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "time": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" },
+          "content": {
+            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), sealed.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

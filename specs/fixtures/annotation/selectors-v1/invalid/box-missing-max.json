@@ -1,0 +1,4 @@
+{
+  "space": "pixel",
+  "geometry": { "type": "Box", "min": [1, 2] }
+}

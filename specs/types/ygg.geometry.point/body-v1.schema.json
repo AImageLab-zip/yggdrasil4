@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.point:body:1",
+  "title": "GeometryPointBody",
+  "description": "Annotation body of `ygg.geometry.point@1`, carried in the encrypted payload. Points or landmarks, each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The position travels in the encrypted payload's selector as a `Point` geometry.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

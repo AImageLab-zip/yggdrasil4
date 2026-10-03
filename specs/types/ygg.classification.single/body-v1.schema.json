@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.single:body:1",
+  "title": "ClassificationSingleBody",
+  "description": "Annotation body of `ygg.classification.single@1`, carried in the encrypted payload. Single choice: exactly one option.",
+  "type": "object",
+  "required": ["choice"],
+  "properties": {
+    "choice": {
+      "description": "ID of the chosen option.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

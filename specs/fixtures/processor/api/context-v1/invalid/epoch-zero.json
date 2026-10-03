@@ -1,0 +1,92 @@
+{
+  "processor": {
+    "id": "0192f0c4-000a-7a51-9b3e-5c2a1f0e000a",
+    "project": "0192f0c4-0028-7a51-9b3e-5c2a1f0e0028",
+    "processor": "nnunet-brats",
+    "descriptor": { "id": "ygg.threshold", "version": "1.0.0" },
+    "access": "full-project",
+    "status": "active",
+    "created": "2026-10-03T10:12:00Z"
+  },
+  "manifest": {
+    "version": 3,
+    "document": {
+      "manifestVersion": 3,
+      "modalities": [
+        {
+          "id": "mri",
+          "plugin": "ygg.mri@1",
+          "sequences": [
+            { "id": "T1", "name": "T1" },
+            { "id": "T1c", "name": "T1c" },
+            { "id": "T2", "name": "T2" },
+            { "id": "FLAIR", "name": "FLAIR" }
+          ],
+          "deid": {
+            "profile": "ps3.15-basic",
+            "options": ["retain-long-modified-dates", "retain-patient-chars"]
+          }
+        }
+      ],
+      "structure": {
+        "timepoints": [
+          { "id": "baseline", "name": "Baseline" },
+          { "id": "follow-up", "name": "Follow-up" }
+        ],
+        "requiredSeries": [
+          { "modality": "mri", "sequence": "T1" },
+          { "modality": "mri", "sequence": "T1c" },
+          { "modality": "mri", "sequence": "T2" },
+          { "modality": "mri", "sequence": "FLAIR" }
+        ]
+      },
+      "tasks": [
+        {
+          "id": "tumor-seg",
+          "name": "Tumor segmentation",
+          "type": "ygg.segmentation.labelmap@1",
+          "level": "series",
+          "modality": "mri",
+          "config": {
+            "labels": [
+              { "id": "core", "name": "Core", "color": "#E5484D" },
+              { "id": "edema", "name": "Edema", "color": "#FFB224" }
+            ]
+          },
+          "readers": 2,
+          "review": "adjudicator"
+        },
+        {
+          "id": "grade",
+          "name": "Grade",
+          "type": "ygg.classification.single@1",
+          "level": "patient",
+          "config": { "options": [{ "id": "LGG", "name": "LGG" }, { "id": "HGG", "name": "HGG" }] },
+          "required": true
+        }
+      ],
+      "processors": [
+        {
+          "id": "nnunet-brats",
+          "trigger": "on-upload",
+          "access": "per-job",
+          "outputs": [{ "output": "segmentation", "task": "tumor-seg" }]
+        }
+      ]
+    }
+  },
+  "epoch": {
+    "epoch": 0,
+    "publicKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "signed": {
+      "record": "WUdHMS1SRUMgcHJvY2Vzc29yLXJlZ2lzdHJhdGlvbiAuLi4=",
+      "signature": "ZWQyNTUxOS1zaWduYXR1cmUtc2l4dHktZm91ci1ieXRlcw==",
+      "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+    }
+  },
+  "wrap": {
+    "epoch": 2,
+    "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+    "chain": [{ "epoch": 1, "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=" }]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "manifestVersion": 3,
+  "modalities": [
+    {
+      "id": "mri",
+      "plugin": "ygg.mri@1",
+      "sequences": [
+        { "id": "T1", "name": "T1" },
+        { "id": "T1c", "name": "T1c" },
+        { "id": "T2", "name": "T2" },
+        { "id": "FLAIR", "name": "FLAIR" }
+      ],
+      "deid": {
+        "profile": "ps3.15-basic",
+        "options": ["retain-long-modified-dates", "retain-patient-chars"]
+      }
+    }
+  ],
+  "structure": {
+    "timepoints": [
+      { "id": "baseline", "name": "Baseline" },
+      { "id": "follow-up", "name": "Follow-up" }
+    ],
+    "requiredSeries": [
+      { "modality": "mri", "sequence": "T1" },
+      { "modality": "mri", "sequence": "T1c" },
+      { "modality": "mri", "sequence": "T2" },
+      { "modality": "mri", "sequence": "FLAIR" }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "tumor-seg",
+      "name": "Tumor segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "level": "series",
+      "modality": "mri",
+      "config": {
+        "labels": [
+          { "id": "core", "name": "Core", "color": "#E5484D" },
+          { "id": "edema", "name": "Edema", "color": "#FFB224" }
+        ]
+      },
+      "readers": 2,
+      "review": "adjudicator"
+    },
+    {
+      "id": "grade",
+      "name": "Grade",
+      "type": "ygg.classification.single@1",
+      "level": "patient",
+      "config": { "options": [{ "id": "LGG", "name": "LGG" }, { "id": "HGG", "name": "HGG" }] },
+      "required": true
+    }
+  ],
+  "processors": [
+    {
+      "id": "nnunet-brats",
+      "trigger": "on-upload",
+      "outputs": [{ "output": "segmentation", "task": "tumor-seg" }]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:context:1",
+  "title": "ProcessorContext",
+  "description": "`GET /v1/processors/{processorId}/context`: what a processor needs before claiming.",
+  "type": "object",
+  "required": ["processor", "manifest", "epoch"],
+  "properties": {
+    "processor": { "$ref": "urn:ygg:schema:processor:api:processor:1" },
+    "manifest": {
+      "title": "ManifestVersionDocument",
+      "type": "object",
+      "required": ["version", "document"],
+      "properties": {
+        "version": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" },
+        "document": { "$ref": "urn:ygg:schema:manifest:1" }
+      },
+      "additionalProperties": false
+    },
+    "epoch": {
+      "title": "EpochInfo",
+      "type": "object",
+      "required": ["epoch", "publicKey", "signed"],
+      "properties": {
+        "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+        "publicKey": {
+          "description": "X25519 public key of the epoch; processors seal outputs to it after verifying `signed`.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
+        },
+        "signed": {
+          "description": "The admin-signed epoch record that publishes `publicKey`.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/signedRecord"
+        }
+      },
+      "additionalProperties": false
+    },
+    "wrap": {
+      "title": "EpochWrap",
+      "description": "Present only for full-project access.",
+      "type": "object",
+      "required": ["epoch", "key", "chain"],
+      "properties": {
+        "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+        "key": {
+          "description": "Epoch private key HPKE-sealed to the processor's X25519 key.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "chain": {
+          "description": "Earlier epoch keys, newest first, each sealed to its successor.",
+          "type": "array",
+          "items": {
+            "title": "ChainEntry",
+            "type": "object",
+            "required": ["epoch", "key"],
+            "properties": {
+              "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+              "key": {
+                "description": "Private key of `epoch` sealed to the next epoch's public key.",
+                "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

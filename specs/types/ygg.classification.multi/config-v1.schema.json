@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.multi:config:1",
+  "title": "ClassificationMultiConfig",
+  "description": "Task configuration of `ygg.classification.multi@1`. Multiple choice: any subset of the options, within optional bounds.",
+  "type": "object",
+  "required": ["options"],
+  "properties": {
+    "options": {
+      "description": "Options in display order.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/option" }
+    },
+    "minSelected": { "type": "integer", "minimum": 0, "default": 0 },
+    "maxSelected": { "type": "integer", "minimum": 1 }
+  },
+  "additionalProperties": false
+}

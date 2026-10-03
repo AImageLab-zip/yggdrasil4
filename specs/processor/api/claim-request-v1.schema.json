@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:claim-request:1",
+  "title": "ClaimRequest",
+  "description": "`POST /v1/processors/{processorId}/jobs:claim`. Answered with a lease (200) or no content (204).",
+  "type": "object",
+  "properties": {
+    "wait": {
+      "description": "Seconds to hold the request open when no job is queued.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60,
+      "default": 30
+    }
+  },
+  "additionalProperties": false
+}

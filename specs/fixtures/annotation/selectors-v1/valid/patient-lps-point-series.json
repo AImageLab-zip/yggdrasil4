@@ -1,0 +1,5 @@
+{
+  "space": "patient-LPS",
+  "frameOfReference": "series",
+  "geometry": { "type": "Point", "coordinates": [-12.5, 30.25, 101] }
+}

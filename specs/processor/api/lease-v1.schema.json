@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:lease:1",
+  "title": "Lease",
+  "description": "A claimed job: inputs, keys and presigned download URLs.",
+  "type": "object",
+  "required": [
+    "job",
+    "lease",
+    "expires",
+    "heartbeatSeconds",
+    "epoch",
+    "manifestVersion",
+    "targets",
+    "outputs",
+    "objects"
+  ],
+  "properties": {
+    "job": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "lease": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "expires": {
+      "description": "The lease expires unless renewed by a heartbeat; the job then returns to the queue.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "heartbeatSeconds": { "type": "integer", "minimum": 1 },
+    "epoch": {
+      "description": "Current project epoch; outputs are sealed to its public key (see the context endpoint).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/epoch"
+    },
+    "manifestVersion": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/target" }
+    },
+    "outputs": {
+      "description": "Task refs for each descriptor output bound in the manifest.",
+      "type": "array",
+      "items": {
+        "title": "OutputTask",
+        "type": "object",
+        "required": ["output", "task"],
+        "properties": {
+          "output": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "task": { "$ref": "urn:ygg:schema:common:1#/$defs/taskRef" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "parameters": {
+      "description": "Job parameters sealed to the processor, if any.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "objects": {
+      "description": "Every encrypted object the job may read.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/inputObject" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "keyAccess": {
+      "title": "KeyAccess",
+      "description": "How to obtain an input object's key.",
+      "oneOf": [
+        {
+          "title": "GrantedKey",
+          "type": "object",
+          "required": ["epoch", "grant"],
+          "properties": {
+            "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+            "grant": {
+              "description": "Key sealed to the processor by the triggering client (per-job access).",
+              "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "DerivedKey",
+          "description": "Full-project access: derive the key from the epoch secret and the object ID.",
+          "type": "object",
+          "required": ["epoch", "mode"],
+          "properties": {
+            "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+            "mode": { "const": "derived" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SealedKey",
+          "description": "Full-project access: open with the epoch private key.",
+          "type": "object",
+          "required": ["epoch", "mode", "sealedKey"],
+          "properties": {
+            "epoch": { "$ref": "urn:ygg:schema:common:1#/$defs/epoch" },
+            "mode": { "const": "sealed" },
+            "sealedKey": {
+              "description": "Key sealed to the epoch public key.",
+              "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "inputObject": {
+      "title": "InputObject",
+      "oneOf": [
+        { "$ref": "#/$defs/entityObject" },
+        { "$ref": "#/$defs/assetObject" },
+        { "$ref": "#/$defs/annotationObject" }
+      ]
+    },
+    "entityObject": {
+      "title": "EntityObject",
+      "type": "object",
+      "required": ["kind", "id", "meta", "key"],
+      "properties": {
+        "kind": { "enum": ["patient", "study", "series"] },
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "parent": {
+          "description": "Patient of a study, study of a series; absent for a patient.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "modality": {
+          "description": "Modality plugin of a series.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
+        },
+        "meta": {
+          "description": "Encrypted metadata (YGG1 small object).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "key": { "$ref": "#/$defs/keyAccess" }
+      },
+      "additionalProperties": false
+    },
+    "assetObject": {
+      "title": "AssetObject",
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "parent",
+        "size",
+        "sha256",
+        "chunkSize",
+        "url",
+        "urlExpires",
+        "key"
+      ],
+      "properties": {
+        "kind": { "const": "asset" },
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "parent": {
+          "description": "The series holding the asset.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "size": { "description": "Ciphertext size in bytes.", "type": "integer", "minimum": 0 },
+        "sha256": {
+          "description": "SHA-256 of the ciphertext.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
+        },
+        "chunkSize": { "type": "integer", "minimum": 1 },
+        "url": {
+          "description": "Presigned GET URL; supports Range requests.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "urlExpires": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" },
+        "meta": {
+          "description": "Encrypted asset metadata (YGG1 small object).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "key": { "$ref": "#/$defs/keyAccess" }
+      },
+      "additionalProperties": false
+    },
+    "annotationObject": {
+      "title": "AnnotationObject",
+      "type": "object",
+      "required": ["kind", "envelope", "payload", "key"],
+      "properties": {
+        "kind": { "const": "annotation" },
+        "envelope": { "$ref": "urn:ygg:schema:annotation:envelope:1" },
+        "payload": {
+          "description": "Encrypted payload (YGG1 small object) of this revision.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+        },
+        "key": { "$ref": "#/$defs/keyAccess" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

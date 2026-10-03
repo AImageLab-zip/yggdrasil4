@@ -1,0 +1,5 @@
+{
+  "space": "voxel",
+  "frameOfReference": "series",
+  "geometry": { "type": "Point", "coordinates": [1, 2, 3, 4] }
+}

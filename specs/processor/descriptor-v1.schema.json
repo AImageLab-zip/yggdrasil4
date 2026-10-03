@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:descriptor:1",
+  "title": "ProcessorDescriptor",
+  "description": "Published with a processor (spec §10): what it reads, what it writes, its parameters, triggers and access. Registered in a project inside an admin-signed registration.",
+  "type": "object",
+  "required": ["id", "version", "name", "inputs", "outputs", "triggers", "access"],
+  "properties": {
+    "id": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginId" },
+    "version": { "$ref": "urn:ygg:schema:common:1#/$defs/semver" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "homepage": { "type": "string", "maxLength": 500, "pattern": "^https://[!-~]+$(?!\\n)" },
+    "inputs": { "$ref": "#/$defs/inputs" },
+    "outputs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/output" } },
+    "parameters": {
+      "description": "JSON Schema (2020-12) of the job parameters, rendered as a form. Its root is an object schema.",
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "object" } }
+    },
+    "triggers": {
+      "description": "Triggers the processor supports.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["manual", "on-upload"] }
+    },
+    "access": {
+      "description": "Access the processor needs. `per-job` is the default and receives only the keys of each job's inputs.",
+      "enum": ["per-job", "full-project"]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "inputs": {
+      "title": "ProcessorInputs",
+      "type": "object",
+      "required": ["level", "modalities"],
+      "properties": {
+        "level": { "description": "What one job runs on.", "enum": ["patient", "study", "series"] },
+        "modalities": {
+          "description": "Modality plugins whose series it reads.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" }
+        },
+        "sequences": {
+          "description": "Sequence IDs a study must contain, for example T1, T1c, T2 and FLAIR.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
+        "annotations": {
+          "description": "Annotations the inputs must already have, for example an accepted tumour mask.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/requiredAnnotation" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "requiredAnnotation": {
+      "title": "ProcessorRequiredAnnotation",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "status": {
+          "description": "Accepted statuses; only `accepted` when omitted.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["draft", "submitted", "accepted", "rejected", "proposal"] }
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "title": "ProcessorOutput",
+      "description": "One kind of result. A manifest binds each output ID to one of its tasks.",
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "labels": {
+          "description": "Label IDs the output writes; the bound task must define them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

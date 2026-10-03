@@ -1,0 +1,21 @@
+{
+  "id": "ygg.image2d",
+  "version": "1.0.0",
+  "name": "2D images",
+  "category": "projection-radiography",
+  "keywords": ["X-ray", "photo"],
+  "coordinateSpaces": ["pixel"],
+  "formats": [
+    { "id": "dicom", "name": "DICOM", "mediaTypes": ["application/dicom"] },
+    { "id": "png", "name": "PNG", "mediaTypes": ["image/png"], "extensions": ["png"] },
+    { "id": "jpeg", "name": "JPEG", "mediaTypes": ["image/jpeg"], "extensions": ["jpg", "jpeg"] }
+  ],
+  "deid": { "profiles": ["ps3.15-basic", "strip-metadata"] },
+  "layouts": ["single"],
+  "annotationTypes": [
+    "ygg.geometry.point@1",
+    "ygg.geometry.box@1",
+    "ygg.geometry.polygon@1",
+    "ygg.segmentation.labelmap@1"
+  ]
+}

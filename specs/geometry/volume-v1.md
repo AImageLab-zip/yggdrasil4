@@ -1,0 +1,85 @@
+# Volume geometry v1
+
+Status: draft, frozen at gate G1. Schema: [`volume-v1.schema.json`](volume-v1.schema.json) (`urn:ygg:schema:geometry:volume:1`).
+
+This document defines **one canonical geometry per volumetric series**, how to compute it from DICOM, NIfTI and NRRD, the coordinate spaces used by annotation selectors, and the layout of labelmaps. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+
+Viewers (WP-24), ingest (WP-22), labelmap tools (WP-28) and processors all use this definition, so a voxel index means the same thing everywhere.
+
+## 1. Coordinate spaces
+
+- **Patient (LPS).** Millimetres in the DICOM patient coordinate system: +x towards the patient's left, +y posterior, +z superior. Selector space `patient-LPS`.
+- **Voxel (index).** Continuous coordinates `[i, j, k]` in a volume's canonical geometry. **Integer values are voxel centres**: voxel `[i, j, k]` covers `[i − ½, i + ½] × [j − ½, j + ½] × [k − ½, k + ½]`. Selector space `voxel`.
+- **Pixel.** Continuous coordinates `[x, y]` on one frame of a 2D asset. x is the column (increasing to the right) and y the row (increasing downwards). **Integer values are pixel centres**, so `[0, 0]` is the centre of the top-left pixel and the image spans `[−½, W − ½] × [−½, H − ½]`. Selector space `pixel`.
+
+Exporters convert to other conventions (for example COCO's corner origin) at export time.
+
+## 2. Canonical geometry
+
+A geometry is `{ dimensions, spacing, origin, direction }` (see the schema):
+
+```
+LPS(i, j, k) = origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]
+```
+
+- `dimensions` are the voxel counts along i, j and k; i varies fastest in memory.
+- `origin` is the LPS centre of voxel `[0, 0, 0]`.
+- `direction[a]` is the unit LPS vector of index axis a. The three vectors MUST be orthonormal within `ε_dir = 1e-4` (every pairwise dot product, and every deviation of a norm from 1).
+
+Tolerances used below: `ε_dir = 1e-4` for direction cosines; `ε_mm(s) = max(0.01 mm, 0.01·s)` for positions and spacings, where s is the spacing involved.
+
+## 3. From a DICOM series
+
+Input: the instances of one series (single-frame), or the frames of one multi-frame instance. For enhanced multi-frame objects, each frame's Image Position (Patient) and Image Orientation (Patient) come from its Per-frame or Shared Functional Groups (Plane Position Sequence, Plane Orientation Sequence), and the frame is treated as an instance below.
+
+1. **Consistency.** Every instance MUST have the same Rows, Columns and Pixel Spacing, and the same Image Orientation (Patient) within `ε_dir` per component. Otherwise the series is not a volume.
+2. **Axes.** Let `r` be the first triplet of Image Orientation (Patient) (the direction of increasing column index) and `c` the second triplet (the direction of increasing row index), each normalised. Let `n = r × c`, normalised.
+   - `direction = [r, c, n]`.
+   - `dimensions[0] = Columns`, `dimensions[1] = Rows`.
+   - `spacing[0] = PixelSpacing[1]` (column spacing), `spacing[1] = PixelSpacing[0]` (row spacing). If Pixel Spacing is absent, both are 1.
+3. **Sorting.** For each instance m, compute `d_m = n · IPP_m`, where IPP is Image Position (Patient). Sort the instances by `d_m`, ascending. Instance Number and file order are ignored.
+   - Two instances with `|d_a − d_b| < ε_mm(s)`, where s is the mean slice spacing, mean the series holds more than one volume (echoes, phases, repeated acquisitions). It is not a single volume; a plugin MAY split such a series by other attributes before computing the geometry.
+4. **Slice axis.** With N sorted instances, `dimensions[2] = N` and `origin = IPP` of the first sorted instance.
+   - If N > 1, `spacing[2] = (d_last − d_first) / (N − 1)`. Every consecutive difference `d_{m+1} − d_m` MUST be within `ε_mm(spacing[2])` of `spacing[2]`, and every `IPP_m − IPP_first − (d_m − d_first)·n` MUST have a norm within `ε_mm(spacing[2])`. Otherwise (irregular spacing, gantry tilt) the series is not a volume in v1.
+   - If N = 1, `spacing[2]` is Slice Thickness when present and positive, else 1.
+5. **Voxel data.** Voxel `[i, j, k]` is the pixel at column i, row j of the k-th sorted instance.
+
+A series that fails a rule MAY still be shown as a 2D stack; voxel and patient selectors and labelmaps are then unavailable for it. The geometry is right-handed by construction (`direction[0] × direction[1] = direction[2]`).
+
+## 4. From NIfTI-1 and NIfTI-2
+
+NIfTI world coordinates are RAS. Let `F = diag(−1, −1, 1)` convert between RAS and LPS.
+
+1. **Affine.** Choose the 4×4 voxel-to-world affine `A`:
+   - the sform (`srow_x`, `srow_y`, `srow_z`) if `sform_code > 0`;
+   - otherwise the qform (quaternion, `qoffset_*`, `pixdim[1..3]`, `qfac = pixdim[0]`, with 0 read as 1) if `qform_code > 0`;
+   - otherwise `diag(pixdim[1], pixdim[2], pixdim[3])` with a zero offset (NIfTI "method 1").
+2. **Units.** If `xyzt_units` declares metres or micrometres, scale the affine's linear part and offset to millimetres. Unknown units are read as millimetres.
+3. **Geometry.** Let `a_0, a_1, a_2` be the columns of the 3×3 linear part of A and `t` its offset.
+   - `dimensions = dim[1..3]` (with `dim[3] = 1` for a 2D image);
+   - `spacing[a] = |a_a|`;
+   - `direction[a] = F · a_a / |a_a|`;
+   - `origin = F · t`.
+   The directions MUST be orthonormal within `ε_dir` (no shear). Dimensions beyond the third are outside v1 geometry; plugins decide how to split 4D files.
+
+The index order of the file is kept: NIfTI geometry is not re-sorted, and it MAY be left-handed.
+
+## 5. From NRRD
+
+Use `space directions` (one column vector per spatial axis, already scaled by the spacing) and `space origin`. If `space` is `right-anterior-superior` (or `RAS`), apply F as for NIfTI; if it is `left-posterior-superior` (or `LPS`), use the vectors as they are. Other spaces are not supported in v1. Spacing, direction and origin follow §4.3.
+
+## 6. Labelmaps (`nifti+gzip`)
+
+A `ygg.segmentation.labelmap@1` body references an encrypted asset holding one labelmap. Its plaintext is:
+
+- a single-file NIfTI-1 image, gzip-compressed (`.nii.gz`);
+- datatype `uint8` (2) or `uint16` (512), `scl_slope` 0 or 1 and `scl_inter` 0;
+- `dim = [3, I, J, K, 1, 1, 1, 1]`, where `[I, J, K]` are exactly the `dimensions` of the target series' canonical geometry, in the same index order;
+- `sform_code = qform_code = 1`, both set to the RAS affine of the canonical geometry (`F` applied to its axes and origin), `pixdim[1..3] = spacing`, and `xyzt_units` millimetres;
+- empty `descrip`, `aux_file` and `intent_name`.
+
+Voxel value 0 is background. Each other value present stands for the label given by the body's `segments`.
+
+**Readers** MUST reject a labelmap whose dimensions differ from the target geometry, or whose affine differs from it by more than `ε_mm(spacing)` in origin and spacing or by more than `ε_dir` in direction.
+
+**2D targets** (pixel space) use the geometry `{ dimensions: [W, H, 1], spacing: [1, 1, 1], origin: [0, 0, 0], direction: identity }`, so voxel `[x, y, 0]` is pixel `[x, y]`.

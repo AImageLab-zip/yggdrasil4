@@ -1,0 +1,11 @@
+{
+  "id": "ygg.threshold",
+  "version": "1.0.0",
+  "name": "Threshold segmentation",
+  "description": "Labels every voxel above a threshold. Used by the end-to-end tests.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [{ "id": "mask", "type": "ygg.segmentation.labelmap@1", "labels": ["foreground"] }],
+  "parameters": { "type": "array" },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

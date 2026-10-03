@@ -1,0 +1,8 @@
+{
+  "body": { "label": "lesion" },
+  "selector": {
+    "space": "patient-LPS",
+    "frameOfReference": "1.2.826.0.1.3680043.8.498.12345",
+    "geometry": { "type": "Box", "min": [-10.5, 20, 33], "max": [4, 41.25, 33] }
+  }
+}

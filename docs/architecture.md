@@ -19,6 +19,7 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
 - **TypeScript.**
   - Tooling: pnpm workspaces (versions pinned in the `catalog:` of `pnpm-workspace.yaml`), TypeScript 7 (`tsc` for typechecking only), Biome (lint + format), Vitest, and Playwright from WP-07.
   - Internal packages export `src/index.ts` directly and have no per-package build step; Vite, Vitest and tsc consume the source.
+  - Relative imports carry their `.ts` extension (`allowImportingTsExtensions`), so Node's type stripping can run scripts that import workspace packages (for example `make gen` and the seed script).
   - A tool that needs the TypeScript JS API may pin `typescript@6` locally.
 - **Python.** A uv workspace (virtual root `pyproject.toml`), Python 3.14 for the API (stdlib `uuid.uuid7()`), ruff, mypy `--strict` and pytest. The processor SDK targets Python ≥3.10 (§12).
 - **One entry point.** The root `Makefile` covers `setup`, `dev-up`, `check`, `fmt` and so on. CI runs the same targets.
@@ -30,7 +31,8 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
 - `specs/` is the pnpm package `@yggdrasil/specs`.
   - It holds shared `valid/` and `invalid/` fixtures.
   - TS types are generated with json-schema-to-typescript into `specs/src/generated/` and committed; never edit them by hand.
-  - It exports Ajv validators.
+  - It exports Ajv validators (`validate(id, data)`), compiled at runtime.
+  - Schema `$id`s are URNs derived from file paths (`urn:ygg:schema:manifest:1`). Patterns are written to behave identically in ECMA-262 and Python `re`, and `format` is never asserted. `specs/README.md` lists these rules and the semantic rules that JSON Schema cannot express.
 - Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture.
 - `make gen` regenerates all generated code deterministically, and CI fails on any diff.
 - Contracts are versioned per schema with semantic versioning. v1 freezes at gate G1 (tag `specs-v1.0.0`).

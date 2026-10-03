@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.value.number:body:1",
+  "title": "ValueNumberBody",
+  "description": "Annotation body of `ygg.value.number@1`, carried in the encrypted payload. A number, optionally with a unit and bounds.",
+  "type": "object",
+  "required": ["value"],
+  "properties": { "value": { "description": "The value, in the task's unit.", "type": "number" } },
+  "additionalProperties": false
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:registration-response:1",
+  "title": "RegistrationResponse",
+  "description": "Response to a registration (201). The token is shown once.",
+  "type": "object",
+  "required": ["processor", "token"],
+  "properties": {
+    "processor": { "$ref": "urn:ygg:schema:processor:api:processor:1" },
+    "token": { "$ref": "#/$defs/token" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "token": {
+      "title": "ProcessorToken",
+      "description": "Opaque bearer token scoped to one project and one processor. Stored hashed by the server.",
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_-]+$(?!\\n)"
+    }
+  }
+}

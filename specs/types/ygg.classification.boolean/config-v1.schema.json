@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.boolean:config:1",
+  "title": "ClassificationBooleanConfig",
+  "description": "Task configuration of `ygg.classification.boolean@1`. Yes or no. No configuration.",
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}

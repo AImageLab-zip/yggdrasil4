@@ -1,0 +1,8 @@
+{
+  "mask": { "asset": "0192f0c4-0008-7a51-9b3e-5c2a1f0e0008", "encoding": "nifti+gzip" },
+  "segments": [
+    { "value": 1, "label": "core" },
+    { "value": 2, "label": "edema" },
+    { "value": 3, "label": "enhancing" }
+  ]
+}

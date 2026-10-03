@@ -1,0 +1,4 @@
+{
+  "level": "error",
+  "message": "CUDA out of memory"
+}

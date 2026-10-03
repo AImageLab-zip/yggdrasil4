@@ -1,0 +1,9 @@
+{
+  "id": "0192f0c4-000a-7a51-9b3e-5c2a1f0e000a",
+  "project": "0192f0c4-0028-7a51-9b3e-5c2a1f0e0028",
+  "processor": "nnunet-brats",
+  "descriptor": { "id": "ygg.threshold", "version": "1.0.0" },
+  "access": "per-job",
+  "status": "active",
+  "created": "2026-10-03T10:12:00Z"
+}

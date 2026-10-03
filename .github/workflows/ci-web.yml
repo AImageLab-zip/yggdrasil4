@@ -46,6 +46,11 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generated code matches the contracts
+        run: |
+          make gen
+          git add --intent-to-add .
+          git diff --exit-code
       - run: pnpm exec biome ci .
       - run: pnpm typecheck
       - run: pnpm test

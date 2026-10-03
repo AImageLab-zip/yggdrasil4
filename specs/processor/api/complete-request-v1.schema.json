@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:complete-request:1",
+  "title": "CompleteRequest",
+  "description": "`POST /v1/processors/{processorId}/jobs/{jobId}:complete`. Answered with the job.",
+  "type": "object",
+  "required": ["lease"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    }
+  },
+  "additionalProperties": false
+}

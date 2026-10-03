@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:signed-log:1",
+  "title": "SignedLogPage",
+  "description": "`GET /v1/processors/{processorId}/log?after={seq}`: the project's signed membership log, so the processor can follow admin changes from the keys it pinned at registration.",
+  "type": "object",
+  "required": ["entries"],
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "title": "SignedLogEntry",
+        "type": "object",
+        "required": ["seq", "type", "signed", "created"],
+        "properties": {
+          "seq": { "type": "integer", "minimum": 1 },
+          "type": {
+            "description": "Record type, as named in specs/ygg1.",
+            "type": "string",
+            "pattern": "^[a-z]+(?:-[a-z]+)*$(?!\\n)"
+          },
+          "signed": { "$ref": "urn:ygg:schema:common:1#/$defs/signedRecord" },
+          "created": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "next": {
+      "description": "Pass as `after` to read the next page; absent on the last page.",
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}

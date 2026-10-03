@@ -1,0 +1,5 @@
+{
+  "options": [{ "id": "cough", "name": "Cough" }, { "id": "fever", "name": "Fever" }],
+  "minSelected": 1,
+  "maxSelected": 2
+}

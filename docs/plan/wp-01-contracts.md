@@ -1,6 +1,6 @@
 # WP-01 · Contracts v1
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 0 — Foundations
 - **Depends on:** WP-00
 - **Spec:**
@@ -74,4 +74,75 @@ Publish the public contracts as versioned JSON Schemas in `specs/`, with fixture
 
 ## Handoff notes
 
-_To be written by the session that executes this WP._
+**What exists**
+
+- **`specs/`** (`@yggdrasil/specs`).
+  - **Schemas:**
+    - `common/v1` (shared `$defs`: UUIDv7, timestamps, IDs, refs, colours, base64, encrypted text, labels, options, the show-if AST, targets, sealed payloads, signed records);
+    - `manifest/v1`;
+    - `annotation/{envelope,payload,selectors}-v1`;
+    - `geometry/volume-v1` with the normative `geometry/volume-v1.md`;
+    - `types/<type id>/{body,config}-v1` for the 10 MVP types;
+    - `modality/descriptor-v1` and `processor/descriptor-v1`;
+    - `processor/api/*-v1` (21 payloads) with the normative `processor/api-v1.md`.
+  - **`README.md`:** ID and versioning rules, portable-pattern rules, the encrypted-text representation, show-if semantics, and the **rules beyond JSON Schema** that validators must also check.
+  - **`fixtures/<schema path>/{valid,invalid}/`:** 233 fixtures; every invalid one fails for the rule in its name. **`templates/`:** brain-tumour MRI, dental CBCT, dermatology photo, forms-only.
+  - **`src/`:** `index.ts` exports the generated types, `schemas` (by `$id`), `validate(id, data)` (Ajv 2020, typed by `$id`, JSON-pointer fragments allowed) and `typeSchemaId(typeRef, "body" | "config")`. `src/generated/{types,schemas}.ts` come from `scripts/gen.ts`.
+  - **Tests:** `tests/fixtures.test.ts` (Vitest) and `tests/test_fixtures.py` (pytest, `jsonschema` + `referencing`) validate every fixture and template with the same expected verdicts. The TS suite also fails if a document schema lacks valid or invalid fixtures.
+- **CI:** the `web` workflow runs `make gen` and then `git add --intent-to-add . && git diff --exit-code`. The `api` workflow already runs `uv run pytest`, which now includes `specs/tests`.
+
+**Commands**
+
+- `make gen` (new): runs `node specs/scripts/gen.ts`.
+- `pnpm --filter @yggdrasil/specs test` and `uv run pytest specs`.
+
+**Decisions and deviations from the WP text**
+
+- **Manifest version:** the envelope carries it inside the task ref (`tumor-seg@3`), as the design note says. There is no separate `manifestVersion` field.
+- **Task config:** type-specific settings live in `task.config`, with the same layout for clinical form fields. `manifest/v1` checks `config` of the 10 built-in types with `if`/`then` on `type`; other types' configs are left to their plugin. `typeSchemaId` maps a type ref to its schemas.
+- **Spec §6 example, adapted:**
+  - `target` is `{ kind, id }`;
+  - body and selector moved to the encrypted payload;
+  - the labelmap body is `{ mask: { asset, encoding: "nifti+gzip" }, segments: [{ value, label }] }` instead of `labels: [...]`;
+  - provenance gains `parametersHash`, required for processors;
+  - an optional `modified`.
+- **Spec §11 excerpt, adapted:**
+  - modality entries have an `id`;
+  - sequences, timepoints, options and labels are `{ id, name }` objects (labels also carry `color`);
+  - `requiredSeries` entries bind to a modality entry;
+  - tasks have a `name` and a `config`;
+  - processor entries require `access` and may bind descriptor `outputs` to tasks.
+- **Region level:** a `region`-level task names its geometry or segmentation task in `regionOf`; its annotations target `{ kind: "annotation" }`.
+- **Coordinates:** in pixel and voxel space, integer coordinates are pixel or voxel centres (`volume-v1.md` §1).
+- **Encrypted manifest text:** `{ enc, id, epoch }` in key mode `derived`. Any `Name` or `Text` field may hold it.
+- **Processor API scope.** It goes beyond the WP list where the lease needed it:
+  - a context endpoint (manifest, epoch record, wraps for full-project access);
+  - the signed log, for following admin changes;
+  - member-side registration, token rotation and revocation, job creation and cancel;
+  - lease IDs fence every call;
+  - three lease expiries make a job `expired`.
+- **Ajv** runs with `strict: true` except `strictTypes` and `strictRequired`, which reject the ordinary `if`/`then` pattern.
+- **`tsconfig.base.json`** now sets `allowImportingTsExtensions`, so packages import with `.ts` extensions and Node can run them; `docs/architecture.md` §2 records it.
+
+**Follow-ups**
+
+- **WP-09:**
+  - Load the schemas into a `referencing.Registry` as `specs/tests/test_fixtures.py` does. Ship `specs/**/*.schema.json` with the API (Docker context) or read them from the repository root.
+  - Implement the manifest rules in "Rules beyond JSON Schema" of `specs/README.md`: unique IDs, references, show-if cycles, bounds, version increments.
+  - Python has no generated types, so decide whether a small importable loader module is worth adding.
+- **WP-13:**
+  - The built-in descriptors and the de-identification catalog must define the IDs the templates use: formats `dicom`, `nifti`, `nrrd`, `png`, `jpeg`; profiles `ps3.15-basic`, `strip-metadata`; options `retain-long-modified-dates`, `retain-patient-chars`, `clean-descriptors`; layouts `mpr`, `stack`, `mpr-3d`, `single`. `fixtures/modality/descriptor-v1/valid/ygg.*.json` are a starting point. If WP-13 picks other IDs, update the templates in the same PR.
+  - Implement the show-if evaluator and the client-side manifest and payload rules from the README.
+- **WP-25:** the annotation rules (body IDs exist in the task config, selector geometry matches the type).
+- **WP-29:** implement `processor/api-v1.md` as written, including the problem types, lease fencing, idempotent logs and results, and the state machine.
+- **WP-04:** when OpenAPI generation joins `make gen`, the `web` CI job (which has no uv) runs `make gen` too. Install uv there or split the target.
+- **WP-36:** Ajv compiles validators at runtime (`new Function`). If the CSP forbids `unsafe-eval`, switch `validate.ts` to Ajv standalone code emitted by `make gen`; the exported API need not change.
+- **G1:** decide spec §18's open question (encrypt label names by default?). The schema already allows either.
+
+**Gotchas**
+
+- **Generator.** json-schema-to-typescript cannot resolve `urn:` refs, and it names every annotated `$ref` as a new type. `scripts/gen.ts` therefore hoists every titled node into one bundle and turns annotated refs into `tsType`. Give every object worth a TS name a **unique `title`**: `make gen` fails on duplicate titles and on any generated type without one.
+- **Regex parity.** Python's `$` matches before a trailing newline, so patterns end in `$(?!\n)`. The `task-id-trailing-newline` fixture guards this. Use `[0-9]`, never `\d`, `\w` or `\s`.
+- **No `format`:** every validator then agrees without format checkers.
+- **JSON imports:** generated code imports schema JSON with `with { type: "json" }` (needed by Node; Vite accepts it).
+- **Biome formats the schema and fixture JSON.** Keep small objects on one line or `pnpm fmt` rewrites them.

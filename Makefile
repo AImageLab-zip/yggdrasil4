@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web lint typecheck test check fmt
+.PHONY: help setup dev-up dev-down dev-api dev-web gen lint typecheck test check fmt
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
 
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev
+
+gen: ## Regenerate code from the contracts in specs/ (output is committed)
+	pnpm --filter @yggdrasil/specs gen
 
 lint: ## Lint and check formatting (JS/TS/JSON and Python)
 	pnpm lint

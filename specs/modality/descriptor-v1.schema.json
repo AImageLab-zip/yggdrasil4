@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:modality:descriptor:1",
+  "title": "ModalityDescriptor",
+  "description": "Static description of a modality plugin (spec §5): what the wizard shows and what a manifest modality entry may choose.",
+  "type": "object",
+  "required": [
+    "id",
+    "version",
+    "name",
+    "category",
+    "coordinateSpaces",
+    "formats",
+    "annotationTypes"
+  ],
+  "properties": {
+    "id": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginId" },
+    "version": {
+      "description": "Plugin version. Manifests refer to the plugin as `id@<major>`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/semver"
+    },
+    "name": {
+      "description": "English display name; the plugin supplies translations.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "icon": {
+      "description": "Icon name from the design system's icon set (Lucide).",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"
+    },
+    "category": {
+      "description": "Catalog group (spec §5).",
+      "enum": [
+        "volumetric-radiology",
+        "projection-radiography",
+        "clinical-photography",
+        "digital-pathology",
+        "video",
+        "ultrasound",
+        "surface-mesh",
+        "signals",
+        "ophthalmology",
+        "microscopy",
+        "forms"
+      ]
+    },
+    "keywords": {
+      "description": "Search terms for the catalog, for example `CT` or `MRI`.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 50 }
+    },
+    "coordinateSpaces": {
+      "description": "Selector spaces the plugin's viewers expose. Empty for forms.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["pixel", "voxel", "patient-LPS", "slide", "media-time", "signal", "mesh"]
+      }
+    },
+    "formats": {
+      "description": "Input formats the plugin accepts. Empty for forms.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/format" }
+    },
+    "deid": { "$ref": "#/$defs/deid" },
+    "layouts": {
+      "description": "Viewer layout IDs; the first is the default.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    },
+    "supportsSequences": {
+      "description": "Studies may hold named sequences or views (manifest `sequences`).",
+      "type": "boolean",
+      "default": false
+    },
+    "annotationTypes": {
+      "description": "Annotation types the plugin's viewers can draw or edit. Patient- and study-level types are always available and need not be listed.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "format": {
+      "title": "ModalityFormat",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mediaTypes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"
+          }
+        },
+        "extensions": {
+          "description": "File name extensions without the leading dot, for example `nii.gz`.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "deid": {
+      "title": "ModalityDeid",
+      "description": "De-identification profiles and options the plugin implements (spec §7). Labels and defaults live in the plugin's option catalog.",
+      "type": "object",
+      "required": ["profiles"],
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
+        "options": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:results-response:1",
+  "title": "ResultsResponse",
+  "description": "The stored envelopes, in request order.",
+  "type": "object",
+  "required": ["annotations"],
+  "properties": {
+    "annotations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "urn:ygg:schema:annotation:envelope:1" }
+    }
+  },
+  "additionalProperties": false
+}

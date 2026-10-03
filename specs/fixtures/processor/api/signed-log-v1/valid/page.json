@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "seq": 1,
+      "type": "invitation",
+      "signed": {
+        "record": "WUdHMS1SRUMgcHJvY2Vzc29yLXJlZ2lzdHJhdGlvbiAuLi4=",
+        "signature": "ZWQyNTUxOS1zaWduYXR1cmUtc2l4dHktZm91ci1ieXRlcw==",
+        "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+      },
+      "created": "2026-10-03T10:12:00Z"
+    },
+    {
+      "seq": 2,
+      "type": "epoch",
+      "signed": {
+        "record": "WUdHMS1SRUMgcHJvY2Vzc29yLXJlZ2lzdHJhdGlvbiAuLi4=",
+        "signature": "ZWQyNTUxOS1zaWduYXR1cmUtc2l4dHktZm91ci1ieXRlcw==",
+        "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+      },
+      "created": "2026-10-03T10:14:30.250Z"
+    }
+  ],
+  "next": 3
+}

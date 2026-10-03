@@ -1,0 +1,10 @@
+{
+  "body": { "label": "lesion" },
+  "selector": {
+    "space": "pixel",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [[[10, 10], [40.5, 12], [30, 50.25], [10, 10]]]
+    }
+  }
+}

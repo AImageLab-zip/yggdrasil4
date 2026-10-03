@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.value.number:config:1",
+  "title": "ValueNumberConfig",
+  "description": "Task configuration of `ygg.value.number@1`. A number, optionally with a unit and bounds.",
+  "type": "object",
+  "properties": {
+    "unit": {
+      "description": "UCUM unit code, for example `mm`, `mL` or `kg`.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "minimum": { "type": "number" },
+    "maximum": { "type": "number" },
+    "integer": {
+      "description": "Only whole numbers are accepted.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false
+}

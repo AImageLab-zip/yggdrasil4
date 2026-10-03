@@ -1,0 +1,9 @@
+{
+  "id": "0192f0c4-0006-7a51-9b3e-5c2a1f0e0006",
+  "processor": "0192f0c4-000a-7a51-9b3e-5c2a1f0e000a",
+  "status": "succeeded",
+  "targets": [{ "kind": "series", "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004" }],
+  "outputs": ["0192f0c4-0001-7a51-9b3e-5c2a1f0e0001", "0192f0c4-0008-7a51-9b3e-5c2a1f0e0008"],
+  "created": "2026-10-03T10:12:00Z",
+  "updated": "2026-10-03T10:14:30.250Z"
+}

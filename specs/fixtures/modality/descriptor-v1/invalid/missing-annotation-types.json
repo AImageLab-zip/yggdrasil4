@@ -1,0 +1,21 @@
+{
+  "id": "ygg.volume",
+  "version": "1.0.0",
+  "name": "Volumes",
+  "description": "CT, MRI, CBCT and PET/CT volumes.",
+  "icon": "box",
+  "category": "volumetric-radiology",
+  "keywords": ["CT", "MRI", "CBCT", "PET/CT"],
+  "coordinateSpaces": ["voxel", "patient-LPS"],
+  "formats": [
+    { "id": "dicom", "name": "DICOM", "mediaTypes": ["application/dicom"], "extensions": ["dcm"] },
+    { "id": "nifti", "name": "NIfTI", "extensions": ["nii", "nii.gz"] },
+    { "id": "nrrd", "name": "NRRD", "extensions": ["nrrd", "nhdr"] }
+  ],
+  "deid": {
+    "profiles": ["ps3.15-basic"],
+    "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"]
+  },
+  "layouts": ["mpr", "stack", "mpr-3d"],
+  "supportsSequences": true
+}

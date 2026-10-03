@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:processor:1",
+  "title": "Processor",
+  "description": "A registered processor, as returned by the registration and token endpoints.",
+  "type": "object",
+  "required": ["id", "project", "processor", "descriptor", "access", "status", "created"],
+  "properties": {
+    "id": {
+      "description": "Server ID of the registration; used in `/v1/processors/{processorId}`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "project": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "processor": {
+      "description": "ID of the processor entry in the manifest.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    },
+    "descriptor": {
+      "title": "DescriptorRef",
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginId" },
+        "version": { "$ref": "urn:ygg:schema:common:1#/$defs/semver" }
+      },
+      "additionalProperties": false
+    },
+    "access": { "enum": ["per-job", "full-project"] },
+    "status": { "enum": ["active", "revoked"] },
+    "created": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" }
+  },
+  "additionalProperties": false
+}

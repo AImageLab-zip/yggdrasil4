@@ -1,0 +1,109 @@
+# Processor HTTP API v1
+
+Status: draft, frozen at gate G1. Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server in WP-29 and by the Python SDK in WP-30.
+
+A processor is an annotator that runs outside the platform (spec §10). It pulls work over HTTPS, so it needs no inbound ports. It never sees plaintext it was not granted, and it encrypts everything it writes. The key words MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Conventions
+
+- **Base path:** `/v1`. Bodies are `application/json` and validate against the named schema.
+- **Errors** are RFC 9457 `application/problem+json`, with `type` URNs `urn:ygg:problem:<slug>`. The API foundation (WP-04) defines the generic ones (validation 422, not found 404, and so on). This API adds:
+
+  | `type` | Status | Meaning |
+  | --- | --- | --- |
+  | `urn:ygg:problem:invalid-token` | 401 | Missing, unknown, rotated or revoked token |
+  | `urn:ygg:problem:forbidden` | 403 | The token does not belong to the processor in the path, or the caller lacks the permission |
+  | `urn:ygg:problem:lease-lost` | 409 | The lease expired, the job was requeued or cancelled, or the lease ID is stale |
+  | `urn:ygg:problem:epoch-mismatch` | 409 | Something was sealed to an epoch that is no longer current; refresh the context and re-seal |
+  | `urn:ygg:problem:upload-incomplete` | 409 | Results reference an asset that is not uploaded and completed, or whose size differs |
+  | `urn:ygg:problem:invalid-output` | 422 | A result's task is not among the lease's outputs, its type differs from the task's, or its target is outside the job |
+  | `urn:ygg:problem:quota-exceeded` | 409 | The project's storage quota would be exceeded |
+
+- **Processor authentication.** Processor endpoints take `Authorization: Bearer <token>`. A token is scoped to one project and one processor, stored hashed, and rotatable and revocable at once.
+- **IDs** are UUIDv7. A processor generates the IDs of the objects it writes, because they are bound into the ciphertext.
+
+## 2. Keys and encryption
+
+Formats are defined in `specs/ygg1` (WP-02, WP-03).
+
+1. **Keys.** The operator generates an X25519 and an Ed25519 keypair (`ygg-processor keygen`). The public keys go into the admin-signed registration.
+2. **Pinning.** At registration the processor pins the project's admin keys. It follows later admin changes through the signed log (`GET …/log`). It verifies the current epoch record against them before sealing anything.
+3. **Inputs.** Each input object has a `key` (`KeyAccess`):
+   - `{ epoch, grant }`: per-job access. The triggering client HPKE-sealed the object key to the processor's X25519 key.
+   - `{ epoch, mode: "derived" }`: full-project access. Derive the key from the epoch secret, opened through the wrap chain in the context.
+   - `{ epoch, mode: "sealed", sealedKey }`: full-project access. Open `sealedKey` with the epoch private key.
+4. **Parameters** are UTF-8 JSON, HPKE-sealed to the processor's X25519 key by the triggering client. They MUST validate against the descriptor's `parameters` schema. `parametersHash` is the SHA-256 of these exact plaintext bytes, or of the empty string when there are none.
+5. **Outputs.** Everything a processor writes uses key mode `sealed`: a fresh random key per object, HPKE-sealed to the current epoch's public key. That covers assets (YGG1 container) and annotation payloads, log lines and error details (YGG1 small objects). Annotation payloads validate against `urn:ygg:schema:annotation:payload:1`; log lines and error details against `…:job-log-entry:1`.
+6. **Epoch checks.** The server rejects outputs sealed to a non-current epoch (`epoch-mismatch`). The processor then reloads the context, verifies the new epoch record and seals again.
+
+## 3. Job lifecycle
+
+```
+queued ──claim──▶ claimed ──heartbeat(running)──▶ running ──uploads / heartbeat(uploading)──▶ uploading
+   ▲                 │                                │                                          │
+   └── lease expiry ─┴────────────────────────────────┴──────────────────────────────────────────┘
+complete: running | uploading → succeeded        fail: claimed | running | uploading → failed
+cancel (member): any non-final state → cancelled  third lease expiry → expired
+```
+
+- A claim returns a **lease**. Every later call carries its `lease` ID, which fences out a processor whose lease was lost.
+- Heartbeats renew the lease; send one every `heartbeatSeconds`. If the lease expires, the job returns to `queued`. After three expired leases it becomes `expired`.
+- Final states: `succeeded`, `failed`, `expired` and `cancelled`.
+
+## 4. Processor endpoints
+
+All paths start with `/v1/processors/{processorId}`, where `processorId` is the server ID returned at registration.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /context` | — | 200 `context` |
+| `GET /log?after={seq}` | — | 200 `signed-log` |
+| `POST /jobs:claim` | `claim-request` | 200 `lease`, or 204 when no job arrived within `wait` seconds |
+| `POST /jobs/{jobId}:heartbeat` | `heartbeat-request` | 200 `heartbeat-response` |
+| `POST /jobs/{jobId}/logs` | `job-log-request` | 204 |
+| `POST /jobs/{jobId}/uploads` | `upload-request` | 200 `upload-response` |
+| `POST /jobs/{jobId}/uploads:complete` | `upload-complete-request` | 204 |
+| `POST /jobs/{jobId}/results` | `results-request` | 200 `results-response` |
+| `POST /jobs/{jobId}:complete` | `complete-request` | 200 `job` |
+| `POST /jobs/{jobId}:fail` | `fail-request` | 200 `job` |
+
+- **Context.** Returns the registration, the current manifest (version and document), the current epoch with its signed record, and, for full-project access, the epoch key wrap and chain. Reload it when a lease names a newer manifest version or epoch.
+- **Claim.** A long poll that waits up to `wait` seconds (default 30, at most 60). Jobs are handed out oldest first, each to exactly one claimant. The lease lists:
+  - the targets;
+  - the output bindings as task refs;
+  - the sealed parameters;
+  - every object the job may read: patients, studies and series with their encrypted metadata, assets with presigned GET URLs (Range requests work), and annotations with their envelope and encrypted payload.
+- **Heartbeat.** Renews the lease and may move the job to `running` or `uploading`. The response carries the job status: on `cancelled` the processor MUST stop.
+- **Logs.** Encrypted progress and log lines. `seq` increases per job; a repeated `seq` is ignored, so retries are safe.
+- **Uploads.**
+  - Request slots for output assets, giving ciphertext size, SHA-256, chunk size and sealed key. The quota is checked at this point.
+  - Each slot is a single presigned `PUT` or a multipart upload (part URLs and part size). The first upload request moves the job to `uploading`.
+  - After uploading, call `uploads:complete`. The server checks sizes (HEAD), completes multipart uploads (ListParts) and checks the quota again.
+- **Results.** Annotations, each with a processor-generated ID, a task ref from the lease's `outputs`, type, target, `parametersHash`, the sealed payload, and the completed assets it references.
+  - The server sets the provenance (processor ID and descriptor version, job ID, method, parameters hash), revision 1 and the status: `proposal`, or `accepted` when the task has `autoAccept`.
+  - Re-posting an identical annotation ID returns the stored envelope; a different body for an existing ID is a conflict.
+- **Complete or fail.** Ends the job. `fail` MAY carry sealed error details. `complete` on a job that already succeeded returns it unchanged.
+
+## 5. Member endpoints
+
+These endpoints are called from a member's browser session, not with a processor token.
+
+| Method and path | Who | Request | Response |
+| --- | --- | --- | --- |
+| `POST /v1/projects/{projectId}/processors` | admin | `registration-request` | 201 `registration-response` |
+| `POST /v1/projects/{projectId}/processors/{processorId}/token` | admin | — | 200 `token-response` |
+| `DELETE /v1/projects/{projectId}/processors/{processorId}/token` | admin | — | 204 |
+| `POST /v1/projects/{projectId}/jobs` | admin, or annotator allowed to run processors | `job-create-request` | 201 `job` |
+| `POST /v1/projects/{projectId}/jobs/{jobId}:cancel` | admin, or the member who created the job | — | 200 `job` |
+
+- **Registration.**
+  - The manifest MUST contain a processor entry with the request's `processor` ID and the same `access`.
+  - The signed record (specs/ygg1) commits to the processor ID, the exact descriptor, both public keys and the access mode. The server checks the signature structurally; clients and the processor verify it.
+  - The token appears only in this response.
+- **Token rotation and revocation.** Rotation replaces the token and the old one stops working at once. Revocation sets the processor to `revoked`. Revoking a full-project processor also needs an epoch rotation (WP-10).
+- **Job creation.**
+  - The client sends the targets, the sealed parameters, and, for per-job access, one `KeyGrant` per input object: every patient, study, series, asset and annotation the job reads.
+  - The server rejects grants for non-current epochs and requests whose grants do not cover the inputs.
+  - Triggers (`manual`, `on-upload`) run in clients, because only clients can re-seal keys.
+
+Job and log listings for members, and the audit entries for every job and key grant, belong to the project API (WP-29, WP-31). They are not part of this contract.

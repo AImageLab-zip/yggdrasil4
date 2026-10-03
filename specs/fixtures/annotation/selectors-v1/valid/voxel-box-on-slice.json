@@ -1,0 +1,5 @@
+{
+  "space": "voxel",
+  "frameOfReference": "series",
+  "geometry": { "type": "Box", "min": [10, 20, 33], "max": [60, 80, 33] }
+}

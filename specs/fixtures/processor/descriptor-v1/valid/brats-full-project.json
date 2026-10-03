@@ -1,0 +1,23 @@
+{
+  "id": "org.example.brats",
+  "version": "2.4.1",
+  "name": "nnU-Net BraTS",
+  "homepage": "https://example.org/brats",
+  "inputs": {
+    "level": "study",
+    "modalities": ["ygg.volume@1"],
+    "sequences": ["T1", "T1c", "T2", "FLAIR"],
+    "annotations": [{ "type": "ygg.classification.single@1", "status": ["accepted", "submitted"] }]
+  },
+  "outputs": [
+    {
+      "id": "segmentation",
+      "type": "ygg.segmentation.labelmap@1",
+      "description": "Tumour sub-regions",
+      "labels": ["core", "edema", "enhancing"]
+    },
+    { "id": "volume", "type": "ygg.value.number@1" }
+  ],
+  "triggers": ["manual"],
+  "access": "full-project"
+}

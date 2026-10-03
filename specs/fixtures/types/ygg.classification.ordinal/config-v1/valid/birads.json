@@ -1,0 +1,13 @@
+{
+  "scale": [
+    { "id": "0", "name": "Incomplete" },
+    { "id": "1", "name": "Negative" },
+    { "id": "2", "name": "Benign" },
+    { "id": "3", "name": "Probably benign" },
+    { "id": "4A", "name": "Low suspicion" },
+    { "id": "4B", "name": "Moderate suspicion" },
+    { "id": "4C", "name": "High suspicion" },
+    { "id": "5", "name": "Highly suggestive" },
+    { "id": "6", "name": "Known malignancy" }
+  ]
+}

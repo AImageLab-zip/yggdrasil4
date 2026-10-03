@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.value.text:config:1",
+  "title": "ValueTextConfig",
+  "description": "Task configuration of `ygg.value.text@1`. Free text.",
+  "type": "object",
+  "properties": {
+    "multiline": { "type": "boolean", "default": false },
+    "maxLength": { "type": "integer", "minimum": 1, "maximum": 20000 }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:job-log-entry:1",
+  "title": "JobLogEntry",
+  "description": "Decrypted content of a job log line, and of a failure's error details.",
+  "type": "object",
+  "required": ["level", "message"],
+  "properties": {
+    "level": { "enum": ["debug", "info", "warning", "error"] },
+    "message": { "type": "string", "maxLength": 10000 },
+    "progress": {
+      "description": "Fraction of the job done.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "additionalProperties": false
+}

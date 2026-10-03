@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:manifest:1",
+  "title": "Manifest",
+  "description": "Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.",
+  "type": "object",
+  "required": ["manifestVersion", "modalities", "tasks"],
+  "properties": {
+    "manifestVersion": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" },
+    "settings": { "$ref": "#/$defs/settings" },
+    "modalities": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/modality" } },
+    "structure": { "$ref": "#/$defs/structure" },
+    "tasks": { "type": "array", "items": { "$ref": "#/$defs/task" } },
+    "processors": { "type": "array", "items": { "$ref": "#/$defs/processor" } },
+    "guides": { "$ref": "#/$defs/guides" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "settings": {
+      "title": "ManifestSettings",
+      "description": "Project-level settings. Name, public summary, protocol text and notes are project fields, not manifest fields.",
+      "type": "object",
+      "properties": {
+        "retentionMonths": {
+          "description": "How long data is kept after the project ends.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200
+        },
+        "ethicsReference": {
+          "description": "Ethics approval reference.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "modality": {
+      "title": "ManifestModality",
+      "description": "A modality plugin enabled for the project. A plugin may appear in several entries (for example CT and MRI through one volume plugin); tasks bind to the entry `id`.",
+      "type": "object",
+      "required": ["id", "plugin"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "plugin": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
+        "formats": {
+          "description": "Accepted format IDs, a subset of the plugin descriptor's formats. Omitted means all of them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
+        "sequences": {
+          "description": "Named sequences or views expected in a study, for example T1, T1c, T2 and FLAIR.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/sequence" }
+        },
+        "deid": { "$ref": "#/$defs/deid" },
+        "layout": {
+          "description": "Default viewer layout ID, from the plugin descriptor.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "hangingProtocol": {
+          "description": "Default hanging protocol ID, from the plugin.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sequence": {
+      "title": "Sequence",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" }
+      },
+      "additionalProperties": false
+    },
+    "deid": {
+      "title": "DeidSettings",
+      "description": "De-identification profile and options (spec §7). IDs come from the plugin descriptor.",
+      "type": "object",
+      "required": ["profile"],
+      "properties": {
+        "profile": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "options": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "structure": {
+      "title": "Structure",
+      "description": "Expected data structure: study timepoints, required series per study and the patient-level clinical form.",
+      "type": "object",
+      "properties": {
+        "timepoints": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/timepoint" } },
+        "requiredSeries": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/requiredSeries" }
+        },
+        "clinicalForm": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/formField" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "timepoint": {
+      "title": "Timepoint",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" }
+      },
+      "additionalProperties": false
+    },
+    "requiredSeries": {
+      "title": "RequiredSeries",
+      "description": "A series every study must contain: one of a modality entry, optionally of one sequence, optionally only at some timepoints.",
+      "type": "object",
+      "required": ["modality"],
+      "properties": {
+        "modality": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "sequence": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "timepoints": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "formField": {
+      "title": "FormField",
+      "description": "A clinical form field. Fields use the annotation-type vocabulary (type ref and task config), so one renderer serves forms and task panels.",
+      "type": "object",
+      "required": ["id", "name", "type"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
+        "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "config": {
+          "description": "Type-specific configuration, validated against the type's config schema.",
+          "type": "object"
+        },
+        "required": { "type": "boolean", "default": false },
+        "showIf": { "$ref": "urn:ygg:schema:common:1#/$defs/condition" }
+      },
+      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/configByType" }]
+    },
+    "task": {
+      "title": "Task",
+      "description": "An annotation type configured for this project (spec §6).",
+      "type": "object",
+      "required": ["id", "name", "type", "level"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
+        "type": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef" },
+        "level": {
+          "description": "What one annotation of this task targets. `region` targets the annotations of the geometry or segmentation task named in `regionOf`.",
+          "enum": ["patient", "study", "series", "asset", "region"]
+        },
+        "modality": {
+          "description": "ID of the modality entry the task binds to. Required at the series and asset levels.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "regionOf": {
+          "description": "ID of the task whose annotations a region-level task targets.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "config": {
+          "description": "Type-specific configuration, validated against the type's config schema.",
+          "type": "object"
+        },
+        "required": { "type": "boolean", "default": false },
+        "readers": {
+          "description": "Independent readers per item. Each reader keeps their own annotation.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1
+        },
+        "review": { "enum": ["none", "reviewer", "adjudicator"], "default": "none" },
+        "autoAccept": {
+          "description": "Processor outputs for this task start as `accepted` instead of `proposal`.",
+          "type": "boolean",
+          "default": false
+        },
+        "showIf": { "$ref": "urn:ygg:schema:common:1#/$defs/condition" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "level": { "enum": ["series", "asset"] } },
+            "required": ["level"]
+          },
+          "then": { "required": ["modality"] }
+        },
+        {
+          "if": { "properties": { "level": { "const": "region" } }, "required": ["level"] },
+          "then": { "required": ["regionOf"], "not": { "required": ["modality"] } },
+          "else": { "not": { "required": ["regionOf"] } }
+        },
+        { "$ref": "#/$defs/configByType" }
+      ]
+    },
+    "configByType": {
+      "description": "Validates `config` of the built-in types against their config schemas. Other types are checked by their plugin.",
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "ygg.classification.single@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.classification.single:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.classification.multi@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.classification.multi:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.classification.boolean@1" } } },
+          "then": {
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.classification.boolean:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.classification.ordinal@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.classification.ordinal:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.value.number@1" } } },
+          "then": {
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.value.number:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.value.text@1" } } },
+          "then": {
+            "properties": { "config": { "$ref": "urn:ygg:schema:types:ygg.value.text:config:1" } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.geometry.point@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.geometry.point:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.geometry.box@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.geometry.box:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.geometry.polygon@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.geometry.polygon:config:1" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ygg.segmentation.labelmap@1" } } },
+          "then": {
+            "required": ["config"],
+            "properties": {
+              "config": { "$ref": "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1" }
+            }
+          }
+        }
+      ]
+    },
+    "processor": {
+      "title": "ManifestProcessor",
+      "description": "A processor enabled for the project (spec §10). Its descriptor, keys and token come with its signed registration.",
+      "type": "object",
+      "required": ["id", "trigger", "access"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "$ref": "urn:ygg:schema:common:1#/$defs/name" },
+        "trigger": { "enum": ["manual", "on-upload"] },
+        "access": {
+          "description": "`per-job`: only the inputs of each job are re-sealed to the processor. `full-project`: it receives epoch keys like a member; every member sees a badge.",
+          "enum": ["per-job", "full-project"]
+        },
+        "outputs": {
+          "description": "Binds the descriptor's outputs to tasks of this manifest.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/processorOutput" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "processorOutput": {
+      "title": "ProcessorOutputBinding",
+      "type": "object",
+      "required": ["output", "task"],
+      "properties": {
+        "output": {
+          "description": "Output ID from the processor descriptor.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "task": {
+          "description": "Task ID in this manifest.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "guides": {
+      "title": "Guides",
+      "description": "Written guidance shown by the in-page guides. Walkthroughs themselves are generated from the manifest (spec §12).",
+      "type": "object",
+      "properties": {
+        "intro": { "$ref": "urn:ygg:schema:common:1#/$defs/text" },
+        "tasks": {
+          "description": "Annotation guidelines per task ID.",
+          "type": "object",
+          "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "additionalProperties": { "$ref": "urn:ygg:schema:common:1#/$defs/text" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

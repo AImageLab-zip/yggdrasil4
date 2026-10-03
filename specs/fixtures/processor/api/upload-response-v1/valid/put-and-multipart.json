@@ -1,0 +1,21 @@
+{
+  "slots": [
+    {
+      "asset": "0192f0c4-0008-7a51-9b3e-5c2a1f0e0008",
+      "mode": "put",
+      "url": "https://storage.example.org/put?sig=1",
+      "headers": { "Content-Type": "application/octet-stream" },
+      "expires": "2026-10-03T10:14:30.250Z"
+    },
+    {
+      "asset": "0192f0c4-003c-7a51-9b3e-5c2a1f0e003c",
+      "mode": "multipart",
+      "partSize": 67108864,
+      "parts": [
+        { "number": 1, "url": "https://storage.example.org/part1" },
+        { "number": 2, "url": "https://storage.example.org/part2" }
+      ],
+      "expires": "2026-10-03T10:14:30.250Z"
+    }
+  ]
+}

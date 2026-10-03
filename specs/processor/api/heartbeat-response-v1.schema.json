@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:processor:api:heartbeat-response:1",
+  "title": "HeartbeatResponse",
+  "description": "Renewed lease. `cancelled` tells the processor to stop.",
+  "type": "object",
+  "required": ["status", "expires"],
+  "properties": {
+    "status": {
+      "enum": [
+        "queued",
+        "claimed",
+        "running",
+        "uploading",
+        "succeeded",
+        "failed",
+        "expired",
+        "cancelled"
+      ]
+    },
+    "expires": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" }
+  },
+  "additionalProperties": false
+}

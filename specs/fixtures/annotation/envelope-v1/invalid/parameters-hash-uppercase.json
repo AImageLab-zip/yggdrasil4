@@ -1,0 +1,16 @@
+{
+  "id": "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77",
+  "task": "tumor-seg@3",
+  "type": "ygg.segmentation.labelmap@1",
+  "target": { "kind": "series", "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004" },
+  "provenance": {
+    "actor": { "kind": "processor", "id": "nnunet-brats", "version": "2.4.1" },
+    "job": "0192f0c4-0006-7a51-9b3e-5c2a1f0e0006",
+    "parametersHash": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+    "derivedFrom": [],
+    "method": "automatic"
+  },
+  "status": "proposal",
+  "revision": 1,
+  "created": "2026-10-03T10:12:00Z"
+}
