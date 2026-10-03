@@ -2,7 +2,6 @@
 // Run through `make gen`; CI fails if the committed vectors drift.
 
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import {
   type AssetHeader,
   buildHeader,
@@ -19,23 +18,14 @@ import { deriveObjectKey, type KeyMode } from "../src/keys.ts";
 import { type SmallObjectContext, sealSmallObjectWithNonce } from "../src/small.ts";
 import { ready } from "../src/sodium.ts";
 import { uuidToBytes } from "../src/uuid.ts";
-import { applyMutations, type Mutation, patternBytes, toHex } from "./vector-util.ts";
-
-const OUT = new URL("../../../specs/ygg1/vectors/", import.meta.url);
-
-/** Deterministic test bytes: SHA-256 blocks of a label. */
-function seeded(label: string, length: number): Uint8Array {
-  const out = new Uint8Array(length);
-  for (let block = 0; block * 32 < length; block++) {
-    const digest = createHash("sha256").update(`YGG1 test vector ${label} ${block}`).digest();
-    out.set(digest.subarray(0, Math.min(32, length - block * 32)), block * 32);
-  }
-  return out;
-}
-
-function write(name: string, data: unknown): void {
-  writeFileSync(new URL(name, OUT), `${JSON.stringify(data, null, 2)}\n`);
-}
+import {
+  applyMutations,
+  type Mutation,
+  patternBytes,
+  seeded,
+  toHex,
+  write,
+} from "./vector-util.ts";
 
 await ready();
 

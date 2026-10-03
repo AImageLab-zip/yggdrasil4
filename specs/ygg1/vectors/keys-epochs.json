@@ -1,0 +1,179 @@
+{
+  "description": "YGG1 epoch keys, secrets, wraps and the chain (specs/ygg1 §12, §16). The recipient opens `wrap`; negative vectors override `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys`.",
+  "projectId": "0190f8a5-1000-7000-8000-00000000c0de",
+  "epochs": [
+    {
+      "epoch": 1,
+      "privateKey": "d7600f3a5a16e8671ecd42dd29d649776381c0ef5363927fefb32c849836f75d",
+      "publicKey": "11d79bc6874d98e0a82e4f7b72aaa8f8744acda1da2bc030f844031ae544fb06",
+      "secret": "28db0eaf0e92392c9e1113e4b02190197fd1ff84bcdc82ad2ba4402dd22ca513",
+      "objectId": "0190f8a5-2000-7000-8000-000000000001",
+      "objectKey": "35cbc0a09682d231964a736e1d44a24c2ba87deb5cdc2e7a692b3ce0dc536b45"
+    },
+    {
+      "epoch": 2,
+      "privateKey": "3285557446aba9864a71e130e73bd0bd25a7009bd9099d6d7895ef429e4ed8ff",
+      "publicKey": "aeb0d5765de9dd501d6cb8af3bfeec04cd96aea533f7479ca736409af882d102",
+      "secret": "a9972e07e30f895a7ce0a2a11d9d49aa337f26253ca39d164eeda04402e59141",
+      "objectId": "0190f8a5-2000-7000-8000-000000000001",
+      "objectKey": "9522b93ceb92f4eb5cf0cd0a5b41ed23e05e89c52115d3e31ceb07db28415d22"
+    },
+    {
+      "epoch": 3,
+      "privateKey": "50b7a8e194d6d7d377fea71a9f752ab1f97081b1582c084452fa8db4a624f8c3",
+      "publicKey": "7b44b7e8654b4c4973ff3b9cd126c3a7ada00d987af3a74b2ec4b9bec1e8dc44",
+      "secret": "d1ba7df16175bd52303b6af082f8e43088a27d49a76b537f20ba1b0ff7105d3e",
+      "objectId": "0190f8a5-2000-7000-8000-000000000001",
+      "objectKey": "87fa4fb46b292f0fd136f2348e40fb26dbc993337e0b81868d3525a14724d7b8"
+    }
+  ],
+  "recipientPrivateKey": "4d126f5b60701b94161c95112b5c4440c5aa5f26b0cda1acb0b1c4770f93acd4",
+  "recipientPublicKey": "f445466585e154bdf570dc3e14aaf64839270fc047a29310f703f4882158647e",
+  "wrap": {
+    "epoch": 3,
+    "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+    "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+    "chain": [
+      {
+        "epoch": 2,
+        "ephemeralIkm": "5eb20c0ad8b3af68bfee6a82ccc45526ec6fbf7034139792219e3cc53315d6eb",
+        "key": "2bcb3e7f2b76d413192cff9bcfc31fa8b2b144d2cfa59929d3606b66b8bbec26b16a1371914fdd0f6616de77b9c7ba619a196466b3a234635eda4a69624ac7224e7a96e38ff568586fc8fe161bc90f97"
+      },
+      {
+        "epoch": 1,
+        "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+        "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986287c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+      }
+    ]
+  },
+  "negative": [
+    {
+      "name": "tampered-chain-entry",
+      "wrap": {
+        "epoch": 3,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+        "chain": [
+          {
+            "epoch": 2,
+            "ephemeralIkm": "5eb20c0ad8b3af68bfee6a82ccc45526ec6fbf7034139792219e3cc53315d6eb",
+            "key": "2bcb3e7f2b76d413192cff9bcfc31fa8b2b144d2cfa59929d3606b66b8bbec26b16a1371914fdd0f6616de77b9c7ba619a196466b3a234635eda4a69624ac7224e7a96e38ff568586fc8fe161bc90f97"
+          },
+          {
+            "epoch": 1,
+            "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+            "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986297c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "tampered-wrap",
+      "wrap": {
+        "epoch": 3,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed71",
+        "chain": [
+          {
+            "epoch": 2,
+            "ephemeralIkm": "5eb20c0ad8b3af68bfee6a82ccc45526ec6fbf7034139792219e3cc53315d6eb",
+            "key": "2bcb3e7f2b76d413192cff9bcfc31fa8b2b144d2cfa59929d3606b66b8bbec26b16a1371914fdd0f6616de77b9c7ba619a196466b3a234635eda4a69624ac7224e7a96e38ff568586fc8fe161bc90f97"
+          },
+          {
+            "epoch": 1,
+            "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+            "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986287c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "chain-out-of-order",
+      "wrap": {
+        "epoch": 3,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+        "chain": [
+          {
+            "epoch": 1,
+            "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+            "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986287c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+          },
+          {
+            "epoch": 2,
+            "ephemeralIkm": "5eb20c0ad8b3af68bfee6a82ccc45526ec6fbf7034139792219e3cc53315d6eb",
+            "key": "2bcb3e7f2b76d413192cff9bcfc31fa8b2b144d2cfa59929d3606b66b8bbec26b16a1371914fdd0f6616de77b9c7ba619a196466b3a234635eda4a69624ac7224e7a96e38ff568586fc8fe161bc90f97"
+          }
+        ]
+      },
+      "error": "malformed"
+    },
+    {
+      "name": "chain-gap",
+      "wrap": {
+        "epoch": 3,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+        "chain": [
+          {
+            "epoch": 1,
+            "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+            "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986287c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+          }
+        ]
+      },
+      "error": "malformed"
+    },
+    {
+      "name": "wrap-wrong-epoch",
+      "wrap": {
+        "epoch": 2,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+        "chain": [
+          {
+            "epoch": 1,
+            "ephemeralIkm": "f72aa422fb09c6c46dd3b22769af9b80be598037593ef8f67d666066a00ad8d2",
+            "key": "f7ebaf6b6f63279f047d09a273c3d554b6b27bd26c143ccc04721383cca0593a2851561e37ccd986287c23e30fb9895738a6a2d7c75d00216413a9ba18be146b1c67c41e8ceec3ca33dd55dcef01e7ed"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-recipient",
+      "recipientPrivateKey": "14f8054f43bc4ecd7c955a6fa93ec65200f1f43660fe8aa13459f389da3f0ec0",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-project",
+      "projectId": "0190f8a5-1000-7000-8000-0000000000ff",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "chain-key-not-published",
+      "wrap": {
+        "epoch": 3,
+        "ephemeralIkm": "0a904e084a490db7fd7df7c387fa9e0b1587a8d82b159fb73de9309149768af4",
+        "key": "42560975ab55492f532b0aaf429688ea09b3af503408853e8a97c69f30481356ee2bb770fa8a0ea12b671ce2a2a495ca55b83371f84a202252de114b9a6ea0487a26ccfdf3fa350cfe1b122a5d70ed70",
+        "chain": [
+          {
+            "epoch": 2,
+            "ephemeralIkm": "5eb20c0ad8b3af68bfee6a82ccc45526ec6fbf7034139792219e3cc53315d6eb",
+            "key": "18d361dcec9907ff03060ccccb9c6905ae59a4785aae780ff4ac4355b0c4114fc5b268037139c8c4909572ca89dce5ed1d7178b704008996bf0ff4abb9c13c623fdd3c3f4011aee345720929f3912883"
+          }
+        ]
+      },
+      "error": "rejected"
+    },
+    {
+      "name": "epoch-key-not-published",
+      "epochPublicKeys": {
+        "3": "aeb0d5765de9dd501d6cb8af3bfeec04cd96aea533f7479ca736409af882d102"
+      },
+      "error": "rejected"
+    }
+  ]
+}

@@ -20,7 +20,7 @@ export interface SmallObjectContext {
   readonly revision?: number;
 }
 
-function aadFor(context: SmallObjectContext): Uint8Array {
+export function aadFor(context: SmallObjectContext): Uint8Array {
   const { type, objectId, revision = 0 } = context;
   if (typeof type !== "string" || !TYPE.test(type)) throw invalidArgument("bad object type");
   if (!isUint(revision, 0xffff_ffff)) throw invalidArgument("revision out of range");

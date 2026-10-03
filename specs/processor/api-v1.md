@@ -98,7 +98,7 @@ These endpoints are called from a member's browser session, not with a processor
 
 - **Registration.**
   - The manifest MUST contain a processor entry with the request's `processor` ID and the same `access`.
-  - The signed record (specs/ygg1) commits to the processor ID, the exact descriptor, both public keys and the access mode. The server checks the signature structurally; clients and the processor verify it.
+  - The signed `processor` record (specs/ygg1 §13.3) commits to the registration ID, the manifest entry ID, the SHA-256 of the exact descriptor bytes, both public keys and the access mode. The admin's client generates the registration ID (UUIDv7); the server adopts it as the processor's `id`. The server checks the record structurally and appends it to the signed log; clients and the processor verify it.
   - The token appears only in this response.
 - **Token rotation and revocation.** Rotation replaces the token and the old one stops working at once. Revocation sets the processor to `revoked`. Revoking a full-project processor also needs an epoch rotation (WP-10).
 - **Job creation.**

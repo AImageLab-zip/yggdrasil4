@@ -1,8 +1,8 @@
 # YGG1 encryption format
 
-Status: draft, frozen at gate G1. Part 1 (this text, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (WP-03) adds identity keys, key bundles, epochs, the wrap chain and signed records.
+Status: draft, frozen at gate G1. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
-Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). Test vectors: [`vectors/`](vectors), described in §9.
+Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1, and from part 2 the signed log (§13–§14), epoch secrets and the wrap chain (§12). Test vectors: [`vectors/`](vectors), described in §9 and §16.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -19,6 +19,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | `H` | SHA-256 | WebCrypto (TS), pyca `cryptography` (Python) |
 | `PRF` | keyed BLAKE2b with a 32-byte output (`crypto_generichash`) | libsodium |
 | HPKE | RFC 9180, §6 | `@hpke/*` (TS), pyca `cryptography` (Python) |
+| `HKDF` | HKDF-SHA256 (RFC 5869) with a 32-byte output; an empty salt means the RFC default | WebCrypto (TS), pyca `cryptography` (Python) |
+| `SIG` | Ed25519 (RFC 8032, pure), libsodium's strict verification | libsodium (TS), PyNaCl (Python) |
+| AES-GCM | AES-256-GCM with a 12-byte IV and a 16-byte tag, for device slots only (§11.3) | WebCrypto |
+| BIP39 | BIP-0039 English word list, 24 words for 256 bits of entropy, for recovery codes (§11.3) | `@scure/bip39` |
 
 Nothing else is used. Random bytes come from the platform CSPRNG (`randombytes_buf`, `crypto.getRandomValues`, `os.urandom`).
 
@@ -33,7 +37,7 @@ Every encrypted object has its own 256-bit **object key**. The key protects the 
 
 ### 2.1 Derivation
 
-`S_e` is the 32-byte secret of epoch `e` (derived from `sk_e`, part 2). The object key is
+`S_e` is the 32-byte secret of epoch `e`, derived from the epoch private key `sk_e` (§12.2). The object key is
 
 ```
 K = BLAKE2b(outlen = 32, key = S_e, message = "YGG1 object-key" ‖ objectId)
@@ -122,6 +126,10 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `annotation-payload` | an annotation revision's payload (`urn:ygg:schema:annotation:payload:1`) | the annotation ID; `revision` from the envelope |
 | `manifest-text` | an encrypted manifest `Name` or `Text` field (specs/README.md) | the field's `id` |
 | `audit-reason` | the free-text reason of an audit event | the event ID |
+| `key-bundle` | a user's identity private keys (§11.1) | the user ID |
+| `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
+| `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
+| `key-slot-device` | the AAD of a device slot, which uses AES-GCM rather than the AEAD (§11.2) | the slot ID |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
 
@@ -134,9 +142,10 @@ Later work packages add types to this table; a type string MUST NOT be reused fo
   | --- | --- |
   | `invalid-argument` | The caller passed a bad value: wrong key length, malformed or non-v7 ID, epoch or revision out of range, plaintext not matching the declared length |
   | `malformed` | The input violates the format: bad magic, version, key mode, epoch, chunk size or length field; wrong container, chunk or sealed-key length; chunk index out of range; unknown small-object version |
-  | `authentication-failed` | An AEAD tag or HPKE open failed: wrong key, wrong ID, type, revision, epoch or purpose, or tampered bytes |
+  | `authentication-failed` | An AEAD tag, HPKE open or signature failed: wrong key, wrong ID, type, revision, epoch or purpose, tampered bytes, or a key that does not match its published public key |
+  | `rejected` | The input is well-formed and authentic but breaks a rule of the signed log (§14): a signer who is not an admin, a fork, gap or replay, a changed root, an epoch or manifest version out of sequence, or an epoch key that does not match its epoch record |
 
-- Checks run in the order given in §3.4, so `malformed` takes precedence over `authentication-failed`.
+- Checks run in the order given in §3.4, so `malformed` takes precedence over `authentication-failed`. In the signed log (§14), a record is decoded (`malformed`), placed (`rejected`), then its signature is verified (`authentication-failed`), then its rules are applied (`rejected`).
 - **Versioning.** The container and small objects carry a version byte. A change to their layout or primitives gets a new version, and readers reject versions they do not know. HPKE wire formats carry no version: a new layout uses new `purpose` strings.
 
 ## 6. HPKE
@@ -159,14 +168,14 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 - `epoch`: the epoch the sealed key belongs to;
 - `H(pkR)`: SHA-256 of the recipient's raw 32-byte X25519 public key, its **key ID**. The opener computes it from its own key pair.
 
-`info` is 57 to 89 bytes, within the 128-byte limit of `@hpke/core`. Part 2 MUST keep new purposes within 32 bytes.
+`info` is 57 to 89 bytes, within the 128-byte limit of `@hpke/core`. New purposes MUST stay within 32 bytes.
 
 | `purpose` | Plaintext | Recipient | Subject | Epoch |
 | --- | --- | --- | --- | --- |
 | `object-key` | an object key in mode `sealed` (§2.2) | epoch public key `pk_e` | the object ID | `e` |
 | `object-key-grant` | an object key, re-sealed for one processor job (per-job access, spec §10) | the processor's X25519 key | the object ID | the object's epoch |
-
-Part 2 adds the purposes for epoch-key wraps and the wrap chain.
+| `epoch-key` | an epoch private key `sk_e` (§12.3) | a member's identity X25519 key, or a full-project processor's X25519 key | the project ID | `e` |
+| `epoch-chain` | the epoch private key `sk_e` (§12.4) | the next epoch's public key `pk_{e+1}` | the project ID | `e` |
 
 ## 7. Object IDs
 
@@ -191,3 +200,215 @@ Vectors live in [`vectors/`](vectors) as JSON with lowercase hex byte strings. T
 - **`small-objects.json`:** `positive[]` with `key`, `type`, `objectId`, `revision`, `nonce`, `plaintext` and `sealed`; `negative[]` with a `base`, `mutations` (`splice`, `truncate`), optional `key`, `type`, `objectId` or `revision` overrides, and the expected `error`.
 - **`hpke.json`:** `positive[]` with the recipient key pair, `ephemeralIkm` (input to the RFC 9180 `DeriveKeyPair` for the ephemeral key; only senders that accept a fixed ephemeral key can reproduce `sealed`), `purpose`, `subjectId`, `epoch`, the resulting `info`, `key` and `sealed`; `negative[]` with overrides and the expected `error`.
 - **`rfc9180.json`:** the RFC 9180 test vector for this suite in base mode (from the CFRG repository), trimmed to the key pairs, the first encryptions and the exports.
+
+# Part 2: key management
+
+## 10. Identity keys
+
+Every user has an **identity**: an X25519 key pair for receiving keys (HPKE recipient) and an Ed25519 key pair for signing log records (§13). The client generates both from the CSPRNG, independently, in the browser.
+
+- **Public identity:** the two 32-byte public keys, written `x25519` and `ed25519`.
+- **Identity secret:** `x25519 private key (32) ‖ ed25519 seed (32)`, 64 bytes. The Ed25519 key pair is derived from its seed as RFC 8032 specifies.
+- The Ed25519 key signs log records and nothing else. A future use MUST sign messages with a different leading domain string than `"YGG1-REC"`.
+
+A user who loses every way to unlock gets a new identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3).
+
+## 11. Key bundles
+
+The server stores the identity secret only inside a **key bundle**, which one or more **slots** unlock.
+
+### 11.1 Bundle
+
+The client draws a random 32-byte **bundle key** `BK` and seals the identity secret as a small object (§4):
+
+```
+bundle = smallObject(key = BK, plaintext = identity secret, type = "key-bundle", objectId = userId, revision = 0)
+```
+
+To open a bundle, a reader MUST check that the plaintext is 64 bytes (`malformed`) and that the public keys derived from it equal the user's published public keys (`authentication-failed`).
+
+### 11.2 Slots
+
+A slot is `(kind, slotId, wrapped)`: `slotId` is a UUIDv7 chosen by the client, and `wrapped` holds `BK` under a slot key. Every slot of a bundle opens to the same `BK`. A bundle has at least one slot; adding a slot needs `BK` (an unlocked bundle), and removing one is dropping it.
+
+| Kind | Slot key | `wrapped` |
+| --- | --- | --- |
+| `recovery` | from a 24-word recovery code (§11.3) | `smallObject(key = slot key, plaintext = BK, type = "key-slot-recovery", objectId = slotId)` |
+| `passkey-prf` | from a WebAuthn PRF output (§11.3) | `smallObject(key = slot key, plaintext = BK, type = "key-slot-passkey-prf", objectId = slotId)` |
+| `device` | a non-extractable AES-GCM-256 `CryptoKey` kept by the client | `u8(1) ‖ iv ‖ AES-GCM(deviceKey, iv, A, BK)` |
+
+For a device slot, `iv` is 12 random bytes and `A` is the small-object AAD of §4 with type `key-slot-device`, object ID `slotId` and revision 0, so `wrapped` is 1 + 12 + 32 + 16 = 61 bytes. A reader MUST reject another length or version (`malformed`) and treat a failed AES-GCM open as `authentication-failed`. In every kind, a failed open means the slot key is wrong.
+
+### 11.3 Slot keys
+
+- **Recovery code.** 24 words of the BIP-0039 English list, encoding 256 bits of entropy `E` with its 8-bit checksum. A reader lowercases the code and splits it on whitespace; an unknown word, a word count other than 24 or a bad checksum is `invalid-argument`. The slot key is
+  `HKDF(ikm = E, salt = empty, info = "YGG1 key-slot recovery" ‖ slotId)`.
+  The code carries 256 bits of entropy, so no password stretching is needed.
+- **Passkey PRF.** The client evaluates the WebAuthn PRF extension with the first input `"YGG1 passkey-prf"` (16 ASCII bytes) and gets a 32-byte output `P`. The slot key is
+  `HKDF(ikm = P, salt = credentialId, info = "YGG1 key-slot passkey-prf" ‖ slotId)`,
+  where `credentialId` is the raw credential ID (1 to 1023 bytes).
+- **Device.** The client creates the AES-GCM key with `extractable: false` and stores it in IndexedDB; it never leaves the device. No derivation is involved.
+
+### 11.4 Storage
+
+The server stores, per user, the public identity, the bundle, and per slot its kind, ID, `wrapped` and, for a passkey slot, the credential ID. None of it reveals a key without a slot secret.
+
+## 12. Project epochs
+
+### 12.1 Epoch keys
+
+Each project key **epoch** `e ≥ 1` has an X25519 key pair: the private key `sk_e` is 32 random bytes and `pk_e` its public key. An admin's client creates epoch 1 with the project and each later epoch on rotation. An `epoch` record (§13) publishes `pk_e`; nothing else makes a public key an epoch key.
+
+### 12.2 Epoch secret
+
+```
+S_e = HKDF(ikm = sk_e, salt = empty, info = "YGG1 epoch-secret" ‖ projectId ‖ u32be(e))
+```
+
+`S_e` derives the object keys of mode `derived` (§2.1).
+
+### 12.3 Wraps
+
+`sk_e` is HPKE-sealed (§6) with purpose `epoch-key`, subject the project ID and epoch `e` to the X25519 key of every member and of every processor with full-project access. A wrap is 80 bytes. The opener MUST check that the public key of the opened `sk_e` equals `pk_e` from the log (`rejected` otherwise).
+
+### 12.4 Chain
+
+When epoch `e + 1` is created, `sk_e` is HPKE-sealed with purpose `epoch-chain`, subject the project ID and epoch `e` to `pk_{e+1}`. The server keeps one chain entry per earlier epoch, so a holder of the newest `sk_n` opens `sk_{n−1}`, then `sk_{n−2}`, and so on, and needs only the wrap of the newest epoch.
+
+A reader takes the wrap `(n, key)` and the chain entries newest first. It MUST reject (`malformed`) entries whose epochs are not `n − 1, n − 2, …` in turn, MUST open each entry with the key opened just before it, and MUST check every opened key against its `pk_e` from the log (`rejected`). The chain MAY stop before epoch 1.
+
+### 12.5 Rotation
+
+Removing a member, or a processor with full-project access, rotates the epoch. The admin's client:
+
+1. generates `(pk_{e+1}, sk_{e+1})` and seals the chain entry for `sk_e`;
+2. wraps `sk_{e+1}` to every remaining member and full-project processor, as the replayed log lists them (§14);
+3. signs an `epoch` record for `e + 1` on the current log head.
+
+The server stores the record, the chain entry and the wraps in one transaction, and only if the record continues the head (§14.1). From then on it rejects writes under epoch `e`.
+
+## 13. Signed records
+
+Project admins sign every change to membership, keys, the manifest and processors. The records form one hash-chained log per project (§14).
+
+### 13.1 Encoding
+
+```
+record = "YGG1-REC" ‖ u8(1) ‖ u8(len(type)) ‖ type ‖ projectId ‖ u32be(seq) ‖ previous ‖ signer ‖ field_1 ‖ … ‖ field_k
+field  = u16be(len(value)) ‖ value
+```
+
+- `"YGG1-REC"` is 8 ASCII bytes and 1 the record version.
+- `type` is a name from §13.3.
+- `projectId` and `signer` (the signing user's ID) are 16-byte UUIDv7.
+- `seq` is the record's position in the log, from 1.
+- `previous` is `H` of the record at `seq − 1`, or 32 zero bytes when `seq` is 1.
+- The fields follow in the order §13.3 lists them. Each value has one of these kinds:
+
+  | Kind | Value |
+  | --- | --- |
+  | `id` | a 16-byte UUIDv7 |
+  | `id?` | empty, or a 16-byte UUIDv7 |
+  | `key` | a 32-byte X25519 or Ed25519 public key |
+  | `hash` | a 32-byte SHA-256 |
+  | `u32` | `u32be`, 1 to 2³²−1 |
+  | `role` | 1 to 32 bytes of `[a-z0-9-]` |
+  | `local-id` | a manifest `LocalId` (common/v1): ASCII `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
+  | `email` | 1 to 254 bytes of UTF-8, in the form the server uses for accounts (trimmed, lowercase) |
+  | `access` | ASCII `per-job` or `full-project` |
+
+A decoder MUST reject as `malformed` a wrong magic or version, an unknown type, a value outside its kind, a missing or extra field and trailing bytes. The encoding is canonical: decoding a record and encoding the result gives the same bytes. The record is self-describing; no JSON canonicalisation is involved.
+
+### 13.2 Signature and hash
+
+`σ = SIG.sign(signer's Ed25519 key, record)`, 64 bytes. The **record hash** is `H(record)`; it links the next record and identifies the record in pins (§14.2). The server stores the record bytes and `σ` exactly as received (common/v1 `SignedRecord`) and checks them structurally; clients and processors verify them by replaying the log.
+
+### 13.3 Record types
+
+| Type | Fields | Meaning |
+| --- | --- | --- |
+| `genesis` | `x25519` key, `ed25519` key | Starts the project log. The signer is the project creator, and the keys are the creator's public identity. |
+| `invitation` | `invitationId` id, `email` email, `role` role | An admin invites someone by email. |
+| `member-key` | `userId` id, `invitationId` id?, `x25519` key, `ed25519` key | Binds a user's public identity in this project. With an invitation ID it admits the invitee; with an empty one it records a confirmed key change of a member (§14.3). |
+| `role-change` | `userId` id, `role` role | Changes a member's role. A change to or from `admin` promotes or demotes. |
+| `removal` | `subjectId` id | Removes a member, revokes a pending invitation, or removes a processor. |
+| `epoch` | `epoch` u32, `publicKey` key | Publishes `pk_e` (§12). |
+| `manifest` | `version` u32, `sha256` hash | Publishes a manifest version: the SHA-256 of the exact UTF-8 bytes of the manifest document as the server stores and serves them. |
+| `processor` | `processorId` id, `entryId` local-id, `descriptorSha256` hash, `x25519` key, `ed25519` key, `access` access | Registers a processor: the registration ID (chosen by the admin's client; it becomes the server's processor ID), the manifest entry, the SHA-256 of the exact descriptor bytes, the processor's public keys and its access mode. |
+
+`admin` is the only role the log interprets. Other roles (`annotator`, `viewer`, later custom ones) are recorded as permission-bundle names (spec §2). Per-member flags and site scope are enforced by the server alone and are not signed.
+
+## 14. The signed log
+
+### 14.1 Replay
+
+A project's records form one log, `seq` 1, 2, 3, …, each linked to the one before by `previous`. The server appends a record only if its `seq` is the head's plus one and its `previous` is the head's hash (compare-and-swap). A client that loses the race re-reads the log, re-checks its action against the new state and signs again.
+
+Replaying the log yields the **log state**:
+
+- `root`: the hash of the `genesis` record;
+- `head`: the `seq` and hash of the last record;
+- `members`: user ID → role, `x25519`, `ed25519`;
+- `invitations`: invitation ID → email, role, and status `pending`, `accepted` or `revoked`;
+- `processors`: processor ID → entry ID, descriptor hash, keys, access, and whether it is active;
+- `epochs`: `e` → `pk_e` and the hash of its `epoch` record; the current epoch is the highest;
+- `manifest`: the latest version and hash.
+
+The **admin set** is the members whose role is `admin`. A replayer applies each record `r` with signature `σ` in order:
+
+1. Decode `r` (`malformed`). Its project ID MUST be the project's, its `seq` the head's plus one (1 for the first) and its `previous` the head's hash (zeros for the first), else `rejected`.
+2. The record at `seq` 1 MUST be a `genesis`, and a `genesis` MUST be at `seq` 1 (`rejected`). The signing key is the `genesis` record's own `ed25519`; for any other record the signer MUST be in the admin set (`rejected`) and the signing key is that admin's current `ed25519`. Verify `σ` (`authentication-failed`).
+3. Apply the record. Any rule it breaks is `rejected`:
+   - `genesis`: `root` is the record hash; if a root was pinned, it MUST be equal. The signer becomes a member with role `admin` and the record's keys.
+   - `invitation`: the invitation ID MUST be new. It becomes `pending`.
+   - `member-key` with an invitation ID: the invitation MUST be `pending` and the user MUST NOT be a member. The user becomes a member with the invitation's role and the record's keys; the invitation becomes `accepted`.
+   - `member-key` without one: the user MUST be a member. Their keys are replaced.
+   - `role-change`: the user MUST be a member and the role MUST differ from theirs.
+   - `removal`: the subject MUST be a member (who is removed), a `pending` invitation (which becomes `revoked`) or an active processor (which becomes inactive).
+   - After a `role-change` or `removal`, the admin set MUST NOT be empty.
+   - `epoch`: `epoch` MUST be the current epoch plus one (1 for the first).
+   - `manifest`: `version` MUST be the latest plus one (1 for the first).
+   - `processor`: the processor ID MUST be new. The processor becomes active.
+4. The head becomes `(seq, H(r))`.
+
+Replay is all-or-nothing: on any error the replayer keeps the state it had before the batch.
+
+### 14.2 Pinning
+
+- **Root.** On first contact a client replays the log from `seq` 1 and pins the root for the project (trust on first use). A later replay from `seq` 1 MUST reproduce the pinned root. A different root is a different project history: the client MUST stop using the project and alert the user, and MUST NOT re-pin silently.
+- **Head.** A client keeps its replayed state (encrypted at rest, architecture §4.7) and continues from its head. Records that do not continue from it are a fork, a rewrite or a replay: `rejected`, and the client alerts. Admins' wraps for new epochs therefore only ever go to keys the log names.
+- **Processors** replay the log from `seq` 1 on first contact, pin the root, check that their own `processor` record is present and active, and then follow `GET …/log` from their head (specs/processor/api-v1.md). Before sealing to `pk_e` they check the context's epoch record: its hash MUST equal the logged hash of the current epoch's record.
+
+### 14.3 Key changes and automatic wraps
+
+- **Automatic wraps.** An admin's client MAY sign a `member-key` record and wrap the current epoch key without asking only for a `pending` invitation whose invitee keys it has never seen before, in any project.
+- **Key changes.** Any other new key for a known person (an identity reset, keys a client has seen for someone else) needs an explicit confirmation by an admin who compared safety codes (§15) with that person out of band. Only then does the client sign a `member-key` record (architecture §15, deviation 2).
+- Clients SHOULD show every key change they replay, naming the admin who signed it.
+
+### 14.4 Limits
+
+- The server runs the email sign-in, so it can present keys of its own for a pending invitation. Safety codes detect this; automatic wraps accept the risk for never-seen keys only.
+- A new member trusts the log on first contact, so the server could show them a forged project with admins of its own. Comparing safety codes with a known admin detects this, as it does the reverse.
+- An admin can sign anything the log allows, including removing other admins.
+- The server can withhold the newest records. A client cannot detect that alone, but it never accepts a history that rewrites what it has already replayed.
+
+## 15. Safety codes
+
+A safety code lets two people check, out of band, that they see the same public identities for each other.
+
+```
+A, B = x25519 ‖ ed25519 of each party (64 bytes), ordered so that A ≤ B bytewise
+d    = H("YGG1 safety-code" ‖ A ‖ B)
+code = six groups of five decimal digits: group i is u40be(d[5i .. 5i+5]) mod 100000, zero-padded
+```
+
+Groups are joined by single spaces, for example `01234 56789 …`. Both parties compute the same 30 digits (about 99.7 bits), whichever side computes them. A matching code means both see the same two pairs of keys; any other key changes the code.
+
+## 16. Test vectors (part 2)
+
+Like the part 1 vectors (§9), these are generated by `packages/crypto/scripts/gen-key-vectors.ts`. The TypeScript implementation checks all of them. The Python SDK checks `keys-epochs.json` and `keys-log.json`, which cover what a processor does; it implements neither bundles nor safety codes.
+
+- **`keys-bundles.json`:** a user ID, the identity secret and public keys, the bundle key, nonce and `bundle`, and one slot of each kind with its secret (`code`; `prfOutput` and `credentialId`; or the raw `deviceKey`), the derived `slotKey` where there is one, the `nonce` or `iv`, and `wrapped`. `negative[]` unlocks slot `slot` with overrides (`code`, `prfOutput`, `credentialId`, `deviceKey`, `wrapped`, `slotId`, `bundle`, `userId`, `publicKeys`) and expects `error`.
+- **`keys-epochs.json`:** a project ID, three epochs with their key pairs, `secret` and an object key derived from it, a recipient key pair, and the recipient's `wrap` of epoch 3 with its chain. HPKE ephemeral keys are fixed through `ephemeralIkm`, as in `hpke.json`. `negative[]` overrides `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys` (epoch → public key) and expects `error`.
+- **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`.
+- **`keys-safety-codes.json`:** pairs of public identities `a`, `b` and their `code`, which is the same in both orders.

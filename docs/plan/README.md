@@ -43,7 +43,7 @@ Update this table in the same PR as the work.
 | [00](wp-00-bootstrap.md) | Bootstrap and plan | — | done |
 | [01](wp-01-contracts.md) | Contracts v1 | 00 | done-with-followups |
 | [02](wp-02-ygg1-container.md) | YGG1 container and sealing | 00 | done-with-followups |
-| [03](wp-03-ygg1-keys.md) | YGG1 key management | 02 | todo |
+| [03](wp-03-ygg1-keys.md) | YGG1 key management | 02 | done-with-followups |
 | [04](wp-04-api-foundation.md) | API foundation | 00 | todo |
 | [05](wp-05-auth-backend.md) | Auth and identity backend | 04 | todo |
 | [06](wp-06-design-system.md) | Design system core | 00 | todo |

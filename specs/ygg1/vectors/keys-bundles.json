@@ -1,0 +1,127 @@
+{
+  "description": "YGG1 key bundles and slots (specs/ygg1 §11, §16). Negative vectors unlock slot `slot` with the listed overrides.",
+  "userId": "0190f8a5-0000-7000-8000-00000000a11c",
+  "identitySecret": "e9ddc37ec712e46d99d8df4b0a12e54ff157877956a53d24b5a8dc672f7a04249bdc7ade69c99a9f3cb4abddb872ed1b7dfba0357926ccde31049e483977416b",
+  "publicKeys": {
+    "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+    "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660"
+  },
+  "bundleKey": "eeecf4fb2f1912f208ffe8a4bc845a473121e21387efb39318d1748e7652420c",
+  "bundleNonce": "4b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b9",
+  "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+  "slots": [
+    {
+      "kind": "recovery",
+      "id": "0190f8a5-0001-7000-8000-000000000001",
+      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain shock",
+      "slotKey": "5e1265bf9aab45a4cd66af5778f1e1f78488f80c060c95eec79375ad66e39695",
+      "nonce": "cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded",
+      "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b"
+    },
+    {
+      "kind": "passkey-prf",
+      "id": "0190f8a5-0001-7000-8000-000000000002",
+      "prfOutput": "7da14f0ef6b9a46dcdb8a1143f3376e7a19950d377de2ce2526a8b2e31c37fd7",
+      "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3",
+      "slotKey": "e43423e805ab5704e0e7defda821e96fde1faa97ce4e21efde73a5249484f2d7",
+      "nonce": "19b1928a264be8a306232e4e912c2564527e201df45eb183",
+      "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08"
+    },
+    {
+      "kind": "device",
+      "id": "0190f8a5-0001-7000-8000-000000000003",
+      "deviceKey": "cf3653a4649b9b8675e75c1a611c4ac5d67b6c059e5c0386bef76ae2e537e197",
+      "iv": "c553c9143723d796297cfa31",
+      "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000"
+    }
+  ],
+  "negative": [
+    {
+      "name": "recovery-wrong-code",
+      "slot": "recovery",
+      "code": "snack curtain vivid element burst such mind original drive mother remove phone shoulder exercise cinnamon tackle radio left baby fine episode book pitch depend",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "recovery-bad-checksum",
+      "slot": "recovery",
+      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain zoo",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "recovery-23-words",
+      "slot": "recovery",
+      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "recovery-unknown-word",
+      "slot": "recovery",
+      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain yggdrasil",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "prf-wrong-output",
+      "slot": "passkey-prf",
+      "prfOutput": "b2f7b851e0fc7c742fd630098682817d9a888adba740864043bd5763524953bc",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "prf-wrong-credential",
+      "slot": "passkey-prf",
+      "credentialId": "8f6c1ca5878dd2f6be8fe5d6a8f320b436456067",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "device-wrong-key",
+      "slot": "device",
+      "deviceKey": "f06d07557de153db534916631cafdb9abcae57d4ccf3bea7018cc2cf8c94004f",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "device-truncated",
+      "slot": "device",
+      "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db0710",
+      "error": "malformed"
+    },
+    {
+      "name": "device-bad-version",
+      "slot": "device",
+      "wrapped": "00c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+      "error": "malformed"
+    },
+    {
+      "name": "slot-wrong-id",
+      "slot": "recovery",
+      "slotId": "0190f8a5-0001-7000-8000-000000000009",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "slot-tampered",
+      "slot": "passkey-prf",
+      "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539846a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "bundle-tampered",
+      "slot": "recovery",
+      "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dafea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "bundle-wrong-user",
+      "slot": "recovery",
+      "userId": "0190f8a5-0000-7000-8000-0000000000b0",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "bundle-other-public-keys",
+      "slot": "device",
+      "publicKeys": {
+        "x25519": "fe7654f1cb9e201f6b17f1081ebff41d7d1ac6db86e7aeaf92ada57b3e52111d",
+        "ed25519": "535d792756dcc725151cd8830a709962655e89e3dd5cbcb471b7631c47277efc"
+      },
+      "error": "authentication-failed"
+    }
+  ]
+}

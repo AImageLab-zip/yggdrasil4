@@ -1,8 +1,9 @@
-"""YGG1 data encryption (specs/ygg1, part 1): object keys, asset containers, small objects and
-HPKE key sealing. The Python twin of ``packages/crypto``; both pass the shared test vectors.
+"""YGG1 (specs/ygg1): object keys, asset containers, small objects and HPKE key sealing (part 1),
+and what a processor needs of key management (part 2): epoch secrets, the wrap chain and the
+signed project log. The Python twin of ``packages/crypto``; both pass the shared test vectors.
 
-Primitives come from PyNaCl (libsodium: XChaCha20-Poly1305, BLAKE2b, X25519) and pyca
-``cryptography`` (SHA-256, HPKE). Every failure raises :class:`Ygg1Error`.
+Primitives come from PyNaCl (libsodium: XChaCha20-Poly1305, BLAKE2b, X25519, Ed25519) and pyca
+``cryptography`` (SHA-256, HKDF, HPKE). Every failure raises :class:`Ygg1Error`.
 """
 
 from __future__ import annotations
@@ -11,18 +12,20 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.hpke import AEAD, KDF, KEM, Suite
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from nacl import bindings
 from nacl.encoding import RawEncoder
-from nacl.exceptions import CryptoError
+from nacl.exceptions import BadSignatureError, CryptoError
 from nacl.hash import blake2b
+from nacl.signing import VerifyKey
 
 __all__ = [
     "CHUNK_SIZE",
@@ -31,27 +34,45 @@ __all__ = [
     "TAG_BYTES",
     "AssetHeader",
     "BytesLike",
+    "ChainEntry",
+    "EpochEntry",
+    "EpochKey",
+    "EpochWrap",
     "ErrorCode",
+    "FieldValue",
+    "Invitation",
     "KeyMode",
+    "LogState",
+    "Member",
+    "ProcessorEntry",
+    "Record",
     "Ygg1Error",
+    "decode_record",
     "decrypt_asset",
     "decrypt_chunk",
     "derive_object_key",
+    "encode_record",
     "encrypt_asset",
+    "epoch_secret",
     "key_id",
+    "open_epoch_chain",
     "open_key",
     "open_small_object",
     "parse_asset_header",
     "public_key_of",
     "random_object_key",
+    "record_hash",
+    "replay_log",
     "seal_key",
     "seal_small_object",
     "uuid7",
+    "verify_epoch_record",
+    "verify_record",
 ]
 
 KeyMode = Literal["derived", "sealed"]
 BytesLike = bytes | bytearray | memoryview
-ErrorCode = Literal["invalid-argument", "malformed", "authentication-failed"]
+ErrorCode = Literal["invalid-argument", "malformed", "authentication-failed", "rejected"]
 
 KEY_BYTES = 32
 MAGIC = b"YGG1"
@@ -92,6 +113,10 @@ def _invalid(message: str) -> Ygg1Error:
 
 def _malformed(message: str) -> Ygg1Error:
     return Ygg1Error("malformed", message)
+
+
+def _rejected(message: str) -> Ygg1Error:
+    return Ygg1Error("rejected", message)
 
 
 def _require_bytes(value: object, length: int, what: str) -> bytes:
@@ -473,3 +498,519 @@ def open_key(
     if len(opened) != KEY_BYTES:
         raise _malformed("sealed key is not 32 bytes")
     return opened
+
+
+# Epochs, wraps and the chain (§12).
+
+
+@dataclass(frozen=True)
+class EpochKey:
+    epoch: int
+    public_key: bytes
+    private_key: bytes
+
+
+@dataclass(frozen=True)
+class ChainEntry:
+    """``sk_e`` sealed to ``pk_{e+1}``."""
+
+    epoch: int
+    key: bytes
+
+
+@dataclass(frozen=True)
+class EpochWrap:
+    """A recipient's wrap of the newest epoch key, with earlier keys newest first."""
+
+    epoch: int
+    key: bytes
+    chain: Sequence[ChainEntry] = ()
+
+
+def _check_epoch(epoch: object) -> int:
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or not 1 <= epoch <= MAX_EPOCH:
+        raise _invalid("epoch out of range")
+    return epoch
+
+
+def _hkdf(ikm: bytes, salt: bytes | None, info: bytes) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=KEY_BYTES, salt=salt, info=info).derive(ikm)
+
+
+def epoch_secret(project_id: str | uuid.UUID, key: EpochKey) -> bytes:
+    """The epoch secret ``S_e`` (§12.2), input of :func:`derive_object_key`."""
+    epoch = _check_epoch(key.epoch)
+    private = _require_bytes(key.private_key, KEY_BYTES, "epoch private key")
+    info = b"YGG1 epoch-secret" + _id_bytes(project_id) + epoch.to_bytes(4, "big")
+    return _hkdf(private, None, info)
+
+
+def _published(key: EpochKey, epochs: Mapping[int, EpochEntry]) -> EpochKey:
+    entry = epochs.get(key.epoch)
+    if entry is None or entry.public_key != key.public_key:
+        raise _rejected(f"epoch {key.epoch} key does not match its epoch record")
+    return key
+
+
+def _open_epoch_key(
+    opener: bytes, sealed: bytes, project_id: str | uuid.UUID, epoch: int, purpose: str
+) -> EpochKey:
+    private = open_key(opener, sealed, purpose=purpose, subject_id=str(project_id), epoch=epoch)
+    return EpochKey(epoch, public_key_of(private), private)
+
+
+def open_epoch_chain(
+    project_id: str | uuid.UUID,
+    recipient_private_key: bytes,
+    wrap: EpochWrap,
+    epochs: Mapping[int, EpochEntry],
+) -> dict[int, EpochKey]:
+    """Opens a wrap (to a member or full-project processor) and walks its chain (§12.4).
+
+    Every opened key is checked against ``epochs``, the epoch keys of the replayed log
+    (:attr:`LogState.epochs`). Returns the keys by epoch, newest first.
+    """
+    _check_epoch(wrap.epoch)
+    _id_bytes(project_id)
+    current = _published(
+        _open_epoch_key(recipient_private_key, wrap.key, project_id, wrap.epoch, "epoch-key"),
+        epochs,
+    )
+    keys = {current.epoch: current}
+    for entry in wrap.chain:
+        if entry.epoch != current.epoch - 1:
+            raise _malformed("chain entries out of order")
+        opened = _open_epoch_key(
+            current.private_key, entry.key, project_id, entry.epoch, "epoch-chain"
+        )
+        current = _published(opened, epochs)
+        keys[current.epoch] = current
+    return keys
+
+
+# Signed records (§13).
+
+FieldValue = str | bytes | int | None
+
+_RECORD_MAGIC = b"YGG1-REC"
+_RECORD_VERSION = 1
+_HASH_BYTES = 32
+_LOCAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_ACCESS = frozenset({"per-job", "full-project"})
+_MAX_EMAIL_BYTES = 254
+_RECORD_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
+    "genesis": (("x25519", "key"), ("ed25519", "key")),
+    "invitation": (("invitationId", "id"), ("email", "email"), ("role", "role")),
+    "member-key": (
+        ("userId", "id"),
+        ("invitationId", "id?"),
+        ("x25519", "key"),
+        ("ed25519", "key"),
+    ),
+    "role-change": (("userId", "id"), ("role", "role")),
+    "removal": (("subjectId", "id"),),
+    "epoch": (("epoch", "u32"), ("publicKey", "key")),
+    "manifest": (("version", "u32"), ("sha256", "hash")),
+    "processor": (
+        ("processorId", "id"),
+        ("entryId", "local-id"),
+        ("descriptorSha256", "hash"),
+        ("x25519", "key"),
+        ("ed25519", "key"),
+        ("access", "access"),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Record:
+    """A decoded log record. ``fields`` uses the field names of §13.3 (``invitationId``, …)."""
+
+    type: str
+    project_id: str
+    seq: int
+    previous: bytes
+    signer: str
+    fields: Mapping[str, FieldValue]
+
+    def str_field(self, name: str) -> str:
+        value = self.fields[name]
+        if not isinstance(value, str):
+            raise TypeError(f"field {name} is not str")
+        return value
+
+    def bytes_field(self, name: str) -> bytes:
+        value = self.fields[name]
+        if not isinstance(value, bytes):
+            raise TypeError(f"field {name} is not bytes")
+        return value
+
+    def int_field(self, name: str) -> int:
+        value = self.fields[name]
+        if not isinstance(value, int):
+            raise TypeError(f"field {name} is not int")
+        return value
+
+
+def _text_ok(kind: str, text: str) -> bool:
+    if kind == "role":
+        return _LABEL.fullmatch(text) is not None
+    if kind == "local-id":
+        return _LOCAL_ID.fullmatch(text) is not None
+    if kind == "access":
+        return text in _ACCESS
+    return True
+
+
+def _encode_value(kind: str, value: object, name: str) -> bytes:
+    bad = _invalid(f"bad record field {name}")
+    if kind == "id?" and value is None:
+        return b""
+    if kind in ("id", "id?"):
+        if not isinstance(value, (str, uuid.UUID)):
+            raise bad
+        return _id_bytes(value)
+    if kind in ("key", "hash"):
+        if not isinstance(value, (bytes, bytearray, memoryview)) or len(value) != KEY_BYTES:
+            raise bad
+        return bytes(value)
+    if kind == "u32":
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_EPOCH:
+            raise bad
+        return value.to_bytes(4, "big")
+    if not isinstance(value, str) or not _text_ok(kind, value):
+        raise bad
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise bad from None
+    if kind == "email" and not 1 <= len(encoded) <= _MAX_EMAIL_BYTES:
+        raise bad
+    return encoded
+
+
+def _decode_value(kind: str, data: bytes, name: str) -> FieldValue:
+    bad = _malformed(f"bad record field {name}")
+    if kind == "id?" and not data:
+        return None
+    if kind in ("id", "id?"):
+        return _uuid_from_bytes(data)
+    if kind in ("key", "hash"):
+        if len(data) != _HASH_BYTES:
+            raise bad
+        return data
+    if kind == "u32":
+        if len(data) != 4 or data == bytes(4):
+            raise bad
+        return int.from_bytes(data, "big")
+    if kind == "email" and not 1 <= len(data) <= _MAX_EMAIL_BYTES:
+        raise bad
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise bad from None
+    if not _text_ok(kind, text):
+        raise bad
+    return text
+
+
+def _uuid_from_bytes(data: bytes) -> str:
+    if len(data) != 16:
+        raise _malformed("IDs are 16 bytes")
+    text = str(uuid.UUID(bytes=data))
+    if not _UUIDV7.fullmatch(text):
+        raise _malformed("not a UUIDv7")
+    return text
+
+
+def encode_record(record: Record) -> bytes:
+    """The canonical bytes of a record (§13.1)."""
+    fields = _RECORD_FIELDS.get(record.type)
+    if fields is None:
+        raise _invalid("unknown record type")
+    if not _is_uint(record.seq, MAX_EPOCH) or record.seq == 0:
+        raise _invalid("seq out of range")
+    previous = _require_bytes(record.previous, _HASH_BYTES, "previous")
+    if set(record.fields) != {name for name, _ in fields}:
+        raise _invalid(f"a {record.type} record has fields {[name for name, _ in fields]}")
+    out = bytearray(_RECORD_MAGIC)
+    out += bytes([_RECORD_VERSION, len(record.type)]) + record.type.encode("ascii")
+    out += _id_bytes(record.project_id) + record.seq.to_bytes(4, "big") + previous
+    out += _id_bytes(record.signer)
+    for name, kind in fields:
+        value = _encode_value(kind, record.fields[name], name)
+        out += len(value).to_bytes(2, "big") + value
+    return bytes(out)
+
+
+def decode_record(data: BytesLike) -> Record:
+    """Parses record bytes; anything but a canonical record is ``malformed``. Does not verify."""
+    raw = bytes(data)
+    offset = 0
+
+    def take(length: int) -> bytes:
+        nonlocal offset
+        if offset + length > len(raw):
+            raise _malformed("record too short")
+        offset += length
+        return raw[offset - length : offset]
+
+    if take(len(_RECORD_MAGIC)) != _RECORD_MAGIC:
+        raise _malformed("bad record magic")
+    if take(1)[0] != _RECORD_VERSION:
+        raise _malformed("unsupported record version")
+    type_name = take(take(1)[0]).decode("latin-1")
+    fields = _RECORD_FIELDS.get(type_name)
+    if fields is None:
+        raise _malformed("unknown record type")
+    project_id = _uuid_from_bytes(take(16))
+    seq = int.from_bytes(take(4), "big")
+    if seq == 0:
+        raise _malformed("seq out of range")
+    previous = take(_HASH_BYTES)
+    signer = _uuid_from_bytes(take(16))
+    values: dict[str, FieldValue] = {}
+    for name, kind in fields:
+        length = int.from_bytes(take(2), "big")
+        values[name] = _decode_value(kind, take(length), name)
+    if offset != len(raw):
+        raise _malformed("trailing bytes after the record")
+    return Record(type_name, project_id, seq, previous, signer, values)
+
+
+def record_hash(record: BytesLike) -> bytes:
+    """The record hash ``H(record)`` that links the next record (§13.2)."""
+    return _sha256(bytes(record))
+
+
+def _signature_ok(public_key: bytes, message: bytes, signature: bytes) -> bool:
+    try:
+        VerifyKey(bytes(public_key)).verify(bytes(message), bytes(signature))
+    except (BadSignatureError, ValueError, TypeError):
+        return False
+    return True
+
+
+def verify_record(record: BytesLike, signature: BytesLike, signer_public_key: bytes) -> Record:
+    """Decodes a record and verifies its signature against the signer's Ed25519 public key."""
+    decoded = decode_record(record)
+    if not _signature_ok(signer_public_key, bytes(record), bytes(signature)):
+        raise Ygg1Error("authentication-failed", "bad record signature")
+    return decoded
+
+
+# The signed log (§14).
+
+_ADMIN = "admin"
+
+
+@dataclass(frozen=True)
+class Member:
+    role: str
+    x25519: bytes
+    ed25519: bytes
+
+
+@dataclass(frozen=True)
+class Invitation:
+    email: str
+    role: str
+    status: Literal["pending", "accepted", "revoked"]
+
+
+@dataclass(frozen=True)
+class ProcessorEntry:
+    entry_id: str
+    descriptor_sha256: bytes
+    x25519: bytes
+    ed25519: bytes
+    access: str
+    active: bool
+
+
+@dataclass(frozen=True)
+class EpochEntry:
+    public_key: bytes
+    record_hash: bytes
+    """Hash of the ``epoch`` record that published the key."""
+
+
+@dataclass(frozen=True)
+class LogState:
+    """What a replayed log establishes (§14.1). Keep it to continue from its head."""
+
+    project_id: str
+    root: bytes
+    """Hash of the genesis record: pin it on first contact."""
+    head_seq: int
+    head_hash: bytes
+    members: Mapping[str, Member] = field(default_factory=dict)
+    invitations: Mapping[str, Invitation] = field(default_factory=dict)
+    processors: Mapping[str, ProcessorEntry] = field(default_factory=dict)
+    epochs: Mapping[int, EpochEntry] = field(default_factory=dict)
+    epoch: int = 0
+    """The current epoch; 0 before the first epoch record."""
+    manifest: tuple[int, bytes] | None = None
+    """The latest manifest version and the SHA-256 of its bytes."""
+
+    def admins(self) -> dict[str, bytes]:
+        """The admin set: user ID → Ed25519 public key."""
+        return {uid: m.ed25519 for uid, m in self.members.items() if m.role == _ADMIN}
+
+
+def replay_log(
+    project_id: str | uuid.UUID,
+    entries: Iterable[tuple[BytesLike, BytesLike]],
+    *,
+    state: LogState | None = None,
+    root: bytes | None = None,
+) -> LogState:
+    """Replays ``(record, signature)`` pairs in log order (§14.1).
+
+    Every signature is verified against the admin set derived so far, rooted at the genesis
+    record. Continue from an earlier ``state``, or pass the pinned ``root`` for a replay from
+    ``seq`` 1. All-or-nothing: on error nothing is returned and ``state`` is unchanged.
+    """
+    project = str(project_id)
+    _id_bytes(project)
+    if state is not None and state.project_id != project:
+        raise _rejected("state of another project")
+    members = dict(state.members) if state else {}
+    invitations = dict(state.invitations) if state else {}
+    processors = dict(state.processors) if state else {}
+    epochs = dict(state.epochs) if state else {}
+    pinned = state.root if state else None
+    head_seq, head_hash = (state.head_seq, state.head_hash) if state else (0, bytes(32))
+    epoch = state.epoch if state else 0
+    manifest = state.manifest if state else None
+
+    def keep_an_admin() -> None:
+        if not any(m.role == _ADMIN for m in members.values()):
+            raise _rejected("no admin would remain")
+
+    for raw_record, raw_signature in entries:
+        data = bytes(raw_record)
+        r = decode_record(data)
+        if r.project_id != project:
+            raise _rejected("record of another project")
+        if r.seq != head_seq + 1 or r.previous != head_hash:
+            raise _rejected(f"record {r.seq} does not continue the log at {head_seq}")
+        if (r.seq == 1) != (r.type == "genesis"):
+            raise _rejected("genesis must be record 1")
+        signer = members.get(r.signer)
+        if r.type == "genesis":
+            signing_key: bytes | None = r.bytes_field("ed25519")
+        else:
+            signing_key = signer.ed25519 if signer and signer.role == _ADMIN else None
+        if signing_key is None:
+            raise _rejected(f"record {r.seq}: signer is not an admin")
+        if not _signature_ok(signing_key, data, bytes(raw_signature)):
+            raise Ygg1Error("authentication-failed", f"record {r.seq}: bad signature")
+        digest = record_hash(data)
+
+        def fail(why: str, r: Record = r) -> Ygg1Error:
+            return _rejected(f"record {r.seq} ({r.type}): {why}")
+
+        if r.type == "genesis":
+            if root is not None and root != digest:
+                raise fail("the root changed")
+            pinned = digest
+            members[r.signer] = Member(_ADMIN, r.bytes_field("x25519"), r.bytes_field("ed25519"))
+        elif r.type == "invitation":
+            invitation_id = r.str_field("invitationId")
+            if invitation_id in invitations:
+                raise fail("invitation ID reused")
+            invitations[invitation_id] = Invitation(
+                r.str_field("email"), r.str_field("role"), "pending"
+            )
+        elif r.type == "member-key":
+            user_id = r.str_field("userId")
+            x25519, ed25519 = r.bytes_field("x25519"), r.bytes_field("ed25519")
+            current = members.get(user_id)
+            accepted = r.fields["invitationId"]
+            if not isinstance(accepted, str):
+                if current is None:
+                    raise fail("key change for a non-member")
+                members[user_id] = Member(current.role, x25519, ed25519)
+            else:
+                invitation = invitations.get(accepted)
+                if invitation is None or invitation.status != "pending":
+                    raise fail("no pending invitation")
+                if current is not None:
+                    raise fail("already a member")
+                invitations[accepted] = Invitation(invitation.email, invitation.role, "accepted")
+                members[user_id] = Member(invitation.role, x25519, ed25519)
+        elif r.type == "role-change":
+            user_id, role = r.str_field("userId"), r.str_field("role")
+            current = members.get(user_id)
+            if current is None or current.role == role:
+                raise fail("not a member, or the same role")
+            members[user_id] = Member(role, current.x25519, current.ed25519)
+            keep_an_admin()
+        elif r.type == "removal":
+            subject = r.str_field("subjectId")
+            pending = invitations.get(subject)
+            processor = processors.get(subject)
+            if members.pop(subject, None) is not None:
+                keep_an_admin()
+            elif pending is not None and pending.status == "pending":
+                invitations[subject] = Invitation(pending.email, pending.role, "revoked")
+            elif processor is not None and processor.active:
+                processors[subject] = ProcessorEntry(
+                    processor.entry_id,
+                    processor.descriptor_sha256,
+                    processor.x25519,
+                    processor.ed25519,
+                    processor.access,
+                    active=False,
+                )
+            else:
+                raise fail("nothing to remove")
+        elif r.type == "epoch":
+            if r.int_field("epoch") != epoch + 1:
+                raise fail(f"epoch {r.int_field('epoch')} does not follow {epoch}")
+            epoch += 1
+            epochs[epoch] = EpochEntry(r.bytes_field("publicKey"), digest)
+        elif r.type == "manifest":
+            latest = manifest[0] if manifest else 0
+            if r.int_field("version") != latest + 1:
+                raise fail(f"version {r.int_field('version')} does not follow {latest}")
+            manifest = (latest + 1, r.bytes_field("sha256"))
+        elif r.type == "processor":
+            processor_id = r.str_field("processorId")
+            if processor_id in processors:
+                raise fail("processor ID reused")
+            processors[processor_id] = ProcessorEntry(
+                r.str_field("entryId"),
+                r.bytes_field("descriptorSha256"),
+                r.bytes_field("x25519"),
+                r.bytes_field("ed25519"),
+                r.str_field("access"),
+                active=True,
+            )
+        head_seq, head_hash = r.seq, digest
+
+    if pinned is None:
+        raise _rejected("the log has no genesis record")
+    return LogState(
+        project,
+        pinned,
+        head_seq,
+        head_hash,
+        members,
+        invitations,
+        processors,
+        epochs,
+        epoch,
+        manifest,
+    )
+
+
+def verify_epoch_record(state: LogState, record: BytesLike) -> EpochEntry:
+    """Checks that ``record`` is the logged record of the current epoch (§14.2), as a processor
+    does before sealing outputs to the epoch key. Returns that epoch's entry; the epoch number is
+    ``state.epoch``."""
+    current = state.epochs.get(state.epoch)
+    if current is None or record_hash(record) != current.record_hash:
+        raise _rejected("not the record of the current epoch")
+    return current

@@ -1,0 +1,777 @@
+// Writes the deterministic key-management vectors, specs/ygg1/vectors/keys-*.json (specs/ygg1 §16).
+// Run through `make gen`; CI fails if the committed vectors drift.
+
+import { createHash } from "node:crypto";
+import { entropyToMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english.js";
+import { type SlotSecret, sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
+import { type EpochKey, epochSecret, sealChainEntry, wrapEpochKeyFor } from "../src/epoch.ts";
+import { publicKeyOf } from "../src/hpke.ts";
+import { type Identity, identityFromSecret, safetyCode } from "../src/identity.ts";
+import { deriveObjectKey } from "../src/keys.ts";
+import { type LogState, replayLog } from "../src/log.ts";
+import {
+  decodeRecord,
+  type LogRecord,
+  type RecordBody,
+  recordHash,
+  type SignedRecordBytes,
+  signRecord,
+} from "../src/record.ts";
+import { ready } from "../src/sodium.ts";
+import { seeded, toHex, write } from "./vector-util.ts";
+
+await ready();
+
+const sha256 = (text: string) => new Uint8Array(createHash("sha256").update(text).digest());
+const identity = (name: string): Identity => identityFromSecret(seeded(`identity ${name}`, 64));
+const publicHex = (id: Identity) => ({
+  x25519: toHex(id.x25519.publicKey),
+  ed25519: toHex(id.ed25519.publicKey),
+});
+
+/** Deterministic, JSON-ready view of a value: bytes as hex, maps as objects. */
+function json(value: unknown): unknown {
+  if (value instanceof Uint8Array) return toHex(value);
+  if (value instanceof Map) return Object.fromEntries([...value].map(([k, v]) => [k, json(v)]));
+  if (Array.isArray(value)) return value.map(json);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, json(v)]));
+  }
+  return value;
+}
+
+function flip(bytes: Uint8Array, index: number): Uint8Array {
+  const out = bytes.slice();
+  out[index] = (out[index] ?? 0) ^ 0x01;
+  return out;
+}
+
+// Key bundles (§11).
+
+const userId = "0190f8a5-0000-7000-8000-00000000a11c";
+const owner = identity("bundle owner");
+const bundleKey = seeded("bundle key", 32);
+const bundleNonce = seeded("bundle nonce", 24);
+const bundle = sealBundle(bundleKey, owner, userId, bundleNonce);
+
+const recoveryCode = entropyToMnemonic(seeded("recovery entropy", 32), wordlist);
+const otherRecoveryCode = entropyToMnemonic(seeded("other recovery entropy", 32), wordlist);
+const words = recoveryCode.split(" ");
+const badChecksumCode = [...words.slice(0, 23), words[23] === "zoo" ? "abandon" : "zoo"].join(" ");
+const credentialId = seeded("credential id", 20);
+const prfOutput = seeded("prf output", 32);
+const deviceKeyRaw = seeded("device key", 32);
+const importDeviceKey = (raw: Uint8Array) =>
+  crypto.subtle.importKey("raw", raw.slice(), "AES-GCM", false, ["encrypt", "decrypt"]);
+
+const slotIds = {
+  recovery: "0190f8a5-0001-7000-8000-000000000001",
+  prf: "0190f8a5-0001-7000-8000-000000000002",
+  device: "0190f8a5-0001-7000-8000-000000000003",
+};
+const recoverySecret: SlotSecret = { kind: "recovery", code: recoveryCode };
+const prfSecret: SlotSecret = { kind: "passkey-prf", prfOutput, credentialId };
+const recoveryNonce = seeded("recovery slot nonce", 24);
+const prfNonce = seeded("prf slot nonce", 24);
+const deviceIv = seeded("device slot iv", 12);
+const recoverySlot = await wrapSlot(bundleKey, slotIds.recovery, recoverySecret, recoveryNonce);
+const prfSlot = await wrapSlot(bundleKey, slotIds.prf, prfSecret, prfNonce);
+const deviceSlot = await wrapSlot(
+  bundleKey,
+  slotIds.device,
+  { kind: "device", key: await importDeviceKey(deviceKeyRaw) },
+  deviceIv,
+);
+
+write("keys-bundles.json", {
+  description:
+    "YGG1 key bundles and slots (specs/ygg1 §11, §16). Negative vectors unlock slot `slot` with the listed overrides.",
+  userId,
+  identitySecret: toHex(seeded("identity bundle owner", 64)),
+  publicKeys: publicHex(owner),
+  bundleKey: toHex(bundleKey),
+  bundleNonce: toHex(bundleNonce),
+  bundle: toHex(bundle),
+  slots: [
+    {
+      kind: "recovery",
+      id: slotIds.recovery,
+      code: recoveryCode,
+      slotKey: toHex(await slotKey(recoverySecret, slotIds.recovery)),
+      nonce: toHex(recoveryNonce),
+      wrapped: toHex(recoverySlot.wrapped),
+    },
+    {
+      kind: "passkey-prf",
+      id: slotIds.prf,
+      prfOutput: toHex(prfOutput),
+      credentialId: toHex(credentialId),
+      slotKey: toHex(await slotKey(prfSecret, slotIds.prf)),
+      nonce: toHex(prfNonce),
+      wrapped: toHex(prfSlot.wrapped),
+    },
+    {
+      kind: "device",
+      id: slotIds.device,
+      deviceKey: toHex(deviceKeyRaw),
+      iv: toHex(deviceIv),
+      wrapped: toHex(deviceSlot.wrapped),
+    },
+  ],
+  negative: [
+    {
+      name: "recovery-wrong-code",
+      slot: "recovery",
+      code: otherRecoveryCode,
+      error: "authentication-failed",
+    },
+    {
+      name: "recovery-bad-checksum",
+      slot: "recovery",
+      code: badChecksumCode,
+      error: "invalid-argument",
+    },
+    {
+      name: "recovery-23-words",
+      slot: "recovery",
+      code: words.slice(0, 23).join(" "),
+      error: "invalid-argument",
+    },
+    {
+      name: "recovery-unknown-word",
+      slot: "recovery",
+      code: [...words.slice(0, 23), "yggdrasil"].join(" "),
+      error: "invalid-argument",
+    },
+    {
+      name: "prf-wrong-output",
+      slot: "passkey-prf",
+      prfOutput: toHex(seeded("other prf output", 32)),
+      error: "authentication-failed",
+    },
+    {
+      name: "prf-wrong-credential",
+      slot: "passkey-prf",
+      credentialId: toHex(seeded("other credential id", 20)),
+      error: "authentication-failed",
+    },
+    {
+      name: "device-wrong-key",
+      slot: "device",
+      deviceKey: toHex(seeded("other device key", 32)),
+      error: "authentication-failed",
+    },
+    {
+      name: "device-truncated",
+      slot: "device",
+      wrapped: toHex(deviceSlot.wrapped.subarray(0, 60)),
+      error: "malformed",
+    },
+    {
+      name: "device-bad-version",
+      slot: "device",
+      wrapped: toHex(flip(deviceSlot.wrapped, 0)),
+      error: "malformed",
+    },
+    {
+      name: "slot-wrong-id",
+      slot: "recovery",
+      slotId: "0190f8a5-0001-7000-8000-000000000009",
+      error: "authentication-failed",
+    },
+    {
+      name: "slot-tampered",
+      slot: "passkey-prf",
+      wrapped: toHex(flip(prfSlot.wrapped, 30)),
+      error: "authentication-failed",
+    },
+    {
+      name: "bundle-tampered",
+      slot: "recovery",
+      bundle: toHex(flip(bundle, 40)),
+      error: "authentication-failed",
+    },
+    {
+      name: "bundle-wrong-user",
+      slot: "recovery",
+      userId: "0190f8a5-0000-7000-8000-0000000000b0",
+      error: "authentication-failed",
+    },
+    {
+      name: "bundle-other-public-keys",
+      slot: "device",
+      publicKeys: publicHex(identity("someone else")),
+      error: "authentication-failed",
+    },
+  ],
+});
+
+// Epochs, wraps and the chain (§12).
+
+const projectId = "0190f8a5-1000-7000-8000-00000000c0de";
+const epochKeys: EpochKey[] = [1, 2, 3].map((epoch) => {
+  const privateKey = seeded(`epoch private key ${epoch}`, 32);
+  return { epoch, privateKey, publicKey: publicKeyOf(privateKey) };
+});
+const [k1, k2, k3] = epochKeys as [EpochKey, EpochKey, EpochKey];
+const recipient = seeded("wrap recipient", 32);
+const objectId = "0190f8a5-2000-7000-8000-000000000001";
+const ikm = (label: string) => seeded(`ephemeral ${label}`, 32);
+const wrap = {
+  epoch: 3,
+  ephemeralIkm: toHex(ikm("wrap 3")),
+  key: toHex(await wrapEpochKeyFor(projectId, k3, publicKeyOf(recipient), ikm("wrap 3"))),
+  chain: [
+    {
+      epoch: 2,
+      ephemeralIkm: toHex(ikm("chain 2")),
+      key: toHex(await sealChainEntry(projectId, k2, k3.publicKey, ikm("chain 2"))),
+    },
+    {
+      epoch: 1,
+      ephemeralIkm: toHex(ikm("chain 1")),
+      key: toHex(await sealChainEntry(projectId, k1, k2.publicKey, ikm("chain 1"))),
+    },
+  ],
+};
+const [chain2, chain1] = wrap.chain as [(typeof wrap.chain)[0], (typeof wrap.chain)[0]];
+// A member who holds sk_3 seals a key that is not sk_2 as the epoch-2 chain entry.
+const forgedChain2 = toHex(
+  await sealChainEntry(
+    projectId,
+    { ...k2, privateKey: seeded("not epoch 2", 32) },
+    k3.publicKey,
+    ikm("forged"),
+  ),
+);
+
+write("keys-epochs.json", {
+  description:
+    "YGG1 epoch keys, secrets, wraps and the chain (specs/ygg1 §12, §16). The recipient opens `wrap`; negative vectors override `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys`.",
+  projectId,
+  epochs: await Promise.all(
+    epochKeys.map(async (k) => {
+      const secret = await epochSecret(projectId, k);
+      return {
+        epoch: k.epoch,
+        privateKey: toHex(k.privateKey),
+        publicKey: toHex(k.publicKey),
+        secret: toHex(secret),
+        objectId,
+        objectKey: toHex(deriveObjectKey(secret, objectId)),
+      };
+    }),
+  ),
+  recipientPrivateKey: toHex(recipient),
+  recipientPublicKey: toHex(publicKeyOf(recipient)),
+  wrap,
+  negative: [
+    {
+      name: "tampered-chain-entry",
+      wrap: {
+        ...wrap,
+        chain: [chain2, { ...chain1, key: toHex(flip(Buffer.from(chain1.key, "hex"), 40)) }],
+      },
+      error: "authentication-failed",
+    },
+    {
+      name: "tampered-wrap",
+      wrap: { ...wrap, key: toHex(flip(Buffer.from(wrap.key, "hex"), 79)) },
+      error: "authentication-failed",
+    },
+    { name: "chain-out-of-order", wrap: { ...wrap, chain: [chain1, chain2] }, error: "malformed" },
+    { name: "chain-gap", wrap: { ...wrap, chain: [chain1] }, error: "malformed" },
+    {
+      name: "wrap-wrong-epoch",
+      wrap: { ...wrap, epoch: 2, chain: [chain1] },
+      error: "authentication-failed",
+    },
+    {
+      name: "wrong-recipient",
+      recipientPrivateKey: toHex(seeded("someone else", 32)),
+      error: "authentication-failed",
+    },
+    {
+      name: "wrong-project",
+      projectId: "0190f8a5-1000-7000-8000-0000000000ff",
+      error: "authentication-failed",
+    },
+    {
+      name: "chain-key-not-published",
+      wrap: { ...wrap, chain: [{ ...chain2, key: forgedChain2 }] },
+      error: "rejected",
+    },
+    {
+      name: "epoch-key-not-published",
+      epochPublicKeys: { "3": toHex(k2.publicKey) },
+      error: "rejected",
+    },
+  ],
+});
+
+// The signed log (§13, §14).
+
+const people = {
+  alice: { id: "0190f8a5-3000-7000-8000-0000000a11ce", keys: identity("alice") },
+  bob: { id: "0190f8a5-3000-7000-8000-000000000b0b", keys: identity("bob") },
+  carol: { id: "0190f8a5-3000-7000-8000-00000000ca01", keys: identity("carol") },
+  dave: { id: "0190f8a5-3000-7000-8000-00000000da7e", keys: identity("dave") },
+};
+const bobNew = identity("bob after reset");
+const processorKeys = identity("processor");
+const invitations = {
+  bob: "0190f8a5-4000-7000-8000-000000000001",
+  carol: "0190f8a5-4000-7000-8000-000000000002",
+  dave: "0190f8a5-4000-7000-8000-000000000003",
+};
+const processorId = "0190f8a5-5000-7000-8000-000000000001";
+const logProject = "0190f8a5-3000-7000-8000-000000000001";
+type Person = keyof typeof people;
+
+interface Entry extends SignedRecordBytes {
+  readonly hash: Uint8Array;
+}
+const log: Entry[] = [];
+
+/** Signs `body` as record `seq` on top of `previous` (defaults: the next record of `log`). */
+async function record(
+  signer: Person,
+  body: RecordBody,
+  options: { seq?: number; previous?: Uint8Array; key?: Uint8Array; projectId?: string } = {},
+): Promise<Entry> {
+  const last = log.at(-1);
+  const fields = {
+    projectId: options.projectId ?? logProject,
+    seq: options.seq ?? log.length + 1,
+    previous: options.previous ?? last?.hash ?? new Uint8Array(32),
+    signer: people[signer].id,
+    ...body,
+  } as LogRecord;
+  const signed = signRecord(options.key ?? people[signer].keys.ed25519.privateKey, fields);
+  return { ...signed, hash: await recordHash(signed.record) };
+}
+async function append(signer: Person, body: RecordBody): Promise<void> {
+  log.push(await record(signer, body));
+}
+const keysOf = (id: Identity) => ({ x25519: id.x25519.publicKey, ed25519: id.ed25519.publicKey });
+const epochPk = (n: number) => publicKeyOf(seeded(`log epoch ${n}`, 32));
+
+await append("alice", { type: "genesis", ...keysOf(people.alice.keys) });
+await append("alice", { type: "epoch", epoch: 1, publicKey: epochPk(1) });
+await append("alice", { type: "manifest", version: 1, sha256: sha256("manifest 1") });
+await append("alice", {
+  type: "invitation",
+  invitationId: invitations.bob,
+  email: "bob@example.org",
+  role: "annotator",
+});
+await append("alice", {
+  type: "member-key",
+  userId: people.bob.id,
+  invitationId: invitations.bob,
+  ...keysOf(people.bob.keys),
+});
+await append("alice", { type: "role-change", userId: people.bob.id, role: "admin" });
+await append("bob", {
+  type: "invitation",
+  invitationId: invitations.carol,
+  email: "carol@example.org",
+  role: "viewer",
+});
+await append("bob", {
+  type: "member-key",
+  userId: people.carol.id,
+  invitationId: invitations.carol,
+  ...keysOf(people.carol.keys),
+});
+await append("alice", {
+  type: "processor",
+  processorId,
+  entryId: "totalseg",
+  descriptorSha256: sha256("descriptor"),
+  ...keysOf(processorKeys),
+  access: "full-project",
+});
+await append("bob", { type: "manifest", version: 2, sha256: sha256("manifest 2") });
+await append("alice", {
+  type: "invitation",
+  invitationId: invitations.dave,
+  email: "dave@example.org",
+  role: "annotator",
+});
+await append("alice", { type: "removal", subjectId: invitations.dave });
+await append("bob", { type: "removal", subjectId: people.carol.id });
+await append("bob", { type: "epoch", epoch: 2, publicKey: epochPk(2) });
+await append("alice", {
+  type: "member-key",
+  userId: people.bob.id,
+  invitationId: null,
+  ...keysOf(bobNew),
+});
+// Bob signs with his new key from here on.
+log.push(
+  await record(
+    "bob",
+    { type: "role-change", userId: people.alice.id, role: "annotator" },
+    { key: bobNew.ed25519.privateKey },
+  ),
+);
+log.push(
+  await record(
+    "bob",
+    { type: "removal", subjectId: processorId },
+    { key: bobNew.ed25519.privateKey },
+  ),
+);
+log.push(
+  await record(
+    "bob",
+    { type: "epoch", epoch: 3, publicKey: epochPk(3) },
+    { key: bobNew.ed25519.privateKey },
+  ),
+);
+
+const state = await replayLog(logProject, log);
+const prefix = (n: number) => log.slice(0, n);
+const at = (seq: number): Entry => log[seq - 1] as Entry;
+const hex = (e: SignedRecordBytes) => ({ record: toHex(e.record), signature: toHex(e.signature) });
+const bytesOf = (e: Entry) => Buffer.from(e.record);
+
+/** Record bytes with a different body, re-signed: the record is authentic but breaks a rule. */
+const next = (n: number, signer: Person, body: RecordBody, key?: Uint8Array) =>
+  record(signer, body, { seq: n + 1, previous: at(n).hash, ...(key ? { key } : {}) });
+
+const negatives: {
+  name: string;
+  prefix: number;
+  incremental?: boolean;
+  extra: Entry[];
+  root?: string;
+  error: string;
+}[] = [
+  {
+    name: "non-admin-signer",
+    prefix: 8,
+    extra: [await next(8, "carol", { type: "manifest", version: 2, sha256: sha256("x") })],
+    error: "rejected",
+  },
+  {
+    name: "unknown-signer",
+    prefix: 3,
+    extra: [await next(3, "dave", { type: "manifest", version: 2, sha256: sha256("x") })],
+    error: "rejected",
+  },
+  {
+    name: "wrong-signature",
+    prefix: 3,
+    extra: [{ ...at(4), signature: flip(at(4).signature, 10) }],
+    error: "authentication-failed",
+  },
+  {
+    name: "signed-with-another-admins-key",
+    prefix: 6,
+    extra: [
+      await next(
+        6,
+        "bob",
+        { type: "manifest", version: 2, sha256: sha256("x") },
+        people.alice.keys.ed25519.privateKey,
+      ),
+    ],
+    error: "authentication-failed",
+  },
+  {
+    name: "signed-with-replaced-key",
+    prefix: 15,
+    extra: [await next(15, "bob", { type: "manifest", version: 3, sha256: sha256("x") })],
+    error: "authentication-failed",
+  },
+  {
+    name: "tampered-record",
+    prefix: 3,
+    extra: [{ ...at(4), record: flip(at(4).record, bytesOf(at(4)).indexOf("bob@") + 1) }],
+    error: "authentication-failed",
+  },
+  {
+    name: "trailing-bytes",
+    prefix: 3,
+    extra: [{ ...at(4), record: new Uint8Array([...at(4).record, 0]) }],
+    error: "malformed",
+  },
+  {
+    name: "bad-magic",
+    prefix: 3,
+    extra: [{ ...at(4), record: flip(at(4).record, 0) }],
+    error: "malformed",
+  },
+  {
+    name: "bad-version",
+    prefix: 3,
+    extra: [{ ...at(4), record: flip(at(4).record, 8) }],
+    error: "malformed",
+  },
+  {
+    name: "unknown-type",
+    prefix: 3,
+    extra: [{ ...at(4), record: flip(at(4).record, 10) }],
+    error: "malformed",
+  },
+  {
+    name: "forked-log",
+    prefix: 13,
+    incremental: true,
+    extra: [await next(12, "bob", { type: "epoch", epoch: 2, publicKey: epochPk(9) })],
+    error: "rejected",
+  },
+  { name: "replayed-record", prefix: 14, incremental: true, extra: [at(14)], error: "rejected" },
+  {
+    name: "replayed-epoch",
+    prefix: 14,
+    extra: [await next(14, "bob", { type: "epoch", epoch: 2, publicKey: epochPk(2) })],
+    error: "rejected",
+  },
+  {
+    name: "skipped-epoch",
+    prefix: 13,
+    extra: [await next(13, "bob", { type: "epoch", epoch: 3, publicKey: epochPk(3) })],
+    error: "rejected",
+  },
+  {
+    name: "skipped-manifest-version",
+    prefix: 3,
+    extra: [await next(3, "alice", { type: "manifest", version: 3, sha256: sha256("x") })],
+    error: "rejected",
+  },
+  {
+    name: "gap",
+    prefix: 3,
+    extra: [
+      await record(
+        "alice",
+        { type: "manifest", version: 2, sha256: sha256("x") },
+        { seq: 5, previous: at(3).hash },
+      ),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "wrong-previous",
+    prefix: 3,
+    extra: [
+      await record(
+        "alice",
+        { type: "manifest", version: 2, sha256: sha256("x") },
+        { seq: 4, previous: at(2).hash },
+      ),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "wrong-project",
+    prefix: 3,
+    extra: [
+      await record(
+        "alice",
+        { type: "manifest", version: 2, sha256: sha256("x") },
+        { seq: 4, previous: at(3).hash, projectId },
+      ),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "genesis-not-first",
+    prefix: 0,
+    extra: [
+      await record(
+        "alice",
+        { type: "epoch", epoch: 1, publicKey: epochPk(1) },
+        { seq: 1, previous: new Uint8Array(32) },
+      ),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "second-genesis",
+    prefix: 3,
+    extra: [await next(3, "alice", { type: "genesis", ...keysOf(people.alice.keys) })],
+    error: "rejected",
+  },
+  {
+    name: "root-changed",
+    prefix: 18,
+    root: toHex(sha256("another genesis")),
+    extra: [],
+    error: "rejected",
+  },
+  {
+    name: "key-change-of-non-member",
+    prefix: 3,
+    extra: [
+      await next(3, "alice", {
+        type: "member-key",
+        userId: people.dave.id,
+        invitationId: null,
+        ...keysOf(people.dave.keys),
+      }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "accepted-invitation-reused",
+    prefix: 5,
+    extra: [
+      await next(5, "alice", {
+        type: "member-key",
+        userId: people.dave.id,
+        invitationId: invitations.bob,
+        ...keysOf(people.dave.keys),
+      }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "revoked-invitation-used",
+    prefix: 12,
+    extra: [
+      await next(12, "alice", {
+        type: "member-key",
+        userId: people.dave.id,
+        invitationId: invitations.dave,
+        ...keysOf(people.dave.keys),
+      }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "invitation-id-reused",
+    prefix: 5,
+    extra: [
+      await next(5, "alice", {
+        type: "invitation",
+        invitationId: invitations.bob,
+        email: "eve@example.org",
+        role: "admin",
+      }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "last-admin-demoted",
+    prefix: 3,
+    extra: [
+      await next(3, "alice", { type: "role-change", userId: people.alice.id, role: "viewer" }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "last-admin-removed",
+    prefix: 3,
+    extra: [await next(3, "alice", { type: "removal", subjectId: people.alice.id })],
+    error: "rejected",
+  },
+  {
+    name: "same-role",
+    prefix: 5,
+    extra: [
+      await next(5, "alice", { type: "role-change", userId: people.bob.id, role: "annotator" }),
+    ],
+    error: "rejected",
+  },
+  {
+    name: "nothing-to-remove",
+    prefix: 3,
+    extra: [await next(3, "alice", { type: "removal", subjectId: people.dave.id })],
+    error: "rejected",
+  },
+  {
+    name: "processor-id-reused",
+    prefix: 9,
+    extra: [
+      await next(9, "alice", {
+        type: "processor",
+        processorId,
+        entryId: "other",
+        descriptorSha256: sha256("d"),
+        ...keysOf(processorKeys),
+        access: "per-job",
+      }),
+    ],
+    error: "rejected",
+  },
+];
+
+// Every negative extra must be checked by the TS replayer before it is written.
+for (const n of negatives) {
+  const run = async () => {
+    const base = n.incremental ? await replayLog(logProject, prefix(n.prefix)) : undefined;
+    return replayLog(logProject, n.incremental ? n.extra : [...prefix(n.prefix), ...n.extra], {
+      ...(base ? { state: base } : {}),
+      ...(n.root ? { root: Buffer.from(n.root, "hex") } : {}),
+    });
+  };
+  const code = await run().then(
+    () => "no error",
+    (e: { code?: string }) => e.code,
+  );
+  if (code !== n.error) throw new Error(`${n.name}: ${code}`);
+}
+
+function summary(s: LogState) {
+  return json({
+    root: s.root,
+    head: s.head,
+    members: s.members,
+    invitations: s.invitations,
+    processors: s.processors,
+    epochs: s.epochs,
+    epoch: s.epoch,
+    manifest: s.manifest,
+  });
+}
+
+write("keys-log.json", {
+  description:
+    "YGG1 signed project log (specs/ygg1 §13, §14, §16). `entries` replay to `state`. A negative vector replays the first `prefix` entries then `extra` (in one batch, or as a second batch when `incremental`), optionally against a pinned `root`, and expects `error`.",
+  projectId: logProject,
+  people: Object.fromEntries(
+    Object.entries(people).map(([name, p]) => [name, { userId: p.id, ...publicHex(p.keys) }]),
+  ),
+  bobAfterReset: publicHex(bobNew),
+  processor: { processorId, ...publicHex(processorKeys) },
+  entries: log.map((e) => ({
+    ...hex(e),
+    hash: toHex(e.hash),
+    fields: json(decodeRecord(e.record)),
+  })),
+  state: summary(state),
+  negative: negatives.map((n) => ({
+    name: n.name,
+    prefix: n.prefix,
+    ...(n.incremental ? { incremental: true } : {}),
+    ...(n.root ? { root: n.root } : {}),
+    extra: n.extra.map(hex),
+    error: n.error,
+  })),
+});
+
+// Safety codes (§15).
+
+const pairs: [string, Identity, Identity][] = [
+  ["alice-bob", people.alice.keys, people.bob.keys],
+  ["bob-alice", people.bob.keys, people.alice.keys],
+  ["alice-bob-after-reset", people.alice.keys, bobNew],
+  ["carol-dave", people.carol.keys, people.dave.keys],
+];
+write("keys-safety-codes.json", {
+  description:
+    "YGG1 safety codes (specs/ygg1 §15, §16). The code is the same in both argument orders.",
+  vectors: await Promise.all(
+    pairs.map(async ([name, a, b]) => ({
+      name,
+      a: publicHex(a),
+      b: publicHex(b),
+      code: await safetyCode(keysOf(a), keysOf(b)),
+    })),
+  ),
+});

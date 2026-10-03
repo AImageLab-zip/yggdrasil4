@@ -1,5 +1,5 @@
 /** Failure codes from specs/ygg1 §5. Every failure is fatal. */
-export type Ygg1ErrorCode = "invalid-argument" | "malformed" | "authentication-failed";
+export type Ygg1ErrorCode = "invalid-argument" | "malformed" | "authentication-failed" | "rejected";
 
 export class Ygg1Error extends Error {
   readonly code: Ygg1ErrorCode;
@@ -21,4 +21,8 @@ export function malformed(message: string): Ygg1Error {
 
 export function authenticationFailed(message: string): Ygg1Error {
   return new Ygg1Error("authentication-failed", message);
+}
+
+export function rejected(message: string): Ygg1Error {
+  return new Ygg1Error("rejected", message);
 }

@@ -1,5 +1,8 @@
 # GitGuardian secret scanning. The YGG1 test vectors are public test keys: deterministic values
 # derived from fixed labels, and the published RFC 9180 vector. They protect nothing.
+# This file configures ggshield only. The GitGuardian GitHub App (the PR check) ignores it: its
+# exclusions are set in the GitGuardian dashboard (Workspace settings → Secrets detection →
+# Filepath exclusions), which should list the same path.
 version: 2
 secret:
   ignored_paths:

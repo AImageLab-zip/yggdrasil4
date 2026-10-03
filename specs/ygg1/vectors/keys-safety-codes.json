@@ -1,0 +1,53 @@
+{
+  "description": "YGG1 safety codes (specs/ygg1 §15, §16). The code is the same in both argument orders.",
+  "vectors": [
+    {
+      "name": "alice-bob",
+      "a": {
+        "x25519": "1390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e",
+        "ed25519": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873"
+      },
+      "b": {
+        "x25519": "3d9952b5858d1749ffacd633d9ffa6b2f3bee242338907765ef0868092821937",
+        "ed25519": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e"
+      },
+      "code": "76791 50296 36446 92829 15663 95566"
+    },
+    {
+      "name": "bob-alice",
+      "a": {
+        "x25519": "3d9952b5858d1749ffacd633d9ffa6b2f3bee242338907765ef0868092821937",
+        "ed25519": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e"
+      },
+      "b": {
+        "x25519": "1390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e",
+        "ed25519": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873"
+      },
+      "code": "76791 50296 36446 92829 15663 95566"
+    },
+    {
+      "name": "alice-bob-after-reset",
+      "a": {
+        "x25519": "1390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e",
+        "ed25519": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873"
+      },
+      "b": {
+        "x25519": "e3ba95e20a7efb66fd36cc9941472fe61547b72c05b4a208effd1f616aa30374",
+        "ed25519": "420368e1151122bd6fa81ca17269528d238a9b4659888603176c666f61dbd000"
+      },
+      "code": "07085 76813 10346 66123 47153 59456"
+    },
+    {
+      "name": "carol-dave",
+      "a": {
+        "x25519": "5c7beb533ec491cd85b22561ef352667f6eb4c8abf2ea3c7069e9c8f98f90279",
+        "ed25519": "1184d90a53322ab1bff01d2dd27ecb6683b2b1292eba779fd5dcaf45d5de6173"
+      },
+      "b": {
+        "x25519": "540cae4791ce88f78e27582c3aa1a08a0f7acd8733918c00bb64ff874d70d377",
+        "ed25519": "295660452a2de9c1097eca730dba20a8656ffe8aebead02d9705f14cffbb234d"
+      },
+      "code": "92730 80475 82150 11842 16519 64282"
+    }
+  ]
+}

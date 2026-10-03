@@ -1,0 +1,547 @@
+import { readFileSync } from "node:fs";
+import { beforeAll, describe, expect, test } from "vitest";
+import { fromHex, toHex } from "../scripts/vector-util.ts";
+import { sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
+import { sealChainEntry } from "../src/epoch.ts";
+import { identityFromSecret } from "../src/identity.ts";
+import {
+  addSlot,
+  adminSet,
+  createKeyBundle,
+  createProjectEpoch,
+  decodeRecord,
+  deriveObjectKey,
+  type EpochWrap,
+  encodeRecord,
+  epochSecret,
+  generateIdentity,
+  generateRecoveryCode,
+  type KeyBundle,
+  type LogRecord,
+  openEpochChain,
+  publicKeyOf,
+  ready,
+  recordHash,
+  removeSlot,
+  replayLog,
+  rotateEpoch,
+  type SignedRecordBytes,
+  type SlotSecret,
+  safetyCode,
+  signRecord,
+  unlockBundle,
+  uuidv7,
+  verifyEpochRecord,
+  verifyRecord,
+  wrapEpochKeyFor,
+  Ygg1Error,
+} from "../src/index.ts";
+
+// The key-management vectors of specs/ygg1 §16 and unit tests of the public API.
+
+function load<T>(name: string): T {
+  return JSON.parse(
+    readFileSync(new URL(`../../../specs/ygg1/vectors/${name}`, import.meta.url), "utf8"),
+  ) as T;
+}
+
+async function errorCode(run: () => unknown): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof Ygg1Error) return error.code;
+    throw error;
+  }
+  return "no error";
+}
+
+const importDeviceKey = (raw: Uint8Array, extractable = false) =>
+  crypto.subtle.importKey("raw", raw.slice(), "AES-GCM", extractable, ["encrypt", "decrypt"]);
+
+beforeAll(ready);
+
+interface Hex2 {
+  x25519: string;
+  ed25519: string;
+}
+const keys = (h: Hex2) => ({ x25519: fromHex(h.x25519), ed25519: fromHex(h.ed25519) });
+
+describe("key bundle vectors", () => {
+  const v = load<{
+    userId: string;
+    identitySecret: string;
+    publicKeys: Hex2;
+    bundleKey: string;
+    bundleNonce: string;
+    bundle: string;
+    slots: Record<string, string>[];
+    negative: Record<string, string | Hex2>[];
+  }>("keys-bundles.json");
+  const slotOf = (kind: string) => v.slots.find((s) => s.kind === kind) as Record<string, string>;
+  // A negative vector overrides the bundle fields, or the ID or bytes of the slot it unlocks.
+  const bundle = (o: Record<string, string | Hex2> = {}): KeyBundle => ({
+    userId: (o.userId as string) ?? v.userId,
+    publicKeys: keys((o.publicKeys as Hex2) ?? v.publicKeys),
+    sealed: fromHex((o.bundle as string) ?? v.bundle),
+    slots: v.slots.map((s) => {
+      const target = s.kind === o.slot;
+      return {
+        kind: s.kind as SlotSecret["kind"],
+        id: (target && (o.slotId as string)) || (s.id as string),
+        wrapped: fromHex((target && (o.wrapped as string)) || (s.wrapped as string)),
+      };
+    }),
+  });
+  async function secretFor(
+    kind: string,
+    o: Record<string, string | Hex2> = {},
+  ): Promise<SlotSecret> {
+    const s = slotOf(kind);
+    if (kind === "recovery") return { kind, code: (o.code as string) ?? (s.code as string) };
+    if (kind === "passkey-prf") {
+      return {
+        kind,
+        prfOutput: fromHex((o.prfOutput as string) ?? (s.prfOutput as string)),
+        credentialId: fromHex((o.credentialId as string) ?? (s.credentialId as string)),
+      };
+    }
+    return {
+      kind: "device",
+      key: await importDeviceKey(fromHex((o.deviceKey as string) ?? (s.deviceKey as string))),
+    };
+  }
+
+  test("the bundle re-seals to the same bytes", () => {
+    const identity = identityFromSecret(fromHex(v.identitySecret));
+    expect(toHex(publicKeyOf(identity.x25519.privateKey))).toBe(v.publicKeys.x25519);
+    expect(toHex(identity.ed25519.publicKey)).toBe(v.publicKeys.ed25519);
+    const sealed = sealBundle(fromHex(v.bundleKey), identity, v.userId, fromHex(v.bundleNonce));
+    expect(toHex(sealed)).toBe(v.bundle);
+  });
+
+  test.each(v.slots)("$kind slot re-wraps to the same bytes and unlocks", async (s) => {
+    const secret = await secretFor(s.kind as string);
+    if (secret.kind !== "device")
+      expect(toHex(await slotKey(secret, s.id as string))).toBe(s.slotKey);
+    const nonce = fromHex((s.nonce ?? s.iv) as string);
+    const slot = await wrapSlot(fromHex(v.bundleKey), s.id as string, secret, nonce);
+    expect(toHex(slot.wrapped)).toBe(s.wrapped);
+    const { identity, bundleKey } = await unlockBundle(bundle(), s.id as string, secret);
+    expect(toHex(bundleKey)).toBe(v.bundleKey);
+    expect(toHex(identity.x25519.publicKey)).toBe(v.publicKeys.x25519);
+  });
+
+  test("a recovery code is accepted in any case and spacing", async () => {
+    const code = slotOf("recovery").code as string;
+    const messy = `  ${code.toUpperCase().split(" ").join(" \n\t ")} `;
+    const { bundleKey } = await unlockBundle(bundle(), slotOf("recovery").id as string, {
+      kind: "recovery",
+      code: messy,
+    });
+    expect(toHex(bundleKey)).toBe(v.bundleKey);
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    const kind = n.slot as string;
+    const slotId = (n.slotId as string) ?? (slotOf(kind).id as string);
+    const secret = await secretFor(kind, n);
+    expect(await errorCode(() => unlockBundle(bundle(n), slotId, secret))).toBe(n.error);
+  });
+});
+
+describe("key bundle API", () => {
+  test("create, unlock through every kind, add and remove slots", async () => {
+    const identity = generateIdentity();
+    const userId = uuidv7();
+    const code = generateRecoveryCode();
+    expect(code.split(" ")).toHaveLength(24);
+    const device: SlotSecret = {
+      kind: "device",
+      key: await importDeviceKey(crypto.getRandomValues(new Uint8Array(32))),
+    };
+    const prf: SlotSecret = {
+      kind: "passkey-prf",
+      prfOutput: crypto.getRandomValues(new Uint8Array(32)),
+      credentialId: Uint8Array.of(1, 2, 3),
+    };
+    const { bundle, bundleKey } = await createKeyBundle(identity, userId, [
+      { kind: "recovery", code },
+      device,
+    ]);
+    expect(bundle.slots.map((s) => s.kind)).toEqual(["recovery", "device"]);
+    const [recoverySlot, deviceSlot] = bundle.slots as [
+      KeyBundle["slots"][0],
+      KeyBundle["slots"][0],
+    ];
+
+    const unlocked = await unlockBundle(bundle, deviceSlot.id, device);
+    expect(unlocked.identity).toEqual(identity);
+    expect(unlocked.bundleKey).toEqual(bundleKey);
+
+    const withPrf = { ...bundle, slots: [...bundle.slots, await addSlot(unlocked.bundleKey, prf)] };
+    const prfSlot = withPrf.slots[2] as KeyBundle["slots"][0];
+    expect((await unlockBundle(withPrf, prfSlot.id, prf)).identity).toEqual(identity);
+
+    const withoutRecovery = removeSlot(withPrf, recoverySlot.id);
+    expect(
+      await errorCode(() =>
+        unlockBundle(withoutRecovery, recoverySlot.id, { kind: "recovery", code }),
+      ),
+    ).toBe("invalid-argument");
+    const onlyPrf = removeSlot(withoutRecovery, deviceSlot.id);
+    expect(onlyPrf.slots).toEqual([prfSlot]);
+    expect(await errorCode(() => removeSlot(onlyPrf, prfSlot.id))).toBe("invalid-argument");
+  });
+
+  test("argument errors", async () => {
+    const identity = generateIdentity();
+    const code = generateRecoveryCode();
+    const { bundle } = await createKeyBundle(identity, uuidv7(), [{ kind: "recovery", code }]);
+    const only = bundle.slots[0]?.id as string;
+    expect(await errorCode(() => createKeyBundle(identity, uuidv7(), []))).toBe("invalid-argument");
+    expect(await errorCode(() => removeSlot(bundle, only))).toBe("invalid-argument");
+    expect(await errorCode(() => removeSlot(bundle, uuidv7()))).toBe("invalid-argument");
+    expect(await errorCode(() => unlockBundle(bundle, uuidv7(), { kind: "recovery", code }))).toBe(
+      "invalid-argument",
+    );
+    const wrongKind: SlotSecret = {
+      kind: "passkey-prf",
+      prfOutput: new Uint8Array(32),
+      credentialId: Uint8Array.of(1),
+    };
+    expect(await errorCode(() => unlockBundle(bundle, only, wrongKind))).toBe("invalid-argument");
+    const extractable = await importDeviceKey(new Uint8Array(32), true);
+    expect(
+      await errorCode(() =>
+        createKeyBundle(identity, uuidv7(), [{ kind: "device", key: extractable }]),
+      ),
+    ).toBe("invalid-argument");
+    const shortPrf: SlotSecret = {
+      kind: "passkey-prf",
+      prfOutput: new Uint8Array(16),
+      credentialId: Uint8Array.of(1),
+    };
+    expect(await errorCode(() => createKeyBundle(identity, uuidv7(), [shortPrf]))).toBe(
+      "invalid-argument",
+    );
+    const noCredential: SlotSecret = {
+      kind: "passkey-prf",
+      prfOutput: new Uint8Array(32),
+      credentialId: new Uint8Array(),
+    };
+    expect(await errorCode(() => createKeyBundle(identity, uuidv7(), [noCredential]))).toBe(
+      "invalid-argument",
+    );
+  });
+});
+
+describe("epoch vectors", () => {
+  interface Wrap {
+    epoch: number;
+    key: string;
+    chain: { epoch: number; key: string; ephemeralIkm?: string }[];
+    ephemeralIkm?: string;
+  }
+  const v = load<{
+    projectId: string;
+    epochs: {
+      epoch: number;
+      privateKey: string;
+      publicKey: string;
+      secret: string;
+      objectId: string;
+      objectKey: string;
+    }[];
+    recipientPrivateKey: string;
+    recipientPublicKey: string;
+    wrap: Wrap;
+    negative: {
+      name: string;
+      wrap?: Wrap;
+      recipientPrivateKey?: string;
+      projectId?: string;
+      epochPublicKeys?: Record<string, string>;
+      error: string;
+    }[];
+  }>("keys-epochs.json");
+  const epochKey = (e: (typeof v.epochs)[0]) => ({
+    epoch: e.epoch,
+    privateKey: fromHex(e.privateKey),
+    publicKey: fromHex(e.publicKey),
+  });
+  const published = (overrides: Record<string, string> = {}) =>
+    new Map(
+      v.epochs.map((e) => [e.epoch, { publicKey: fromHex(overrides[e.epoch] ?? e.publicKey) }]),
+    );
+  const asWrap = (w: Wrap): EpochWrap => ({
+    epoch: w.epoch,
+    key: fromHex(w.key),
+    chain: w.chain.map((c) => ({ epoch: c.epoch, key: fromHex(c.key) })),
+  });
+
+  test.each(v.epochs)("epoch $epoch: public key, secret and an object key", async (e) => {
+    expect(toHex(publicKeyOf(fromHex(e.privateKey)))).toBe(e.publicKey);
+    const secret = await epochSecret(v.projectId, epochKey(e));
+    expect(toHex(secret)).toBe(e.secret);
+    expect(toHex(deriveObjectKey(secret, e.objectId))).toBe(e.objectKey);
+  });
+
+  test("the wrap and chain re-seal to the same bytes and open", async () => {
+    const [k1, k2, k3] = v.epochs.map(epochKey) as [
+      ReturnType<typeof epochKey>,
+      ReturnType<typeof epochKey>,
+      ReturnType<typeof epochKey>,
+    ];
+    const recipient = fromHex(v.recipientPublicKey);
+    expect(
+      toHex(
+        await wrapEpochKeyFor(v.projectId, k3, recipient, fromHex(v.wrap.ephemeralIkm as string)),
+      ),
+    ).toBe(v.wrap.key);
+    const [c2, c1] = v.wrap.chain as [Wrap["chain"][0], Wrap["chain"][0]];
+    expect(
+      toHex(
+        await sealChainEntry(v.projectId, k2, k3.publicKey, fromHex(c2.ephemeralIkm as string)),
+      ),
+    ).toBe(c2.key);
+    expect(
+      toHex(
+        await sealChainEntry(v.projectId, k1, k2.publicKey, fromHex(c1.ephemeralIkm as string)),
+      ),
+    ).toBe(c1.key);
+    const opened = await openEpochChain(
+      v.projectId,
+      fromHex(v.recipientPrivateKey),
+      asWrap(v.wrap),
+      published(),
+    );
+    expect([...opened.keys()]).toEqual([3, 2, 1]);
+    for (const e of v.epochs)
+      expect(toHex(opened.get(e.epoch)?.privateKey ?? new Uint8Array())).toBe(e.privateKey);
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    const run = () =>
+      openEpochChain(
+        n.projectId ?? v.projectId,
+        fromHex(n.recipientPrivateKey ?? v.recipientPrivateKey),
+        asWrap(n.wrap ?? v.wrap),
+        published(n.epochPublicKeys),
+      );
+    expect(await errorCode(run)).toBe(n.error);
+  });
+});
+
+describe("epoch API", () => {
+  test("create, rotate twice, wrap to a member and open the chain", async () => {
+    const projectId = uuidv7();
+    const member = generateIdentity();
+    const e1 = createProjectEpoch();
+    expect(e1.epoch).toBe(1);
+    const r2 = await rotateEpoch(projectId, e1);
+    const r3 = await rotateEpoch(projectId, r2.next);
+    expect([r2.next.epoch, r3.next.epoch, r2.chainEntry.epoch, r3.chainEntry.epoch]).toEqual([
+      2, 3, 1, 2,
+    ]);
+    const wrap: EpochWrap = {
+      epoch: 3,
+      key: await wrapEpochKeyFor(projectId, r3.next, member.x25519.publicKey),
+      chain: [r3.chainEntry, r2.chainEntry],
+    };
+    const published = new Map([e1, r2.next, r3.next].map((k) => [k.epoch, k]));
+    const keys = await openEpochChain(projectId, member.x25519.privateKey, wrap, published);
+    expect(keys.get(1)).toEqual(e1);
+    expect(await epochSecret(projectId, keys.get(2) ?? e1)).toEqual(
+      await epochSecret(projectId, r2.next),
+    );
+    expect(await epochSecret(projectId, e1)).not.toEqual(await epochSecret(uuidv7(), e1));
+    // A chain that stops early is fine; a missing epoch record is not.
+    expect(
+      (await openEpochChain(projectId, member.x25519.privateKey, { ...wrap, chain: [] }, published))
+        .size,
+    ).toBe(1);
+    expect(
+      await errorCode(() => openEpochChain(projectId, member.x25519.privateKey, wrap, new Map())),
+    ).toBe("rejected");
+    expect(await errorCode(() => rotateEpoch(projectId, { ...e1, epoch: 0xffff_ffff }))).toBe(
+      "invalid-argument",
+    );
+  });
+});
+
+interface HexEntry {
+  record: string;
+  signature: string;
+}
+
+describe("signed log vectors", () => {
+  const v = load<{
+    projectId: string;
+    entries: (HexEntry & { hash: string; fields: Record<string, unknown> })[];
+    state: Record<string, unknown>;
+    negative: {
+      name: string;
+      prefix: number;
+      incremental?: boolean;
+      root?: string;
+      extra: HexEntry[];
+      error: string;
+    }[];
+  }>("keys-log.json");
+  const bytes = (e: HexEntry): SignedRecordBytes => ({
+    record: fromHex(e.record),
+    signature: fromHex(e.signature),
+  });
+  const entries = v.entries.map(bytes);
+
+  test.each(v.entries)(
+    "record $fields.seq ($fields.type) decodes, re-encodes and hashes",
+    async (e) => {
+      const record = fromHex(e.record);
+      const decoded = decodeRecord(record);
+      expect(
+        JSON.parse(JSON.stringify(decoded, (_, x) => (x instanceof Uint8Array ? toHex(x) : x))),
+      ).toEqual(e.fields);
+      expect(toHex(encodeRecord(decoded))).toBe(e.record);
+      expect(toHex(await recordHash(record))).toBe(e.hash);
+    },
+  );
+
+  test("the log replays to the stated state, in one batch or record by record", async () => {
+    const summary = (s: Awaited<ReturnType<typeof replayLog>>) =>
+      JSON.parse(
+        JSON.stringify(s, (_, x) =>
+          x instanceof Uint8Array ? toHex(x) : x instanceof Map ? Object.fromEntries(x) : x,
+        ),
+      );
+    const state = await replayLog(v.projectId, entries);
+    const { projectId: _, ...rest } = summary(state);
+    expect(rest).toEqual(v.state);
+    let stepped = await replayLog(v.projectId, entries.slice(0, 1));
+    for (const entry of entries.slice(1))
+      stepped = await replayLog(v.projectId, [entry], { state: stepped });
+    expect(summary(stepped)).toEqual(summary(state));
+    expect([...adminSet(state).keys()]).toEqual(["0190f8a5-3000-7000-8000-000000000b0b"]);
+    // Pinning the root it produced is accepted.
+    await replayLog(v.projectId, entries, { root: state.root });
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    const prefix = entries.slice(0, n.prefix);
+    const extra = n.extra.map(bytes);
+    const root = n.root ? { root: fromHex(n.root) } : {};
+    const run = async () => {
+      if (!n.incremental) return replayLog(v.projectId, [...prefix, ...extra], root);
+      const state = await replayLog(v.projectId, prefix);
+      const before = JSON.stringify(state, (_, x) => (x instanceof Map ? [...x] : x));
+      try {
+        return await replayLog(v.projectId, extra, { state, ...root });
+      } finally {
+        // All-or-nothing: the earlier state is untouched.
+        expect(JSON.stringify(state, (_, x) => (x instanceof Map ? [...x] : x))).toBe(before);
+      }
+    };
+    expect(await errorCode(run)).toBe(n.error);
+  });
+
+  test("the current epoch record verifies; an older one does not", async () => {
+    const state = await replayLog(v.projectId, entries);
+    const epochRecords = v.entries.filter((e) => e.fields.type === "epoch");
+    const latest = epochRecords.at(-1) as HexEntry;
+    const checked = await verifyEpochRecord(state, fromHex(latest.record));
+    expect(checked.epoch).toBe(3);
+    expect(
+      await errorCode(() =>
+        verifyEpochRecord(state, fromHex((epochRecords[0] as HexEntry).record)),
+      ),
+    ).toBe("rejected");
+  });
+});
+
+describe("records API", () => {
+  const header = { projectId: uuidv7(), seq: 1, previous: new Uint8Array(32), signer: uuidv7() };
+  let alice: ReturnType<typeof generateIdentity>;
+  beforeAll(() => {
+    alice = generateIdentity();
+  });
+
+  test("sign and verify, any signer key", () => {
+    const record = {
+      ...header,
+      type: "genesis",
+      x25519: alice.x25519.publicKey,
+      ed25519: alice.ed25519.publicKey,
+    } as const;
+    const signed = signRecord(alice.ed25519.privateKey, record);
+    expect(verifyRecord(signed.record, signed.signature, alice.ed25519.publicKey)).toEqual(record);
+    const other = generateIdentity();
+    expect(() => verifyRecord(signed.record, signed.signature, other.ed25519.publicKey)).toThrow(
+      Ygg1Error,
+    );
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ["unknown type", { type: "nope" }],
+    ["seq 0", { seq: 0 }],
+    ["short previous", { previous: new Uint8Array(31) }],
+    ["bad project ID", { projectId: "not-a-uuid" }],
+    ["bad role", { role: "Admin" }],
+    ["empty email", { email: "" }],
+    ["long email", { email: `${"a".repeat(250)}@x.yz` }],
+    ["lone surrogate", { email: "\ud800@x.org" }],
+  ])("encoding rejects %s", (_, override) => {
+    const record = {
+      ...header,
+      seq: 2,
+      type: "invitation",
+      invitationId: uuidv7(),
+      email: "è@example.org",
+      role: "viewer",
+      ...override,
+    };
+    expect(() => encodeRecord(record as LogRecord)).toThrow(
+      expect.objectContaining({ code: "invalid-argument" }),
+    );
+  });
+
+  test("UTF-8 emails round-trip", () => {
+    const record = {
+      ...header,
+      seq: 2,
+      type: "invitation",
+      invitationId: uuidv7(),
+      email: "﻿è@example.org",
+      role: "viewer",
+    } as const;
+    expect(decodeRecord(encodeRecord(record))).toEqual(record);
+  });
+
+  test("processor records validate their entry ID and access", () => {
+    const record = {
+      ...header,
+      seq: 2,
+      type: "processor",
+      processorId: uuidv7(),
+      entryId: "total.seg_v2",
+      descriptorSha256: new Uint8Array(32),
+      x25519: alice.x25519.publicKey,
+      ed25519: alice.ed25519.publicKey,
+      access: "per-job",
+    } as const;
+    expect(decodeRecord(encodeRecord(record))).toEqual(record);
+    expect(() => encodeRecord({ ...record, entryId: "-x" })).toThrow(Ygg1Error);
+    expect(() => encodeRecord({ ...record, access: "all" as "per-job" })).toThrow(Ygg1Error);
+  });
+});
+
+describe("safety codes", () => {
+  const v = load<{ vectors: { name: string; a: Hex2; b: Hex2; code: string }[] }>(
+    "keys-safety-codes.json",
+  );
+
+  test.each(v.vectors)("$name", async (s) => {
+    expect(await safetyCode(keys(s.a), keys(s.b))).toBe(s.code);
+    expect(await safetyCode(keys(s.b), keys(s.a))).toBe(s.code);
+    expect(s.code).toMatch(/^[0-9]{5}( [0-9]{5}){5}$/);
+  });
+});

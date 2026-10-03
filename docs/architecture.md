@@ -96,6 +96,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - epoch records;
   - manifest versions;
   - processor registrations.
+- The records form **one hash-chained log per project** (`seq`, `previous` = hash of the record before), which also carries a genesis record and member-key bindings (specs/ygg1 §13–§14). The server appends with compare-and-swap on the log head and stores the record and signature bytes exactly.
 - The admin set is derived from the log, rooted at the project creator. Clients pin the root on first contact (TOFU) and alert on any change.
 - **Automatic key wrapping** happens only for an admin-signed invitation whose invitee key the admin's client has never seen.
 - **Any key change** (an identity reset, a new key for a known member) needs an explicit admin confirmation that shows a safety code covering both people's public keys (§15).
