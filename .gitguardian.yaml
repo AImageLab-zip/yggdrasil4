@@ -1,0 +1,6 @@
+# GitGuardian secret scanning. The YGG1 test vectors are public test keys: deterministic values
+# derived from fixed labels, and the published RFC 9180 vector. They protect nothing.
+version: 2
+secret:
+  ignored_paths:
+    - "specs/ygg1/vectors/**"
