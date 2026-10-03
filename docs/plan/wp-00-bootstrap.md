@@ -56,3 +56,9 @@ Bootstrap is the only work that lands directly on `main`. Every later WP uses a 
 - **Ports:** host ports 80 and 443 are used by another stack on this machine, so dev services bind to 127.0.0.1 on 5432, 3900, 1025 and 8025.
 - **Dev web URL:** use `http://localhost:5173` in the browser (WebAuthn RP IDs cannot be IP addresses). Vite binds 127.0.0.1.
 - **The `/wp` skill** lives in `.claude/skills/wp/SKILL.md`.
+- **CI gotchas:**
+  - Workflows use path filters. The push that created `main` matched nothing, so no workflow ran. `workflow_dispatch` was added: start any run by hand with `gh workflow run web` or `gh workflow run api`.
+  - A PR that touches only files outside the filters (for example docs) gets only the `dco` check.
+  - `astral-sh/setup-uv` publishes **full version tags only** (pinned `v10.2.0`). `actions/checkout@v7`, `actions/setup-node@v7` and `pnpm/action-setup@v6` resolve fine as major tags.
+  - First green runs took about 45 s each for `web` and `api`, the latter including `make dev-up` on the runner (Docker Compose is preinstalled on `ubuntu-latest`).
+  - The `dco` workflow runs on pull requests only, so it is first exercised by WP-01's PR.
