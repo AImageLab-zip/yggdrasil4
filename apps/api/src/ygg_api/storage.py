@@ -1,0 +1,165 @@
+"""Object storage over any S3 API.
+
+The API never moves object bytes: browsers and processors transfer them with presigned URLs.
+Two clients exist because they reach different endpoints:
+
+- the **internal** client talks to storage from the server (HEAD, DELETE, ListParts and bucket
+  configuration);
+- the **presigner** signs URLs for the endpoint browsers reach. Signing is local computation.
+
+boto3 is blocking, so every network call runs in a worker thread.
+"""
+
+import asyncio
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+from ygg_api.settings import Settings
+
+if TYPE_CHECKING:  # boto3 type stubs are a development dependency
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import HeadObjectOutputTypeDef, PartTypeDef
+
+# Browsers fetch chunk ranges and upload parts; they read back the headers they need to
+# resume and verify transfers.
+CORS_METHODS = ["GET", "PUT", "HEAD"]
+# Lowercase: browsers send preflight header names lowercased and Garage compares them
+# case-sensitively.
+CORS_ALLOWED_HEADERS = ["range", "content-type"]
+CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
+CORS_MAX_AGE_SECONDS = 3600
+ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
+
+
+def _client(settings: Settings, endpoint_url: str) -> S3Client:
+    config = Config(
+        region_name=settings.s3_region,
+        signature_version="s3v4",
+        s3={"addressing_style": "path"},
+        # Garage and other S3 implementations reject the CRC checksums newer botocore adds
+        # by default.
+        request_checksum_calculation="when_required",
+        response_checksum_validation="when_required",
+        connect_timeout=5,
+        read_timeout=30,
+        retries={"max_attempts": 3, "mode": "standard"},
+    )
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint_url,
+        aws_access_key_id=settings.s3_access_key_id,
+        aws_secret_access_key=settings.s3_secret_access_key.get_secret_value(),
+        config=config,
+    )
+
+
+def is_not_found(exc: ClientError) -> bool:
+    return exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}
+
+
+@dataclass(frozen=True)
+class Storage:
+    bucket: str
+    client: S3Client
+    presigner: S3Client
+    presign_expiry_seconds: int
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> Storage:
+        return cls(
+            bucket=settings.s3_bucket,
+            client=_client(settings, settings.s3_endpoint_url),
+            presigner=_client(settings, settings.presign_endpoint_url),
+            presign_expiry_seconds=settings.s3_presign_expiry_seconds,
+        )
+
+    # --- Presigned URLs (no network) ------------------------------------------------------
+
+    def presign_get(self, key: str, *, expires_in: int | None = None) -> str:
+        return self._presign("get_object", key, expires_in)
+
+    def presign_put(self, key: str, *, expires_in: int | None = None) -> str:
+        return self._presign("put_object", key, expires_in)
+
+    def _presign(self, operation: str, key: str, expires_in: int | None, **params: Any) -> str:
+        return self.presigner.generate_presigned_url(
+            operation,
+            Params={"Bucket": self.bucket, "Key": key, **params},
+            ExpiresIn=expires_in or self.presign_expiry_seconds,
+        )
+
+    # --- Internal operations --------------------------------------------------------------
+
+    async def head(self, key: str) -> HeadObjectOutputTypeDef | None:
+        """Object metadata, or ``None`` if the object does not exist."""
+        try:
+            return await asyncio.to_thread(self.client.head_object, Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if is_not_found(exc):
+                return None
+            raise
+
+    async def delete(self, key: str) -> None:
+        """Delete an object. Deleting a missing object succeeds."""
+        await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=key)
+
+    async def list_parts(self, key: str, upload_id: str) -> list[PartTypeDef]:
+        """Every uploaded part of a multipart upload, in part-number order."""
+
+        def list_all() -> list[PartTypeDef]:
+            parts: list[PartTypeDef] = []
+            paginator = self.client.get_paginator("list_parts")
+            for page in paginator.paginate(Bucket=self.bucket, Key=key, UploadId=upload_id):
+                parts.extend(page.get("Parts", []))
+            return parts
+
+        return await asyncio.to_thread(list_all)
+
+    async def ping(self) -> None:
+        """Raise unless the bucket is reachable with the configured credentials."""
+        await asyncio.to_thread(self.client.head_bucket, Bucket=self.bucket)
+
+    async def bootstrap(self, web_origins: list[str]) -> None:
+        """Configure the bucket for browser transfers. Idempotent.
+
+        - CORS lets the web origins GET, PUT and HEAD with ``Range`` and ``Content-Type`` and
+          read ``Content-Range``, ``Content-Length`` and ``ETag``.
+        - A lifecycle rule aborts multipart uploads left incomplete for a day.
+        """
+
+        def apply() -> None:
+            self.client.put_bucket_cors(
+                Bucket=self.bucket,
+                CORSConfiguration={
+                    "CORSRules": [
+                        {
+                            "AllowedOrigins": web_origins,
+                            "AllowedMethods": CORS_METHODS,
+                            "AllowedHeaders": CORS_ALLOWED_HEADERS,
+                            "ExposeHeaders": CORS_EXPOSED_HEADERS,
+                            "MaxAgeSeconds": CORS_MAX_AGE_SECONDS,
+                        }
+                    ]
+                },
+            )
+            self.client.put_bucket_lifecycle_configuration(
+                Bucket=self.bucket,
+                LifecycleConfiguration={
+                    "Rules": [
+                        {
+                            "ID": "abort-incomplete-multipart-uploads",
+                            "Status": "Enabled",
+                            "Filter": {"Prefix": ""},
+                            "AbortIncompleteMultipartUpload": {
+                                "DaysAfterInitiation": ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS
+                            },
+                        }
+                    ]
+                },
+            )
+
+        await asyncio.to_thread(apply)

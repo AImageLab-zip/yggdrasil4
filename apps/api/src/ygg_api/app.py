@@ -1,15 +1,81 @@
 """ASGI application factory."""
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
 
-from ygg_api import __version__
+from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
+from fastapi.routing import APIRoute
+
+from ygg_api import __version__, db, health, jobs
+from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
+from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
+from ygg_api.settings import Settings, get_settings
+from ygg_api.storage import Storage
+
+_PROBLEM_REF = {"$ref": "#/components/schemas/Problem"}
+# Every route may fail with a problem; listing "4XX" also replaces FastAPI's default 422 schema.
+PROBLEM_RESPONSES: dict[int | str, dict[str, Any]] = {
+    "4XX": {"description": "Client error", "content": {PROBLEM_JSON: {"schema": _PROBLEM_REF}}},
+    "5XX": {"description": "Server error", "content": {PROBLEM_JSON: {"schema": _PROBLEM_REF}}},
+}
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="Yggdrasil API", version=__version__)
+def operation_id(route: APIRoute) -> str:
+    """``health_ready``: the route's first tag, then its function name."""
+    return f"{route.tags[0]}_{route.name}" if route.tags else route.name
 
-    @app.get("/v1/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "version": __version__}
 
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with db.open_database(settings) as pool, jobs.open_jobs(pool):
+            engine = db.create_engine(pool)
+            app.state.sessionmaker = db.create_sessionmaker(engine)
+            app.state.storage = Storage.from_settings(settings)
+            try:
+                yield
+            finally:
+                await engine.dispose()
+
+    app = FastAPI(
+        title="Yggdrasil API",
+        version=__version__,
+        lifespan=lifespan,
+        generate_unique_id_function=operation_id,
+    )
+    install_error_handlers(app)
+
+    v1 = APIRouter(prefix="/v1", responses=PROBLEM_RESPONSES)
+    v1.include_router(health.router)
+    app.include_router(v1)
+
+    if settings.api_cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.api_cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=[REQUEST_ID_HEADER],
+        )
+    # Added last, so it wraps CORS and tags preflight responses too.
+    app.add_middleware(RequestIdMiddleware)
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+            problem = Problem.model_json_schema(ref_template="#/components/schemas/{model}")
+            schemas = schema.setdefault("components", {}).setdefault("schemas", {})
+            schemas.update(problem.pop("$defs", {}))
+            schemas["Problem"] = problem
+            app.openapi_schema = schema
+        return app.openapi_schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
     return app

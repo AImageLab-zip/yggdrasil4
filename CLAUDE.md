@@ -37,13 +37,17 @@ Work is split into work packages, **one per context-clean session**. Start one w
 
 ```bash
 make setup      # pnpm install + uv sync --all-packages
-make dev-up     # start services + configure Garage (idempotent)
+make dev-up     # start services, configure Garage and the bucket, migrate (idempotent; after setup)
 make check      # lint + typecheck + tests (what PRs must pass)
 make fmt        # Biome + ruff fixes
-make gen        # regenerate code and YGG1 test vectors from specs/ (commit the output; CI checks for drift)
+make gen        # regenerate code, YGG1 test vectors and apps/web/src/api/schema.d.ts (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
+make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
+make worker     # Procrastinate worker (ygg-worker)
 ```
+
+API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
 
 Dev services listen on 127.0.0.1:
 - Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
@@ -65,6 +69,6 @@ Dev services listen on 127.0.0.1:
 ## House style
 
 - **TypeScript:** strict mode, Biome formatting, named exports, no `any`. React components wrap React Aria for interactive controls.
-- **Python:** typed for `mypy --strict`, ruff, async database access. Errors are problem+json.
+- **Python:** typed for `mypy --strict`, ruff, async database access. Errors are problem+json (raise `ProblemError`). Blocking I/O (boto3) runs in `asyncio.to_thread`. Enqueue jobs with `jobs.defer(session, task, …)` so they commit or roll back with the request.
 - **Commits:** subject `wp-NN: summary`, always `git commit -s`. "Signed" means the DCO sign-off, not GPG.
 - **Library versions:** check the installed library's types and docs before using an API; versions are recent and APIs change.

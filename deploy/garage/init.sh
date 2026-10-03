@@ -19,16 +19,16 @@ if garage layout show | grep -q "Current cluster layout version: 0"; then
   echo "garage: layout applied"
 fi
 
-if ! garage key info "$S3_ACCESS_KEY_ID" >/dev/null; then
-  garage key import --yes -n ygg-dev "$S3_ACCESS_KEY_ID" "$S3_SECRET_ACCESS_KEY" >/dev/null
+if ! garage key info "$YGG_S3_ACCESS_KEY_ID" >/dev/null; then
+  garage key import --yes -n ygg-dev "$YGG_S3_ACCESS_KEY_ID" "$YGG_S3_SECRET_ACCESS_KEY" >/dev/null
   echo "garage: dev key imported"
 fi
 
-if ! garage bucket info "$S3_BUCKET" >/dev/null; then
-  garage bucket create "$S3_BUCKET" >/dev/null
-  echo "garage: bucket $S3_BUCKET created"
+if ! garage bucket info "$YGG_S3_BUCKET" >/dev/null; then
+  garage bucket create "$YGG_S3_BUCKET" >/dev/null
+  echo "garage: bucket $YGG_S3_BUCKET created"
 fi
 
 # Owner rights let the API configure bucket CORS and lifecycle rules (WP-04).
-garage bucket allow --read --write --owner --key "$S3_ACCESS_KEY_ID" "$S3_BUCKET" >/dev/null
-echo "garage: ready (bucket $S3_BUCKET at $S3_ENDPOINT_URL)"
+garage bucket allow --read --write --owner --key "$YGG_S3_ACCESS_KEY_ID" "$YGG_S3_BUCKET" >/dev/null
+echo "garage: ready (bucket $YGG_S3_BUCKET at $YGG_S3_ENDPOINT_URL)"

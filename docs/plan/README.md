@@ -44,7 +44,7 @@ Update this table in the same PR as the work.
 | [01](wp-01-contracts.md) | Contracts v1 | 00 | done-with-followups |
 | [02](wp-02-ygg1-container.md) | YGG1 container and sealing | 00 | done-with-followups |
 | [03](wp-03-ygg1-keys.md) | YGG1 key management | 02 | done-with-followups |
-| [04](wp-04-api-foundation.md) | API foundation | 00 | todo |
+| [04](wp-04-api-foundation.md) | API foundation | 00 | done |
 | [05](wp-05-auth-backend.md) | Auth and identity backend | 04 | todo |
 | [06](wp-06-design-system.md) | Design system core | 00 | todo |
 | [07](wp-07-web-shell.md) | Web shell and sign-in | 05, 06 | todo |

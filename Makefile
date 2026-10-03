@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web gen lint typecheck test check fmt
+.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker gen lint typecheck test check fmt
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -11,9 +11,11 @@ setup: ## Install JS and Python dependencies
 	pnpm install
 	uv sync --all-packages
 
-dev-up: ## Start Postgres, Garage and Mailpit, then configure Garage
+dev-up: ## Start Postgres, Garage and Mailpit, configure Garage and the bucket, migrate
 	$(COMPOSE) up -d --wait
 	deploy/garage/init.sh
+	uv run ygg-admin storage-bootstrap
+	uv run ygg-admin migrate
 
 dev-down: ## Stop the dev services (data volumes are kept)
 	$(COMPOSE) down
@@ -21,12 +23,19 @@ dev-down: ## Stop the dev services (data volumes are kept)
 dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
 	uv run uvicorn ygg_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
 
+migrate: ## Upgrade the database to the latest migration
+	uv run ygg-admin migrate
+
+worker: ## Run the background-job worker
+	uv run ygg-worker
+
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev
 
-gen: ## Regenerate code and YGG1 test vectors from specs/ (output is committed)
+gen: ## Regenerate code, YGG1 test vectors and the OpenAPI client types (output is committed)
 	pnpm --filter @yggdrasil/specs gen
 	pnpm --filter @yggdrasil/crypto gen
+	pnpm --filter @yggdrasil/api gen
 
 lint: ## Lint and check formatting (JS/TS/JSON and Python)
 	pnpm lint
@@ -37,7 +46,7 @@ typecheck: ## Type-check TypeScript and Python
 	pnpm typecheck
 	uv run mypy
 
-test: ## Run all test suites (Python tests need `make dev-up` once WP-04 lands)
+test: ## Run all test suites (Python tests need `make dev-up`)
 	pnpm test
 	uv run pytest
 

@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - "apps/web/**"
+      - "apps/api/**"
+      - "pyproject.toml"
+      - "uv.lock"
       - "packages/**"
       - "plugins/**"
       - "specs/**"
@@ -19,6 +22,9 @@ on:
     branches: [main]
     paths:
       - "apps/web/**"
+      - "apps/api/**"
+      - "pyproject.toml"
+      - "uv.lock"
       - "packages/**"
       - "plugins/**"
       - "specs/**"
@@ -46,7 +52,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Generated code matches the contracts
+      # `make gen` exports the API's OpenAPI document with Python.
+      - uses: astral-sh/setup-uv@v10.2.0
+      - run: uv sync --all-packages --locked
+      - name: Generated code matches the contracts and the API
         run: |
           make gen
           git add --intent-to-add .

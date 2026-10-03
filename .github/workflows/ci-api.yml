@@ -37,10 +37,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
+      - name: Migrations already on main are unchanged
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "$GITHUB_BASE_REF"
+          changed="$(git diff --name-only --diff-filter=a FETCH_HEAD HEAD -- \
+            apps/api/src/ygg_api/migrations/versions apps/api/src/ygg_api/migrations/sql)"
+          if [ -n "$changed" ]; then
+            echo "::error::Never edit a migration that is on main; add a new one instead."
+            echo "$changed"
+            exit 1
+          fi
       - run: uv sync --all-packages --locked
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy
       # Tests run against the same Postgres/Garage/Mailpit as local development.
       - run: make dev-up
+      # The test session builds a fresh database with `alembic upgrade head`;
+      # tests/test_migrations.py checks for one head and runs `alembic check` on it.
       - run: uv run pytest

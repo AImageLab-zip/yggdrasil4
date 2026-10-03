@@ -20,7 +20,7 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
   - Tooling: pnpm workspaces (versions pinned in the `catalog:` of `pnpm-workspace.yaml`), TypeScript 7 (`tsc` for typechecking only), Biome (lint + format), Vitest, and Playwright from WP-07.
   - Internal packages export `src/index.ts` directly and have no per-package build step; Vite, Vitest and tsc consume the source.
   - Relative imports carry their `.ts` extension (`allowImportingTsExtensions`), so Node's type stripping can run scripts that import workspace packages (for example `make gen` and the seed script).
-  - A tool that needs the TypeScript JS API may pin `typescript@6` locally.
+  - TypeScript 7 ships no JS compiler API. A tool that needs it pins an older `typescript` in its own workspace package (openapi-typescript: 5.9 in `apps/api/package.json`, matching its peer range).
 - **Python.** A uv workspace (virtual root `pyproject.toml`), Python 3.14 for the API (stdlib `uuid.uuid7()`), ruff, mypy `--strict` and pytest. The processor SDK targets Python ≥3.10 (§12).
 - **One entry point.** The root `Makefile` covers `setup`, `dev-up`, `check`, `fmt` and so on. CI runs the same targets.
 - **Library APIs move fast.** Before using a library, read the installed version's types and docs (`node_modules`, site-packages) rather than relying on memory.

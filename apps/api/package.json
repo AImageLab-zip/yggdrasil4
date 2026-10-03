@@ -1,0 +1,13 @@
+{
+  "name": "@yggdrasil/api",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "gen": "uv run python -m ygg_api.openapi openapi.json && openapi-typescript openapi.json -o ../web/src/api/schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "catalog:",
+    "typescript": "5.9.3"
+  }
+}

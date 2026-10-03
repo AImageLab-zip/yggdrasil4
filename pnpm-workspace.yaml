@@ -19,6 +19,7 @@ catalog:
   ajv: 8.20.0
   jsdom: 30.1.1
   json-schema-to-typescript: 16.0.0
+  openapi-typescript: 7.13.0
   "@scure/bip39": 2.4.0
   libsodium-wrappers: 0.8.4
   react: 19.3.0
