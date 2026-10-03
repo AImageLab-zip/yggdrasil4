@@ -1,0 +1,136 @@
+{
+  "description": "YGG1 small objects (specs/ygg1 §4, §9). Negative vectors mutate `sealed` of `base` and may override its context or key.",
+  "positive": [
+    {
+      "name": "entity-meta",
+      "key": "682908a518aef00bbfd88ada30515e65bdec3c1b68355ba27bc0ec1c65a523e9",
+      "type": "entity-meta",
+      "objectId": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
+      "revision": 0,
+      "nonce": "85f9a1cb59a1ae5f4844cab75fae6de357f245b88fc684dc",
+      "plaintext": "7b22736578223a2246222c22616765223a36337d",
+      "sealed": "0185f9a1cb59a1ae5f4844cab75fae6de357f245b88fc684dc1d886d6a409f72e2bc081c6491c93fc42a8304260d4ac9f634f083b35bf63374fe875b11"
+    },
+    {
+      "name": "annotation-payload",
+      "key": "ed1a4c2677eccd40ccd4ac957a8dd2128b563e2e67b58f8a48bf7ba743c48dd2",
+      "type": "annotation-payload",
+      "objectId": "0190f8a4-7c1e-7d10-9a01-23456789abcd",
+      "revision": 3,
+      "nonce": "5fcc3e4663ac42e009510bd83505484f779a7d6aa68eb3d6",
+      "plaintext": "7b22626f6479223a7b2276616c7565223a22676c696f6d61227d2c2273656c6563746f72223a7b226b696e64223a2277686f6c65227d7d",
+      "sealed": "015fcc3e4663ac42e009510bd83505484f779a7d6aa68eb3d6c2523132349c84d454bf19bda8e7b8e3d047c394fa74a88fb3abba4ac067462167b25aea01e91c2914d783253cc4accb4e504713fcc2a07f0fb1aa1447ee6f9c04199fcd04e390"
+    },
+    {
+      "name": "manifest-text-empty",
+      "key": "adaa456171293bc6e1aa030ac5b0d88c2d2014de8e5f86354d275c0604131a0f",
+      "type": "manifest-text",
+      "objectId": "0191a2b3-c4d5-7e6f-b012-3456789abcde",
+      "revision": 0,
+      "nonce": "415a68e17b8959418faca127fe356caffa71926340241c90",
+      "plaintext": "",
+      "sealed": "01415a68e17b8959418faca127fe356caffa71926340241c9034baccfa3894bdad8f9ec178af35f9bf"
+    },
+    {
+      "name": "audit-reason-sealed",
+      "key": "118f12349d4148ad3d1798b1a1c158af4b75bd4fe087a4d9a6d06eb9aae86c04",
+      "type": "audit-reason",
+      "objectId": "0191a2b3-c4d5-7e6f-b012-3456789abcde",
+      "revision": 0,
+      "nonce": "3f38f52307fb011129880e0762d5d27b781721943af01ece",
+      "plaintext": "52696d6f7a696f6e65207375207269636869657374612064656c2070617a69656e746520e2809420c2a73137",
+      "sealed": "013f38f52307fb011129880e0762d5d27b781721943af01eceb6bce30e250d033cad2ce6804797e10750f383275c80714b00a2d472d130cdc66060a5b087e8d0d2379f7429f21ebae950999f74f70b98061c1a7018"
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-object-id",
+      "base": "entity-meta",
+      "mutations": [],
+      "objectId": "0192ffff-0000-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-type",
+      "base": "entity-meta",
+      "mutations": [],
+      "type": "audit-reason",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-revision",
+      "base": "annotation-payload",
+      "mutations": [],
+      "revision": 2,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-epoch-key",
+      "base": "entity-meta",
+      "mutations": [],
+      "key": "db3b2234cf16034151813a768a19e9922782c8a7e70cdeafda0d744e784baff0",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-nonce-bit",
+      "base": "entity-meta",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 5,
+          "deleteCount": 1,
+          "insert": "58"
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-tag-bit",
+      "base": "entity-meta",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 60,
+          "deleteCount": 1,
+          "insert": "10"
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "truncated",
+      "base": "entity-meta",
+      "mutations": [
+        {
+          "op": "truncate",
+          "length": 60
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "shorter-than-minimum",
+      "base": "manifest-text-empty",
+      "mutations": [
+        {
+          "op": "truncate",
+          "length": 40
+        }
+      ],
+      "error": "malformed"
+    },
+    {
+      "name": "unknown-version",
+      "base": "entity-meta",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 0,
+          "deleteCount": 1,
+          "insert": "02"
+        }
+      ],
+      "error": "malformed"
+    }
+  ]
+}

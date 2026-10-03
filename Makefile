@@ -24,8 +24,9 @@ dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev
 
-gen: ## Regenerate code from the contracts in specs/ (output is committed)
+gen: ## Regenerate code and YGG1 test vectors from specs/ (output is committed)
 	pnpm --filter @yggdrasil/specs gen
+	pnpm --filter @yggdrasil/crypto gen
 
 lint: ## Lint and check formatting (JS/TS/JSON and Python)
 	pnpm lint

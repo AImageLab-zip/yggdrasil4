@@ -1,0 +1,96 @@
+{
+  "description": "YGG1 HPKE key sealing (specs/ygg1 §6, §9). `ephemeralIkm` fixes the ephemeral key through RFC 9180 DeriveKeyPair. Negative vectors open `sealed` of `base` with overrides.",
+  "positive": [
+    {
+      "name": "object-key",
+      "recipientPrivateKey": "9db1c4dc0d5f1c6011bfbac79273668e59e8543af004fdf5c2f1c2722f4db60b",
+      "recipientPublicKey": "872c62d473c696880896117875288459d585fc86759a6156d77d660c86aac430",
+      "ephemeralIkm": "7aec0db03f09baa38a8fbb7a31176cdff5e8b03061020c18574f9d98d005aa87",
+      "purpose": "object-key",
+      "subjectId": "0191a2b3-c4d5-7e6f-b012-3456789abcde",
+      "epoch": 7,
+      "info": "594747310a6f626a6563742d6b65790191a2b3c4d57e6fb0123456789abcde00000007c7de6dc8209ce814881fadb3d63c143204e568742e4d7c3cd411966dfe718c94",
+      "key": "e8b8cf14b37be49f5636adb226a13e2a14585f6e40e6ec23453cad75d83b078f",
+      "sealed": "cb86139dbd75268f6e475b208665898397f218e4cd1b70e65b4a54089d81e939fdaa2adbe0b8dc08106176e40da16d1a38589e044441a3ad8dbc926a17ed92e2b3ee7c4319a8aebc7adfb9eddf5cf129"
+    },
+    {
+      "name": "object-key-grant",
+      "recipientPrivateKey": "005afcc50f7dc22e6e4972ffeefa7c9e782e9477cb750c5819ae706e018613d6",
+      "recipientPublicKey": "38934615b9d7876fa69425555224426ac5630037496abb9f866a93de9325842d",
+      "ephemeralIkm": "772f0d2fcf435a618df3b27355332c9f973f7a004a9267cd5e38ee088c1c0833",
+      "purpose": "object-key-grant",
+      "subjectId": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
+      "epoch": 7,
+      "info": "59474731106f626a6563742d6b65792d6772616e740190f8a47c1e7b2a8f3d1c2b3a4d5e6f000000070f48c30a2f8c5530f54c9560106fde00e0c33e9a02f9cb269a0d0be0844d9b11",
+      "key": "682908a518aef00bbfd88ada30515e65bdec3c1b68355ba27bc0ec1c65a523e9",
+      "sealed": "8d38e230787c392e30917ea592886c5837ce9f9f7f5b3c483ad7e2d12a87a36163633e45c52da7f18bc100171ec5ca2ce4673139bac0c27c68671794f1c8361c1dfe3133604ec7bb8722289e38c58f5e"
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-purpose",
+      "base": "object-key",
+      "mutations": [],
+      "purpose": "object-key-grant",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-subject",
+      "base": "object-key",
+      "mutations": [],
+      "subjectId": "0192ffff-0000-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-epoch",
+      "base": "object-key",
+      "mutations": [],
+      "epoch": 8,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-recipient",
+      "base": "object-key",
+      "mutations": [],
+      "recipientPrivateKey": "c87929883e69e53afeca872bb671b64a12ae19de3c7b560afe472d9d523864d3",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-enc-bit",
+      "base": "object-key",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 3,
+          "deleteCount": 1,
+          "insert": "9c"
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-ciphertext-bit",
+      "base": "object-key",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 40,
+          "deleteCount": 1,
+          "insert": "11"
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "truncated",
+      "base": "object-key",
+      "mutations": [
+        {
+          "op": "truncate",
+          "length": 79
+        }
+      ],
+      "error": "malformed"
+    }
+  ]
+}

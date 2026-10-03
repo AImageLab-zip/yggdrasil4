@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/generated"]
+    "includes": ["**", "!**/generated", "!specs/ygg1/vectors"]
   },
   "formatter": {
     "indentStyle": "space",

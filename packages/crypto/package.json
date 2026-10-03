@@ -1,0 +1,25 @@
+{
+  "name": "@yggdrasil/crypto",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "gen": "node scripts/gen-vectors.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hpke/chacha20poly1305": "catalog:",
+    "@hpke/core": "catalog:",
+    "@hpke/dhkem-x25519": "catalog:",
+    "libsodium-wrappers": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

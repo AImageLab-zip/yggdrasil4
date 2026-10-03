@@ -1,0 +1,20 @@
+{
+  "description": "YGG1 object-key derivation: key = BLAKE2b-256(key = epochSecret, 'YGG1 object-key' ‖ objectId).",
+  "vectors": [
+    {
+      "epochSecret": "81e061f796bbc3dea46bd5137e7aff0578c349602cbd8a9d9a1ca350ee361776",
+      "objectId": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
+      "key": "682908a518aef00bbfd88ada30515e65bdec3c1b68355ba27bc0ec1c65a523e9"
+    },
+    {
+      "epochSecret": "81e061f796bbc3dea46bd5137e7aff0578c349602cbd8a9d9a1ca350ee361776",
+      "objectId": "0190f8a4-7c1e-7d10-9a01-23456789abcd",
+      "key": "ed1a4c2677eccd40ccd4ac957a8dd2128b563e2e67b58f8a48bf7ba743c48dd2"
+    },
+    {
+      "epochSecret": "463bf0f6b6ae8f8b8a4dc38cd2cc42a7af3e5c5b6e46061d7803b2aba7c360ad",
+      "objectId": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
+      "key": "db3b2234cf16034151813a768a19e9922782c8a7e70cdeafda0d744e784baff0"
+    }
+  ]
+}
