@@ -1,0 +1,630 @@
+# Yggdrasil 4 — Platform Specification
+
+**Version 1.0** · 3 October 2026 · AImageLab, University of Modena and Reggio Emilia  
+Status: final baseline for the MVP · Code license: AGPL-3.0
+
+> Yggdrasil 4 is an open-source, patient-centred platform to collect, view, annotate, process and export 2D and 3D medical images. Data is de-identified and end-to-end encrypted in the browser, so the hosting operator stores only ciphertext.
+
+## Contents
+
+- [1. Summary and principles](#1-summary-and-principles)
+- [2. Roles, permissions and glossary](#2-roles-permissions-and-glossary)
+- [3. System architecture](#3-system-architecture)
+- [4. Core data model](#4-core-data-model)
+- [5. Modality plugin system](#5-modality-plugin-system)
+- [6. Annotation model](#6-annotation-model)
+- [7. Privacy: anonymization pipeline](#7-privacy-anonymization-pipeline)
+- [8. End-to-end encryption and key recovery](#8-end-to-end-encryption-and-key-recovery)
+- [9. Authentication: passwordless email OTP](#9-authentication-passwordless-email-otp)
+- [10. External processing jobs (processors)](#10-external-processing-jobs-processors)
+- [11. Project creation wizard](#11-project-creation-wizard)
+- [12. Viewers, annotation UX and in-page guides](#12-viewers-annotation-ux-and-in-page-guides)
+- [13. Superadmin console](#13-superadmin-console)
+- [14. Export and interoperability](#14-export-and-interoperability)
+- [15. Tech stack](#15-tech-stack)
+- [16. Deployment, hosting offer, landing page and sponsors](#16-deployment-hosting-offer-landing-page-and-sponsors)
+- [17. Brand and design system](#17-brand-and-design-system)
+- [18. Roadmap, decisions and open questions](#18-roadmap-decisions-and-open-questions)
+- [Appendix A. Sources](#appendix-a-sources)
+- [Appendix B. Companion material](#appendix-b-companion-material)
+
+## 1. Summary and principles
+
+Yggdrasil is an AGPL-3.0, patient-centred platform for collecting, viewing, annotating, processing and exporting 2D and 3D medical images. A project's configuration (its **Project Manifest**) generates the whole experience: only the modalities, annotation tasks and processors the project enabled ever appear. Data is de-identified and encrypted in the uploader's browser, so the hosting operator, including AImageLab, stores only ciphertext.
+
+This is a from-scratch rewrite of the current platform (Yggdrasil 3.3 at yggdrasil.ing.unimore.it). The new major version is **Yggdrasil 4**.
+
+**Design principles**
+
+1. **The manifest is the product.** Project creation writes a declarative, versioned JSON manifest. Upload forms, worklists, viewers, toolbars, guides and exports are rendered from it.
+2. **Zero-knowledge by default.** De-identification and encryption happen client-side. The server holds ciphertext plus the minimum metadata needed to run the service, and that metadata is listed explicitly (section 4).
+3. **Everything is a plugin.** Modalities, annotation types, processors and exporters share one public contract. Built-in plugins use the same contract as third-party ones.
+4. **Machines are annotators too.** An external processor is a project member with a key, a declared input/output contract and an audit trail.
+5. **Standards in, standards out.** Ingest DICOM, NIfTI, pyramidal TIFF, video, meshes and signals. Export DICOM SEG/SR, NIfTI, COCO, BIDS and nnU-Net layouts. The annotation shape follows the W3C Web Annotation model.
+6. **Plain, technical, accessible UI.** Images get the screen. Built on React Aria, keyboard-first, and i18n-ready from day one even though v1 ships English only.
+7. **Open all the way down.** Code under AGPL-3.0. Manifest, annotation, processor and encryption formats published as versioned JSON Schemas and RFC-style specs, so others can build compatible tools.
+
+**What changes from Yggdrasil 3**
+
+| Area | Yggdrasil 3.3 (today) | Yggdrasil 4 |
+| --- | --- | --- |
+| License | Research Use Only, all rights reserved | AGPL-3.0 |
+| Structure | Hard-coded domain apps (Maxillo, Brain, Laparoscopy, Urology, Cardiology) | Modalities as plugins; any project picks any set |
+| Privacy | Server-side storage readable by the operator | De-identified and end-to-end encrypted in the browser |
+| Auth | Password + session | Email OTP for identity, passkey or device key to unlock data |
+| Jobs | Celery to SLURM over SSH, instance-wide runner tokens | Pull-based Processor API, per-project scoped keys |
+| Frontend | Django templates, plain JS bundle | React + TypeScript SPA on React Aria |
+| Volumes | NIfTI-centred pipeline | DICOM-native and NIfTI, both first-class |
+
+## 2. Roles, permissions and glossary
+
+There are four human roles plus one machine role. **Superadmins run the instance but cannot read project data** unless a project admin adds them as a member. Roles are implemented as bundles of permissions, so custom roles such as "Reviewer" or "Uploader" can be added later without schema changes.
+
+| Permission | Superadmin | Project admin | Annotator | Viewer | Processor |
+| --- | --- | --- | --- | --- | --- |
+| Approve project requests, create or archive projects | Yes | No | No | No | No |
+| See usage metadata (storage, counts, activity, members) | All projects | Own project | No | No | No |
+| Decrypt and view images and annotations | Only if a member | Yes | Yes | Yes | Only the inputs of its jobs, or the whole project if granted |
+| Edit the project manifest | No | Yes | No | No | No |
+| Invite, remove and change roles of members | Suspend accounts only | Yes | No | No | No |
+| Upload patient data | No | Yes | Per-member flag | No | Outputs only |
+| Create and edit annotations | No | Yes | Yes | No | Yes, as proposals by default |
+| Review and accept annotations | No | Yes | Per-member "reviewer" flag | No | No |
+| Authorize processors and run jobs | No | Yes | Run only, if allowed | No | No |
+| Export datasets | No | Yes | No | If allowed | No |
+
+Members can also be **scoped to a site**. A multi-centre project lets each hospital or lab upload and see only its own patients, while project admins see all sites.
+
+**Glossary**
+
+- **Project**: a study with its own manifest, members, keys, quota and storage prefix.
+- **Manifest**: the versioned JSON document describing modalities, data structure, annotation tasks, processors and guides.
+- **Site**: a contributing centre inside a project.
+- **Patient**: a pseudonymous subject. The platform never stores the real identity or the link to it.
+- **Study**: one visit or timepoint of a patient (baseline, follow-up, surgery).
+- **Series**: one acquisition of one modality inside a study (an MRI T1 volume, a slide, a video).
+- **Asset**: one encrypted object in storage (a DICOM instance, a NIfTI file, a tile pyramid, a labelmap).
+- **Modality plugin**: code that ingests, de-identifies, normalizes and displays one kind of data.
+- **Annotation type**: a plugin defining one kind of annotation (choice, polygon, labelmap, voice caption).
+- **Task**: an annotation type configured by the manifest ("Tumor segmentation, labels: core, edema, enhancing").
+- **Processor**: an external program authorized to read job inputs and write annotations or assets.
+- **Job**: one run of a processor on a set of inputs.
+
+## 3. System architecture
+
+**The server never handles plaintext: browsers de-identify and encrypt, object storage holds ciphertext, and processors decrypt only what they are granted.** Bulk bytes go straight between clients and object storage through presigned URLs; the API moves only metadata and wrapped keys. This keeps the application decoupled from the data store, as in Yggdrasil 3.
+
+```mermaid
+flowchart LR
+  subgraph B["Member device (browser) · plaintext zone"]
+    W["Web app: React + React Aria"]
+    V["Viewers + decrypting loader"]
+    D["De-identify, then encrypt"]
+  end
+  subgraph S["Server: ciphertext + metadata only"]
+    A["API: Python, FastAPI"]
+    P[("PostgreSQL: metadata, wrapped keys")]
+    Q["Job queue + background workers"]
+  end
+  O[("Object storage, S3 API: encrypted 64 KiB chunks only")]
+  X["External processor · plaintext zone: decrypts its job inputs"]
+  M["Email (SMTP): sign-in codes"]
+  B <-->|"metadata, wrapped keys"| S
+  B <-->|"direct upload/download"| O
+  S -->|"presigned URLs, usage"| O
+  S --> M
+  X <-->|"claim jobs, post results (pull over HTTPS)"| S
+  X <--> O
+  classDef plain fill:#E8F4F0,stroke:#12715B,stroke-width:2px,color:#111716
+  class B,X plain
+```
+
+*Figure 1. Plaintext exists only on member devices and authorized processors.*
+
+The browser and processors are the only places with keys. The API, database, queue and storage can be operated, backed up or moved to another provider without any access to content.
+
+## 4. Core data model
+
+The hierarchy is **Project → Site → Patient → Study → Series → Asset**, and annotations can attach at any level. Every ID is a random UUIDv7, so IDs carry no meaning. The server stores only what it needs to route data, enforce permissions and report usage; everything describing a patient or an image is encrypted with project keys (section 8).
+
+| Entity | Server can read (plaintext) | Encrypted with project keys |
+| --- | --- | --- |
+| Project | ID, slug, title, public summary, status, quotas, manifest version | Full protocol text, internal notes |
+| Site | ID, display name | Contact details |
+| Patient | ID, site ID, created date, completion flags | Pseudonym code, demographics, clinical form values |
+| Study | ID, patient ID, ordinal | Shifted date, label (baseline, follow-up), description |
+| Series | ID, study ID, modality plugin ID, asset count, total bytes | Description, acquisition parameters, de-identified DICOM header |
+| Asset | ID, object key, ciphertext size, ciphertext SHA-256, chunk size | Content, MIME type, original structure |
+| Annotation | ID, target ID, task ID, type ID, author ID, status, revision, timestamps | Body (labels, geometry, text, audio, masks) |
+| Job | ID, processor ID, status, timestamps, input and output IDs | Parameters, logs, error details |
+| Audit event | Actor, action, object ID, time | Free-text reasons |
+
+The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.
+
+**Consequences of encrypting content**
+
+- Search and filtering on clinical fields happen in the browser. Each project keeps an encrypted index (patient pseudonyms, clinical fields, tags) that clients download and query locally. This is fine up to tens of thousands of patients per project.
+- The manifest stays plaintext by default, because the server and processors must read it to route work. A project can mark descriptive manifest text (label descriptions, guideline text) as encrypted.
+- **Patient identity never enters the platform.** Sites assign pseudonym codes. The uploader can download the local mapping file (real ID to pseudonym) for the site to keep; it is never uploaded.
+
+## 5. Modality plugin system
+
+A modality is a versioned frontend package that owns everything from "files dropped in the browser" to "pixels on screen". The core never assumes a rendering library: Cornerstone3D powers radiology, but a pathology or ECG plugin brings its own engine. Adding a modality means publishing a package that implements this contract.
+
+**Modality contract**
+
+1. **Descriptor**: ID, version, name, icon, category, and the coordinate spaces it exposes (pixel, voxel + patient LPS, slide level-0 pixel, media time, signal time, mesh vertex).
+2. **Accept rules**: file signatures and structures it recognizes (a DICOM series, a NIfTI file, a set of four MRI sequences, a folder of JPEGs).
+3. **Ingest pipeline** (runs in a Web Worker): parse, validate, de-identify with the project's profile (section 7), normalize, generate thumbnails, then hand plaintext chunks to the encryption worker.
+4. **Viewers**: one or more React components rendered inside the core Viewer Shell (2D stack, MPR, 3D volume, slide, video, mesh, waveform). Viewers read data through a **decrypting loader**, so plaintext lives only in memory.
+5. **Annotation compatibility**: which annotation types and selectors it can draw and edit.
+6. **Exporters**: format adapters for its data (section 14).
+
+The core provides the Viewer Shell: layout, toolbar slots, task panel, keyboard shortcut registry, hanging protocols, undo stack, and the guide anchors (section 12). Plugins fill slots; they never build their own page chrome.
+
+**Initial modality catalog**
+
+| Category | Modalities | Input formats | Engine | Phase |
+| --- | --- | --- | --- | --- |
+| Volumetric radiology | CT, MRI (incl. multi-sequence), CBCT, PET/CT | DICOM, NIfTI, NRRD | Cornerstone3D (MPR, 3D), NiiVue as light option | MVP |
+| Projection radiography | X-ray, panoramic, cephalometric, mammography | DICOM, PNG, JPEG | Cornerstone3D stack | MVP |
+| Clinical photography | Dermatology, intraoral, wound photos | JPEG, PNG, HEIC | Canvas/WebGL 2D | MVP |
+| Digital pathology | Whole-slide images | DICOM-WSI, pyramidal TIFF, OME-TIFF, SVS (converted in browser) | OpenSeadragon or OpenLayers + geotiff.js, wasm-vips | MVP |
+| Video | Endoscopy, laparoscopy, surgical video | MP4, WebM | HTML video + WebCodecs for frame accuracy | Phase 2 |
+| Ultrasound | Stills and cine loops | DICOM multi-frame, MP4 | Cornerstone3D stack / video | Phase 2 |
+| Surface meshes | Intraoral scans, 3D surface scans | STL, PLY, OBJ | VTK.js | Phase 2 |
+| Signals | ECG, EEG | DICOM waveform, EDF, WFDB | Canvas waveform renderer | Phase 2 |
+| Ophthalmology | Fundus, OCT volumes | DICOM OP/OPT, PNG | Cornerstone3D | Phase 3 |
+| Microscopy | Confocal, endomicroscopy stacks | TIFF stacks, video | Slide or video engine | Phase 3 |
+| No imaging | Clinical forms only | n/a | Form renderer | MVP |
+
+Encrypted data must stay viewable without downloading whole files. Assets are encrypted in fixed 64 KiB chunks (section 8), so a slide viewer can fetch only the chunks holding a tile with HTTP range requests, and a volume viewer can stream frames.
+
+## 6. Annotation model
+
+Every annotation, whether from a human or a processor, is one record with the same envelope: **what it is about (target), what it says (body), who made it and how (provenance), and where it is in review (status)**. The body is opaque to the core and validated by the annotation type's JSON Schema. New annotation kinds are added by publishing a new type, never by changing the envelope.
+
+**Three layers**
+
+1. **Annotation type** (plugin): defines a body JSON Schema, allowed target kinds and selectors, an input component (form control or drawing tool), an overlay renderer, validators, aggregation rules for multiple readers, and export mappings.
+2. **Task** (in the manifest): a type configured for one project. It sets labels, colours, ontology codes, the target level (patient, study, series, asset or region), whether it is required, how many readers, the review workflow, and show-if conditions ("ask Gleason grade only if malignant").
+3. **Annotation** (data): an instance of a task on a target, append-only and versioned.
+
+**Envelope** (server-visible fields in plain JSON; `body` and `selector` travel encrypted)
+
+```json
+{
+  "id": "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77",
+  "task": "tumor-seg@3",
+  "type": "ygg.segmentation.labelmap@1",
+  "target": {
+    "series": "0192f0a1-...",
+    "selector": { "space": "voxel", "frameOfReference": "series" }
+  },
+  "body": {
+    "labels": ["core", "edema", "enhancing"],
+    "mask": { "asset": "0192f0c5-...", "encoding": "nifti+zstd" }
+  },
+  "provenance": {
+    "actor": { "kind": "processor", "id": "nnunet-brats", "version": "2.4.1" },
+    "job": "0192f0c3-...",
+    "derivedFrom": [],
+    "method": "automatic"
+  },
+  "status": "proposal",
+  "revision": 1,
+  "created": "2026-10-03T10:12:00Z"
+}
+```
+
+A classification uses the same envelope with a tiny body, for example `{"choice": "malignant"}` on a series target with no selector.
+
+**Built-in annotation types**
+
+| Family | Types | Typical UI |
+| --- | --- | --- |
+| Classification | Single choice, multi choice, boolean, ordinal scale (Likert, BI-RADS, PI-RADS) | Buttons, radio, chips, dropdown, keyboard digits |
+| Values | Number with unit, range, date offset, free text, structured text template | Inputs, sliders |
+| Ontology | Term from a code list (SNOMED CT, RadLex subsets loaded by the project) | Searchable combobox |
+| Voice | Audio caption (Opus), optional transcript produced by a processor | Push-to-talk recorder |
+| 2D geometry | Point/landmark, line, angle, box, ellipse, polygon, polyline, freehand | Drawing tools |
+| 3D geometry | 3D landmark, 3D box, oriented box | MPR tools |
+| Segmentation | Labelmap (2D/3D, multi-label), contour set, surface mesh | Brush, eraser, threshold, interpolation |
+| Temporal | Video interval, frame tag, signal interval (ECG beat) | Timeline scrubber |
+| Relation | Link between annotations (same lesion across timepoints) | Link tool |
+| Attachment | Any file produced for a target (report PDF, heatmap, embedding) | Download/preview |
+
+The **Attachment** type is the escape hatch: a processor can return literally anything, and it is still stored, encrypted, versioned and attributed.
+
+**Selectors** say where inside the target an annotation sits. Vector geometry uses GeoJSON-style coordinates in a declared space: `pixel` (2D, with frame index), `voxel` or `patient-LPS` (3D, tied to a frame of reference), `slide` (WSI level-0 pixels), `media-time` (seconds or frame range), `signal` (channel + time range), `mesh` (vertex or face sets). Dense data such as labelmaps lives in its own encrypted asset that the body references.
+
+**Lifecycle and versioning**
+
+- Status flow: `draft` → `submitted` → `accepted` or `rejected`. Processor outputs start as `proposal` and need a human to accept, edit or reject them, unless the task allows auto-accept.
+- Every edit creates a new revision; old revisions are kept, so any dataset snapshot is reproducible.
+- Multi-reader tasks keep one annotation per reader. A consensus rule (majority vote, STAPLE for masks, adjudicator) produces the released value.
+- Each annotation records the manifest version it was made under. Manifest changes that would orphan annotations (deleting a used label) are blocked or require an explicit migration.
+- Optional: authors sign annotations with their Ed25519 key, so the server cannot forge or alter attributed work.
+
+## 7. Privacy: anonymization pipeline
+
+**De-identification runs on the uploader's device, before encryption, and plaintext never leaves it.** The platform removes identifying metadata from every file automatically. Identifying content inside the pixels (burned-in text, faces in head scans, name tags in photos) is the project admin's responsibility; the platform warns about it and provides tools, but does not guarantee it.
+
+**Upload steps**
+
+1. Select files or folders (drag and drop, folder picker, or the CLI uploader for bulk data).
+2. The modality plugin parses and groups them into patients, studies and series.
+3. **Metadata de-identification** with the project's profile:
+   - DICOM: PS3.15 Annex E Basic Application Confidentiality Profile, plus options chosen at project creation (retain longitudinal dates with shifting, retain patient age and sex, clean descriptors). Private tags removed. UIDs remapped with an HMAC keyed by a project secret, so re-uploading the same study maps to the same new UIDs.
+   - NIfTI/NRRD: header text fields (`descrip`, `aux_file`, `db_name`, custom keys) cleared.
+   - Photos and video: EXIF, XMP, IPTC, GPS and container metadata stripped.
+   - Filenames replaced by random IDs. Original names are dropped because they often hold patient names.
+4. **Pixel risk checks**: flag modalities known for burned-in text (ultrasound, secondary captures, screenshots), check the DICOM Burned In Annotation attribute, and optionally run OCR (tesseract.js) to highlight text. A mask tool blacks out rectangles across a whole series. Head CT/MRI defacing is offered as a processor.
+5. **Review screen**: the uploader sees what was removed per file and confirms.
+6. Assign pseudonym codes; the site can download the local ID mapping file.
+7. Encrypt and upload (section 8). A de-identification receipt (profile ID and version, tool version) is stored with each series.
+
+**One de-identification core, in TypeScript (decided).** A single library, `@yggdrasil/deid`, runs in the browser's Web Worker and in the command-line uploader, which is the same TypeScript compiled to a standalone binary with Deno. Processors never need it, because they only receive data that was already de-identified, so there is no Python copy to keep in sync. Parsing uses dcmjs, but the rules are generated from the PS3.15 Annex E table in the standard's published XML and checked by a conformance test suite; dcmjs's own anonymizer (about 220 attributes) is not used as the profile. A Rust/WebAssembly core remains a later option if large studies prove too slow.
+
+**What the server can and cannot enforce.** The server cannot inspect ciphertext, so it cannot verify anonymization. Assurance comes from the open, audited client code, the stored receipts, and the project admin's declaration at project creation that only properly anonymized data will be distributed.
+
+## 8. End-to-end encryption and key recovery
+
+**Each project has its own keypair; only members' devices ever hold the private key.** Each file gets its own random key, sealed to the project's public key. Anyone authorized to add data (uploaders, processors) can encrypt for the project, but only members can decrypt. The server stores ciphertext and wrapped keys only.
+
+**Key hierarchy**
+
+1. **User identity keys** (generated in the browser): X25519 for encryption, Ed25519 for signing. The private half is stored on the server only inside an encrypted key bundle, unlocked by a passkey, a device key or a recovery code.
+2. **Project keypair** (generated in the creating admin's browser, X25519). Its private key is wrapped to each member's public key with HPKE (RFC 9180). Removing a member rotates to a new key epoch.
+3. **Data keys**: one random 256-bit key per asset and per annotation body, sealed to the project public key.
+4. **Content**: assets are split into 64 KiB chunks, each sealed with XChaCha20-Poly1305 (STREAM construction, as in the age format). The chunk index and asset ID are bound as associated data, so chunks cannot be reordered or swapped, and range reads stay possible.
+
+All primitives come from audited libraries (libsodium, WebCrypto, an HPKE implementation). Yggdrasil publishes its container format (`YGG1`) as a spec with test vectors, and an **external cryptography review is a release gate** before hosting real data.
+
+**Processors get the least access that works.** When a job is created, the triggering client (the uploader's browser for on-upload jobs, the clicking user for manual runs) re-seals only the input data keys to the processor's public key. Outputs are sealed to the project public key. A project admin can instead grant a processor the full project key, shown to all members as a badge.
+
+**Honest limits.** Size, count, timing and modality type are visible (section 4). A removed member may have cached data keys; full forward secrecy needs re-encrypting blobs, offered as an optional heavy operation. Because the server delivers the web app, a malicious operator could ship altered JavaScript. Mitigations: reproducible builds, signed releases with published hashes, Subresource Integrity, an optional verifier extension, and the on-prem option for maximum assurance.
+
+**Unlocking and recovering keys**
+
+Email OTP proves who you are; it never unlocks data. The options below combine; the launch setup is A + B + D. E is documented for a possible later version but is not offered at launch.
+
+| Option | How it works | Who can restore access | Can the operator read data? | User effort | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| A. Passkey unlock | WebAuthn PRF output, run through HKDF, unwraps the key bundle | The user, on any synced passkey device | No | Lowest | Default where supported |
+| B. Device key + recovery code | Non-extractable WebCrypto key on each device; a printed 24-word code as backup | The user, with the code | No | Store a code once | Fallback for browsers without PRF |
+| C. Trusted device approval | A logged-in device re-wraps keys for a new one via QR code | The user, with an old device | No | Medium | Optional convenience |
+| D. Project re-share | User gets new identity keys; any project admin re-wraps the project key to them | Any project admin | No | None for the user | **Default recovery path** |
+| E. Split escrow (opt-in) | Project key also wrapped to a recovery key split 2-of-2: one share held offline by Yggdrasil superadmins, one by a custodian the project names (e.g. the PI's data steward). 72-hour delay with veto by any admin, all members notified, audit-logged | Superadmins **together with** the project's custodian | **Not alone** | None until used | Not offered at launch |
+| F. Operator escrow | Project key wrapped to a key superadmins hold alone | Superadmins | Yes | None | Rejected: breaks the core promise |
+
+**How superadmins help in practice**
+
+- Lost device or passkey: a superadmin verifies the person out of band and resets their identity (account reset, not key access). A project admin's client then re-shares the project key (option D), automatically the next time an admin is online.
+- Every admin of a project lost access: **the data cannot be recovered by anyone, including AImageLab.** The wizard requires at least two admins and states this plainly before the project is created.
+- **Service promise (decided):** AImageLab runs the hosted service on redundant, secured infrastructure on a best-effort basis and tells users in advance about maintenance and known risks. It does not take responsibility for lost keys or lost data.
+- Every project shows the badge "Recovery: re-share only".
+
+## 9. Authentication: passwordless email OTP
+
+There are no passwords. **Signing in takes an email and a 6-digit code; unlocking data takes a passkey, a known device or a recovery code.** Splitting the two means a stolen mailbox gives an attacker an empty account, not patient data.
+
+- **Email OTP**: 6 digits, valid 10 minutes, single use, 5 attempts, rate-limited per address and per IP. Codes are stored hashed. Codes are used instead of magic links, because corporate mail scanners often click links and burn them.
+- **Sessions**: HttpOnly, Secure, SameSite=Strict cookies; short access tokens with rotating refresh tokens. Users see and revoke their devices.
+- **Passkeys** (WebAuthn): optional for sign-in after the first login, and the preferred way to unlock keys (PRF). **Mandatory for superadmins**, ideally on hardware keys.
+- **Invitations**: a project admin invites by email. The invitee signs in, generates identity keys, and waits in "awaiting key" state until an admin's client wraps the project key for them (automatic when any admin opens the app). Admins can compare a short safety code with the invitee out of band to rule out a swapped public key.
+- **Institutional SSO** (OIDC or SAML) is a later add-on for on-prem universities and hospitals. It replaces the OTP step only; key unlocking stays the same.
+- Libraries: py\_webauthn on the server, SimpleWebAuthn in the browser.
+
+## 10. External processing jobs (processors)
+
+**A processor is an annotator that runs outside the platform.** It is registered in a project, holds its own keypair and a scoped API token, declares what it reads and writes, and pulls work over HTTPS. Pulling means it can run on a lab GPU box, an HPC cluster or a cloud VM behind a firewall, with no inbound ports. This matches the pattern used by CVAT agents, Label Studio ML backends and the current Yggdrasil runner API.
+
+**Processor descriptor** (JSON, versioned, published with the processor)
+
+- `inputs`: modality plugins, series filters, required annotations ("needs an accepted tumor mask").
+- `outputs`: annotation types and tasks it writes, or attachments.
+- `parameters`: a JSON Schema, rendered automatically as a form in the UI.
+- `triggers`: manual, on upload, on annotation submitted, on schedule, or after another processor (simple chaining).
+- `access`: `per-job` (default, only input keys) or `full-project`.
+
+**Job lifecycle**
+
+1. A trigger creates a job. The triggering client re-seals the input data keys to the processor's public key.
+2. The processor long-polls `POST /v1/processors/{id}/jobs:claim` and receives a lease: input IDs, presigned download URLs, sealed keys and encrypted parameters.
+3. It downloads, decrypts and runs, sending heartbeats and encrypted progress or log lines. An expired lease puts the job back in the queue.
+4. It requests upload slots, encrypts outputs to the project public key and uploads them straight to object storage.
+5. It posts results as annotations (status `proposal` by default) with provenance: processor ID, version, job ID, parameters hash.
+6. It completes or fails the job. States: `queued`, `claimed`, `running`, `uploading`, `succeeded`, `failed`, `expired`, `cancelled`.
+
+**Authorization**
+
+- Only project admins register processors. Registration is signed in the admin's browser, so the server cannot silently attach a processor.
+- Tokens are scoped to one project and one processor, stored hashed, rotatable, and revocable instantly.
+- Every job and every key grant appears in the project audit log, visible to all members.
+- AImageLab may offer shared catalog processors on its GPUs, but each one is an explicit per-project opt-in, because it decrypts data.
+
+**SDK**: a Python package (`yggdrasil-processor`) handles claim, decryption, upload and result posting, so authors write one function. A Docker template and examples ship with it: nnU-Net or TotalSegmentator segmentation, Whisper transcription of voice captions, WSI tissue detection, MRI defacing, DICOM-to-NIfTI conversion, QC checks.
+
+**Interactive processors** (later phase): low-latency processors for click-to-segment tools (SAM-style), using the same protocol over a persistent connection.
+
+## 11. Project creation wizard
+
+**The wizard writes the manifest, and the manifest decides everything users will see.** Each step edits one part of the manifest, with a live preview of the resulting upload form and viewer. Admins can also start from a template or import a manifest JSON.
+
+1. **Request and approval** (hosted): the requester fills in the landing-page form, a superadmin approves, and the requester becomes project admin. On-prem, a superadmin creates projects directly.
+2. **Basics**: name, public summary, sites, retention period, ethics approval reference, the anonymization declaration, and an acknowledgement that data is unrecoverable if every admin loses access (section 8). The project keypair is generated here, in the admin's browser.
+3. **Data structure**: patient-level clinical form (form builder), study timepoints (baseline, follow-up, post-op), and required series per study ("each study needs T1, T1c, T2, FLAIR").
+4. **Modalities**: pick from the catalog, grouped by category, with search. Per modality: accepted formats, de-identification options, default layout and hanging protocol.
+5. **Annotation tasks**: add tasks from the annotation-type catalog, bind each to a modality and level, define labels (name, colour, ontology code, example images), required or optional, readers per item, review workflow, show-if rules.
+6. **Processors** (optional, editable later): register or pick from the catalog, set triggers and access.
+7. **Members**: invite by email, assign roles, scope to sites.
+8. **Guides**: review auto-generated walkthroughs; add written annotation guidelines per task.
+9. **Review and publish**: a summary plus the manifest JSON, downloadable as a reusable template.
+
+After data exists, the manifest is still editable, but changes are versioned and checked: removing a label that 120 annotations use is blocked unless the admin archives or migrates them.
+
+**Manifest excerpt**
+
+```json
+{
+  "manifestVersion": 3,
+  "modalities": [
+    { "plugin": "ygg.mri@1", "sequences": ["T1", "T1c", "T2", "FLAIR"],
+      "deid": { "profile": "ps3.15-basic", "options": ["retain-long-modified-dates", "retain-patient-chars"] } }
+  ],
+  "structure": { "timepoints": ["baseline", "follow-up"], "requiredSeries": ["T1", "T1c", "T2", "FLAIR"] },
+  "tasks": [
+    { "id": "tumor-seg", "type": "ygg.segmentation.labelmap@1", "level": "series",
+      "labels": [ { "id": "core", "color": "#E5484D" }, { "id": "edema", "color": "#FFB224" } ],
+      "readers": 2, "review": "adjudicator" },
+    { "id": "grade", "type": "ygg.classification.single@1", "level": "patient",
+      "options": ["LGG", "HGG"], "required": true }
+  ],
+  "processors": [ { "id": "nnunet-brats", "trigger": "on-upload", "access": "per-job" } ]
+}
+```
+
+Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scans, dermatology photo classification, WSI tissue annotation, surgical video phase recognition, ECG rhythm review.
+
+## 12. Viewers, annotation UX and in-page guides
+
+**The image owns the screen.** The workspace has four zones: a thin top bar (project, patient, progress, guide button), a collapsible worklist on the left, the viewer in the centre, and a collapsible task panel on the right. One key (`F`) hides everything except the viewer and a floating tool palette. The viewer canvas always sits on a dark neutral surface, whatever the app theme, because grey-scale images read best on dark backgrounds.
+
+**Annotation workflow**
+
+- Annotators work from a queue: "Next item" opens the next patient or series still needing their input, and progress bars show per-task completion.
+- The task panel is generated from the manifest: only the tasks for the current level and modality appear, in order, with required ones marked.
+- Drafts autosave every few seconds, to encrypted IndexedDB first and then the server, so a closed tab loses nothing.
+
+**Precision tools**
+
+- Zoom to single pixels with nearest-neighbour sampling, a magnifier loupe, crosshair cursor, and brush size shown in millimetres.
+- Window/level presets, synchronized MPR with crosshairs, slice interpolation for segmentations, threshold-limited brush, region grow.
+- Unlimited undo and redo, keyboard shortcuts for every tool, and a `?` cheat sheet. Number keys select classification options.
+- Stylus pressure support on tablets.
+
+**Mobile and tablet.** The layout is responsive: on phones the viewer goes full screen and panels become bottom sheets. Phones support viewing, classification, points, boxes and voice captions. Precise segmentation targets desktop and tablets with a stylus.
+
+**In-page guides**
+
+- Every page has a **Guide** button that starts a step-by-step walkthrough, highlighting one element at a time (Driver.js, MIT).
+- Tours are data, not code: JSON steps that point at stable `data-guide` anchors in the UI, so they survive redesigns and can be translated.
+- **Tours are generated from the manifest.** A brain-tumour project's tour says "Segment the tumour core with the brush (B)", not a generic tool description.
+- First-run tours per role, empty states that explain the next action, per-label guideline cards with example images written by project admins, and a short "what's new" tour after upgrades.
+
+**Accessibility and languages.** React Aria provides keyboard, focus and screen-reader behaviour for every control. All strings go through ICU message catalogs from day one, with CSS logical properties for future right-to-left languages. The application shell targets WCAG 2.2 AA.
+
+## 13. Superadmin console
+
+**Superadmins see how every project is doing without seeing any patient data.** Everything in the console comes from the plaintext metadata listed in section 4.
+
+- **Projects table**: status (active, read-only, archived, suspended), storage used against quota, patients, studies, annotations, members, last activity, jobs failed in 7 days, recovery mode. Sortable and filterable.
+- **Project detail**: storage by modality, uploads and annotations over time, active users over 7 and 30 days, task completion, members with roles and last sign-in, processors and their job history.
+- **Requests inbox**: project requests from the landing page, with approve, decline or ask-for-details. Approving creates the project shell and invites the requester.
+- **Users**: search by email, suspend, reset identity (for recovery, section 8), sign-in history.
+- **Instance health**: storage backend, database, job queue depth, email delivery, version and pending migrations.
+- **Actions**: change quotas, set read-only, archive, and delete. Deletion is **crypto-shredding**: wrapped keys are destroyed first, which makes the data unreadable at once, then blobs are purged.
+- **Audit log**: append-only, hash-chained, exportable.
+- Metrics are also exposed through OpenTelemetry and Prometheus for existing monitoring.
+
+## 14. Export and interoperability
+
+**Exports are decrypted on the exporting member's machine**, in the browser for small sets or with the `ygg export` CLI for large ones, because the server cannot decrypt. Exporters are plugins, like modalities.
+
+| Data | Formats |
+| --- | --- |
+| Images | De-identified DICOM, NIfTI, PNG/TIFF, OME-TIFF, original video |
+| Segmentations | DICOM SEG (incl. Label Map Segmentation, Sup 243), NIfTI labelmaps, COCO RLE and polygons, GeoJSON for slides |
+| Measurements and landmarks | DICOM SR (TID 1500), CSV, JSON |
+| Classifications and forms | CSV, Parquet, JSON |
+| Dataset layouts | nnU-Net (`imagesTr`/`labelsTr` + `dataset.json`), BIDS, MONAI datalist, COCO, Hugging Face datasets |
+| Lossless native | Yggdrasil Native Export: manifest + W3C Web Annotation-shaped JSON + assets, re-importable |
+
+- **Snapshots**: a project admin freezes a release ("v1.0"), applying the consensus rules, so a published dataset can always be rebuilt exactly. Zenodo DOIs can be added later.
+- Every export includes an auto-generated dataset card: counts, modalities, de-identification profile, annotation protocol and licence.
+- Read-only DICOMweb and FHIR ImagingStudy endpoints are a later option for hospital integration, served by a local gateway that holds the keys.
+
+## 15. Tech stack
+
+**Python (FastAPI) on the server, React + TypeScript in the browser, PostgreSQL and any S3-compatible store; every dependency is open source and AGPL-compatible.** Versions and status were checked on 3 October 2026.
+
+| Layer | Choice | Licence | Why |
+| --- | --- | --- | --- |
+| UI primitives | React Aria Components | Apache-2.0 | Best accessibility and i18n (dates, numbers, RTL); actively maintained by Adobe. Radix only recently resumed releases after a 2025 slowdown; Ark UI is a sound second choice |
+| App framework | React 19, TypeScript, Vite, TanStack Router + Query | MIT | Mainstream, typed, fast builds |
+| Styling and icons | Design tokens as CSS variables, Tailwind CSS v4, Lucide icons | MIT / ISC | Simple, themeable, no runtime cost |
+| Radiology viewer | Cornerstone3D 5.x | MIT | De facto web DICOM/NIfTI toolkit with segmentation tools; already used in Yggdrasil 3 |
+| Light volumes, meshes | NiiVue, VTK.js | BSD-2, BSD-3 | NIfTI and mesh viewing without the full Cornerstone stack |
+| Pathology | OpenSeadragon 6 or OpenLayers 10, geotiff.js, wasm-vips | BSD / MIT / LGPL | Tiled viewing with range reads; in-browser slide conversion |
+| Format conversion | itk-wasm, dcmjs | Apache-2.0, MIT | DICOM, NIfTI and NRRD conversion in the browser |
+| Guides | Driver.js | MIT | Lightweight, maintained tours |
+| i18n | FormatJS (ICU messages) | MIT | Standard message format |
+| Crypto | libsodium.js, WebCrypto, an HPKE library | ISC | Audited primitives only |
+| De-identification core | TypeScript on dcmjs, rules generated from PS3.15 Annex E (decided) | MIT/Apache-2.0 | One implementation for browser and CLI; processors only see de-identified data |
+| API | Python 3.13+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | MIT | Matches the lab's Python ecosystem; OpenAPI generated for a typed TS client |
+| Database and queue | PostgreSQL 17 with a Postgres-backed job queue (e.g. Procrastinate) | PostgreSQL / MIT | One stateful service less than Redis for small installs |
+| Object storage | Any S3 API: Garage (current), SeaweedFS, Ceph RGW, or cloud S3 | AGPL / Apache-2.0 / LGPL | Stores only ciphertext. Avoid MinIO Community Edition, archived in April 2026 |
+| Passkeys | py\_webauthn, SimpleWebAuthn | BSD / MIT | Maintained WebAuthn libraries |
+| Packaging | Docker Compose, Helm chart, Caddy for automatic TLS | Apache-2.0 | Single-host and Kubernetes installs |
+| Observability | OpenTelemetry, Prometheus | Apache-2.0 | Standard metrics and traces |
+| Testing | Playwright, Vitest, pytest, crypto test vectors | Apache-2.0 / MIT | End-to-end and unit coverage |
+| Docs and landing | Astro + Starlight | MIT | Static, fast, versioned docs |
+
+**Public contracts** live in their own repository (`yggdrasil-specs`): JSON Schemas for the manifest, annotation envelope, annotation types, processor descriptor and `YGG1` container, each versioned with semantic versioning.
+
+**Repository layout** (monorepo): `apps/web`, `apps/api`, `apps/landing`, `packages/ui` (design system), `packages/viewer-shell`, `plugins/modality-*`, `plugins/annotation-*`, `packages/deid`, `packages/crypto`, `sdk/python-processor`, `cli`, `deploy/`.
+
+## 16. Deployment, hosting offer, landing page and sponsors
+
+**One codebase, two ways to run it: self-hosted from a public install guide, or hosted by AImageLab on UNIMORE infrastructure in Italy.** The hosted service runs the same release as everyone else, with no closed features.
+
+**Self-hosted**
+
+- `docker compose up` on one machine (indicative minimum: 4 vCPU, 8 GB RAM, plus storage for the data), or the Helm chart on Kubernetes.
+- The install guide covers DNS and TLS, SMTP, object storage choice, the first superadmin passkey, backups and upgrades.
+- Backups: PostgreSQL dumps plus bucket replication. Backups are useless without keys, so the guide stresses project recovery modes.
+
+**Hosted by AImageLab**
+
+- EU data residency on AImageLab infrastructure, redundant and secured, run on a best-effort basis. Users are told in advance about maintenance and known risks.
+- **Responsibility (decided):** every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. AImageLab provides the project space but does not currently take on or guarantee formal GDPR roles. The terms of use and the request form say this explicitly.
+- **Non-profit hosting (decided):** there is no price list. Requesters ask to be contacted, and quotas and duration are agreed case by case.
+- Quotas per project (storage, members, processors), set at approval.
+
+**Landing page sections**
+
+1. Hero: one sentence on what Yggdrasil does, a real screenshot of the viewer, and two buttons: "Request a hosted project" and "Self-host it".
+2. How it works: Collect, View, Annotate, Process, Export.
+3. Modalities and annotation types, as a compact grid.
+4. Privacy model in plain language: "Your files are anonymized and encrypted in your browser. We store data we cannot read."
+5. Open source: AGPL-3.0, GitHub link, specs, plugin and processor SDK docs.
+6. **Request a project** form: name, institution, email (verified by OTP), project summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support. Submissions land in the superadmin requests inbox, and AImageLab replies by email to discuss terms.
+7. Publications and how to cite (CITATION.cff, DOI).
+8. Team, partners, **sponsors and funding**.
+9. Footer: docs, status page, security policy, privacy notice.
+
+No tracking cookies; if analytics are needed, a self-hosted, cookie-free tool such as Umami.
+
+**Sponsors and funding**
+
+- Donations through GitHub Sponsors and Open Collective (public ledger).
+- Tiers such as Supporter, Lab and Institution, with logos on the landing page and README only, never inside the annotation workspace.
+- A "Funded by" block for grants, listing only confirmed funders.
+
+**Governance**: CONTRIBUTING, Code of Conduct, GOVERNANCE, SECURITY.md with private disclosure and `security.txt`. Contributions under DCO sign-off. No CLA and no dual licensing: Yggdrasil stays AGPL-3.0 only (decided).
+
+## 17. Brand and design system
+
+**The brand is a tree drawn as a node graph, in ash green on neutral greys, set in IBM Plex.** Yggdrasil is an ash tree in Norse myth, so the primary colour is "Ash". The look is quiet on purpose: colour is reserved for state and for annotation labels, which must stand out against grey-scale images.
+
+Visual board: [Yggdrasil — Brand & UI sketch](https://claude.ai/artifact/2jktuitkV5ho3K2dz6FUUk), with the logo, palette, type and components, plus sketches of the annotation workspace with a guide step, the phone view, the project wizard, the superadmin console and the landing page.
+
+**Logo**: a symmetric node graph on a 24-unit grid. A root node, a trunk, a junction node, three branches ending in nodes (the labs contributing data) and two short roots (the shared foundation). It reads at 16 px as a favicon and pairs with the wordmark "Yggdrasil" in IBM Plex Sans SemiBold.
+
+**AImageLab attribution (decided)**: the endorsed lockup "Yggdrasil by AImageLab" appears on the landing page header, hero and footer, the sign-in screen, the app footer and About dialog, the docs site, the README, CITATION.cff and every exported dataset card. Inside the annotation workspace it stays in the footer and About dialog only, so images keep the screen.
+
+**Colour tokens**
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `ash-600` primary | #12715B | #3FB894 | Primary buttons, links, logo |
+| `bark-950` viewer surface | #0B0F0E | #0B0F0E | Image canvas, always dark |
+| `bark` neutrals | #F7F8F8 to #1A2321 | #111716 to #E6EBEA | Surfaces, borders, text |
+| `guide-amber` | #F5A524 | #F5A524 | Walkthrough highlight and focus ring only |
+| Status | #1F9D55 ok, #D98E04 warn, #D93F3F error, #2F6FDB info | Same hues, lighter steps | Messages and badges |
+
+**Annotation label palette**: 12 saturated hues ordered for maximum separation on grey-scale images, avoiding red/green as the first pair: #E5484D, #0091FF, #FFB224, #8E4EC6, #30A46C, #F76808, #E93D82, #12A594, #FFE629, #5EB0EF, #A18072, #7CE2FE. Projects can override per label.
+
+**Type and layout**
+
+- IBM Plex Sans for UI, IBM Plex Mono for IDs, coordinates and measurements (both SIL OFL). Base size 14 px; scale 12, 14, 16, 20, 24, 32.
+- 4 px spacing grid, radius 4 px on controls and 8 px on panels, 1 px borders, no shadows except on floating overlays.
+- Compact density by default, with a comfortable mode for touch.
+
+**Components** (in `packages/ui`, all wrapping React Aria): Button, IconButton, ToggleButtonGroup (tool palettes), Toolbar, Menu, Select, ComboBox, Tabs, Dialog, Popover, Tooltip, virtualized Table, Tree (patient → study → series), form fields, Slider (window/level, brush size), ProgressBar, Meter (quota), Toast, Badge, Kbd, EmptyState, GuideHighlight.
+
+**Voice**: short, literal, technical. "Upload 3 series", not "Let's get your data in!".
+
+## 18. Roadmap, decisions and open questions
+
+**One developer, MVP as soon as possible: the MVP is cut to the smallest set that proves the model end to end, and an external cryptography review still gates real patient data on the hosted service.**
+
+```mermaid
+flowchart LR
+  P0["<b>Phase 0 · Foundations</b><br/>Specs as JSON Schema<br/>YGG1 crypto format<br/>Design system<br/>OTP + passkey auth<br/>Projects + storage"]
+  G1{{"Gate: specs v1 frozen"}}
+  P1["<b>Phase 1 · MVP</b><br/>Volumes + 2D images<br/>Core annotation types<br/>Browser de-id upload<br/>Processor API + SDK<br/>Admin console, guides<br/>Landing + requests"]
+  G2{{"Gate: crypto review passed<br/>(real patient data allowed)"}}
+  P2["<b>Phase 2 · Parity + migration</b><br/>Video, US, mesh, ECG<br/>v3 re-upload guide<br/>DICOM SEG/SR, nnU-Net<br/>Multi-reader review<br/>Dataset snapshots<br/>Whole-slide images"]
+  G3{{"Gate: v3 projects re-uploaded"}}
+  P3["<b>Phase 3 · Ecosystem + 1.0</b><br/>Plugin catalog<br/>Processor catalog<br/>Institutional SSO<br/>Italian UI<br/>Interactive AI tools<br/>1.0 release"]
+  P0 --> G1 --> P1 --> G2 --> P2 --> G3 --> P3
+  classDef gate fill:#FFF8EC,stroke:#F5A524,stroke-width:2px,color:#111716
+  class G1,G3 gate
+  classDef key fill:#E8F4F0,stroke:#12715B,stroke-width:2px,color:#111716
+  class G2 key
+```
+
+*Figure 2. Roadmap: four phases, three gates. Real patient data waits for the crypto review after the MVP.*
+
+Phases are sequential but not to scale. The crypto review gate decides when the hosted service accepts real patient data; before it, only public or synthetic datasets.
+
+**Rules for a solo-built MVP**
+
+- Build the public contracts first (manifest, annotation envelope, processor API, `YGG1` format with test vectors), then implement against them. Built-in plugins use the same contract, so nothing is rewritten later.
+- Modalities: volumes (CT, MRI) and 2D images on Cornerstone3D only. Slides, video, meshes and signals wait for phase 2.
+- Annotation types: choices, scales, free text, points, boxes, polygons and labelmaps. Voice captions follow right after.
+- One deployment target: Docker Compose. Helm, SSO and catalogs come later.
+- Crypto: libsodium in the browser and in the Python processor SDK, nothing hand-rolled.
+- One reference processor (nnU-Net segmentation) to prove the processor loop.
+- Until the crypto review passes, the hosted service accepts only public or synthetic datasets. Yggdrasil 3 projects then re-upload through the new client.
+
+**Decisions**
+
+| Topic | Decision (3 Oct 2026) |
+| --- | --- |
+| Team and timeline | One developer; MVP as soon as possible, with the lean scope above |
+| Key recovery | Re-share by project admins only; no escrow and no UNIMORE custodian |
+| Service promise | Best-effort hosting on redundant, secured infrastructure; users warned in advance; no responsibility for lost keys or data |
+| Data responsibility | Uploaders and project admins are responsible for their data; formal GDPR roles not guaranteed for now |
+| De-identification | One TypeScript core for browser and CLI (section 7) |
+| Licensing | AGPL-3.0 only, DCO sign-off, no CLA, no dual licensing |
+| Yggdrasil 3 data | Re-upload through the new client |
+| Hosting terms | Non-profit; requesters ask to be contacted and terms are agreed case by case |
+| Name | Yggdrasil 4 |
+| Branding | AImageLab credited across landing, sign-in, app, docs and exports |
+
+**Still open**
+
+- [ ] Write the terms of use: data responsibility, best-effort service, no GDPR role guarantee, unrecoverable data if all admins lose access.
+- [ ] Who performs the external cryptography review, and when?
+- [ ] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console?
+- [ ] Will AImageLab offer shared GPU processors, and on what terms?
+
+## Appendix A. Sources
+
+Versions, licences and project status were checked on 3 October 2026.
+
+- [Yggdrasil 3 repository (AImageLab-zip/Yggdrasil)](https://github.com/AImageLab-zip/Yggdrasil)
+- [DICOM PS3.15, Security and System Management Profiles (Annex E)](https://dicom.nema.org/medical/dicom/current/output/html/part15.html)
+- [DICOM Supplement 243, Label Map Segmentation](https://www.dicomstandard.org/News-dir/ftsup/docs/sups/sup243.pdf)
+- [Cornerstone3D releases](https://github.com/cornerstonejs/cornerstone3D/releases)
+- [NiiVue releases](https://github.com/niivue/niivue/releases)
+- [ITK-Wasm releases](https://github.com/InsightSoftwareConsortium/ITK-Wasm/releases)
+- [Slim, IDC slide viewer](https://github.com/ImagingDataCommons/slim)
+- [Radix Primitives release notes](https://www.radix-ui.com/primitives/docs/overview/releases)
+- [Shepherd.js license (AGPL since v14)](https://docs.shepherdjs.dev/guides/license/)
+- [MinIO Community Edition archived](https://stormdevelopments.ca/blog/minio-s-community-edition-is-archived-what-still-runs-in-2026/)
+- [RustFS](https://github.com/rustfs/rustfs)
+- [WebAuthn PRF browser support](https://www.corbado.com/blog/passkeys-prf-webauthn)
+- [Yubico developer guide to the PRF extension](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
+- [MONAI Label, what's new](https://monai.readthedocs.io/projects/label/en/latest/whatsnew.html)
+- [CVAT AI agents](https://www.cvat.ai/resources/blog/cvat-ai-agents-update)
+- [XNAT Container Service command definition](https://wiki.xnat.org/container-service/json-command-definition)
+- [Label Studio ML backend](https://labelstud.io/guide/ml_create)
+
+## Appendix B. Companion material
+
+- Living version of this specification (Claude Doc, private to AImageLab until shared): https://claude.ai/code/artifact/d221d8d2-62c1-4786-afbc-a6dfaa17ad70
+- Brand and UI sketch: logo, palette, type, components, workspace, phone view, wizard, superadmin console, sign-in and landing page (private until shared): https://claude.ai/artifact/2jktuitkV5ho3K2dz6FUUk
