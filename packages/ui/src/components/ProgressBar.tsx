@@ -1,0 +1,41 @@
+import {
+  Label,
+  ProgressBar as RACProgressBar,
+  type ProgressBarProps as RACProgressBarProps,
+} from "react-aria-components";
+import { cn, type GuideProps, withClassName } from "../cn.ts";
+
+export interface ProgressBarProps extends Omit<RACProgressBarProps, "children">, GuideProps {
+  /** Visible label. Without one, pass `aria-label`. */
+  label?: string;
+  /** Shows the formatted value (`formatOptions`, `valueLabel`) next to the label. */
+  showValue?: boolean;
+}
+
+export function ProgressBar({ label, showValue = false, className, ...props }: ProgressBarProps) {
+  return (
+    <RACProgressBar {...props} className={withClassName(className, "flex flex-col gap-1")}>
+      {({ percentage, valueText, isIndeterminate }) => (
+        <>
+          {(label || showValue) && (
+            <div className="flex justify-between gap-2 text-xs">
+              {label && <Label className="font-medium text-fg">{label}</Label>}
+              {showValue && !isIndeterminate && (
+                <span className="ms-auto font-mono text-fg-muted">{valueText}</span>
+              )}
+            </div>
+          )}
+          <div className="h-1.5 overflow-hidden rounded-full bg-bark-200">
+            <div
+              className={cn(
+                "h-full rounded-full bg-ash-600",
+                isIndeterminate && "w-2/5 animate-indeterminate motion-reduce:animate-none",
+              )}
+              style={isIndeterminate ? undefined : { width: `${percentage ?? 0}%` }}
+            />
+          </div>
+        </>
+      )}
+    </RACProgressBar>
+  );
+}

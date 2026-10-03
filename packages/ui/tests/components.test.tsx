@@ -1,0 +1,240 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Plus, Trash2 } from "lucide-react";
+import { describe, expect, test, vi } from "vitest";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogTrigger,
+  IconButton,
+  Kbd,
+  Lockup,
+  Logo,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ProgressBar,
+  Select,
+  SelectItem,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextField,
+  ToastQueue,
+  ToastRegion,
+} from "../src/index.ts";
+import { expectNoAxeViolations } from "./axe.ts";
+
+describe("Button", () => {
+  test("renders every variant, presses, passes data-guide and merges className last", async () => {
+    const onPress = vi.fn();
+    render(
+      <>
+        <Button variant="primary" onPress={onPress} data-guide="save" className="px-8">
+          Save
+        </Button>
+        <Button variant="secondary">Cancel</Button>
+        <Button variant="ghost">More</Button>
+        <Button variant="danger">Delete</Button>
+        <Button isDisabled>Disabled</Button>
+      </>,
+    );
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save.getAttribute("data-guide")).toBe("save");
+    expect(save.className).toContain("px-8");
+    expect(save.className).not.toContain("px-control-x");
+    await userEvent.click(save);
+    expect(onPress).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Disabled" })).toHaveProperty("disabled", true);
+    await expectNoAxeViolations();
+  });
+});
+
+describe("IconButton", () => {
+  test("is named by its label and hides the icon", async () => {
+    render(
+      <>
+        <IconButton label="Add series" icon={Plus} data-guide="add" />
+        <IconButton label="Delete" icon={Trash2} variant="danger" />
+      </>,
+    );
+    const add = screen.getByRole("button", { name: "Add series" });
+    expect(add.getAttribute("data-guide")).toBe("add");
+    expect(add.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    await expectNoAxeViolations();
+  });
+});
+
+describe("TextField", () => {
+  test("labels the input, describes it and shows errors", async () => {
+    render(
+      <>
+        <TextField label="Email" description="Sign-in codes go here." data-guide="email" />
+        <TextField label="Series UID" mono isInvalid errorMessage="Not a UID." />
+      </>,
+    );
+    const email = screen.getByRole("textbox", { name: "Email" });
+    expect(email.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.querySelector('[data-guide="email"]')).not.toBeNull();
+    const uid = screen.getByRole("textbox", { name: "Series UID" });
+    expect(uid.className).toContain("font-mono");
+    expect(uid.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Not a UID.")).toBeDefined();
+    await userEvent.type(email, "a@example.org");
+    expect((email as HTMLInputElement).value).toBe("a@example.org");
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Checkbox", () => {
+  test("toggles and supports the indeterminate state", async () => {
+    render(
+      <>
+        <Checkbox data-guide="consent">Required</Checkbox>
+        <Checkbox isIndeterminate>Some sites</Checkbox>
+      </>,
+    );
+    const required = screen.getByRole("checkbox", { name: "Required" });
+    await userEvent.click(required);
+    expect((required as HTMLInputElement).checked).toBe(true);
+    expect(document.querySelector('[data-guide="consent"]')).not.toBeNull();
+    expect(
+      (screen.getByRole("checkbox", { name: "Some sites" }) as HTMLInputElement).indeterminate,
+    ).toBe(true);
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Dialog", () => {
+  test("opens a labelled modal dialog", async () => {
+    render(
+      <DialogTrigger>
+        <Button>Open</Button>
+        <Modal data-guide="confirm">
+          <Dialog title="Delete project">
+            {({ close }) => (
+              <Button variant="danger" onPress={close}>
+                Delete
+              </Button>
+            )}
+          </Dialog>
+        </Modal>
+      </DialogTrigger>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete project" });
+    expect(document.querySelector('[data-guide="confirm"]')).not.toBeNull();
+    await expectNoAxeViolations();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(dialog.isConnected).toBe(false);
+  });
+});
+
+describe("Menu", () => {
+  test("opens a menu of items", async () => {
+    render(
+      <MenuTrigger>
+        <Button>Actions</Button>
+        <Menu data-guide="actions">
+          <MenuItem id="rename">Rename</MenuItem>
+          <MenuItem id="delete" danger>
+            Delete
+          </MenuItem>
+        </Menu>
+      </MenuTrigger>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+    expect(screen.getByRole("menu")).toBeDefined();
+    expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+    expect(document.querySelector('[data-guide="actions"]')).not.toBeNull();
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Select", () => {
+  test("labels the trigger and lists options", async () => {
+    render(
+      <Select label="Modality" placeholder="Choose" data-guide="modality">
+        <SelectItem id="ct">CT</SelectItem>
+        <SelectItem id="mr">MR</SelectItem>
+      </Select>,
+    );
+    expect(document.querySelector('[data-guide="modality"]')).not.toBeNull();
+    await expectNoAxeViolations();
+    await userEvent.click(screen.getByRole("button", { name: /Modality/ }));
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Tabs", () => {
+  test("selects tabs and shows their panels", async () => {
+    render(
+      <Tabs data-guide="tabs">
+        <TabList aria-label="Project">
+          <Tab id="data">Data</Tab>
+          <Tab id="members">Members</Tab>
+        </TabList>
+        <TabPanel id="data">Data panel</TabPanel>
+        <TabPanel id="members">Members panel</TabPanel>
+      </Tabs>,
+    );
+    expect(screen.getByRole("tabpanel").textContent).toBe("Data panel");
+    await userEvent.click(screen.getByRole("tab", { name: "Members" }));
+    expect(screen.getByRole("tabpanel").textContent).toBe("Members panel");
+    expect(document.querySelector('[data-guide="tabs"]')).not.toBeNull();
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Toast", () => {
+  test("shows queued toasts with a named close button", async () => {
+    const queue = new ToastQueue();
+    render(<ToastRegion queue={queue} />);
+    queue.add({ title: "Upload complete", description: "3 series", tone: "ok" });
+    const toast = await screen.findByRole("alertdialog", { name: "Upload complete" });
+    const close = screen.getByRole("button", { name: /\w+/ });
+    expect(toast.contains(close)).toBe(true);
+    await expectNoAxeViolations();
+    await userEvent.click(close);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("Badge, Kbd, ProgressBar, Logo, Lockup", () => {
+  test("render accessibly", async () => {
+    render(
+      <>
+        {(["neutral", "ash", "ok", "warn", "error", "info"] as const).map((tone) => (
+          <Badge key={tone} tone={tone} data-guide={`badge-${tone}`}>
+            {tone}
+          </Badge>
+        ))}
+        <Kbd data-guide="kbd">F</Kbd>
+        <ProgressBar label="Upload" value={40} showValue data-guide="progress" />
+        <ProgressBar aria-label="Decrypting" isIndeterminate />
+        <Logo title="Yggdrasil" data-guide="logo" />
+        <Logo />
+        <Lockup data-guide="lockup" />
+      </>,
+    );
+    expect(document.querySelectorAll("[data-guide^='badge-']")).toHaveLength(6);
+    expect(screen.getByText("F").tagName).toBe("KBD");
+    const progress = screen.getByRole("progressbar", { name: "Upload" });
+    expect(progress.getAttribute("aria-valuenow")).toBe("40");
+    expect(screen.getByText("40%")).toBeDefined();
+    expect(screen.getByRole("progressbar", { name: "Decrypting" })).toBeDefined();
+    expect(screen.getByRole("img", { name: "Yggdrasil" })).toBeDefined();
+    expect(document.querySelector('[data-guide="lockup"]')?.textContent).toBe(
+      "Yggdrasilby AImageLab",
+    );
+    for (const guide of ["kbd", "progress", "logo"]) {
+      expect(document.querySelector(`[data-guide="${guide}"]`)).not.toBeNull();
+    }
+    await expectNoAxeViolations();
+  });
+});

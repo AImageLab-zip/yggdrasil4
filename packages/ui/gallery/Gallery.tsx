@@ -1,0 +1,289 @@
+// Development gallery: every component, side by side in the light and dark themes.
+// Its text is sample content, not product copy, so it does not go through catalogs.
+import { Copy, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogTrigger,
+  IconButton,
+  Kbd,
+  Lockup,
+  Logo,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ProgressBar,
+  Select,
+  SelectItem,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextField,
+  ToastQueue,
+  ToastRegion,
+} from "../src/index.ts";
+
+const toasts = new ToastQueue({ maxVisibleToasts: 3 });
+
+const labels = Array.from({ length: 12 }, (_, i) => `--ygg-label-${i + 1}`);
+const swatches = [
+  "ash-600",
+  "bark-50",
+  "bark-100",
+  "bark-200",
+  "bark-400",
+  "bark-600",
+  "bark-900",
+  "bark-950",
+  "guide-amber",
+  "ok",
+  "warn",
+  "error",
+  "info",
+];
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-medium text-fg-muted uppercase">{title}</h2>
+      <div className="flex flex-wrap items-start gap-3">{children}</div>
+    </section>
+  );
+}
+
+function Showcase() {
+  return (
+    <div className="flex flex-col gap-6">
+      <Section title="Brand">
+        <Logo size={16} title="Yggdrasil" />
+        <Logo size={24} />
+        <Logo size={48} />
+        <Lockup size="sm" />
+        <Lockup />
+        <Lockup size="lg" />
+      </Section>
+
+      <Section title="Colour">
+        {swatches.map((name) => (
+          <div key={name} className="flex flex-col items-center gap-1">
+            <span
+              className="size-8 rounded-control border border-line"
+              style={{ background: `var(--ygg-${name})` }}
+            />
+            <code className="text-xs text-fg-muted">{name}</code>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Label palette">
+        {labels.map((v, i) => (
+          <span
+            key={v}
+            className="flex size-8 items-center justify-center rounded-control font-mono text-xs text-black"
+            style={{ background: `var(${v})` }}
+          >
+            {i + 1}
+          </span>
+        ))}
+      </Section>
+
+      <Section title="Type">
+        <div className="flex flex-col gap-1">
+          <span className="text-2xl font-semibold">32 Project overview</span>
+          <span className="text-xl font-semibold">24 Brain tumour study</span>
+          <span className="text-lg font-medium">20 Series 3 of 12</span>
+          <span className="text-base">16 Segment the tumour core with the brush.</span>
+          <span className="text-sm">14 Upload 3 series</span>
+          <span className="text-xs text-fg-muted">12 Updated 2 min ago</span>
+          <code className="text-sm">1.2.840.113619.2.55.3 · 512 × 512 × 248</code>
+        </div>
+      </Section>
+
+      <Section title="Button">
+        <Button variant="primary">
+          <Upload aria-hidden />
+          Upload 3 series
+        </Button>
+        <Button>Cancel</Button>
+        <Button variant="ghost">Skip</Button>
+        <Button variant="danger">Delete project</Button>
+        <Button variant="primary" isDisabled>
+          Disabled
+        </Button>
+      </Section>
+
+      <Section title="IconButton">
+        <IconButton label="Add" icon={Plus} />
+        <IconButton label="Copy ID" icon={Copy} variant="secondary" />
+        <IconButton label="Edit" icon={Pencil} variant="primary" />
+        <IconButton label="Delete" icon={Trash2} variant="danger" />
+      </Section>
+
+      <Section title="TextField">
+        <TextField label="Project name" placeholder="Brain MRI 2026" className="w-64" />
+        <TextField
+          label="Series UID"
+          mono
+          defaultValue="1.2.840.1136"
+          description="DICOM SeriesInstanceUID"
+          className="w-64"
+        />
+        <TextField
+          label="Email"
+          isInvalid
+          defaultValue="not-an-email"
+          errorMessage="Enter an email address."
+          className="w-64"
+        />
+      </Section>
+
+      <Section title="Checkbox">
+        <Checkbox defaultSelected>Required</Checkbox>
+        <Checkbox>Allow proposals</Checkbox>
+        <Checkbox isIndeterminate>All sites</Checkbox>
+        <Checkbox isDisabled>Disabled</Checkbox>
+      </Section>
+
+      <Section title="Select">
+        <Select label="Modality" placeholder="Choose" className="w-48">
+          <SelectItem id="ct">CT</SelectItem>
+          <SelectItem id="mr">MR</SelectItem>
+          <SelectItem id="pet">PET/CT</SelectItem>
+          <SelectItem id="cbct">CBCT</SelectItem>
+        </Select>
+      </Section>
+
+      <Section title="Menu">
+        <MenuTrigger>
+          <Button>Actions</Button>
+          <Menu>
+            <MenuItem id="rename">
+              <Pencil aria-hidden />
+              Rename
+            </MenuItem>
+            <MenuItem id="copy">
+              <Copy aria-hidden />
+              Copy ID
+            </MenuItem>
+            <MenuItem id="delete" danger>
+              <Trash2 aria-hidden />
+              Delete
+            </MenuItem>
+          </Menu>
+        </MenuTrigger>
+      </Section>
+
+      <Section title="Dialog">
+        <DialogTrigger>
+          <Button variant="danger">Delete project…</Button>
+          <Modal>
+            <Dialog title="Delete project">
+              {({ close }) => (
+                <>
+                  <p className="text-sm text-fg-muted">
+                    Deletes 12 patients, 48 series and their annotations.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button onPress={close}>Cancel</Button>
+                    <Button variant="danger" onPress={close}>
+                      Delete
+                    </Button>
+                  </div>
+                </>
+              )}
+            </Dialog>
+          </Modal>
+        </DialogTrigger>
+      </Section>
+
+      <Section title="Tabs">
+        <Tabs className="w-full max-w-md">
+          <TabList aria-label="Project">
+            <Tab id="data">Data</Tab>
+            <Tab id="members">Members</Tab>
+            <Tab id="tasks">Tasks</Tab>
+          </TabList>
+          <TabPanel id="data">48 series, 3 sites.</TabPanel>
+          <TabPanel id="members">7 members.</TabPanel>
+          <TabPanel id="tasks">4 tasks.</TabPanel>
+        </Tabs>
+      </Section>
+
+      <Section title="Toast">
+        <Button
+          onPress={() =>
+            toasts.add({ title: "Upload complete", description: "3 series", tone: "ok" })
+          }
+        >
+          Ok toast
+        </Button>
+        <Button
+          onPress={() =>
+            toasts.add({ title: "Upload failed", description: "Quota exceeded", tone: "error" })
+          }
+        >
+          Error toast
+        </Button>
+        <Button onPress={() => toasts.add({ title: "Draft saved" }, { timeout: 5000 })}>
+          Neutral toast
+        </Button>
+      </Section>
+
+      <Section title="Badge">
+        <Badge>draft</Badge>
+        <Badge tone="ash">full access</Badge>
+        <Badge tone="ok">accepted</Badge>
+        <Badge tone="warn">proposal</Badge>
+        <Badge tone="error">rejected</Badge>
+        <Badge tone="info">running</Badge>
+      </Section>
+
+      <Section title="Kbd">
+        <span className="text-sm">
+          Hide panels <Kbd>F</Kbd> · Brush <Kbd>B</Kbd> · Undo <Kbd>Ctrl</Kbd>+<Kbd>Z</Kbd>
+        </span>
+      </Section>
+
+      <Section title="ProgressBar">
+        <ProgressBar label="Upload" value={64} showValue className="w-64" />
+        <ProgressBar label="Decrypting" isIndeterminate className="w-64" />
+      </Section>
+
+      <Section title="Viewer surface">
+        <div className="flex h-24 w-64 items-center justify-center rounded-panel bg-bark-950 text-xs text-white">
+          bark-950
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+export function Gallery() {
+  const [comfortable, setComfortable] = useState(false);
+  const density = comfortable ? "comfortable" : "compact";
+  return (
+    <main className="flex min-h-screen flex-col" data-density={density}>
+      <header className="flex items-center gap-4 border-b border-line bg-surface px-4 py-2">
+        <Lockup size="sm" />
+        <span className="text-xs text-fg-muted">@yggdrasil/ui gallery</span>
+        <Checkbox className="ms-auto" isSelected={comfortable} onChange={setComfortable}>
+          Comfortable density
+        </Checkbox>
+      </header>
+      <div className="grid flex-1 grid-cols-1 xl:grid-cols-2">
+        {(["light", "dark"] as const).map((theme) => (
+          <div key={theme} data-theme={theme} className="bg-canvas p-6 text-fg">
+            <h1 className="mb-6 text-lg font-semibold">{theme}</h1>
+            <Showcase />
+          </div>
+        ))}
+      </div>
+      <ToastRegion queue={toasts} />
+    </main>
+  );
+}

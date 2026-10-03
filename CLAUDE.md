@@ -43,6 +43,7 @@ make fmt        # Biome + ruff fixes
 make gen        # regenerate code, YGG1 test vectors and apps/web/src/api/schema.d.ts (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
+pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)

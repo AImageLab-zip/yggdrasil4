@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" role="img" aria-label="Yggdrasil">
+  <g stroke="#12715B" stroke-width="2" stroke-linecap="round">
+    <path d="M12 17.5V11M12 11 4.5 5.5M12 11V3.5M12 11l7.5-5.5M12 17.5 8.5 21M12 17.5l3.5 3.5"/>
+  </g>
+  <g fill="#12715B">
+    <circle cx="4.5" cy="5.5" r="2.25"/>
+    <circle cx="12" cy="3.5" r="2.25"/>
+    <circle cx="19.5" cy="5.5" r="2.25"/>
+    <circle cx="12" cy="11" r="1.75"/>
+    <circle cx="12" cy="17.5" r="2.25"/>
+  </g>
+</svg>

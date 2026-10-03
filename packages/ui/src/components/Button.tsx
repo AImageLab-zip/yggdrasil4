@@ -1,0 +1,57 @@
+import type { LucideIcon } from "lucide-react";
+import { Button as RACButton, type ButtonProps as RACButtonProps } from "react-aria-components";
+import { cn, type GuideProps, withClassName } from "../cn.ts";
+
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+
+const base =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 h-control rounded-control border text-sm font-medium whitespace-nowrap select-none cursor-default outline-none transition-colors data-focus-visible:focus-ring data-disabled:opacity-50 data-disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0";
+
+const variants: Record<ButtonVariant, string> = {
+  primary:
+    "border-ash-600 bg-ash-600 text-on-fill data-hovered:border-ash-700 data-hovered:bg-ash-700 data-pressed:border-ash-800 data-pressed:bg-ash-800",
+  secondary:
+    "border-line-strong bg-surface text-fg data-hovered:bg-subtle data-pressed:bg-bark-200",
+  ghost:
+    "border-transparent bg-transparent text-fg data-hovered:bg-subtle data-pressed:bg-bark-200",
+  danger:
+    "border-error-fg bg-error-fg text-on-fill data-hovered:brightness-95 data-pressed:brightness-90",
+};
+
+/** Classes shared with other button-like controls (Select trigger, Toast close). */
+export function buttonClasses(variant: ButtonVariant, square = false): string {
+  return cn(base, variants[variant], square ? "w-control px-0" : "px-control-x");
+}
+
+export interface ButtonProps extends RACButtonProps, GuideProps {
+  variant?: ButtonVariant;
+}
+
+export function Button({ variant = "secondary", className, ...props }: ButtonProps) {
+  return <RACButton {...props} className={withClassName(className, buttonClasses(variant))} />;
+}
+
+export interface IconButtonProps extends Omit<RACButtonProps, "children">, GuideProps {
+  /** Accessible name; also shown as the native tooltip. */
+  label: string;
+  icon: LucideIcon;
+  variant?: ButtonVariant;
+}
+
+export function IconButton({
+  label,
+  icon: Icon,
+  variant = "ghost",
+  className,
+  ...props
+}: IconButtonProps) {
+  return (
+    <RACButton
+      {...props}
+      aria-label={label}
+      className={withClassName(className, buttonClasses(variant, true))}
+    >
+      <Icon aria-hidden />
+    </RACButton>
+  );
+}

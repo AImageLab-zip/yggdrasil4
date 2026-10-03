@@ -1,0 +1,147 @@
+/*
+ * The CSS entry point for apps: Tailwind v4, the tokens, the fonts, and a theme that maps Tailwind's
+ * namespaces onto the tokens. Apps import `@yggdrasil/ui/styles.css` and add `@tailwindcss/vite`.
+ */
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./fonts.css";
+
+/* Tailwind does not scan workspace packages on its own. */
+@source ".";
+
+/* Only token colours, radii, shadows and type sizes exist; Tailwind's defaults are dropped. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentcolor;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-ash-50: var(--ygg-ash-50);
+  --color-ash-100: var(--ygg-ash-100);
+  --color-ash-200: var(--ygg-ash-200);
+  --color-ash-300: var(--ygg-ash-300);
+  --color-ash-400: var(--ygg-ash-400);
+  --color-ash-500: var(--ygg-ash-500);
+  --color-ash-600: var(--ygg-ash-600);
+  --color-ash-700: var(--ygg-ash-700);
+  --color-ash-800: var(--ygg-ash-800);
+  --color-ash-900: var(--ygg-ash-900);
+
+  --color-bark-50: var(--ygg-bark-50);
+  --color-bark-100: var(--ygg-bark-100);
+  --color-bark-200: var(--ygg-bark-200);
+  --color-bark-300: var(--ygg-bark-300);
+  --color-bark-400: var(--ygg-bark-400);
+  --color-bark-500: var(--ygg-bark-500);
+  --color-bark-600: var(--ygg-bark-600);
+  --color-bark-700: var(--ygg-bark-700);
+  --color-bark-800: var(--ygg-bark-800);
+  --color-bark-900: var(--ygg-bark-900);
+  --color-bark-950: var(--ygg-bark-950);
+
+  --color-surface: var(--ygg-surface);
+  --color-canvas: var(--ygg-canvas);
+  --color-subtle: var(--ygg-subtle);
+  --color-line: var(--ygg-line);
+  --color-line-strong: var(--ygg-line-strong);
+  --color-fg: var(--ygg-fg);
+  --color-fg-muted: var(--ygg-fg-muted);
+  --color-on-fill: var(--ygg-on-fill);
+  --color-guide-amber: var(--ygg-guide-amber);
+  --color-focus-core: var(--ygg-focus-core);
+
+  --color-ok: var(--ygg-ok);
+  --color-warn: var(--ygg-warn);
+  --color-error: var(--ygg-error);
+  --color-info: var(--ygg-info);
+  --color-ok-fg: var(--ygg-ok-fg);
+  --color-warn-fg: var(--ygg-warn-fg);
+  --color-error-fg: var(--ygg-error-fg);
+  --color-info-fg: var(--ygg-info-fg);
+
+  --color-label-1: var(--ygg-label-1);
+  --color-label-2: var(--ygg-label-2);
+  --color-label-3: var(--ygg-label-3);
+  --color-label-4: var(--ygg-label-4);
+  --color-label-5: var(--ygg-label-5);
+  --color-label-6: var(--ygg-label-6);
+  --color-label-7: var(--ygg-label-7);
+  --color-label-8: var(--ygg-label-8);
+  --color-label-9: var(--ygg-label-9);
+  --color-label-10: var(--ygg-label-10);
+  --color-label-11: var(--ygg-label-11);
+  --color-label-12: var(--ygg-label-12);
+
+  --font-sans: var(--ygg-font-sans);
+  --font-mono: var(--ygg-font-mono);
+
+  --text-*: initial;
+  --text-xs: var(--ygg-text-12);
+  --text-xs--line-height: 1rem;
+  --text-sm: var(--ygg-text-14);
+  --text-sm--line-height: 1.25rem;
+  --text-base: var(--ygg-text-16);
+  --text-base--line-height: 1.5rem;
+  --text-lg: var(--ygg-text-20);
+  --text-lg--line-height: 1.75rem;
+  --text-xl: var(--ygg-text-24);
+  --text-xl--line-height: 2rem;
+  --text-2xl: var(--ygg-text-32);
+  --text-2xl--line-height: 2.5rem;
+
+  /* 4 px grid: `p-1` is 4 px. `h-control` and `px-control` follow the density. */
+  --spacing: 0.25rem;
+  --spacing-control: var(--ygg-control-height);
+  --spacing-control-x: var(--ygg-control-padding);
+
+  --radius-*: initial;
+  --radius-control: var(--ygg-radius-control);
+  --radius-panel: var(--ygg-radius-panel);
+
+  --shadow-*: initial;
+  --shadow-overlay: var(--ygg-shadow-overlay);
+
+  --animate-indeterminate: ygg-indeterminate 1.4s ease-in-out infinite;
+
+  @keyframes ygg-indeterminate {
+    from {
+      margin-inline-start: -40%;
+    }
+    to {
+      margin-inline-start: 100%;
+    }
+  }
+}
+
+/* The guide-amber focus ring, around a dark core so it also reads on light surfaces. */
+@utility focus-ring {
+  outline: 2px solid var(--ygg-guide-amber);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--ygg-focus-core);
+}
+
+@layer base {
+  html {
+    background-color: var(--ygg-canvas);
+    font-family: var(--ygg-font-sans);
+    font-size: 100%;
+  }
+
+  /* Text colour is resolved again wherever the theme changes. */
+  html,
+  [data-theme] {
+    color: var(--ygg-fg);
+  }
+
+  body {
+    font-size: var(--ygg-text-14);
+    line-height: 1.25rem;
+  }
+
+  code,
+  kbd,
+  samp {
+    font-family: var(--ygg-font-mono);
+  }
+}

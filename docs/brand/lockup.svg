@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 32" width="248" height="32" fill="none" role="img" aria-label="Yggdrasil by AImageLab">
+  <g transform="translate(0 2) scale(1.1667)">
+    <g stroke="#12715B" stroke-width="2" stroke-linecap="round">
+      <path d="M12 17.5V11M12 11 4.5 5.5M12 11V3.5M12 11l7.5-5.5M12 17.5 8.5 21M12 17.5l3.5 3.5"/>
+    </g>
+    <g fill="#12715B">
+      <circle cx="4.5" cy="5.5" r="2.25"/>
+      <circle cx="12" cy="3.5" r="2.25"/>
+      <circle cx="19.5" cy="5.5" r="2.25"/>
+      <circle cx="12" cy="11" r="1.75"/>
+      <circle cx="12" cy="17.5" r="2.25"/>
+    </g>
+  </g>
+  <text x="38" y="23" font-family="'IBM Plex Sans', sans-serif" font-weight="600" font-size="20" fill="#1A2321">Yggdrasil</text>
+  <text x="136" y="23" font-family="'IBM Plex Sans', sans-serif" font-weight="400" font-size="14" fill="#56625E">by AImageLab</text>
+</svg>

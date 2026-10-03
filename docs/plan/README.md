@@ -46,7 +46,7 @@ Update this table in the same PR as the work.
 | [03](wp-03-ygg1-keys.md) | YGG1 key management | 02 | done-with-followups |
 | [04](wp-04-api-foundation.md) | API foundation | 00 | done |
 | [05](wp-05-auth-backend.md) | Auth and identity backend | 04 | done-with-followups |
-| [06](wp-06-design-system.md) | Design system core | 00 | todo |
+| [06](wp-06-design-system.md) | Design system core | 00 | done-with-followups |
 | [07](wp-07-web-shell.md) | Web shell and sign-in | 05, 06 | todo |
 | [08](wp-08-crypto-worker.md) | Crypto worker and key unlock | 03, 07 | todo |
 | [09](wp-09-projects-backend.md) | Projects, manifests, authorization, audit | 01, 03, 05 | todo |
