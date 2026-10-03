@@ -1,0 +1,464 @@
+"""Assets: encrypted objects that clients move to and from storage with presigned URLs.
+
+The API never sees an asset's bytes. An upload is:
+
+1. **Slots** (`POST …/assets`): a batch of assets, each with its ciphertext size and SHA-256 and
+   its `enc_meta`. The server checks the epoch and the storage quota (bytes of every live asset,
+   pending ones included), records the assets as `pending` and answers per asset with a
+   presigned PUT, or, at or above the multipart threshold, a multipart upload with one
+   presigned URL per part. Asking again for a pending asset re-issues its URLs.
+2. **Transfer** straight to storage, under `p/{project_id}/a/{asset_id}`.
+3. **Completion** (`POST …/assets/{id}/complete`): the server completes a multipart upload from
+   ListParts, checks the object's size with HEAD, checks the quota again, and marks the asset
+   `complete`. An object of the wrong size is deleted (or its upload aborted), so the client
+   can ask for a slot again and re-upload.
+
+Downloads are presigned GET URLs with a short lifetime; they serve HTTP Range requests, so
+viewers fetch only the chunks they need (specs/ygg1 §3).
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Annotated, Literal
+
+from botocore.exceptions import ClientError
+from fastapi import APIRouter, Query, Response
+from pydantic import Field
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
+from ygg_api.data.models import Asset, AssetState, Series
+from ygg_api.data.routes import Reader, Writer
+from ygg_api.data.rows import (
+    Cursor,
+    EncMeta,
+    Limit,
+    RowOut,
+    UpdatedSince,
+    existing,
+    get_visible,
+    page,
+    scoped,
+)
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.projects.epochs import check_current
+from ygg_api.projects.models import Project
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
+from ygg_api.settings import Settings
+from ygg_api.storage import AppStorage, Storage, is_no_such_upload
+from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3.type_defs import PartTypeDef
+
+MAX_PARTS = 10_000
+"""S3's limit on the parts of one multipart upload."""
+MAX_BATCH = 1000
+
+
+def object_key(project_id: uuid.UUID, asset_id: uuid.UUID) -> str:
+    """Storage keys carry no meaning (architecture §8)."""
+    return f"p/{project_id}/a/{asset_id}"
+
+
+def is_container_length(size: int) -> bool:
+    """Whether a YGG1 container (specs/ygg1 §3) can be ``size`` bytes long: a header, then
+    full chunks and a final chunk that is non-empty unless it is the only one."""
+    sealed_chunk = CHUNK_SIZE + TAG_BYTES
+    full, rest = divmod(size - HEADER_BYTES, sealed_chunk)
+    if size - HEADER_BYTES < TAG_BYTES:
+        return False
+    return (rest == 0 and full >= 1) or rest > TAG_BYTES or (rest == TAG_BYTES and full == 0)
+
+
+# --- Bodies -----------------------------------------------------------------------------------
+
+
+class AssetIn(ApiModel):
+    id: UUID7
+    series_id: uuid.UUID
+    size: Annotated[int, Field(ge=HEADER_BYTES + TAG_BYTES)]
+    """Ciphertext bytes: the whole YGG1 container."""
+    sha256: Annotated[Base64Bytes, byte_length(32, 32)]
+    """SHA-256 of the ciphertext."""
+    chunk_size: Literal[65536] = 65536
+    enc_meta: EncMeta
+    """MIME type and original structure."""
+
+
+class SlotRequest(ApiModel):
+    assets: Annotated[list[AssetIn], Field(min_length=1, max_length=MAX_BATCH)]
+
+
+class PutUpload(ApiModel):
+    method: Literal["put"] = "put"
+    url: str
+    """PUT the whole container here."""
+
+
+class PartUrl(ApiModel):
+    number: int
+    url: str
+
+
+class MultipartUpload(ApiModel):
+    method: Literal["multipart"] = "multipart"
+    part_size: int
+    """Bytes of every part but the last, which holds the rest."""
+    parts: list[PartUrl]
+    """PUT part `number` to its URL, in any order; keep nothing from the responses."""
+
+
+class Slot(ApiModel):
+    id: uuid.UUID
+    upload: Annotated[PutUpload | MultipartUpload, Field(discriminator="method")]
+
+
+class Slots(ApiModel):
+    expires_at: datetime
+    """When the URLs stop working; ask again for fresh ones."""
+    slots: list[Slot]
+
+
+class AssetOut(RowOut):
+    series_id: uuid.UUID
+    size: int
+    sha256: Base64Bytes
+    chunk_size: int
+    state: AssetState
+
+    @classmethod
+    def of(cls, row: Asset) -> AssetOut:
+        return cls(
+            **cls.fields(row),
+            series_id=row.series_id,
+            size=row.size,
+            sha256=row.sha256,
+            chunk_size=row.chunk_size,
+            state=row.state,
+        )
+
+
+class AssetPage(ApiModel):
+    items: list[AssetOut]
+    next: str | None
+
+
+class DownloadRequest(ApiModel):
+    ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=MAX_BATCH)]
+
+
+class Download(ApiModel):
+    id: uuid.UUID
+    url: str
+    """GET the container, or byte ranges of it, here."""
+
+
+class Downloads(ApiModel):
+    expires_at: datetime
+    downloads: list[Download]
+
+
+# --- Helpers ----------------------------------------------------------------------------------
+
+
+async def storage_used(db: AsyncSession, project: Project, *, complete_only: bool) -> int:
+    """Ciphertext bytes of the project's live assets (or of its complete ones)."""
+    query = select(func.coalesce(func.sum(Asset.size), 0)).where(
+        Asset.project_id == project.id, Asset.deleted_at.is_(None)
+    )
+    if complete_only:
+        query = query.where(Asset.state == AssetState.COMPLETE)
+    return int(await db.scalar(query) or 0)
+
+
+def _over_quota(project: Project, used: int, adding: int) -> ProblemError:
+    return ProblemError(
+        409,
+        "quota-exceeded",
+        f"The project stores {used} of {project.quota_storage_bytes} bytes; "
+        f"{adding} more do not fit.",
+    )
+
+
+def _multipart(settings: Settings, size: int) -> bool:
+    return size >= settings.upload_multipart_threshold_bytes
+
+
+def _upload_for(storage: Storage, settings: Settings, row: Asset) -> PutUpload | MultipartUpload:
+    if row.upload_id is None:
+        return PutUpload(url=storage.presign_put(row.object_key))
+    part_size = settings.upload_part_size_bytes
+    count = -(-row.size // part_size)
+    return MultipartUpload(
+        part_size=part_size,
+        parts=[
+            PartUrl(
+                number=number,
+                url=storage.presign_upload_part(row.object_key, row.upload_id, number),
+            )
+            for number in range(1, count + 1)
+        ],
+    )
+
+
+def _bad(index: int, member: str, slug: str, detail: str) -> ProblemError:
+    pointer = f"/body/assets/{index}/{member}"
+    return ProblemError(
+        422, slug, detail, errors=[InvalidParam(pointer=pointer, detail=detail, code=slug)]
+    )
+
+
+async def _finish_upload(storage: Storage, row: Asset) -> str | None:
+    """Complete the object of a pending asset. Returns why its size is wrong, after deleting
+    it, or None when the object holds exactly the declared bytes."""
+    if row.upload_id is not None:
+        try:
+            parts: list[PartTypeDef] | None = await storage.list_parts(
+                row.object_key, row.upload_id
+            )
+        except ClientError as exc:
+            if not is_no_such_upload(exc):
+                raise
+            parts = None  # Completed by an earlier attempt that did not commit.
+        if parts is not None:
+            numbers = [part["PartNumber"] for part in parts]
+            uploaded = sum(part["Size"] for part in parts)
+            if uploaded > row.size:
+                await storage.abort_multipart_upload(row.object_key, row.upload_id)
+                row.upload_id = None
+                return f"The parts hold {uploaded} bytes; the slot declared {row.size}."
+            if uploaded < row.size or numbers != list(range(1, len(parts) + 1)):
+                raise ProblemError(409, "upload-incomplete", "Upload every part before completing.")
+            await storage.complete_multipart_upload(
+                row.object_key,
+                row.upload_id,
+                [{"ETag": part["ETag"], "PartNumber": part["PartNumber"]} for part in parts],
+            )
+    head = await storage.head(row.object_key)
+    if head is None:
+        raise ProblemError(409, "upload-incomplete", "Upload the bytes before completing.")
+    if head["ContentLength"] != row.size:
+        await storage.delete(row.object_key)
+        row.upload_id = None
+        return f"The object holds {head['ContentLength']} bytes; the slot declared {row.size}."
+    return None
+
+
+async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
+    await db.execute(
+        update(Series)
+        .where(Series.id == row.series_id)
+        .values(
+            asset_count=Series.asset_count + sign,
+            total_bytes=Series.total_bytes + sign * row.size,
+            updated_at=func.now(),
+        )
+    )
+
+
+router = APIRouter(prefix="/projects/{project_id}/assets", tags=["data"])
+
+
+# --- Upload -----------------------------------------------------------------------------------
+
+
+@router.post("", status_code=201)
+async def request_slots(
+    body: SlotRequest,
+    access: Writer,
+    db: Session,
+    storage: AppStorage,
+    settings: AppSettings,
+) -> Slots:
+    """Reserve assets and get the URLs to upload them (or fresh URLs for pending ones)."""
+    project = access.project
+    max_size = settings.upload_part_size_bytes * MAX_PARTS
+    seen: set[uuid.UUID] = set()
+    for index, asset in enumerate(body.assets):
+        if asset.id in seen:
+            raise _bad(index, "id", "duplicate-id", "Each asset appears once per request.")
+        seen.add(asset.id)
+        if not is_container_length(asset.size) or asset.size > max_size:
+            raise _bad(
+                index,
+                "size",
+                "invalid-size",
+                f"Not the size of a YGG1 container of at most {max_size} bytes.",
+            )
+        check_current(project, asset.enc_meta.epoch)
+
+    series_ids = {asset.series_id for asset in body.assets}
+    series = {
+        row.id: row
+        for row in await db.scalars(
+            scoped(Series, access).where(Series.id.in_(series_ids), Series.deleted_at.is_(None))
+        )
+    }
+    used = await storage_used(db, project, complete_only=False)
+    rows: list[Asset] = []
+    adding = 0
+    for index, asset in enumerate(body.assets):
+        parent = series.get(asset.series_id)
+        if parent is None:
+            raise _bad(index, "seriesId", "unknown-series", "No such series in this project.")
+        found = await existing(
+            db,
+            Asset,
+            access,
+            asset.id,
+            series_id=asset.series_id,
+            size=asset.size,
+            sha256=asset.sha256,
+        )
+        if found is not None:
+            if found.state is AssetState.COMPLETE:
+                raise _bad(index, "id", "already-uploaded", "This asset is complete.")
+            rows.append(found)
+            continue
+        row = Asset(
+            id=asset.id,
+            project_id=project.id,
+            site_id=parent.site_id,
+            series_id=parent.id,
+            object_key=object_key(project.id, asset.id),
+            size=asset.size,
+            sha256=asset.sha256,
+            chunk_size=asset.chunk_size,
+            state=AssetState.PENDING,
+        )
+        asset.enc_meta.store(row, project)
+        db.add(row)
+        rows.append(row)
+        adding += asset.size
+
+    if used + adding > project.quota_storage_bytes:
+        raise _over_quota(project, used, adding)
+    for row in rows:
+        if row.upload_id is None and _multipart(settings, row.size):
+            row.upload_id = await storage.create_multipart_upload(row.object_key)
+    await db.commit()
+    expires_at = datetime.now(UTC) + timedelta(seconds=settings.s3_presign_expiry_seconds)
+    return Slots(
+        expires_at=expires_at,
+        slots=[Slot(id=row.id, upload=_upload_for(storage, settings, row)) for row in rows],
+    )
+
+
+@router.post("/{asset_id}/complete")
+async def complete_asset(
+    asset_id: uuid.UUID,
+    access: Writer,
+    auth: CurrentAuth,
+    db: Session,
+    storage: AppStorage,
+) -> AssetOut:
+    """Confirm an upload: the object must hold exactly the declared bytes."""
+    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    if row.state is AssetState.COMPLETE:
+        return AssetOut.of(row)
+    if (problem := await _finish_upload(storage, row)) is not None:
+        await db.commit()  # Keep the dropped upload ID: a new slot starts afresh.
+        raise ProblemError(422, "size-mismatch", problem)
+    used = await storage_used(db, access.project, complete_only=True)
+    if used + row.size > access.project.quota_storage_bytes:
+        raise _over_quota(access.project, used, row.size)
+    row.state = AssetState.COMPLETE
+    row.upload_id = None
+    await _count_in_series(db, row, +1)
+    await audit.append(
+        db,
+        audit.AuditAction.ASSET_UPLOAD,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=row.project_id,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return AssetOut.of(row)
+
+
+# --- Read -------------------------------------------------------------------------------------
+
+
+@router.get("")
+async def list_assets(
+    access: Reader,
+    db: Session,
+    series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
+    updated_since: UpdatedSince = None,
+    cursor: Cursor = None,
+    limit: Limit = 500,
+) -> AssetPage:
+    """The assets the caller may see (of one series with `seriesId`), pending ones included."""
+    query = scoped(Asset, access)
+    if series_id is not None:
+        query = query.where(Asset.series_id == series_id)
+    rows, next_ = await page(db, query, Asset, updated_since, cursor, limit)
+    return AssetPage(items=[AssetOut.of(row) for row in rows], next=next_)
+
+
+@router.post("/downloads")
+async def download_assets(
+    body: DownloadRequest,
+    access: Reader,
+    db: Session,
+    storage: AppStorage,
+    settings: AppSettings,
+) -> Downloads:
+    """Short-lived URLs to GET complete assets; they accept `Range` headers."""
+    rows = {
+        row.id: row
+        for row in await db.scalars(
+            scoped(Asset, access).where(
+                Asset.id.in_(body.ids),
+                Asset.deleted_at.is_(None),
+                Asset.state == AssetState.COMPLETE,
+            )
+        )
+    }
+    missing = [
+        InvalidParam(pointer=f"/body/ids/{index}", detail="No such complete asset.", code="unknown")
+        for index, asset_id in enumerate(body.ids)
+        if asset_id not in rows
+    ]
+    if missing:
+        raise ProblemError(422, "unknown-asset", "Some assets are not available.", errors=missing)
+    ttl = settings.download_url_ttl_seconds
+    return Downloads(
+        expires_at=datetime.now(UTC) + timedelta(seconds=ttl),
+        downloads=[
+            Download(
+                id=asset_id, url=storage.presign_get(rows[asset_id].object_key, expires_in=ttl)
+            )
+            for asset_id in body.ids
+        ],
+    )
+
+
+@router.get("/{asset_id}")
+async def get_asset(asset_id: uuid.UUID, access: Reader, db: Session) -> AssetOut:
+    return AssetOut.of(await get_visible(db, Asset, access, asset_id, what="asset"))
+
+
+@router.delete("/{asset_id}", status_code=204)
+async def delete_asset(
+    asset_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
+) -> Response:
+    """Tombstone an asset. Its object stays in storage until the purge."""
+    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    if row.state is AssetState.COMPLETE:
+        await _count_in_series(db, row, -1)
+    row.deleted_at = datetime.now(UTC)
+    await audit.append(
+        db,
+        audit.AuditAction.ASSET_DELETE,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=row.project_id,
+    )
+    await db.commit()
+    return Response(status_code=204)

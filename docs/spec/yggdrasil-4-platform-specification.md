@@ -135,14 +135,17 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Signed log record | Project ID, sequence number, type, signer, the exact record bytes and signature (public keys, invitee emails, roles, epoch public keys, manifest and descriptor hashes) | |
 | Key epoch | Project ID, epoch, its public key and signed record, recipient IDs of its wraps | Epoch private key, wrapped to each recipient and chained to the next epoch |
 | Manifest version | Project ID, version, the exact JSON text, its SHA-256 | Descriptive text the project marks as encrypted |
+| Project secret | Project ID, name, key epoch | Value (for example the key of the de-identification UID mapping) |
 | Patient | ID, site ID, created date, completion flags | Pseudonym code, demographics, clinical form values |
-| Study | ID, patient ID, ordinal | Shifted date, label (baseline, follow-up), description |
-| Series | ID, study ID, modality plugin ID, asset count, total bytes | Description, acquisition parameters, de-identified DICOM header |
-| Asset | ID, object key, ciphertext size, ciphertext SHA-256, chunk size | Content, MIME type, original structure |
+| Study | ID, patient ID, site ID, ordinal | Shifted date, label (baseline, follow-up), description |
+| Series | ID, study ID, site ID, modality entry and plugin ID, asset count, total bytes, de-identification receipt (profile, options, tool versions) | Description, acquisition parameters, de-identified DICOM header |
+| Asset | ID, series ID, site ID, object key, ciphertext size, ciphertext SHA-256, chunk size, upload state | Content, MIME type, original structure |
 | Annotation | ID, target ID, task ID, type ID, author ID, status, revision, timestamps | Body (labels, geometry, text, audio, masks) |
 | Job | ID, processor ID, status, timestamps, input and output IDs | Parameters, logs, error details |
 | Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes | Free-text reasons |
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |
+
+Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), and its update and deletion times.
 
 The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.
 

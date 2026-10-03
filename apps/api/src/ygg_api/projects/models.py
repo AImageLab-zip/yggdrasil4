@@ -1,4 +1,5 @@
-"""Tables of projects, sites, memberships, the signed log, manifest versions and key epochs.
+"""Tables of projects, sites, memberships, the signed log, manifest versions, key epochs and
+project secrets.
 
 Plaintext columns are the ones spec §4 lists. Protocol text, internal notes and site contact
 details are `EncryptedText` (specs/common) under the project's keys. Chain entries and wraps
@@ -227,3 +228,16 @@ class KeyWrap(Base):
     epoch: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectSecret(TimestampMixin, Base):
+    """A named secret of a project, encrypted by a member (for example the de-identification
+    UID secret): an `EncryptedText` whose ciphertext is a `project-secret` small object."""
+
+    __tablename__ = "project_secrets"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSONB)

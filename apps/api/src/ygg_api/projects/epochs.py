@@ -38,6 +38,12 @@ SealedKey = Annotated[Base64Bytes, byte_length(SEALED_KEY_BYTES, SEALED_KEY_BYTE
 """A 32-byte key HPKE-sealed to an X25519 public key: `enc ‖ ciphertext` (specs/ygg1 §6)."""
 
 
+def check_current(project: Project, epoch: int) -> None:
+    """Writes of keys and ciphertext must use the current epoch (architecture §4.2)."""
+    if epoch != project.epoch:
+        raise ProblemError(409, "stale-epoch", f"Use the current epoch, {project.epoch}.")
+
+
 class Wrap(ApiModel):
     recipient_id: uuid.UUID
     """A member's user ID, or the ID of a processor with full-project access."""

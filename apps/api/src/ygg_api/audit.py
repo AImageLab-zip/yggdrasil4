@@ -59,6 +59,18 @@ class AuditAction(StrEnum):
     SITE_CREATE = "site.create"
     SITE_UPDATE = "site.update"
     SITE_DELETE = "site.delete"
+    SECRET_UPDATE = "secret.update"  # noqa: S105 (an action name)
+    PATIENT_CREATE = "patient.create"
+    PATIENT_UPDATE = "patient.update"
+    PATIENT_DELETE = "patient.delete"
+    STUDY_CREATE = "study.create"
+    STUDY_UPDATE = "study.update"
+    STUDY_DELETE = "study.delete"
+    SERIES_CREATE = "series.create"
+    SERIES_UPDATE = "series.update"
+    SERIES_DELETE = "series.delete"
+    ASSET_UPLOAD = "asset.upload"
+    ASSET_DELETE = "asset.delete"
 
 
 def status_action(status: str) -> str:

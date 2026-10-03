@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker gen lint typecheck test check fmt e2e
+.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed gen lint typecheck test check fmt e2e
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -28,6 +28,9 @@ migrate: ## Upgrade the database to the latest migration
 
 worker: ## Run the background-job worker
 	uv run ygg-worker
+
+seed: ## Create the encrypted demo project with synthetic data (after dev-up; idempotent)
+	node scripts/seed.ts
 
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev

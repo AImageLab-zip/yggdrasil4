@@ -1,0 +1,434 @@
+"""Patients, studies and series: create, update, tombstone and bulk-list them.
+
+Clients create rows with the UUIDv7 they encrypted under; a retried create returns the row the
+first attempt made. Writes need `data.upload` on an `active` project, lock the project row (so
+the epoch they were encrypted under cannot rotate meanwhile), take a site-scoped member only to
+their own site, and are audited. Reads need `data.read`.
+"""
+
+import json
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query, Response
+from pydantic import AfterValidator, Field, StringConstraints
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.data.models import Asset, EncryptedRow, Patient, Series, Study
+from ygg_api.data.rows import (
+    Cursor,
+    EncMeta,
+    Limit,
+    RowOut,
+    UpdatedSince,
+    existing,
+    get_visible,
+    page,
+    parent_of,
+    scoped,
+)
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import Site
+from ygg_api.schema import UUID7, ApiModel
+
+# Patterns of `localId` and `pluginRef` in specs/common.
+LocalId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+PluginRef = Annotated[
+    str,
+    StringConstraints(
+        max_length=140, pattern=r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+@[1-9][0-9]{0,8}$"
+    ),
+]
+Completion = Annotated[dict[LocalId, bool], Field(max_length=64)]
+"""Completion flags by name."""
+MAX_RECEIPT_BYTES = 16 * 1024
+
+
+def _receipt_size(receipt: dict[str, Any]) -> dict[str, Any]:
+    if len(json.dumps(receipt, separators=(",", ":"))) > MAX_RECEIPT_BYTES:
+        raise ValueError(f"A receipt holds at most {MAX_RECEIPT_BYTES} bytes of JSON")
+    return receipt
+
+
+Receipt = Annotated[dict[str, Any], AfterValidator(_receipt_size)]
+"""A de-identification receipt (spec §7), stored as plaintext. Its format is defined with the
+de-identification library."""
+
+Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
+Writer = Annotated[ProjectAccess, allowed(Permission.DATA_UPLOAD, lock=True)]
+
+
+# --- Bodies -----------------------------------------------------------------------------------
+
+
+class PatientIn(ApiModel):
+    id: UUID7
+    site_id: uuid.UUID
+    enc_meta: EncMeta
+    """Pseudonym code, demographics, clinical form values."""
+    completion: Completion = Field(default_factory=dict)
+
+
+class PatientUpdate(ApiModel):
+    """Members present are replaced."""
+
+    enc_meta: EncMeta | None = None
+    completion: Completion | None = None
+
+
+class PatientOut(RowOut):
+    completion: dict[str, bool]
+
+    @classmethod
+    def of(cls, row: Patient) -> PatientOut:
+        return cls(**cls.fields(row), completion=row.completion)
+
+
+class StudyIn(ApiModel):
+    id: UUID7
+    patient_id: uuid.UUID
+    ordinal: Annotated[int, Field(ge=0, le=2**31 - 1)]
+    enc_meta: EncMeta
+    """Shifted date, label, description."""
+
+
+class StudyUpdate(ApiModel):
+    enc_meta: EncMeta | None = None
+    ordinal: Annotated[int, Field(ge=0, le=2**31 - 1)] | None = None
+
+
+class StudyOut(RowOut):
+    patient_id: uuid.UUID
+    ordinal: int
+
+    @classmethod
+    def of(cls, row: Study) -> StudyOut:
+        return cls(**cls.fields(row), patient_id=row.patient_id, ordinal=row.ordinal)
+
+
+class SeriesIn(ApiModel):
+    id: UUID7
+    study_id: uuid.UUID
+    modality: LocalId
+    """The manifest's modality entry ID."""
+    plugin: PluginRef
+    """The modality plugin and its major version."""
+    enc_meta: EncMeta
+    """Description, acquisition parameters, the de-identified header."""
+    deid_receipt: Receipt | None = None
+
+
+class SeriesUpdate(ApiModel):
+    enc_meta: EncMeta | None = None
+    deid_receipt: Receipt | None = None
+
+
+class SeriesOut(RowOut):
+    study_id: uuid.UUID
+    modality: str
+    plugin: str
+    asset_count: int
+    """Complete assets."""
+    total_bytes: int
+    """Their ciphertext bytes."""
+    deid_receipt: dict[str, Any] | None
+
+    @classmethod
+    def of(cls, row: Series) -> SeriesOut:
+        return cls(
+            **cls.fields(row),
+            study_id=row.study_id,
+            modality=row.modality,
+            plugin=row.plugin,
+            asset_count=row.asset_count,
+            total_bytes=row.total_bytes,
+            deid_receipt=row.deid_receipt,
+        )
+
+
+class PatientPage(ApiModel):
+    items: list[PatientOut]
+    next: str | None
+    """Cursor of the next page; null on the last."""
+
+
+class StudyPage(ApiModel):
+    items: list[StudyOut]
+    next: str | None
+
+
+class SeriesPage(ApiModel):
+    items: list[SeriesOut]
+    next: str | None
+
+
+# --- Helpers ----------------------------------------------------------------------------------
+
+
+async def _record(
+    db: AsyncSession, action: audit.AuditAction, auth: CurrentAuth, row: EncryptedRow
+) -> None:
+    await audit.append(
+        db, action, actor_id=auth.user.id, object_id=row.id, project_id=row.project_id
+    )
+
+
+async def _created[R: EncryptedRow](
+    db: AsyncSession,
+    response: Response,
+    row: R,
+    action: audit.AuditAction,
+    auth: CurrentAuth,
+) -> R:
+    db.add(row)
+    await db.flush()
+    await _record(db, action, auth, row)
+    await db.commit()
+    await db.refresh(row)
+    response.status_code = 201
+    return row
+
+
+async def _tombstone(db: AsyncSession, model: type[EncryptedRow], *where: Any) -> None:
+    await db.execute(
+        update(model)
+        .where(model.deleted_at.is_(None), *where)
+        .values(deleted_at=func.now(), updated_at=func.now())
+    )
+
+
+def _studies_of(patient_id: uuid.UUID) -> Any:
+    return select(Study.id).where(Study.patient_id == patient_id).scalar_subquery()
+
+
+def _series_of_studies(study_ids: Any) -> Any:
+    return select(Series.id).where(Series.study_id.in_(study_ids)).scalar_subquery()
+
+
+router = APIRouter(prefix="/projects/{project_id}", tags=["data"])
+
+
+# --- Patients ---------------------------------------------------------------------------------
+
+
+@router.post("/patients", status_code=201, responses={200: {"description": "Already created"}})
+async def create_patient(
+    body: PatientIn, response: Response, access: Writer, auth: CurrentAuth, db: Session
+) -> PatientOut:
+    """Create a patient in a site; a retry with the same ID returns the first one (200)."""
+    if found := await existing(db, Patient, access, body.id, site_id=body.site_id):
+        response.status_code = 200
+        return PatientOut.of(found)
+    access.check_site(body.site_id)
+    site = await db.get(Site, body.site_id)
+    if site is None or site.project_id != access.project.id:
+        raise ProblemError(422, "unknown-site", "The project has no such site.")
+    row = Patient(
+        id=body.id, project_id=access.project.id, site_id=body.site_id, completion=body.completion
+    )
+    body.enc_meta.store(row, access.project)
+    return PatientOut.of(await _created(db, response, row, audit.AuditAction.PATIENT_CREATE, auth))
+
+
+@router.get("/patients")
+async def list_patients(
+    access: Reader,
+    db: Session,
+    updated_since: UpdatedSince = None,
+    cursor: Cursor = None,
+    limit: Limit = 500,
+) -> PatientPage:
+    """The patients the caller may see, in `(updatedAt, id)` order."""
+    rows, next_ = await page(db, scoped(Patient, access), Patient, updated_since, cursor, limit)
+    return PatientPage(items=[PatientOut.of(row) for row in rows], next=next_)
+
+
+@router.get("/patients/{patient_id}")
+async def get_patient(patient_id: uuid.UUID, access: Reader, db: Session) -> PatientOut:
+    return PatientOut.of(await get_visible(db, Patient, access, patient_id, what="patient"))
+
+
+@router.patch("/patients/{patient_id}")
+async def update_patient(
+    patient_id: uuid.UUID, body: PatientUpdate, access: Writer, auth: CurrentAuth, db: Session
+) -> PatientOut:
+    row = await get_visible(db, Patient, access, patient_id, what="patient")
+    if body.enc_meta is not None:
+        body.enc_meta.store(row, access.project)
+    if body.completion is not None:
+        row.completion = body.completion
+    await _record(db, audit.AuditAction.PATIENT_UPDATE, auth, row)
+    await db.commit()
+    await db.refresh(row)
+    return PatientOut.of(row)
+
+
+@router.delete("/patients/{patient_id}", status_code=204)
+async def delete_patient(
+    patient_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
+) -> Response:
+    """Tombstone a patient with its studies, series and assets."""
+    row = await get_visible(db, Patient, access, patient_id, what="patient")
+    studies = _studies_of(row.id)
+    await _tombstone(db, Asset, Asset.series_id.in_(_series_of_studies(studies)))
+    await _tombstone(db, Series, Series.study_id.in_(studies))
+    await _tombstone(db, Study, Study.patient_id == row.id)
+    await _tombstone(db, Patient, Patient.id == row.id)
+    await _record(db, audit.AuditAction.PATIENT_DELETE, auth, row)
+    await db.commit()
+    return Response(status_code=204)
+
+
+# --- Studies ----------------------------------------------------------------------------------
+
+
+@router.post("/studies", status_code=201, responses={200: {"description": "Already created"}})
+async def create_study(
+    body: StudyIn, response: Response, access: Writer, auth: CurrentAuth, db: Session
+) -> StudyOut:
+    """Create a study of a patient; a retry with the same ID returns the first one (200)."""
+    if found := await existing(db, Study, access, body.id, patient_id=body.patient_id):
+        response.status_code = 200
+        return StudyOut.of(found)
+    patient = await parent_of(db, Patient, access, body.patient_id, what="patient")
+    row = Study(
+        id=body.id,
+        project_id=patient.project_id,
+        site_id=patient.site_id,
+        patient_id=patient.id,
+        ordinal=body.ordinal,
+    )
+    body.enc_meta.store(row, access.project)
+    return StudyOut.of(await _created(db, response, row, audit.AuditAction.STUDY_CREATE, auth))
+
+
+@router.get("/studies")
+async def list_studies(
+    access: Reader,
+    db: Session,
+    patient_id: Annotated[uuid.UUID | None, Query(alias="patientId")] = None,
+    updated_since: UpdatedSince = None,
+    cursor: Cursor = None,
+    limit: Limit = 500,
+) -> StudyPage:
+    """The studies the caller may see (of one patient with `patientId`)."""
+    query = scoped(Study, access)
+    if patient_id is not None:
+        query = query.where(Study.patient_id == patient_id)
+    rows, next_ = await page(db, query, Study, updated_since, cursor, limit)
+    return StudyPage(items=[StudyOut.of(row) for row in rows], next=next_)
+
+
+@router.get("/studies/{study_id}")
+async def get_study(study_id: uuid.UUID, access: Reader, db: Session) -> StudyOut:
+    return StudyOut.of(await get_visible(db, Study, access, study_id, what="study"))
+
+
+@router.patch("/studies/{study_id}")
+async def update_study(
+    study_id: uuid.UUID, body: StudyUpdate, access: Writer, auth: CurrentAuth, db: Session
+) -> StudyOut:
+    row = await get_visible(db, Study, access, study_id, what="study")
+    if body.enc_meta is not None:
+        body.enc_meta.store(row, access.project)
+    if body.ordinal is not None:
+        row.ordinal = body.ordinal
+    await _record(db, audit.AuditAction.STUDY_UPDATE, auth, row)
+    await db.commit()
+    await db.refresh(row)
+    return StudyOut.of(row)
+
+
+@router.delete("/studies/{study_id}", status_code=204)
+async def delete_study(
+    study_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
+) -> Response:
+    """Tombstone a study with its series and assets."""
+    row = await get_visible(db, Study, access, study_id, what="study")
+    series = select(Series.id).where(Series.study_id == row.id).scalar_subquery()
+    await _tombstone(db, Asset, Asset.series_id.in_(series))
+    await _tombstone(db, Series, Series.study_id == row.id)
+    await _tombstone(db, Study, Study.id == row.id)
+    await _record(db, audit.AuditAction.STUDY_DELETE, auth, row)
+    await db.commit()
+    return Response(status_code=204)
+
+
+# --- Series -----------------------------------------------------------------------------------
+
+
+@router.post("/series", status_code=201, responses={200: {"description": "Already created"}})
+async def create_series(
+    body: SeriesIn, response: Response, access: Writer, auth: CurrentAuth, db: Session
+) -> SeriesOut:
+    """Create a series in a study; a retry with the same ID returns the first one (200)."""
+    if found := await existing(db, Series, access, body.id, study_id=body.study_id):
+        response.status_code = 200
+        return SeriesOut.of(found)
+    study = await parent_of(db, Study, access, body.study_id, what="study")
+    row = Series(
+        id=body.id,
+        project_id=study.project_id,
+        site_id=study.site_id,
+        study_id=study.id,
+        modality=body.modality,
+        plugin=body.plugin,
+        deid_receipt=body.deid_receipt,
+    )
+    body.enc_meta.store(row, access.project)
+    return SeriesOut.of(await _created(db, response, row, audit.AuditAction.SERIES_CREATE, auth))
+
+
+@router.get("/series")
+async def list_series(
+    access: Reader,
+    db: Session,
+    study_id: Annotated[uuid.UUID | None, Query(alias="studyId")] = None,
+    updated_since: UpdatedSince = None,
+    cursor: Cursor = None,
+    limit: Limit = 500,
+) -> SeriesPage:
+    """The series the caller may see (of one study with `studyId`)."""
+    query = scoped(Series, access)
+    if study_id is not None:
+        query = query.where(Series.study_id == study_id)
+    rows, next_ = await page(db, query, Series, updated_since, cursor, limit)
+    return SeriesPage(items=[SeriesOut.of(row) for row in rows], next=next_)
+
+
+@router.get("/series/{series_id}")
+async def get_series(series_id: uuid.UUID, access: Reader, db: Session) -> SeriesOut:
+    return SeriesOut.of(await get_visible(db, Series, access, series_id, what="series"))
+
+
+@router.patch("/series/{series_id}")
+async def update_series(
+    series_id: uuid.UUID, body: SeriesUpdate, access: Writer, auth: CurrentAuth, db: Session
+) -> SeriesOut:
+    row = await get_visible(db, Series, access, series_id, what="series")
+    if body.enc_meta is not None:
+        body.enc_meta.store(row, access.project)
+    if "deid_receipt" in body.model_fields_set:
+        row.deid_receipt = body.deid_receipt
+    await _record(db, audit.AuditAction.SERIES_UPDATE, auth, row)
+    await db.commit()
+    await db.refresh(row)
+    return SeriesOut.of(row)
+
+
+@router.delete("/series/{series_id}", status_code=204)
+async def delete_series(
+    series_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
+) -> Response:
+    """Tombstone a series with its assets."""
+    row = await get_visible(db, Series, access, series_id, what="series")
+    await _tombstone(db, Asset, Asset.series_id == row.id)
+    await _tombstone(db, Series, Series.id == row.id)
+    await _record(db, audit.AuditAction.SERIES_DELETE, auth, row)
+    await db.commit()
+    return Response(status_code=204)

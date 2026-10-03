@@ -1,0 +1,154 @@
+"""Tables of the data hierarchy: patients, studies, series and assets (spec §4).
+
+Every row's ID is the UUIDv7 its client generated, because the ID is bound into the row's
+ciphertext (specs/ygg1 §2). Everything describing a patient or an image is `enc_meta`, a YGG1
+small object of type `entity-meta` under the row's object key, which the row's `epoch` and
+`key_mode` (and, for `sealed` rows, `sealed_key`) identify. The server never opens it.
+
+Each row repeats its project and site. Composite foreign keys tie a child to its parent's
+project *and* site, so site scoping is one indexed filter on any table and a child can never
+land in another site than its parent. Deletion sets `deleted_at` (a tombstone); bulk lists
+keep returning tombstones to clients syncing with `updated_since`, and WP-32 purges them.
+"""
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ygg_api.db import Base, TimestampMixin, enum_column, one_of
+
+
+class KeyMode(StrEnum):
+    DERIVED = "derived"
+    """Written by a member: the key derives from the epoch secret and the row ID."""
+    SEALED = "sealed"
+    """Written by a processor: a random key, HPKE-sealed to the epoch public key."""
+
+
+class AssetState(StrEnum):
+    PENDING = "pending"
+    """A slot was issued; the bytes are not confirmed yet."""
+    COMPLETE = "complete"
+    """The object exists with the declared size."""
+
+
+class EncryptedRow(TimestampMixin):
+    """Columns every row of the hierarchy has."""
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    site_id: Mapped[uuid.UUID]
+    enc_meta: Mapped[bytes] = mapped_column(LargeBinary)
+    epoch: Mapped[int]
+    key_mode: Mapped[KeyMode] = mapped_column(enum_column(KeyMode))
+    sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The object key sealed to the epoch public key; set exactly for `sealed` rows."""
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def _row_args(table: str, parent: tuple[str, str] | None) -> tuple[Any, ...]:
+    """Constraints and indexes shared by the hierarchy's tables.
+
+    ``parent`` is ``(column, table)``: the parent row, which must share the project and site.
+    """
+    site_link = (
+        ForeignKeyConstraint(
+            ["project_id", "site_id"], ["sites.project_id", "sites.id"], name=f"fk_{table}_site"
+        )
+        if parent is None
+        else ForeignKeyConstraint(
+            ["project_id", "site_id", parent[0]],
+            [f"{parent[1]}.project_id", f"{parent[1]}.site_id", f"{parent[1]}.id"],
+            name=f"fk_{table}_parent",
+        )
+    )
+    return (
+        one_of("key_mode", KeyMode),
+        CheckConstraint("(key_mode = 'sealed') = (sealed_key IS NOT NULL)", name="sealed_key"),
+        site_link,
+        # Target of the children's composite foreign keys.
+        UniqueConstraint("project_id", "site_id", "id", name=f"uq_{table}_project_id_site_id_id"),
+        # Bulk lists: by project, in (updated_at, id) order.
+        Index(f"ix_{table}_project_id_updated_at_id", "project_id", "updated_at", "id"),
+    )
+
+
+class Patient(EncryptedRow, Base):
+    """A pseudonymous subject. `enc_meta`: pseudonym code, demographics, clinical form values."""
+
+    __tablename__ = "patients"
+    __table_args__ = _row_args("patients", None)
+
+    completion: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict)
+    """Completion flags by name (plaintext, spec §4)."""
+
+
+class Study(EncryptedRow, Base):
+    """A visit or timepoint. `enc_meta`: shifted date, label, description."""
+
+    __tablename__ = "studies"
+    __table_args__ = _row_args("studies", ("patient_id", "patients"))
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    ordinal: Mapped[int]
+    """Position among the patient's studies."""
+
+
+class Series(EncryptedRow, Base):
+    """One acquisition of one modality. `enc_meta`: description, acquisition parameters, the
+    de-identified DICOM header."""
+
+    __tablename__ = "series"
+    __table_args__ = _row_args("series", ("study_id", "studies"))
+
+    study_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    modality: Mapped[str] = mapped_column(String(64))
+    """The manifest's modality entry ID."""
+    plugin: Mapped[str] = mapped_column(String(140))
+    """The modality plugin and major version (`ygg.volume@1`)."""
+    asset_count: Mapped[int] = mapped_column(default=0)
+    """Complete assets that are not deleted."""
+    total_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    """Their ciphertext bytes."""
+    deid_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The de-identification receipt (spec §7): profile, options and tool versions; plaintext.
+    Its format is WP-17's and WP-18's."""
+
+
+class Asset(EncryptedRow, Base):
+    """One encrypted object in storage: a YGG1 container (specs/ygg1 §3). `enc_meta`: MIME type
+    and original structure."""
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        *_row_args("assets", ("series_id", "series")),
+        one_of("state", AssetState),
+    )
+
+    series_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    object_key: Mapped[str] = mapped_column(String(128), unique=True)
+    """`p/{project_id}/a/{asset_id}`."""
+    size: Mapped[int] = mapped_column(BigInteger)
+    """Ciphertext bytes, as declared at the slot request and checked at completion."""
+    sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    """The ciphertext's SHA-256 as the uploader declared it. The server never reads the bytes;
+    readers check it, and the AEAD authenticates every chunk anyway."""
+    chunk_size: Mapped[int]
+    state: Mapped[AssetState] = mapped_column(enum_column(AssetState))
+    upload_id: Mapped[str | None] = mapped_column(String(1024))
+    """The multipart upload of a pending asset at or above the multipart threshold."""

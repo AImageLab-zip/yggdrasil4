@@ -24,3 +24,6 @@ test-results/
 .vscode/
 .DS_Store
 *.log
+
+# Development seed output (recovery codes of the dev accounts)
+.seed/

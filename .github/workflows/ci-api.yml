@@ -8,6 +8,8 @@ on:
       - "sdk/**"
       - "specs/**"
       - "deploy/**"
+      - "scripts/**"
+      - "packages/crypto/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".python-version"
@@ -20,6 +22,8 @@ on:
       - "sdk/**"
       - "specs/**"
       - "deploy/**"
+      - "scripts/**"
+      - "packages/crypto/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".python-version"
@@ -57,3 +61,11 @@ jobs:
       # The test session builds a fresh database with `alembic upgrade head`;
       # tests/test_migrations.py checks for one head and runs `alembic check` on it.
       - run: uv run pytest
+      # The demo seed drives the real API with the TS crypto; a second run must change nothing.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make seed && make seed

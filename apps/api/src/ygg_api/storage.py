@@ -12,17 +12,22 @@ boto3 is blocking, so every network call runs in a worker thread.
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from fastapi import Depends, Request
 
 from ygg_api.settings import Settings
 
 if TYPE_CHECKING:  # boto3 type stubs are a development dependency
     from mypy_boto3_s3 import S3Client
-    from mypy_boto3_s3.type_defs import HeadObjectOutputTypeDef, PartTypeDef
+    from mypy_boto3_s3.type_defs import (
+        CompletedPartTypeDef,
+        HeadObjectOutputTypeDef,
+        PartTypeDef,
+    )
 
 # Browsers fetch chunk ranges and upload parts; they read back the headers they need to
 # resume and verify transfers.
@@ -61,6 +66,11 @@ def is_not_found(exc: ClientError) -> bool:
     return exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}
 
 
+def is_no_such_upload(exc: ClientError) -> bool:
+    """The multipart upload was completed, aborted, or never existed."""
+    return exc.response.get("Error", {}).get("Code") in {"404", "NoSuchUpload"}
+
+
 @dataclass(frozen=True)
 class Storage:
     bucket: str
@@ -84,6 +94,13 @@ class Storage:
 
     def presign_put(self, key: str, *, expires_in: int | None = None) -> str:
         return self._presign("put_object", key, expires_in)
+
+    def presign_upload_part(
+        self, key: str, upload_id: str, part_number: int, *, expires_in: int | None = None
+    ) -> str:
+        return self._presign(
+            "upload_part", key, expires_in, UploadId=upload_id, PartNumber=part_number
+        )
 
     def _presign(self, operation: str, key: str, expires_in: int | None, **params: Any) -> str:
         return self.presigner.generate_presigned_url(
@@ -118,6 +135,34 @@ class Storage:
             return parts
 
         return await asyncio.to_thread(list_all)
+
+    async def create_multipart_upload(self, key: str) -> str:
+        """Start a multipart upload; returns its upload ID."""
+        created = await asyncio.to_thread(
+            self.client.create_multipart_upload, Bucket=self.bucket, Key=key
+        )
+        return created["UploadId"]
+
+    async def complete_multipart_upload(
+        self, key: str, upload_id: str, parts: list[CompletedPartTypeDef]
+    ) -> None:
+        await asyncio.to_thread(
+            self.client.complete_multipart_upload,
+            Bucket=self.bucket,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+        )
+
+    async def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        """Abort a multipart upload and drop its parts. A missing upload is not an error."""
+        try:
+            await asyncio.to_thread(
+                self.client.abort_multipart_upload, Bucket=self.bucket, Key=key, UploadId=upload_id
+            )
+        except ClientError as exc:
+            if not is_no_such_upload(exc):
+                raise
 
     async def ping(self) -> None:
         """Raise unless the bucket is reachable with the configured credentials."""
@@ -163,3 +208,12 @@ class Storage:
             )
 
         await asyncio.to_thread(apply)
+
+
+def get_storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
+AppStorage = Annotated[Storage, Depends(get_storage)]
+"""The application's storage, as a route dependency."""

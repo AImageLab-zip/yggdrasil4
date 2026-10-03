@@ -294,8 +294,7 @@ async def admit(
         raise ProblemError(409, "project-not-keyed", "Create the project's first epoch first.")
     if user.x25519_public is None:
         raise ProblemError(409, "no-identity", "The invitee has not set up identity keys yet.")
-    if body.wrap.epoch != project.epoch:
-        raise ProblemError(409, "stale-epoch", f"Wrap the current epoch, {project.epoch}.")
+    epochs.check_current(project, body.wrap.epoch)
     if (user.x25519_public, user.ed25519_public) != (
         record.bytes_field("x25519"),
         record.bytes_field("ed25519"),

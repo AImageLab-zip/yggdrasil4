@@ -1,0 +1,198 @@
+"""What the hierarchy's routes share: the encrypted metadata of a row, site-scoped lookups and
+bulk lists.
+
+**Site scoping.** Every query goes through ``scoped``: a member limited to a site sees only rows
+of that site, and rows of other sites answer 404 as if they did not exist.
+
+**Bulk lists** page in ``(updated_at, id)`` order with an opaque cursor. Without
+``updatedSince`` they return live rows; with it, every row changed at or after that time,
+tombstones included, so a client can keep its decrypted index in sync. ``updated_at`` is the
+writing transaction's start time, so a transaction that commits late can carry an older time
+than rows already listed: clients should ask again from a minute before the newest
+``updatedAt`` they saw, and deduplicate by ID.
+"""
+
+import base64
+import binascii
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Any, Self
+
+from fastapi import Query
+from pydantic import Field, model_validator
+from sqlalchemy import Select, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api.data.models import EncryptedRow, KeyMode
+from ygg_api.errors import ProblemError
+from ygg_api.projects.authz import ProjectAccess
+from ygg_api.projects.epochs import SealedKey, check_current
+from ygg_api.projects.models import Project
+from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from yggdrasil_processor.crypto import SMALL_OVERHEAD
+
+MAX_ENC_META_BYTES = 256 * 1024
+
+
+class EncMeta(ApiModel):
+    """A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is
+    the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4)."""
+
+    enc: Annotated[Base64Bytes, byte_length(SMALL_OVERHEAD, MAX_ENC_META_BYTES)]
+    epoch: Annotated[int, Field(ge=1)]
+    key_mode: KeyMode = KeyMode.DERIVED
+    sealed_key: SealedKey | None = None
+    """The object key sealed to the epoch public key (purpose `object-key`); exactly for
+    `sealed` rows."""
+
+    @model_validator(mode="after")
+    def _sealed_key_iff_sealed(self) -> Self:
+        if (self.key_mode is KeyMode.SEALED) != (self.sealed_key is not None):
+            raise ValueError("sealedKey is required for, and only for, the sealed key mode")
+        return self
+
+    @classmethod
+    def of(cls, row: EncryptedRow) -> EncMeta:
+        return cls(
+            enc=row.enc_meta, epoch=row.epoch, key_mode=row.key_mode, sealed_key=row.sealed_key
+        )
+
+    def store(self, row: EncryptedRow, project: Project) -> None:
+        """Write onto ``row``; the metadata must use the current epoch (architecture §4.2)."""
+        check_current(project, self.epoch)
+        row.enc_meta = self.enc
+        row.epoch = self.epoch
+        row.key_mode = self.key_mode
+        row.sealed_key = self.sealed_key
+
+
+class RowOut(ApiModel):
+    id: uuid.UUID
+    site_id: uuid.UUID
+    enc_meta: EncMeta
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+    """Set on tombstones, which only lists with `updatedSince` return."""
+
+    @classmethod
+    def fields(cls, row: EncryptedRow) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "site_id": row.site_id,
+            "enc_meta": EncMeta.of(row),
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
+            "deleted_at": row.deleted_at,
+        }
+
+
+def scoped[R: EncryptedRow](model: type[R], access: ProjectAccess) -> Select[R]:
+    """Rows of the project that the caller's site scope lets them see."""
+    query = select(model).where(model.project_id == access.project.id)
+    if access.site_scope is not None:
+        query = query.where(model.site_id == access.site_scope)
+    return query
+
+
+async def visible[R: EncryptedRow](
+    db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID
+) -> R | None:
+    """A live row the caller may see, or None."""
+    return await db.scalar(
+        scoped(model, access).where(model.id == row_id, model.deleted_at.is_(None))
+    )
+
+
+async def get_visible[R: EncryptedRow](
+    db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, *, what: str
+) -> R:
+    row = await visible(db, model, access, row_id)
+    if row is None:
+        raise ProblemError(404, "not-found", f"No such {what}.")
+    return row
+
+
+async def parent_of[R: EncryptedRow](
+    db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, *, what: str
+) -> R:
+    """The live parent a new row names in its body (422 if the caller cannot see it)."""
+    row = await visible(db, model, access, row_id)
+    if row is None:
+        raise ProblemError(422, f"unknown-{what}", f"No such {what} in this project.")
+    return row
+
+
+async def existing[R: EncryptedRow](
+    db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, **same: Any
+) -> R | None:
+    """The row a retried create already made, or None if the ID is new.
+
+    Creates are idempotent: an ID that exists with the same project and ``same`` columns
+    returns that row. Any other use of the ID is a conflict.
+    """
+    row = await db.get(model, row_id)
+    if row is None:
+        return None
+    if (
+        row.project_id != access.project.id
+        or row.deleted_at is not None
+        or any(getattr(row, name) != value for name, value in same.items())
+    ):
+        raise ProblemError(409, "id-taken", "Another object uses this ID.")
+    access.check_site(row.site_id)
+    return row
+
+
+# --- Bulk lists -------------------------------------------------------------------------------
+
+UpdatedSince = Annotated[
+    datetime | None,
+    Query(
+        alias="updatedSince",
+        description="Rows changed at or after this time, tombstones included.",
+    ),
+]
+Cursor = Annotated[
+    str | None, Query(description="`next` of the previous page, to continue from it.")
+]
+Limit = Annotated[int, Query(ge=1, le=1000)]
+
+
+def _encode_cursor(row: EncryptedRow) -> str:
+    raw = f"{row.updated_at.isoformat()}|{row.id}".encode()
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        stamp, row_id = base64.urlsafe_b64decode(cursor.encode("ascii")).decode().split("|")
+        updated_at = datetime.fromisoformat(stamp)
+        if updated_at.tzinfo is None:
+            raise ValueError("naive time")
+        return updated_at, uuid.UUID(row_id)
+    except ValueError, UnicodeError, binascii.Error:
+        raise ProblemError(422, "invalid-cursor", "Pass `next` from a previous page.") from None
+
+
+async def page[R: EncryptedRow](
+    db: AsyncSession,
+    query: Select[R],
+    model: type[R],
+    updated_since: datetime | None,
+    cursor: str | None,
+    limit: int,
+) -> tuple[list[R], str | None]:
+    """One page of ``query`` (a ``scoped`` select) and the cursor of the next, if any."""
+    if updated_since is None:
+        query = query.where(model.deleted_at.is_(None))
+    else:
+        if updated_since.tzinfo is None:
+            updated_since = updated_since.replace(tzinfo=UTC)
+        query = query.where(model.updated_at >= updated_since)
+    if cursor is not None:
+        query = query.where(tuple_(model.updated_at, model.id) > tuple_(*_decode_cursor(cursor)))
+    rows = list(await db.scalars(query.order_by(model.updated_at, model.id).limit(limit + 1)))
+    if len(rows) > limit:
+        return rows[:limit], _encode_cursor(rows[limit - 1])
+    return rows, None

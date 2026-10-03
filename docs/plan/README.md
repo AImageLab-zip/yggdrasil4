@@ -51,7 +51,7 @@ Update this table in the same PR as the work.
 | [08](wp-08-crypto-worker.md) | Crypto worker and key unlock | 03, 07 | done-with-followups |
 | [09](wp-09-projects-backend.md) | Projects, manifests, authorization, audit | 01, 03, 05 | done-with-followups |
 | [10](wp-10-members-backend.md) | Members, invitations, key epochs | 09 | done-with-followups |
-| [11](wp-11-storage-backend.md) | Data hierarchy, encrypted storage, seed | 10 | todo |
+| [11](wp-11-storage-backend.md) | Data hierarchy, encrypted storage, seed | 10 | done-with-followups |
 | [12](wp-12-cs3d-spike.md) | Cornerstone3D loader spike | 02 | todo |
 | [G1](g1-gate.md) | Gate: specs v1 frozen, Phase 1 re-plan | 01, 02, 03, 11, 12 | todo |
 

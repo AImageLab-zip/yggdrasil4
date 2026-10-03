@@ -13,12 +13,14 @@ from fastapi import APIRouter, Query, Response
 from pydantic import Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
 from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.auth.users import Email, get_or_create_user
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.projects import epochs
 from ygg_api.projects.authz import (
     Flag,
     Permission,
@@ -118,11 +120,10 @@ def _text(stored: dict[str, Any] | None) -> EncryptedText | None:
 
 
 def _store(text: EncryptedText | None, project: Project) -> dict[str, Any] | None:
-    """Ciphertext to store; it must use the current epoch (architecture §4.2)."""
+    """Ciphertext to store; it must use the current epoch."""
     if text is None:
         return None
-    if text.epoch != project.epoch:
-        raise ProblemError(409, "stale-epoch", f"Encrypt under the current epoch, {project.epoch}.")
+    epochs.check_current(project, text.epoch)
     return text.model_dump(mode="json")
 
 
@@ -142,9 +143,11 @@ class CreateProject(ApiModel):
 admin_router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
 
-@admin_router.post("", status_code=201)
-async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> ProjectOut:
-    """Create a project shell, make `adminEmail` its first admin (on-prem path) and email them."""
+async def create_shell(
+    db: AsyncSession, body: CreateProject, *, actor_id: uuid.UUID | None
+) -> Project:
+    """Create a project shell with `adminEmail` as its first admin and queue their email; the
+    caller commits. ``actor_id`` is the superadmin, or None for an operator's command."""
     admin = await get_or_create_user(db, body.admin_email)
     if admin.is_superadmin:
         raise ProblemError(
@@ -185,11 +188,18 @@ async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> 
     await audit.append(
         db,
         audit.AuditAction.PROJECT_CREATE,
-        actor_id=auth.user.id,
+        actor_id=actor_id,
         object_id=project.id,
         project_id=project.id,
         instance=True,
     )
+    return project
+
+
+@admin_router.post("", status_code=201)
+async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> ProjectOut:
+    """Create a project shell, make `adminEmail` its first admin (on-prem path) and email them."""
+    project = await create_shell(db, body, actor_id=auth.user.id)
     await db.commit()
     await db.refresh(project)
     return ProjectOut.of(project, None)

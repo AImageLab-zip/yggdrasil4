@@ -414,6 +414,91 @@ export interface paths {
         patch: operations["projects_update_project"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Assets
+         * @description The assets the caller may see (of one series with `seriesId`), pending ones included.
+         */
+        get: operations["data_list_assets"];
+        put?: never;
+        /**
+         * Request Slots
+         * @description Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).
+         */
+        post: operations["data_request_slots"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/assets/downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Assets
+         * @description Short-lived URLs to GET complete assets; they accept `Range` headers.
+         */
+        post: operations["data_download_assets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/assets/{asset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset */
+        get: operations["data_get_asset"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Asset
+         * @description Tombstone an asset. Its object stays in storage until the purge.
+         */
+        delete: operations["data_delete_asset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/assets/{asset_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Asset
+         * @description Confirm an upload: the object must hold exactly the declared bytes.
+         */
+        post: operations["data_complete_asset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/audit": {
         parameters: {
             query?: never;
@@ -646,6 +731,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Patients
+         * @description The patients the caller may see, in `(updatedAt, id)` order.
+         */
+        get: operations["data_list_patients"];
+        put?: never;
+        /**
+         * Create Patient
+         * @description Create a patient in a site; a retry with the same ID returns the first one (200).
+         */
+        post: operations["data_create_patient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/patients/{patient_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Patient */
+        get: operations["data_get_patient"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Patient
+         * @description Tombstone a patient with its studies, series and assets.
+         */
+        delete: operations["data_delete_patient"];
+        options?: never;
+        head?: never;
+        /** Update Patient */
+        patch: operations["data_update_patient"];
+        trace?: never;
+    };
     "/v1/projects/{project_id}/removals": {
         parameters: {
             query?: never;
@@ -667,6 +798,89 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Secrets */
+        get: operations["projects_list_secrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Secret
+         * @description Set a secret, encrypted under the current epoch (201 when new).
+         */
+        put: operations["projects_put_secret"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Series
+         * @description The series the caller may see (of one study with `studyId`).
+         */
+        get: operations["data_list_series"];
+        put?: never;
+        /**
+         * Create Series
+         * @description Create a series in a study; a retry with the same ID returns the first one (200).
+         */
+        post: operations["data_create_series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Series */
+        get: operations["data_get_series"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Series
+         * @description Tombstone a series with its assets.
+         */
+        delete: operations["data_delete_series"];
+        options?: never;
+        head?: never;
+        /** Update Series */
+        patch: operations["data_update_series"];
         trace?: never;
     };
     "/v1/projects/{project_id}/sites": {
@@ -706,6 +920,52 @@ export interface paths {
         head?: never;
         /** Update Site */
         patch: operations["projects_update_site"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/studies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Studies
+         * @description The studies the caller may see (of one patient with `patientId`).
+         */
+        get: operations["data_list_studies"];
+        put?: never;
+        /**
+         * Create Study
+         * @description Create a study of a patient; a retry with the same ID returns the first one (200).
+         */
+        post: operations["data_create_study"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/studies/{study_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Study */
+        get: operations["data_get_study"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Study
+         * @description Tombstone a study with its series and assets.
+         */
+        delete: operations["data_delete_study"];
+        options?: never;
+        head?: never;
+        /** Update Study */
+        patch: operations["data_update_study"];
         trace?: never;
     };
     "/v1/projects/{project_id}/wrap": {
@@ -758,6 +1018,90 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             wrap: components["schemas"]["EpochKeyWrap"];
         };
+        /** AssetIn */
+        AssetIn: {
+            /**
+             * Chunksize
+             * @default 65536
+             * @constant
+             */
+            chunkSize: 65536;
+            /** @description MIME type and original structure. */
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Seriesid
+             * Format: uuid
+             */
+            seriesId: string;
+            /**
+             * Sha256
+             * @description SHA-256 of the ciphertext.
+             */
+            sha256: string;
+            /**
+             * Size
+             * @description Ciphertext bytes: the whole YGG1 container.
+             */
+            size: number;
+        };
+        /** AssetOut */
+        AssetOut: {
+            /** Chunksize */
+            chunkSize: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Deletedat
+             * @description Set on tombstones, which only lists with `updatedSince` return.
+             */
+            deletedAt: string | null;
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Seriesid
+             * Format: uuid
+             */
+            seriesId: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            /** Size */
+            size: number;
+            state: components["schemas"]["AssetState"];
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** AssetPage */
+        AssetPage: {
+            /** Items */
+            items: components["schemas"]["AssetOut"][];
+            /** Next */
+            next: string | null;
+        };
+        /**
+         * AssetState
+         * @enum {string}
+         */
+        AssetState: "pending" | "complete";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -869,6 +1213,34 @@ export interface components {
             /** Useragent */
             userAgent: string | null;
         };
+        /** Download */
+        Download: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Url
+             * @description GET the container, or byte ranges of it, here.
+             */
+            url: string;
+        };
+        /** DownloadRequest */
+        DownloadRequest: {
+            /** Ids */
+            ids: string[];
+        };
+        /** Downloads */
+        Downloads: {
+            /** Downloads */
+            downloads: components["schemas"]["Download"][];
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+        };
         /** EmailVerifiedResult */
         EmailVerifiedResult: {
             /**
@@ -886,6 +1258,25 @@ export interface components {
              * @description Single-use proof that the address was verified; pass it to the request that needs it.
              */
             verificationToken: string;
+        };
+        /**
+         * EncMeta
+         * @description A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is
+         *     the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4).
+         */
+        EncMeta: {
+            /** Enc */
+            enc: string;
+            /** Epoch */
+            epoch: number;
+            /** @default derived */
+            keyMode: components["schemas"]["KeyMode"];
+            /**
+             * Sealedkey
+             * @description The object key sealed to the epoch public key (purpose `object-key`); exactly for
+             *     `sealed` rows.
+             */
+            sealedKey?: string | null;
         };
         /**
          * EncryptedText
@@ -987,6 +1378,11 @@ export interface components {
             siteId?: string | null;
         };
         /**
+         * KeyMode
+         * @enum {string}
+         */
+        KeyMode: "derived" | "sealed";
+        /**
          * Keys
          * @description The account's public identity and its key bundle.
          */
@@ -999,7 +1395,7 @@ export interface components {
             /** Ed25519 */
             ed25519: string;
             /** Slots */
-            slots: components["schemas"]["Slot"][];
+            slots: components["schemas"]["Slot-Input"][];
             /** X25519 */
             x25519: string;
         };
@@ -1196,6 +1592,24 @@ export interface components {
          * @enum {string}
          */
         MembershipState: "invited" | "awaiting_key" | "active" | "removed";
+        /** MultipartUpload */
+        MultipartUpload: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "multipart";
+            /**
+             * Partsize
+             * @description Bytes of every part but the last, which holds the rest.
+             */
+            partSize: number;
+            /**
+             * Parts
+             * @description PUT part `number` to its URL, in any order; keep nothing from the responses.
+             */
+            parts: components["schemas"]["PartUrl"][];
+        };
         /**
          * MyMembership
          * @description The caller's place in the project.
@@ -1230,6 +1644,13 @@ export interface components {
             /** Email */
             email: string;
             purpose: components["schemas"]["OtpPurpose"];
+        };
+        /** PartUrl */
+        PartUrl: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
         };
         /** PasskeyAssertion */
         PasskeyAssertion: {
@@ -1302,6 +1723,79 @@ export interface components {
              * @description A label for the account's passkey list.
              */
             name?: string | null;
+        };
+        /** PatientIn */
+        PatientIn: {
+            /** Completion */
+            completion?: {
+                [key: string]: boolean;
+            };
+            /** @description Pseudonym code, demographics, clinical form values. */
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+        };
+        /** PatientOut */
+        PatientOut: {
+            /** Completion */
+            completion: {
+                [key: string]: boolean;
+            };
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Deletedat
+             * @description Set on tombstones, which only lists with `updatedSince` return.
+             */
+            deletedAt: string | null;
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** PatientPage */
+        PatientPage: {
+            /** Items */
+            items: components["schemas"]["PatientOut"][];
+            /**
+             * Next
+             * @description Cursor of the next page; null on the last.
+             */
+            next: string | null;
+        };
+        /**
+         * PatientUpdate
+         * @description Members present are replaced.
+         */
+        PatientUpdate: {
+            /** Completion */
+            completion?: {
+                [key: string]: boolean;
+            } | null;
+            encMeta?: components["schemas"]["EncMeta"] | null;
         };
         /**
          * PendingMembership
@@ -1434,6 +1928,19 @@ export interface components {
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
+        /** PutUpload */
+        PutUpload: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            method: "put";
+            /**
+             * Url
+             * @description PUT the whole container here.
+             */
+            url: string;
+        };
         /** Quotas */
         Quotas: {
             /**
@@ -1495,6 +2002,113 @@ export interface components {
              * @description One per member and per full-project processor of the replayed log, no more.
              */
             wraps: components["schemas"]["Wrap"][];
+        };
+        /** SecretOut */
+        SecretOut: {
+            /** Name */
+            name: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            value: components["schemas"]["EncryptedText"];
+        };
+        /** SeriesIn */
+        SeriesIn: {
+            /** Deidreceipt */
+            deidReceipt?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Description, acquisition parameters, the de-identified header. */
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Modality
+             * @description The manifest's modality entry ID.
+             */
+            modality: string;
+            /**
+             * Plugin
+             * @description The modality plugin and its major version.
+             */
+            plugin: string;
+            /**
+             * Studyid
+             * Format: uuid
+             */
+            studyId: string;
+        };
+        /** SeriesOut */
+        SeriesOut: {
+            /**
+             * Assetcount
+             * @description Complete assets.
+             */
+            assetCount: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Deidreceipt */
+            deidReceipt: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Deletedat
+             * @description Set on tombstones, which only lists with `updatedSince` return.
+             */
+            deletedAt: string | null;
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Modality */
+            modality: string;
+            /** Plugin */
+            plugin: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            /**
+             * Studyid
+             * Format: uuid
+             */
+            studyId: string;
+            /**
+             * Totalbytes
+             * @description Their ciphertext bytes.
+             */
+            totalBytes: number;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** SeriesPage */
+        SeriesPage: {
+            /** Items */
+            items: components["schemas"]["SeriesOut"][];
+            /** Next */
+            next: string | null;
+        };
+        /** SeriesUpdate */
+        SeriesUpdate: {
+            /** Deidreceipt */
+            deidReceipt?: {
+                [key: string]: unknown;
+            } | null;
+            encMeta?: components["schemas"]["EncMeta"] | null;
         };
         /**
          * SignInMethod
@@ -1569,7 +2183,7 @@ export interface components {
             name?: string | null;
         };
         /** Slot */
-        Slot: {
+        "Slot-Input": {
             /**
              * Credentialid
              * @description Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots.
@@ -1590,6 +2204,22 @@ export interface components {
          * @enum {string}
          */
         SlotKind: "recovery" | "passkey-prf" | "device";
+        /** SlotRequest */
+        SlotRequest: {
+            /** Assets */
+            assets: components["schemas"]["AssetIn"][];
+        };
+        /** Slots */
+        Slots: {
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description When the URLs stop working; ask again for fresh ones.
+             */
+            expiresAt: string;
+            /** Slots */
+            slots: components["schemas"]["ygg_api__data__assets__Slot"][];
+        };
         /** StoredKeys */
         StoredKeys: {
             /**
@@ -1602,7 +2232,7 @@ export interface components {
             /** Keygeneration */
             keyGeneration: number;
             /** Slots */
-            slots: components["schemas"]["Slot"][];
+            slots: components["schemas"]["ygg_api__auth__keys__Slot"][];
             /**
              * Updatedat
              * Format: date-time
@@ -1610,6 +2240,72 @@ export interface components {
             updatedAt: string;
             /** X25519 */
             x25519: string;
+        };
+        /** StudyIn */
+        StudyIn: {
+            /** @description Shifted date, label, description. */
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordinal */
+            ordinal: number;
+            /**
+             * Patientid
+             * Format: uuid
+             */
+            patientId: string;
+        };
+        /** StudyOut */
+        StudyOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Deletedat
+             * @description Set on tombstones, which only lists with `updatedSince` return.
+             */
+            deletedAt: string | null;
+            encMeta: components["schemas"]["EncMeta"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordinal */
+            ordinal: number;
+            /**
+             * Patientid
+             * Format: uuid
+             */
+            patientId: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** StudyPage */
+        StudyPage: {
+            /** Items */
+            items: components["schemas"]["StudyOut"][];
+            /** Next */
+            next: string | null;
+        };
+        /** StudyUpdate */
+        StudyUpdate: {
+            encMeta?: components["schemas"]["EncMeta"] | null;
+            /** Ordinal */
+            ordinal?: number | null;
         };
         /**
          * UpdateProject
@@ -1636,6 +2332,33 @@ export interface components {
              * @description A member's user ID, or the ID of a processor with full-project access.
              */
             recipientId: string;
+        };
+        /** Slot */
+        ygg_api__auth__keys__Slot: {
+            /**
+             * Credentialid
+             * @description Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots.
+             */
+            credentialId?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Slot ID chosen by the client and bound into `wrapped`.
+             */
+            id: string;
+            kind: components["schemas"]["SlotKind"];
+            /** Wrapped */
+            wrapped: string;
+        };
+        /** Slot */
+        ygg_api__data__assets__Slot: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Upload */
+            upload: components["schemas"]["PutUpload"] | components["schemas"]["MultipartUpload"];
         };
     };
     responses: never;
@@ -2563,6 +3286,262 @@ export interface operations {
             };
         };
     };
+    data_list_assets: {
+        parameters: {
+            query?: {
+                seriesId?: string | null;
+                /** @description Rows changed at or after this time, tombstones included. */
+                updatedSince?: string | null;
+                /** @description `next` of the previous page, to continue from it. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_request_slots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Slots"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_download_assets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Downloads"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_get_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_delete_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_complete_asset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     projects_list_project_events: {
         parameters: {
             query?: {
@@ -3089,6 +4068,228 @@ export interface operations {
             };
         };
     };
+    data_list_patients: {
+        parameters: {
+            query?: {
+                /** @description Rows changed at or after this time, tombstones included. */
+                updatedSince?: string | null;
+                /** @description `next` of the previous page, to continue from it. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_create_patient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientIn"];
+            };
+        };
+        responses: {
+            /** @description Already created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_get_patient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_delete_patient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_update_patient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patient_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     members_remove: {
         parameters: {
             query?: never;
@@ -3111,6 +4312,321 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_secrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_put_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EncryptedText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_list_series: {
+        parameters: {
+            query?: {
+                studyId?: string | null;
+                /** @description Rows changed at or after this time, tombstones included. */
+                updatedSince?: string | null;
+                /** @description `next` of the previous page, to continue from it. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_create_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesIn"];
+            };
+        };
+        responses: {
+            /** @description Already created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_get_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_delete_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_update_series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesOut"];
                 };
             };
             /** @description Client error */
@@ -3279,6 +4795,229 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_list_studies: {
+        parameters: {
+            query?: {
+                patientId?: string | null;
+                /** @description Rows changed at or after this time, tombstones included. */
+                updatedSince?: string | null;
+                /** @description `next` of the previous page, to continue from it. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_create_study: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyIn"];
+            };
+        };
+        responses: {
+            /** @description Already created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_get_study: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_delete_study: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    data_update_study: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyOut"];
                 };
             };
             /** @description Client error */

@@ -124,6 +124,9 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 
 - There is no single index blob. Each patient, study, series and asset row carries `enc_meta` plus its epoch and key mode.
 - Clients bulk-fetch rows (cursor-paginated, `updated_since`), derive keys and decrypt them in the worker, then search and filter locally.
+  - Lists page in `(updated_at, id)` order. With `updatedSince` they include tombstones (`deletedAt`), so clients drop deleted rows from their index.
+  - `updated_at` is the writing transaction's start time, so a late commit can carry an older time: clients re-sync from a minute before the newest `updatedAt` they saw and deduplicate by ID.
+- Rows repeat their project and site; composite foreign keys keep a child in its parent's project and site, so site scoping is one filter on every table.
 - The decrypted index is cached in IndexedDB, encrypted with a device key.
 - Target: 100k rows decrypted and indexed in under 5 s.
 
@@ -172,7 +175,10 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Bucket configuration** (`ygg-admin storage-bootstrap`):
   - CORS allowing GET/PUT/HEAD and the `Range` and `Content-Type` headers, and exposing `Content-Range`, `Content-Length` and `ETag`;
   - a lifecycle rule aborting incomplete multipart uploads.
-- **Large uploads** use multipart, and the server completes them via ListParts. Quotas are checked when a slot is requested and again on completion.
+- **Uploads** (`ygg_api.data.assets`): a batch slot request records `pending` assets and returns a presigned PUT per asset, or, from `upload_multipart_threshold_bytes` (64 MiB) on, a multipart upload with one presigned URL per `upload_part_size_bytes` (16 MiB) part; asking again re-issues the URLs. Completion is per asset: the server completes a multipart upload from ListParts, checks the size with HEAD, and deletes (or aborts) an object of the wrong size.
+- **Quotas** count the ciphertext bytes of live assets: pending ones at slot time, complete ones again at completion. Tombstoned assets stop counting.
+- **Downloads** are presigned GETs valid for `download_url_ttl_seconds` (300 s); they serve Range requests.
+- **Data writes lock the project row** (`allowed(..., lock=True)`), so the current-epoch check and the quota hold until commit and an epoch cannot rotate under a write.
 
 ## 9. Background jobs
 

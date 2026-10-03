@@ -30,6 +30,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/api` | FastAPI server, package `ygg_api` (uv workspace member) |
 | `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
+| `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed |
 | `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
 
@@ -47,8 +48,10 @@ make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hos
 pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
+make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; recovery codes in .seed/)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
+uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.

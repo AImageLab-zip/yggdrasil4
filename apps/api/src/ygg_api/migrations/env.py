@@ -11,6 +11,7 @@ from sqlalchemy.pool import NullPool
 # Import every module that declares tables, so autogenerate sees them.
 import ygg_api.audit
 import ygg_api.auth.models
+import ygg_api.data.models
 import ygg_api.projects.models  # noqa: F401
 from ygg_api.db import Base
 from ygg_api.settings import get_settings

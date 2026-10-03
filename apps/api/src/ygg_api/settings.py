@@ -45,7 +45,23 @@ class Settings(BaseSettings):
     s3_access_key_id: str = Field(description="S3 access key ID.")
     s3_secret_access_key: SecretStr = Field(description="S3 secret access key.")
     s3_presign_expiry_seconds: int = Field(
-        900, ge=1, le=604800, description="Lifetime of presigned URLs."
+        900, ge=1, le=604800, description="Lifetime of presigned upload URLs."
+    )
+    download_url_ttl_seconds: int = Field(
+        300, ge=1, le=604800, description="Lifetime of presigned asset download URLs."
+    )
+    upload_multipart_threshold_bytes: int = Field(
+        64 * 2**20,
+        ge=1,
+        description="Assets of at least this many bytes upload in parts (64 MiB by default); "
+        "smaller ones with one PUT.",
+    )
+    upload_part_size_bytes: int = Field(
+        16 * 2**20,
+        ge=5 * 2**20,
+        le=5 * 2**30,
+        description="Size of every multipart part but the last (16 MiB by default; S3 allows "
+        "5 MiB to 5 GiB). With S3's 10,000 parts it also caps the size of one asset.",
     )
 
     # --- HTTP -----------------------------------------------------------------------------

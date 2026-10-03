@@ -19,6 +19,166 @@
         "title": "Admission",
         "type": "object"
       },
+      "AssetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "chunkSize": {
+            "const": 65536,
+            "default": 65536,
+            "title": "Chunksize",
+            "type": "integer"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta",
+            "description": "MIME type and original structure."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seriesId": {
+            "format": "uuid",
+            "title": "Seriesid",
+            "type": "string"
+          },
+          "sha256": {
+            "contentEncoding": "base64",
+            "description": "SHA-256 of the ciphertext.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "Ciphertext bytes: the whole YGG1 container.",
+            "minimum": 53.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "seriesId",
+          "size",
+          "sha256",
+          "encMeta"
+        ],
+        "title": "AssetIn",
+        "type": "object"
+      },
+      "AssetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "chunkSize": {
+            "title": "Chunksize",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on tombstones, which only lists with `updatedSince` return.",
+            "title": "Deletedat"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seriesId": {
+            "format": "uuid",
+            "title": "Seriesid",
+            "type": "string"
+          },
+          "sha256": {
+            "contentEncoding": "base64",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AssetState"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "encMeta",
+          "createdAt",
+          "updatedAt",
+          "deletedAt",
+          "seriesId",
+          "size",
+          "sha256",
+          "chunkSize",
+          "state"
+        ],
+        "title": "AssetOut",
+        "type": "object"
+      },
+      "AssetPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "AssetPage",
+        "type": "object"
+      },
+      "AssetState": {
+        "enum": [
+          "pending",
+          "complete"
+        ],
+        "title": "AssetState",
+        "type": "string"
+      },
       "AuditEventOut": {
         "additionalProperties": false,
         "description": "One audit event, with the hashes that chain it.\n\n`hash` is SHA-256 over `prev_hash` and the event's fields (encoding in `ygg_api/audit.py`).",
@@ -245,6 +405,70 @@
         "title": "DeviceSession",
         "type": "object"
       },
+      "Download": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "description": "GET the container, or byte ranges of it, here.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ],
+        "title": "Download",
+        "type": "object"
+      },
+      "DownloadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "DownloadRequest",
+        "type": "object"
+      },
+      "Downloads": {
+        "additionalProperties": false,
+        "properties": {
+          "downloads": {
+            "items": {
+              "$ref": "#/components/schemas/Download"
+            },
+            "title": "Downloads",
+            "type": "array"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "downloads"
+        ],
+        "title": "Downloads",
+        "type": "object"
+      },
       "EmailVerifiedResult": {
         "additionalProperties": false,
         "properties": {
@@ -270,6 +494,45 @@
           "expiresAt"
         ],
         "title": "EmailVerifiedResult",
+        "type": "object"
+      },
+      "EncMeta": {
+        "additionalProperties": false,
+        "description": "A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is\nthe row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 \u00a72, \u00a74).",
+        "properties": {
+          "enc": {
+            "contentEncoding": "base64",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "keyMode": {
+            "$ref": "#/components/schemas/KeyMode",
+            "default": "derived"
+          },
+          "sealedKey": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object key sealed to the epoch public key (purpose `object-key`); exactly for\n`sealed` rows.",
+            "title": "Sealedkey"
+          }
+        },
+        "required": [
+          "enc",
+          "epoch"
+        ],
+        "title": "EncMeta",
         "type": "object"
       },
       "EncryptedText": {
@@ -442,6 +705,14 @@
         "title": "Invite",
         "type": "object"
       },
+      "KeyMode": {
+        "enum": [
+          "derived",
+          "sealed"
+        ],
+        "title": "KeyMode",
+        "type": "string"
+      },
       "Keys": {
         "additionalProperties": false,
         "description": "The account's public identity and its key bundle.",
@@ -459,7 +730,7 @@
           },
           "slots": {
             "items": {
-              "$ref": "#/components/schemas/Slot"
+              "$ref": "#/components/schemas/Slot-Input"
             },
             "maxItems": 16,
             "minItems": 1,
@@ -830,6 +1101,36 @@
         "title": "MembershipState",
         "type": "string"
       },
+      "MultipartUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "const": "multipart",
+            "default": "multipart",
+            "title": "Method",
+            "type": "string"
+          },
+          "partSize": {
+            "description": "Bytes of every part but the last, which holds the rest.",
+            "title": "Partsize",
+            "type": "integer"
+          },
+          "parts": {
+            "description": "PUT part `number` to its URL, in any order; keep nothing from the responses.",
+            "items": {
+              "$ref": "#/components/schemas/PartUrl"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "partSize",
+          "parts"
+        ],
+        "title": "MultipartUpload",
+        "type": "object"
+      },
       "MyMembership": {
         "additionalProperties": false,
         "description": "The caller's place in the project.",
@@ -919,6 +1220,25 @@
           "code"
         ],
         "title": "OtpVerify",
+        "type": "object"
+      },
+      "PartUrl": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "title": "PartUrl",
         "type": "object"
       },
       "PasskeyAssertion": {
@@ -1048,6 +1368,166 @@
           "credential"
         ],
         "title": "PasskeyRegistration",
+        "type": "object"
+      },
+      "PatientIn": {
+        "additionalProperties": false,
+        "properties": {
+          "completion": {
+            "maxProperties": 64,
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$": {
+                "type": "boolean"
+              }
+            },
+            "title": "Completion",
+            "type": "object"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta",
+            "description": "Pseudonym code, demographics, clinical form values."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "encMeta"
+        ],
+        "title": "PatientIn",
+        "type": "object"
+      },
+      "PatientOut": {
+        "additionalProperties": false,
+        "properties": {
+          "completion": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Completion",
+            "type": "object"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on tombstones, which only lists with `updatedSince` return.",
+            "title": "Deletedat"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "encMeta",
+          "createdAt",
+          "updatedAt",
+          "deletedAt",
+          "completion"
+        ],
+        "title": "PatientOut",
+        "type": "object"
+      },
+      "PatientPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cursor of the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "PatientPage",
+        "type": "object"
+      },
+      "PatientUpdate": {
+        "additionalProperties": false,
+        "description": "Members present are replaced.",
+        "properties": {
+          "completion": {
+            "anyOf": [
+              {
+                "maxProperties": 64,
+                "patternProperties": {
+                  "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion"
+          },
+          "encMeta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PatientUpdate",
         "type": "object"
       },
       "PendingMembership": {
@@ -1322,6 +1802,27 @@
         "title": "PublishManifest",
         "type": "object"
       },
+      "PutUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "const": "put",
+            "default": "put",
+            "title": "Method",
+            "type": "string"
+          },
+          "url": {
+            "description": "PUT the whole container here.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "PutUpload",
+        "type": "object"
+      },
       "Quotas": {
         "additionalProperties": false,
         "properties": {
@@ -1444,6 +1945,233 @@
           "wraps"
         ],
         "title": "Rotation",
+        "type": "object"
+      },
+      "SecretOut": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/EncryptedText"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "updatedAt"
+        ],
+        "title": "SecretOut",
+        "type": "object"
+      },
+      "SeriesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "deidReceipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deidreceipt"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta",
+            "description": "Description, acquisition parameters, the de-identified header."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modality": {
+            "description": "The manifest's modality entry ID.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "title": "Modality",
+            "type": "string"
+          },
+          "plugin": {
+            "description": "The modality plugin and its major version.",
+            "maxLength": 140,
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+@[1-9][0-9]{0,8}$",
+            "title": "Plugin",
+            "type": "string"
+          },
+          "studyId": {
+            "format": "uuid",
+            "title": "Studyid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "studyId",
+          "modality",
+          "plugin",
+          "encMeta"
+        ],
+        "title": "SeriesIn",
+        "type": "object"
+      },
+      "SeriesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "assetCount": {
+            "description": "Complete assets.",
+            "title": "Assetcount",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deidReceipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deidreceipt"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on tombstones, which only lists with `updatedSince` return.",
+            "title": "Deletedat"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "modality": {
+            "title": "Modality",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          },
+          "studyId": {
+            "format": "uuid",
+            "title": "Studyid",
+            "type": "string"
+          },
+          "totalBytes": {
+            "description": "Their ciphertext bytes.",
+            "title": "Totalbytes",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "encMeta",
+          "createdAt",
+          "updatedAt",
+          "deletedAt",
+          "studyId",
+          "modality",
+          "plugin",
+          "assetCount",
+          "totalBytes",
+          "deidReceipt"
+        ],
+        "title": "SeriesOut",
+        "type": "object"
+      },
+      "SeriesPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "SeriesPage",
+        "type": "object"
+      },
+      "SeriesUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "deidReceipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deidreceipt"
+          },
+          "encMeta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SeriesUpdate",
         "type": "object"
       },
       "SignInMethod": {
@@ -1605,7 +2333,7 @@
         "title": "SiteUpdate",
         "type": "object"
       },
-      "Slot": {
+      "Slot-Input": {
         "additionalProperties": false,
         "properties": {
           "credentialId": {
@@ -1653,6 +2381,49 @@
         "title": "SlotKind",
         "type": "string"
       },
+      "SlotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/AssetIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Assets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assets"
+        ],
+        "title": "SlotRequest",
+        "type": "object"
+      },
+      "Slots": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "When the URLs stop working; ask again for fresh ones.",
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/ygg_api__data__assets__Slot"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "slots"
+        ],
+        "title": "Slots",
+        "type": "object"
+      },
       "StoredKeys": {
         "additionalProperties": false,
         "properties": {
@@ -1673,7 +2444,7 @@
           },
           "slots": {
             "items": {
-              "$ref": "#/components/schemas/Slot"
+              "$ref": "#/components/schemas/ygg_api__auth__keys__Slot"
             },
             "maxItems": 16,
             "minItems": 1,
@@ -1700,6 +2471,160 @@
           "updatedAt"
         ],
         "title": "StoredKeys",
+        "type": "object"
+      },
+      "StudyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta",
+            "description": "Shifted date, label, description."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "patientId": {
+            "format": "uuid",
+            "title": "Patientid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "patientId",
+          "ordinal",
+          "encMeta"
+        ],
+        "title": "StudyIn",
+        "type": "object"
+      },
+      "StudyOut": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on tombstones, which only lists with `updatedSince` return.",
+            "title": "Deletedat"
+          },
+          "encMeta": {
+            "$ref": "#/components/schemas/EncMeta"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "patientId": {
+            "format": "uuid",
+            "title": "Patientid",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "encMeta",
+          "createdAt",
+          "updatedAt",
+          "deletedAt",
+          "patientId",
+          "ordinal"
+        ],
+        "title": "StudyOut",
+        "type": "object"
+      },
+      "StudyPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StudyOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "StudyPage",
+        "type": "object"
+      },
+      "StudyUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "encMeta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ordinal": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ordinal"
+          }
+        },
+        "title": "StudyUpdate",
         "type": "object"
       },
       "UpdateProject": {
@@ -1776,6 +2701,79 @@
           "key"
         ],
         "title": "Wrap",
+        "type": "object"
+      },
+      "ygg_api__auth__keys__Slot": {
+        "additionalProperties": false,
+        "properties": {
+          "credentialId": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots.",
+            "title": "Credentialid"
+          },
+          "id": {
+            "description": "Slot ID chosen by the client and bound into `wrapped`.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SlotKind"
+          },
+          "wrapped": {
+            "contentEncoding": "base64",
+            "title": "Wrapped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "wrapped"
+        ],
+        "title": "Slot",
+        "type": "object"
+      },
+      "ygg_api__data__assets__Slot": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "upload": {
+            "discriminator": {
+              "mapping": {
+                "multipart": "#/components/schemas/MultipartUpload",
+                "put": "#/components/schemas/PutUpload"
+              },
+              "propertyName": "method"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PutUpload"
+              },
+              {
+                "$ref": "#/components/schemas/MultipartUpload"
+              }
+            ],
+            "title": "Upload"
+          }
+        },
+        "required": [
+          "id",
+          "upload"
+        ],
+        "title": "Slot",
         "type": "object"
       }
     }
@@ -2933,6 +3931,434 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/assets": {
+      "get": {
+        "description": "The assets the caller may see (of one series with `seriesId`), pending ones included.",
+        "operationId": "data_list_assets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seriesId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seriesid"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included.",
+              "title": "Updatedsince"
+            }
+          },
+          {
+            "description": "`next` of the previous page, to continue from it.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, to continue from it.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Assets",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "description": "Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).",
+        "operationId": "data_request_slots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slots"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Request Slots",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/assets/downloads": {
+      "post": {
+        "description": "Short-lived URLs to GET complete assets; they accept `Range` headers.",
+        "operationId": "data_download_assets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Downloads"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Download Assets",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/assets/{asset_id}": {
+      "delete": {
+        "description": "Tombstone an asset. Its object stays in storage until the purge.",
+        "operationId": "data_delete_asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Asset",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "operationId": "data_get_asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Asset",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/assets/{asset_id}/complete": {
+      "post": {
+        "description": "Confirm an upload: the object must hold exactly the declared bytes.",
+        "operationId": "data_complete_asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Complete Asset",
+        "tags": [
+          "data"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/audit": {
       "get": {
         "description": "The project's audit chain, oldest first.",
@@ -3803,6 +5229,363 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/patients": {
+      "get": {
+        "description": "The patients the caller may see, in `(updatedAt, id)` order.",
+        "operationId": "data_list_patients",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included.",
+              "title": "Updatedsince"
+            }
+          },
+          {
+            "description": "`next` of the previous page, to continue from it.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, to continue from it.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Patients",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "description": "Create a patient in a site; a retry with the same ID returns the first one (200).",
+        "operationId": "data_create_patient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already created"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Patient",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/patients/{patient_id}": {
+      "delete": {
+        "description": "Tombstone a patient with its studies, series and assets.",
+        "operationId": "data_delete_patient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patient_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Patient Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Patient",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "operationId": "data_get_patient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patient_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Patient Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Patient",
+        "tags": [
+          "data"
+        ]
+      },
+      "patch": {
+        "operationId": "data_update_patient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patient_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Patient Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Patient",
+        "tags": [
+          "data"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/removals": {
       "post": {
         "description": "Remove a member or revoke a pending invitation with a signed `removal` record.\n\nRemoving a member who held keys needs the rotation in the same request: the removal record\nfirst, then the `epoch` record signed on top of it, with wraps for the remaining members.",
@@ -3864,6 +5647,514 @@
         "summary": "Remove",
         "tags": [
           "members"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/secrets": {
+      "get": {
+        "operationId": "projects_list_secrets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SecretOut"
+                  },
+                  "title": "Response Projects List Secrets",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Secrets",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/secrets/{name}": {
+      "put": {
+        "description": "Set a secret, encrypted under the current epoch (201 when new).",
+        "operationId": "projects_put_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptedText"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Put Secret",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/series": {
+      "get": {
+        "description": "The series the caller may see (of one study with `studyId`).",
+        "operationId": "data_list_series",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "studyId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Studyid"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included.",
+              "title": "Updatedsince"
+            }
+          },
+          {
+            "description": "`next` of the previous page, to continue from it.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, to continue from it.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Series",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "description": "Create a series in a study; a retry with the same ID returns the first one (200).",
+        "operationId": "data_create_series",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already created"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Series",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/series/{series_id}": {
+      "delete": {
+        "description": "Tombstone a series with its assets.",
+        "operationId": "data_delete_series",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Series",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "operationId": "data_get_series",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Series",
+        "tags": [
+          "data"
+        ]
+      },
+      "patch": {
+        "operationId": "data_update_series",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Series",
+        "tags": [
+          "data"
         ]
       }
     },
@@ -4110,6 +6401,380 @@
         "summary": "Update Site",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/studies": {
+      "get": {
+        "description": "The studies the caller may see (of one patient with `patientId`).",
+        "operationId": "data_list_studies",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patientId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Patientid"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included.",
+              "title": "Updatedsince"
+            }
+          },
+          {
+            "description": "`next` of the previous page, to continue from it.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page, to continue from it.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Studies",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "description": "Create a study of a patient; a retry with the same ID returns the first one (200).",
+        "operationId": "data_create_study",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already created"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Study",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/studies/{study_id}": {
+      "delete": {
+        "description": "Tombstone a study with its series and assets.",
+        "operationId": "data_delete_study",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Study",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "operationId": "data_get_study",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Study",
+        "tags": [
+          "data"
+        ]
+      },
+      "patch": {
+        "operationId": "data_update_study",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Study",
+        "tags": [
+          "data"
         ]
       }
     },

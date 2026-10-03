@@ -1,0 +1,84 @@
+"""Project secrets: named values that members encrypt under the project's keys, such as the
+key of the de-identification UID mapping (spec §7). The server stores each as `EncryptedText`
+whose ciphertext is a `project-secret` small object, and never opens it.
+
+Admins set them (`manifest.edit`); every member who reads data can read them. Replacing a
+secret is possible but changes what it derives: re-uploads would no longer map to the same UIDs.
+"""
+
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Response
+from sqlalchemy import select
+
+from ygg_api import audit
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.db import Session
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.epochs import check_current
+from ygg_api.projects.models import ProjectSecret
+from ygg_api.schema import ApiModel, EncryptedText
+
+SecretName = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")]
+
+
+class SecretOut(ApiModel):
+    name: str
+    value: EncryptedText
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, secret: ProjectSecret) -> SecretOut:
+        return cls(
+            name=secret.name,
+            value=EncryptedText.model_validate(secret.value),
+            updated_at=secret.updated_at,
+        )
+
+
+router = APIRouter(prefix="/projects/{project_id}/secrets", tags=["projects"])
+
+
+@router.get("")
+async def list_secrets(
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)], db: Session
+) -> list[SecretOut]:
+    secrets = await db.scalars(
+        select(ProjectSecret)
+        .where(ProjectSecret.project_id == access.project.id)
+        .order_by(ProjectSecret.name)
+    )
+    return [SecretOut.of(secret) for secret in secrets]
+
+
+@router.put("/{name}", responses={201: {"description": "Created"}})
+async def put_secret(
+    name: SecretName,
+    body: EncryptedText,
+    response: Response,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> SecretOut:
+    """Set a secret, encrypted under the current epoch (201 when new)."""
+    project = access.project
+    check_current(project, body.epoch)
+    value = body.model_dump(mode="json")
+    secret = await db.get(ProjectSecret, (project.id, name))
+    if secret is None:
+        secret = ProjectSecret(project_id=project.id, name=name, value=value)
+        db.add(secret)
+        response.status_code = 201
+    else:
+        secret.value = value
+    await audit.append(
+        db,
+        audit.AuditAction.SECRET_UPDATE,
+        actor_id=auth.user.id,
+        object_id=body.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(secret)
+    return SecretOut.of(secret)

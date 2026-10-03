@@ -3,6 +3,7 @@ packages:
   - packages/*
   - plugins/*
   - specs
+  - scripts
 
 # Shared versions: packages reference these as "catalog:" so every workspace
 # package moves together.

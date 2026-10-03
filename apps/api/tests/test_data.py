@@ -1,0 +1,567 @@
+"""The data hierarchy and encrypted storage, against the compose Postgres and Garage."""
+
+import asyncio
+import hashlib
+import os
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx2
+import pytest
+from conftest import NewProject, SignIn
+from fastapi import FastAPI
+from signing import b64
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_members import Keyring, Member
+from test_projects import problem_type
+
+from ygg_api.auth.sessions import get_app_settings
+from ygg_api.data.assets import is_container_length
+from ygg_api.projects.models import Project
+from ygg_api.settings import Settings
+from ygg_api.storage import Storage
+from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
+
+MIB = 2**20
+
+
+def container_length(plaintext: int) -> int:
+    return HEADER_BYTES + plaintext + max(1, -(-plaintext // CHUNK_SIZE)) * TAG_BYTES
+
+
+def meta(epoch: int = 1) -> dict[str, Any]:
+    return {"enc": b64(os.urandom(80)), "epoch": epoch}
+
+
+@dataclass
+class Data:
+    """An active project with two sites, seen through its creator (an admin)."""
+
+    ring: Keyring
+    sites: list[str]
+    second_admin: Member
+
+    @property
+    def url(self) -> str:
+        return self.ring.url
+
+    @property
+    def admin(self) -> httpx2.AsyncClient:
+        return self.ring.admin
+
+    async def post(
+        self, path: str, body: dict[str, Any], http: httpx2.AsyncClient | None = None
+    ) -> Any:
+        response = await (http or self.admin).post(f"{self.url}{path}", json=body)
+        assert response.status_code in (200, 201), response.text
+        return response.json()
+
+    async def patient(self, site: int = 0, http: httpx2.AsyncClient | None = None) -> str:
+        body = {"id": str(uuid.uuid7()), "siteId": self.sites[site], "encMeta": meta()}
+        return str((await self.post("/patients", body, http))["id"])
+
+    async def series(self, site: int = 0, http: httpx2.AsyncClient | None = None) -> str:
+        patient = await self.patient(site, http)
+        study = await self.post(
+            "/studies",
+            {"id": str(uuid.uuid7()), "patientId": patient, "ordinal": 0, "encMeta": meta()},
+            http,
+        )
+        series = await self.post(
+            "/series",
+            {
+                "id": str(uuid.uuid7()),
+                "studyId": study["id"],
+                "modality": "ct",
+                "plugin": "ygg.volume@1",
+                "encMeta": meta(),
+                "deidReceipt": {"profile": "ps3.15-basic", "version": "2026b"},
+            },
+            http,
+        )
+        return str(series["id"])
+
+
+@pytest.fixture
+async def data(new_project: NewProject, sign_in: SignIn) -> Data:
+    ring = Keyring(await new_project())
+    await ring.rotate()
+    second = await ring.join(sign_in, role="admin")
+    assert (await ring.project())["status"] == "active"
+    sites = []
+    for name in ("Modena", "Bologna"):
+        created = await ring.admin.post(f"{ring.url}/sites", json={"name": name})
+        assert created.status_code == 201, created.text
+        sites.append(created.json()["id"])
+    return Data(ring, sites, second)
+
+
+def asset_body(series_id: str, content: bytes, **overrides: Any) -> dict[str, Any]:
+    return {
+        "id": str(uuid.uuid7()),
+        "seriesId": series_id,
+        "size": len(content),
+        "sha256": b64(hashlib.sha256(content).digest()),
+        "encMeta": meta(),
+        **overrides,
+    }
+
+
+async def upload(slot: dict[str, Any], content: bytes) -> None:
+    upload = slot["upload"]
+    async with httpx2.AsyncClient() as http:
+        if upload["method"] == "put":
+            put = await http.put(upload["url"], content=content)
+            assert put.status_code == 200, put.text
+            return
+        size = upload["partSize"]
+        for part in upload["parts"]:
+            start = (part["number"] - 1) * size
+            put = await http.put(part["url"], content=content[start : start + size])
+            assert put.status_code == 200, put.text
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def _bucket_configured(storage: Storage, settings: Settings) -> None:
+    await storage.bootstrap(settings.web_origins)
+
+
+@pytest.fixture
+def small_parts(app: FastAPI, settings: Settings) -> Iterator[Settings]:
+    """Multipart from 6 MiB, in 5 MiB parts (the S3 minimum)."""
+    changed = settings.model_copy(
+        update={"upload_multipart_threshold_bytes": 6 * MIB, "upload_part_size_bytes": 5 * MIB}
+    )
+    app.dependency_overrides[get_app_settings] = lambda: changed
+    yield changed
+    app.dependency_overrides.pop(get_app_settings)
+
+
+# --- Upload and download ----------------------------------------------------------------------
+
+
+async def test_slot_put_complete_and_ranged_download(data: Data, storage: Storage) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(150_000))
+    body = asset_body(series, content)
+    slots = await data.post("/assets", {"assets": [body]})
+    [slot] = slots["slots"]
+    assert slot["id"] == body["id"]
+    assert slot["upload"]["method"] == "put"
+    assert f"/p/{data.ring.setup.id}/a/{body['id']}" in slot["upload"]["url"]
+
+    pending = (await data.admin.get(f"{data.url}/assets/{body['id']}")).json()
+    assert (pending["state"], pending["size"]) == ("pending", len(content))
+    early = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert (early.status_code, problem_type(early)) == (409, "upload-incomplete")
+
+    await upload(slot, content)
+    done = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert done.status_code == 200, done.text
+    assert done.json()["state"] == "complete"
+    assert done.json()["sha256"] == body["sha256"]
+    again = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert again.json() == done.json()
+
+    counted = (await data.admin.get(f"{data.url}/series/{series}")).json()
+    assert (counted["assetCount"], counted["totalBytes"]) == (1, len(content))
+    assert counted["deidReceipt"] == {"profile": "ps3.15-basic", "version": "2026b"}
+
+    downloads = await data.post("/assets/downloads", {"ids": [body["id"]]})
+    [download] = downloads["downloads"]
+    first_chunk = HEADER_BYTES + CHUNK_SIZE + TAG_BYTES
+    span = f"bytes={first_chunk}-{2 * first_chunk - HEADER_BYTES - 1}"
+    async with httpx2.AsyncClient() as http:
+        ranged = await http.get(download["url"], headers={"Range": span})
+        whole = await http.get(download["url"])
+    assert ranged.status_code == 206
+    assert ranged.content == content[first_chunk : 2 * first_chunk - HEADER_BYTES]
+    assert whole.content == content
+
+    events = [e["action"] for e in (await data.admin.get(f"{data.url}/audit")).json()]
+    assert events[-1] == "asset.upload"
+
+
+async def test_multipart_upload(data: Data, small_parts: Settings) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(10 * MIB))
+    small = os.urandom(container_length(1000))
+    big_body, small_body = asset_body(series, content), asset_body(series, small)
+    slots = (await data.post("/assets", {"assets": [big_body, small_body]}))["slots"]
+    big_slot, small_slot = slots
+    assert small_slot["upload"]["method"] == "put"
+    assert big_slot["upload"]["method"] == "multipart"
+    assert big_slot["upload"]["partSize"] == 5 * MIB
+    assert [p["number"] for p in big_slot["upload"]["parts"]] == [1, 2, 3]
+
+    # Only the first part: not complete yet.
+    async with httpx2.AsyncClient() as http:
+        part = big_slot["upload"]["parts"][0]
+        assert (await http.put(part["url"], content=content[: 5 * MIB])).status_code == 200
+    early = await data.admin.post(f"{data.url}/assets/{big_body['id']}/complete")
+    assert (early.status_code, problem_type(early)) == (409, "upload-incomplete")
+
+    # Asking again re-issues URLs for the same upload.
+    again = (await data.post("/assets", {"assets": [big_body]}))["slots"][0]
+    assert again["upload"]["method"] == "multipart"
+    await upload(again, content)
+    done = await data.admin.post(f"{data.url}/assets/{big_body['id']}/complete")
+    assert done.status_code == 200, done.text
+
+    download = (await data.post("/assets/downloads", {"ids": [big_body["id"]]}))["downloads"][0]
+    async with httpx2.AsyncClient() as http:
+        fetched = await http.get(
+            download["url"], headers={"Range": f"bytes={6 * MIB}-{6 * MIB + 9}"}
+        )
+    assert fetched.content == content[6 * MIB : 6 * MIB + 10]
+
+
+async def test_multipart_with_too_many_bytes_is_aborted(data: Data, small_parts: Settings) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(7 * MIB))
+    body = asset_body(series, content)
+    slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    await upload(slot, content + b"x" * 10)  # The last part is too long.
+    refused = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert (refused.status_code, problem_type(refused)) == (422, "size-mismatch")
+
+    # A new slot starts a new upload.
+    retry = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    assert retry["upload"]["parts"][0]["url"] != slot["upload"]["parts"][0]["url"]
+    await upload(retry, content)
+    done = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert done.status_code == 200, done.text
+
+
+async def test_size_mismatch_is_rejected_and_the_object_deleted(
+    data: Data, storage: Storage
+) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(5000))
+    body = asset_body(series, content)
+    slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    await upload(slot, content[:-1])
+    refused = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert (refused.status_code, problem_type(refused)) == (422, "size-mismatch")
+    assert await storage.head(f"p/{data.ring.setup.id}/a/{body['id']}") is None
+    assert (await data.admin.get(f"{data.url}/assets/{body['id']}")).json()["state"] == "pending"
+
+    retry = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    await upload(retry, content)
+    done = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    assert done.status_code == 200, done.text
+    counted = (await data.admin.get(f"{data.url}/series/{series}")).json()
+    assert (counted["assetCount"], counted["totalBytes"]) == (1, len(content))
+
+
+async def test_slot_validation(data: Data) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(100))
+    good = asset_body(series, content)
+
+    async def refused(*assets: dict[str, Any]) -> httpx2.Response:
+        response = await data.admin.post(f"{data.url}/assets", json={"assets": list(assets)})
+        assert response.status_code >= 400, response.text
+        return response
+
+    # An empty chunk after a full one.
+    bad_size = await refused(
+        asset_body(series, content, size=container_length(CHUNK_SIZE) + TAG_BYTES)
+    )
+    assert (bad_size.status_code, problem_type(bad_size)) == (422, "invalid-size")
+    assert bad_size.json()["errors"][0]["pointer"] == "/body/assets/0/size"
+    duplicate = await refused(good, good)
+    assert problem_type(duplicate) == "duplicate-id"
+    unknown = await refused(asset_body(str(uuid.uuid7()), content))
+    assert problem_type(unknown) == "unknown-series"
+    not_v7 = await refused(asset_body(series, content, id=str(uuid.uuid4())))
+    assert not_v7.status_code == 422
+    stale = await refused(asset_body(series, content, encMeta=meta(epoch=2)))
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
+    sealed = await refused(asset_body(series, content, encMeta={**meta(), "keyMode": "sealed"}))
+    assert sealed.status_code == 422
+
+    created = await data.post("/assets", {"assets": [good]})
+    assert len(created["slots"]) == 1
+    other = await refused({**good, "size": container_length(200)})
+    assert (other.status_code, problem_type(other)) == (409, "id-taken")
+
+
+async def test_quota_is_checked_at_slot_time_and_completion(
+    data: Data, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    series = await data.series()
+    first, second = os.urandom(container_length(3000)), os.urandom(container_length(3000))
+
+    async def set_quota(quota: int) -> None:
+        async with sessionmaker() as db:
+            await db.execute(
+                update(Project)
+                .where(Project.id == data.ring.setup.id)
+                .values(quota_storage_bytes=quota)
+            )
+            await db.commit()
+
+    await set_quota(len(first) + len(second) - 1)
+    first_body = asset_body(series, first)
+    slot = (await data.post("/assets", {"assets": [first_body]}))["slots"][0]
+    # Pending assets count: the second does not fit beside the first.
+    over = await data.admin.post(
+        f"{data.url}/assets", json={"assets": [asset_body(series, second)]}
+    )
+    assert (over.status_code, problem_type(over)) == (409, "quota-exceeded")
+
+    # The quota shrinks before completion.
+    await upload(slot, first)
+    await set_quota(len(first) - 1)
+    late = await data.admin.post(f"{data.url}/assets/{first_body['id']}/complete")
+    assert (late.status_code, problem_type(late)) == (409, "quota-exceeded")
+    await set_quota(len(first))
+    done = await data.admin.post(f"{data.url}/assets/{first_body['id']}/complete")
+    assert done.status_code == 200, done.text
+
+    # Deleted assets free their bytes.
+    deleted = await data.admin.delete(f"{data.url}/assets/{first_body['id']}")
+    assert deleted.status_code == 204
+    assert (
+        await data.admin.post(f"{data.url}/assets", json={"assets": [asset_body(series, first)]})
+    ).status_code == 201
+    counted = (await data.admin.get(f"{data.url}/series/{series}")).json()
+    assert (counted["assetCount"], counted["totalBytes"]) == (0, 0)
+
+
+async def test_downloads_need_complete_visible_assets(data: Data) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(10))
+    body = asset_body(series, content)
+    await data.post("/assets", {"assets": [body]})
+    pending = await data.admin.post(
+        f"{data.url}/assets/downloads", json={"ids": [body["id"], str(uuid.uuid7())]}
+    )
+    assert (pending.status_code, problem_type(pending)) == (422, "unknown-asset")
+    assert [e["pointer"] for e in pending.json()["errors"]] == ["/body/ids/0", "/body/ids/1"]
+
+
+def test_container_lengths() -> None:
+    sealed = CHUNK_SIZE + TAG_BYTES
+    for plaintext in (0, 1, 65535, 65536, 65537, 3 * 65536, 196613):
+        assert is_container_length(container_length(plaintext)), plaintext
+    for size in (
+        HEADER_BYTES + TAG_BYTES - 1,
+        HEADER_BYTES + sealed + TAG_BYTES,  # An empty chunk after a full one.
+        HEADER_BYTES + sealed + 3,
+        HEADER_BYTES + 5,
+    ):
+        assert not is_container_length(size), size
+
+
+# --- Status, epochs and sites -----------------------------------------------------------------
+
+
+async def test_writes_need_an_active_project(new_project: NewProject) -> None:
+    ring = Keyring(await new_project())
+    await ring.rotate()
+    site = (await ring.admin.post(f"{ring.url}/sites", json={"name": "Modena"})).json()["id"]
+    body = {"id": str(uuid.uuid7()), "siteId": site, "encMeta": meta()}
+    keyed = await ring.admin.post(f"{ring.url}/patients", json=body)
+    assert (keyed.status_code, problem_type(keyed)) == (409, "project-status")
+
+
+async def test_writes_need_the_current_epoch(data: Data) -> None:
+    patient = {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta(epoch=2)}
+    stale = await data.admin.post(f"{data.url}/patients", json=patient)
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
+
+    patient_id = await data.patient()
+    await data.ring.rotate()
+    old = await data.admin.patch(f"{data.url}/patients/{patient_id}", json={"encMeta": meta(1)})
+    assert (old.status_code, problem_type(old)) == (409, "stale-epoch")
+    new = await data.admin.patch(
+        f"{data.url}/patients/{patient_id}",
+        json={"encMeta": meta(2), "completion": {"forms": True}},
+    )
+    assert new.status_code == 200, new.text
+    assert (new.json()["encMeta"]["epoch"], new.json()["completion"]) == (2, {"forms": True})
+
+
+async def test_site_scoping(data: Data, sign_in: SignIn) -> None:
+    uploader = await data.ring.join(sign_in, role="annotator")
+    scoped = await data.admin.patch(
+        f"{data.url}/members/{uploader.id}",
+        json={"flags": {"canUpload": True}, "siteId": data.sites[1]},
+    )
+    assert scoped.status_code == 200, scoped.text
+    http = uploader.http
+
+    theirs = await data.series(site=1, http=http)
+    mine = await data.series(site=0)
+    other_patient = await data.patient(site=0)
+
+    refused = await http.post(
+        f"{data.url}/patients",
+        json={"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()},
+    )
+    assert (refused.status_code, problem_type(refused)) == (403, "site-scope")
+    hidden = await http.get(f"{data.url}/patients/{other_patient}")
+    assert hidden.status_code == 404
+    study = await http.post(
+        f"{data.url}/studies",
+        json={"id": str(uuid.uuid7()), "patientId": other_patient, "ordinal": 0, "encMeta": meta()},
+    )
+    assert (study.status_code, problem_type(study)) == (422, "unknown-patient")
+    slot = await http.post(
+        f"{data.url}/assets",
+        json={"assets": [asset_body(mine, os.urandom(container_length(1)))]},
+    )
+    assert (slot.status_code, problem_type(slot)) == (422, "unknown-series")
+    assert (await http.delete(f"{data.url}/series/{mine}")).status_code == 404
+
+    for kind in ("patients", "studies", "series"):
+        seen = (await http.get(f"{data.url}/{kind}")).json()["items"]
+        assert {row["siteId"] for row in seen} == {data.sites[1]}, kind
+        everything = (await data.admin.get(f"{data.url}/{kind}")).json()["items"]
+        assert {row["siteId"] for row in everything} == set(data.sites), kind
+    assert [s["id"] for s in (await http.get(f"{data.url}/series")).json()["items"]] == [theirs]
+
+    content = os.urandom(container_length(10))
+    body = asset_body(mine, content)
+    slot_ = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    await upload(slot_, content)
+    await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    denied = await http.post(f"{data.url}/assets/downloads", json={"ids": [body["id"]]})
+    assert (denied.status_code, problem_type(denied)) == (422, "unknown-asset")
+    assert (await http.get(f"{data.url}/assets")).json()["items"] == []
+
+    # A viewer reads but cannot write.
+    viewer = await data.ring.join(sign_in, role="viewer")
+    assert (await viewer.http.get(f"{data.url}/series")).status_code == 200
+    write = await viewer.http.post(
+        f"{data.url}/patients",
+        json={"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()},
+    )
+    assert (write.status_code, problem_type(write)) == (403, "forbidden")
+
+
+# --- Rows and lists ---------------------------------------------------------------------------
+
+
+async def test_creates_are_idempotent(data: Data) -> None:
+    body = {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()}
+    first = await data.admin.post(f"{data.url}/patients", json=body)
+    assert first.status_code == 201, first.text
+    retry = await data.admin.post(f"{data.url}/patients", json=body)
+    assert (retry.status_code, retry.json()) == (200, first.json())
+    moved = await data.admin.post(f"{data.url}/patients", json={**body, "siteId": data.sites[1]})
+    assert (moved.status_code, problem_type(moved)) == (409, "id-taken")
+    unknown = await data.admin.post(
+        f"{data.url}/patients", json={**body, "id": str(uuid.uuid7()), "siteId": str(uuid.uuid7())}
+    )
+    assert (unknown.status_code, problem_type(unknown)) == (422, "unknown-site")
+
+
+async def test_updated_since_pagination_and_tombstones(data: Data) -> None:
+    patients = [await data.patient() for _ in range(5)]
+
+    async def all_pages(query: str, limit: int) -> list[dict[str, Any]]:
+        items, cursor = [], None
+        while True:
+            suffix = f"&cursor={cursor}" if cursor else ""
+            got = await data.admin.get(f"{data.url}/patients?limit={limit}{query}{suffix}")
+            assert got.status_code == 200, got.text
+            body = got.json()
+            assert len(body["items"]) <= limit
+            items += body["items"]
+            if body["next"] is None:
+                return items
+            cursor = body["next"]
+
+    listed = await all_pages("", 2)
+    assert [row["id"] for row in listed] == patients
+
+    since = listed[-1]["updatedAt"]
+    await asyncio.sleep(0.01)
+    changed = patients[1]
+    await data.admin.patch(f"{data.url}/patients/{changed}", json={"completion": {"done": True}})
+    deleted = patients[2]
+    assert (await data.admin.delete(f"{data.url}/patients/{deleted}")).status_code == 204
+    added = await data.patient()
+
+    query = "&updatedSince=" + since.replace("+", "%2B")
+    recent = await all_pages(query, 1)
+    # The last listed row itself (at `since`), then the changes in order.
+    assert [row["id"] for row in recent] == [patients[4], changed, deleted, added]
+    tombstone = next(row for row in recent if row["id"] == deleted)
+    assert tombstone["deletedAt"] is not None
+    assert deleted not in [row["id"] for row in await all_pages("", 10)]
+    assert (await data.admin.get(f"{data.url}/patients/{deleted}")).status_code == 404
+
+    bad = await data.admin.get(f"{data.url}/patients?cursor=nonsense")
+    assert (bad.status_code, problem_type(bad)) == (422, "invalid-cursor")
+
+
+async def test_deleting_a_patient_tombstones_everything_below(data: Data) -> None:
+    series = await data.series()
+    content = os.urandom(container_length(10))
+    body = asset_body(series, content)
+    slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
+    await upload(slot, content)
+    await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
+    study = (await data.admin.get(f"{data.url}/series/{series}")).json()["studyId"]
+    patient = (await data.admin.get(f"{data.url}/studies/{study}")).json()["patientId"]
+
+    assert (await data.admin.delete(f"{data.url}/patients/{patient}")).status_code == 204
+    for kind, row_id in (("studies", study), ("series", series), ("assets", body["id"])):
+        assert (await data.admin.get(f"{data.url}/{kind}/{row_id}")).status_code == 404
+        listed = await data.admin.get(f"{data.url}/{kind}?updatedSince=2000-01-01T00:00:00Z")
+        [row] = [r for r in listed.json()["items"] if r["id"] == row_id]
+        assert row["deletedAt"] is not None, kind
+    gone = await data.admin.post(f"{data.url}/assets/downloads", json={"ids": [body["id"]]})
+    assert gone.status_code == 422
+    actions = [e["action"] for e in (await data.admin.get(f"{data.url}/audit")).json()]
+    assert actions[-1] == "patient.delete"
+
+
+async def test_children_filter_by_parent(data: Data) -> None:
+    first, second = await data.series(), await data.series()
+    study = (await data.admin.get(f"{data.url}/series/{first}")).json()["studyId"]
+    only = (await data.admin.get(f"{data.url}/series?studyId={study}")).json()["items"]
+    assert [row["id"] for row in only] == [first]
+    assert second not in [row["id"] for row in only]
+
+
+async def test_sealed_rows_carry_their_key(data: Data) -> None:
+    sealed = {**meta(), "keyMode": "sealed", "sealedKey": b64(os.urandom(80))}
+    body = {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": sealed}
+    created = await data.post("/patients", body)
+    assert created["encMeta"] == {**sealed, "keyMode": "sealed"}
+    derived = await data.post(
+        "/patients", {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()}
+    )
+    assert (derived["encMeta"]["keyMode"], derived["encMeta"]["sealedKey"]) == ("derived", None)
+
+
+# --- Project secrets --------------------------------------------------------------------------
+
+
+async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
+    value = {"enc": b64(os.urandom(64)), "id": str(uuid.uuid7()), "epoch": 1}
+    created = await data.admin.put(f"{data.url}/secrets/deid-uid", json=value)
+    assert created.status_code == 201, created.text
+    assert created.json()["value"] == value
+    replaced = await data.admin.put(
+        f"{data.url}/secrets/deid-uid", json={**value, "enc": b64(os.urandom(64))}
+    )
+    assert replaced.status_code == 200
+    stale = await data.admin.put(f"{data.url}/secrets/other", json={**value, "epoch": 2})
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
+    bad_name = await data.admin.put(f"{data.url}/secrets/Bad_Name", json=value)
+    assert bad_name.status_code == 422
+
+    viewer = await data.ring.join(sign_in, role="viewer")
+    listed = (await viewer.http.get(f"{data.url}/secrets")).json()
+    assert [s["name"] for s in listed] == ["deid-uid"]
+    write = await viewer.http.put(f"{data.url}/secrets/deid-uid", json=value)
+    assert write.status_code == 403
