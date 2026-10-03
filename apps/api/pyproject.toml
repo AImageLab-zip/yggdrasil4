@@ -1,0 +1,14 @@
+[project]
+name = "ygg-api"
+version = "0.0.0"
+description = "Yggdrasil 4 API server: metadata, wrapped keys and presigned URLs, never plaintext"
+license = "AGPL-3.0-only"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.142.2",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"

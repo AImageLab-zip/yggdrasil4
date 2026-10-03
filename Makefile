@@ -1,0 +1,45 @@
+# Single entry point for development tasks. `make help` lists the targets.
+SHELL := /bin/bash
+COMPOSE := docker compose -f deploy/compose.dev.yml
+
+.PHONY: help setup dev-up dev-down dev-api dev-web lint typecheck test check fmt
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+
+setup: ## Install JS and Python dependencies
+	pnpm install
+	uv sync --all-packages
+
+dev-up: ## Start Postgres, Garage and Mailpit, then configure Garage
+	$(COMPOSE) up -d --wait
+	deploy/garage/init.sh
+
+dev-down: ## Stop the dev services (data volumes are kept)
+	$(COMPOSE) down
+
+dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
+	uv run uvicorn ygg_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+
+dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
+	pnpm --filter @yggdrasil/web dev
+
+lint: ## Lint and check formatting (JS/TS/JSON and Python)
+	pnpm lint
+	uv run ruff check
+	uv run ruff format --check
+
+typecheck: ## Type-check TypeScript and Python
+	pnpm typecheck
+	uv run mypy
+
+test: ## Run all test suites (Python tests need `make dev-up` once WP-04 lands)
+	pnpm test
+	uv run pytest
+
+check: lint typecheck test ## Everything a PR must pass
+
+fmt: ## Apply formatters and safe lint fixes
+	pnpm fmt
+	uv run ruff check --fix
+	uv run ruff format
