@@ -1,6 +1,13 @@
 import { crc32, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { ctSeries, newUid, niftiVolume, photoPng } from "./synthetic.ts";
+import {
+  ctSeries,
+  newUid,
+  niftiVolume,
+  ORIENTATION_PHANTOM,
+  orientationPhantom,
+  photoPng,
+} from "./synthetic.ts";
 
 const LONG_VRS = new Set(["OB", "OD", "OF", "OL", "OW", "SQ", "UC", "UN", "UR", "UT"]);
 
@@ -32,7 +39,7 @@ const text = (bytes: Uint8Array | undefined) =>
 
 describe("ctSeries", () => {
   it("writes one well-formed Part 10 file per slice", () => {
-    const series = ctSeries("SEED-001", 32, 4);
+    const series = ctSeries("SEED-001", { size: 32, slices: 4 });
     expect(series.files).toHaveLength(4);
     const positions = series.files.map((file, index) => {
       const elements = parseDicom(file);
@@ -49,6 +56,19 @@ describe("ctSeries", () => {
       return text(elements.get(0x0020_0032)?.[1]);
     });
     expect(new Set(positions).size).toBe(4);
+  });
+
+  it("encapsulates compressed frames", () => {
+    const encoding = { transferSyntax: "1.2.3.4", encode: () => new Uint8Array([7, 8, 9]) };
+    const [file = new Uint8Array()] = ctSeries("SEED-001", { size: 8, slices: 1, encoding }).files;
+    const tail = [
+      ...[0xe0, 0x7f, 0x10, 0x00, 0x4f, 0x42, 0, 0, 0xff, 0xff, 0xff, 0xff], // OB, undefined length
+      ...[0xfe, 0xff, 0x00, 0xe0, 0, 0, 0, 0], // empty basic offset table
+      ...[0xfe, 0xff, 0x00, 0xe0, 4, 0, 0, 0, 7, 8, 9, 0], // the frame, padded to even length
+      ...[0xfe, 0xff, 0xdd, 0xe0, 0, 0, 0, 0], // sequence delimiter
+    ];
+    expect([...file.subarray(file.length - tail.length)]).toEqual(tail);
+    expect(new TextDecoder().decode(file.subarray(0, 400))).toContain("1.2.3.4\0");
   });
 
   it("draws UIDs under 2.25 within the 64-character limit", () => {
@@ -69,6 +89,31 @@ describe("niftiVolume", () => {
     expect(new TextDecoder().decode(file.subarray(344, 348))).toBe("n+1\0");
     expect(file.length).toBe(352 + 8 * 6 * 4 * 2);
     expect(file.subarray(148, 228).every((b) => b === 0)).toBe(true); // descrip stays empty.
+  });
+});
+
+describe("orientationPhantom", () => {
+  const voxel = (file: Uint8Array, i: number, j: number, k: number) =>
+    new DataView(file.buffer).getInt16(352 + 2 * (i + 41 * (j + 37 * k)), true);
+
+  it("stores the same RAS content with an sform or a qform", () => {
+    const las = orientationPhantom("sform-las");
+    const rps = orientationPhantom("qform-rps");
+    const lasView = new DataView(las.buffer);
+    const rpsView = new DataView(rps.buffer);
+    expect([lasView.getInt16(252, true), lasView.getInt16(254, true)]).toEqual([0, 1]);
+    expect([rpsView.getInt16(252, true), rpsView.getInt16(254, true)]).toEqual([1, 0]);
+    expect([0, 1, 2, 3].map((c) => lasView.getFloat32(280 + 4 * c, true))).toEqual([-3, 0, 0, 60]);
+    expect(rpsView.getFloat32(76, true)).toBe(-1); // qfac
+    expect(rpsView.getFloat32(256, true)).toBe(1); // quatern_b: 180° about x
+    // Voxel centres nearest to RAS (35, 0, 0), (0, 35, 0) and (0, 0, 35), then the centre.
+    expect(voxel(las, 8, 18, 16)).toBe(ORIENTATION_PHANTOM.right);
+    expect(voxel(rps, 32, 18, 16)).toBe(ORIENTATION_PHANTOM.right);
+    expect(voxel(las, 20, 27, 16)).toBe(ORIENTATION_PHANTOM.anterior);
+    expect(voxel(rps, 20, 9, 16)).toBe(ORIENTATION_PHANTOM.anterior);
+    expect(voxel(las, 20, 18, 23)).toBe(ORIENTATION_PHANTOM.superior);
+    expect(voxel(rps, 20, 18, 23)).toBe(ORIENTATION_PHANTOM.superior);
+    expect(voxel(las, 20, 18, 16)).toBe(ORIENTATION_PHANTOM.body);
   });
 });
 

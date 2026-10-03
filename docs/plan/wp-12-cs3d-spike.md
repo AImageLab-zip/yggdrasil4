@@ -1,6 +1,6 @@
 # WP-12 · Cornerstone3D loader spike
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 0 — Foundations
 - **Depends on:** WP-02
 - **Spec:** §5 (decrypting loader, range reads, initial catalog), §12 (precision tools); `docs/architecture.md` §4.7, §11
@@ -45,4 +45,55 @@ Instrument the test to assert that `URL.createObjectURL` and `new Blob(...)` are
 
 ## Handoff notes
 
-_To be written by the session that executes this WP._
+**Verdict:** both goals hold. Decrypted YGG1 assets render in Cornerstone3D 5.11.4 stack and MPR viewports without any Blob, File or object URL, and headless Chromium renders WebGL2 on SwiftShader. The asset model is unchanged: one asset per DICOM instance, one per NIfTI file. Findings: `docs/spikes/cs3d-loaders.md`.
+
+**What exists**
+
+- **`apps/web/spike/`**, a dev-only page; the production build's only input is `index.html`, so it never ships:
+  - `cs3d.html` runs under a strict CSP (no `blob:`, no `'unsafe-eval'`).
+  - `cs3d.ts` exposes `window.spike` for the test: `showDicomStack`, `setStackIndex`, `showDicomVolume`, `showNifti`, `jumpToWorld`, `sampleWorld`, `readPixel`, `readRange`, `renderer`.
+  - `ygg-loader.ts`: `EncryptedReader` (header by range, coalesced chunk ranges, `decryptChunk`) and the `ygg:<asset UUID>` image loader (`prefetchPart10Instance` + `wadouri.loadImageFromNaturalizedMetadata`).
+  - `nifti.worker.ts`: nifti-reader-js → LPS geometry plus a typed array, transferred both ways.
+- **`apps/web/e2e/cs3d-spike.spec.ts`** (part of `make e2e`):
+  - Assets are encrypted with `encryptAsset` and served through `page.route`, Range requests only.
+  - Pixel checks at world positions: DICOM stack (explicit VR LE, and JPEG-LS encoded by the test with CharLS), a DICOM MPR volume from shuffled instances, and the NIfTI orientation phantom in axial, coronal and sagittal views (sform and qform storage).
+  - A range read that fetches one chunk.
+  - Instrumentation: no binary Blob or File, no object URL, no CSP violation, no page or console error.
+  - The WebGL renderer is logged.
+- **`scripts/seed/synthetic.ts`** (exported as `@yggdrasil/scripts/synthetic`):
+  - `ctSeries(pseudonym, { size, slices, value, encoding })` (**signature changed** from positional arguments; `encoding` writes encapsulated pixel data).
+  - `orientationPhantom("sform-las" | "qform-rps")` and `ORIENTATION_PHANTOM`.
+  - A shared NIfTI-1 writer; `niftiVolume` output is byte-identical to before.
+  - New Vitest cases cover encapsulation and the phantom.
+- **`apps/web/vite.config.ts`:** Cornerstone's `optimizeDeps` (exclude the DICOM image loader; include core, metadata, dicom-parser, nifti-reader-js and the codec entry points) and `worker.format: "es"`.
+- **Dev dependencies of `apps/web`** (catalog pins): `@cornerstonejs/{core,dicom-image-loader,metadata,utils}` 5.11.4, `@cornerstonejs/codec-charls` 1.2.7 (test encoder), `dicom-parser`, `nifti-reader-js`, `events` (needed by vtk.js → xmlbuilder2), `@yggdrasil/scripts`.
+- `pnpm-workspace.yaml` sets `allowBuilds: core-js-pure: false`: core-js-pure's install script only prints a funding message.
+- **`docs/architecture.md` §11:** the loader approach and asset granularity.
+
+**Verification:** `make check` green (pytest 585; Vitest 243 + 175 + 6 + 24 + 20). `make e2e` 16/16 from an empty Vite cache. The spike test also passed against a production build of the spike page served by `vite preview`. `make gen` shows no drift.
+
+**Decisions**
+
+- Cornerstone 5.11's naturalized metadata path is used; the legacy dicom-parser provider is deprecated.
+- Left-handed NIfTI frames are passed through unchanged; Cornerstone renders them correctly, as `specs/geometry/volume-v1.md` §4 allows.
+- The spike decrypts on the main thread with test keys. Production decrypts in the crypto worker (WP-19).
+
+**Follow-ups**
+
+- **WP-19:** move `EncryptedReader` into the crypto worker (`readAsset` and `readRange`, transferred ArrayBuffers, URL refresh, concurrency cap).
+- **WP-23:**
+  - Build `packages/cornerstone` from the spike: init, the `ygg:` loader, the NIfTI and NRRD worker per the geometry spec (sform precedence: nifti-reader-js prefers a qform whose code exceeds the sform's; units), `createLocalVolume` + `invalidate()`, a lazily loaded viewer chunk (3.6 MB), and a cache policy.
+  - Turn the spike test into the loader test.
+  - Delete `apps/web/spike/` and any dependency left unused.
+- **WP-36:** worker script responses need a CSP with `'wasm-unsafe-eval'` (libsodium in the crypto worker, codecs in the decode worker); no `blob:` is needed.
+
+**Gotchas**
+
+- **Vite:**
+  - A worker-only dependency missing from `optimizeDeps.include` makes dev re-optimize and **reload the page** the first time the worker loads.
+  - Without `@cornerstonejs/core`/`metadata` in `include`, the metadata store is duplicated ("no NATURALIZED cache and unknown scheme").
+- **Local volumes:**
+  - They render black without `volume.invalidate()`.
+  - A volume ID with a colon breaks the default VOI ("No image loader found for scheme").
+- **`page.route` in tests:** the reader insists on 206 responses of the exact length; serve ranges.
+- **SwiftShader rendering:** stack and volume viewports map VOI slightly differently (253 vs 255); compare grey levels within ±5.

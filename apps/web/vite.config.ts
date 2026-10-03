@@ -27,6 +27,27 @@ export default defineConfig({
       sourceUrl: process.env.YGG_SOURCE_URL ?? "https://github.com/lorenzobrg/yggdrasil4",
     }),
   },
+  // Cornerstone3D (docs/spikes/cs3d-loaders.md): the DICOM image loader starts its decode worker
+  // from `new URL(..., import.meta.url)`, which pre-bundling would break; its CommonJS
+  // dependencies still need pre-bundling. The workers are ES modules.
+  optimizeDeps: {
+    exclude: ["@cornerstonejs/dicom-image-loader"],
+    include: [
+      "@cornerstonejs/core",
+      "@cornerstonejs/metadata",
+      "dicom-parser",
+      // Imported only by the spike's NIfTI worker: found late, it would reload the page in dev.
+      "nifti-reader-js",
+      ...[
+        "codec-charls/decodewasmjs",
+        "codec-libjpeg-turbo-8bit/decodewasmjs",
+        "codec-libjxl/decodewasmjs",
+        "codec-openjpeg/decodewasmjs",
+        "codec-openjph/wasmjs",
+      ].map((codec) => `@cornerstonejs/dicom-image-loader > @cornerstonejs/${codec}`),
+    ],
+  },
+  worker: { format: "es" },
   server: {
     host: "127.0.0.1",
     port,

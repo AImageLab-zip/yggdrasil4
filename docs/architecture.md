@@ -199,7 +199,10 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 ## 11. Imaging and viewers
 
 - The core never assumes a rendering library. Cornerstone3D 5.x (pinned) powers the radiology plugins through `packages/cornerstone`.
-- Decrypting loaders hand ArrayBuffers to Cornerstone. Never use `dicomfile:`, `wadouri` URLs, Blobs or object URLs for plaintext (WP-12 proves the approach).
+- Decrypting loaders hand ArrayBuffers to Cornerstone. Never use `dicomfile:`, `wadouri` URLs, Blobs or object URLs for plaintext. WP-12 proved the approach ([docs/spikes/cs3d-loaders.md](spikes/cs3d-loaders.md)):
+  - **DICOM:** a `ygg:<asset UUID>` image loader registers each decrypted Part 10 buffer with `prefetchPart10Instance`, then delegates to `wadouri.loadImageFromNaturalizedMetadata`.
+  - **NIfTI:** parsed in a worker into `volumeLoader.createLocalVolume`.
+- **Asset granularity:** one asset per DICOM instance (a multi-frame instance is one asset), one per NIfTI, NRRD, PNG or JPEG file. Range reads serve large single assets.
 - **Volume geometry:** `specs` defines one volume geometry for DICOM series (instances sorted by ImagePositionPatient projected on the slice normal, LPS axes) and its mapping from NIfTI qform/sform.
 - **Labelmaps** are `nifti+gzip` and aligned to that geometry.
 - The viewer canvas is always the dark `bark-950` surface, whatever the app theme.

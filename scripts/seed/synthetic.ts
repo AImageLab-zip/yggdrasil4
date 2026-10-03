@@ -15,6 +15,8 @@ interface DataElement {
   readonly tag: number;
   readonly vr: string;
   readonly value: Uint8Array;
+  /** Written with undefined length: `value` holds items and ends with a delimiter. */
+  readonly undefinedLength?: boolean;
 }
 
 const ascii = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -39,18 +41,39 @@ function uint32(tag: number, value: number): DataElement {
 
 function encodeElements(elements: readonly DataElement[]): Uint8Array {
   const sorted = [...elements].sort((a, b) => a.tag - b.tag);
-  const parts = sorted.map(({ tag, vr, value }) => {
+  const parts = sorted.map(({ tag, vr, value, undefinedLength }) => {
     const long = LONG_VRS.has(vr);
     const head = new Uint8Array(long ? 12 : 8);
     const view = new DataView(head.buffer);
     view.setUint16(0, tag >>> 16, true);
     view.setUint16(2, tag & 0xffff, true);
     head.set(ascii(vr), 4);
-    if (long) view.setUint32(8, value.length, true);
+    if (long) view.setUint32(8, undefinedLength ? 0xffff_ffff : value.length, true);
     else view.setUint16(6, value.length, true);
     return concat([head, value]);
   });
   return concat(parts);
+}
+
+/** An item (or, with tag E0DD, the sequence delimiter) of encapsulated pixel data. */
+function item(element: number, data: Uint8Array): Uint8Array {
+  const padded = data.length % 2 === 0 ? data : concat([data, new Uint8Array(1)]);
+  const head = new Uint8Array(8);
+  const view = new DataView(head.buffer);
+  view.setUint16(0, 0xfffe, true);
+  view.setUint16(2, element, true);
+  view.setUint32(4, padded.length, true);
+  return concat([head, padded]);
+}
+
+/** Encapsulated pixel data of one frame: an empty offset table, one fragment, the delimiter. */
+function encapsulate(frame: Uint8Array): DataElement {
+  const value = concat([
+    item(0xe000, new Uint8Array()),
+    item(0xe000, frame),
+    item(0xe0dd, new Uint8Array()),
+  ]);
+  return { tag: 0x7fe0_0010, vr: "OB", value, undefinedLength: true };
 }
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
@@ -79,11 +102,35 @@ export interface CtSeries {
   readonly files: Uint8Array[];
 }
 
+/** Hounsfield units of the pixel at column `x`, row `y` of slice `slice` (inferior first). */
+export type CtValue = (x: number, y: number, slice: number) => number;
+
+/** A compressed transfer syntax for {@link ctSeries}. */
+export interface PixelEncoding {
+  readonly transferSyntax: string;
+  /** One frame's bitstream from its pixels (unsigned 16-bit, little-endian, row by row). */
+  encode(pixels: Uint8Array, columns: number, rows: number): Uint8Array;
+}
+
+export interface CtSeriesOptions {
+  /** Rows and columns (64). */
+  readonly size?: number;
+  readonly slices?: number;
+  /** Replaces the phantom. */
+  readonly value?: CtValue;
+  /** Compresses the pixel data; explicit VR little endian otherwise. */
+  readonly encoding?: PixelEncoding;
+}
+
 /**
  * A CT series of a cylindrical phantom: an elliptic body of soft tissue, a bright "spine" and a
  * spherical lesion, in Hounsfield units stored as unsigned 12-bit values with intercept -1024.
+ * Pixel (x, y) of slice s lies at LPS
+ * ((x − (size − 1) / 2) · 4, (y − (size − 1) / 2) · 4, (s − slices / 2) · 5) mm.
  */
-export function ctSeries(pseudonym: string, size = 64, slices = 16): CtSeries {
+export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSeries {
+  const { size = 64, slices = 16, encoding } = options;
+  const value = options.value ?? ((x, y, slice) => ctValue(x, y, slice, size, slices));
   const studyUid = newUid();
   const seriesUid = newUid();
   const frameUid = newUid();
@@ -97,7 +144,7 @@ export function ctSeries(pseudonym: string, size = 64, slices = 16): CtSeries {
     const view = new DataView(pixels.buffer);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const hu = ctValue(x, y, slice, size, slices);
+        const hu = value(x, y, slice);
         view.setUint16((y * size + x) * 2, hu + 1024, true);
       }
     }
@@ -105,7 +152,7 @@ export function ctSeries(pseudonym: string, size = 64, slices = 16): CtSeries {
       { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
       text(0x0002_0002, "UI", CT_IMAGE_STORAGE),
       text(0x0002_0003, "UI", instanceUid),
-      text(0x0002_0010, "UI", EXPLICIT_VR_LITTLE_ENDIAN),
+      text(0x0002_0010, "UI", encoding?.transferSyntax ?? EXPLICIT_VR_LITTLE_ENDIAN),
       text(0x0002_0012, "UI", IMPLEMENTATION_UID),
     ]);
     const origin = -((size - 1) * spacing) / 2;
@@ -139,7 +186,9 @@ export function ctSeries(pseudonym: string, size = 64, slices = 16): CtSeries {
       text(0x0028_1051, "DS", "400"),
       text(0x0028_1052, "DS", "-1024"),
       text(0x0028_1053, "DS", "1"),
-      { tag: 0x7fe0_0010, vr: "OW", value: pixels },
+      encoding
+        ? encapsulate(encoding.encode(pixels, size, size))
+        : { tag: 0x7fe0_0010, vr: "OW", value: pixels },
     ]);
     files.push(
       concat([
@@ -167,46 +216,121 @@ function ctValue(x: number, y: number, slice: number, size: number, slices: numb
 
 // --- NIfTI-1 -----------------------------------------------------------------------------------
 
-/**
- * An MR-like volume as a single-file NIfTI-1 (`.nii`): int16 voxels, millimetre units, a
- * scanner sform centred on the origin. The header's free-text fields stay empty.
- */
-export function niftiVolume(nx = 48, ny = 48, nz = 24, spacing = 4): Uint8Array {
+/** How a NIfTI-1 file maps voxel indices to RAS+ millimetres (scanner-anatomical, code 1). */
+type NiftiTransform =
+  /** An sform: three rows `[a, b, c, offset]`; the qform stays unknown. */
+  | { readonly sform: readonly (readonly number[])[] }
+  /** A qform: quaternion parameters b, c, d, the offset, and qfac (±1). */
+  | {
+      readonly quatern: readonly [number, number, number];
+      readonly offset: readonly [number, number, number];
+      readonly qfac: 1 | -1;
+    };
+
+/** A single-file NIfTI-1 (`.nii`) of int16 voxels, millimetre units, empty free-text fields. */
+function nifti1(
+  dims: readonly [number, number, number],
+  pixdim: readonly [number, number, number],
+  transform: NiftiTransform,
+  voxel: (i: number, j: number, k: number) => number,
+): Uint8Array {
+  const [nx, ny, nz] = dims;
   const voxOffset = 352;
   const out = new Uint8Array(voxOffset + nx * ny * nz * 2);
   const view = new DataView(out.buffer);
   view.setInt32(0, 348, true);
-  const dims = [3, nx, ny, nz, 1, 1, 1, 1];
-  for (const [i, d] of dims.entries()) view.setInt16(40 + 2 * i, d, true);
+  for (const [i, d] of [3, nx, ny, nz, 1, 1, 1, 1].entries()) view.setInt16(40 + 2 * i, d, true);
   view.setInt16(70, 4, true); // DT_INT16
   view.setInt16(72, 16, true);
-  const pixdim = [1, spacing, spacing, spacing, 0, 0, 0, 0];
-  for (const [i, p] of pixdim.entries()) view.setFloat32(76 + 4 * i, p, true);
+  const qfac = "qfac" in transform ? transform.qfac : 1;
+  for (const [i, p] of [qfac, ...pixdim, 0, 0, 0, 0].entries()) {
+    view.setFloat32(76 + 4 * i, p, true);
+  }
   view.setFloat32(108, voxOffset, true);
   view.setFloat32(112, 1, true);
   view.setFloat32(116, 0, true);
   out[123] = 2; // NIFTI_UNITS_MM
-  view.setInt16(252, 0, true); // qform_code: unknown
-  view.setInt16(254, 1, true); // sform_code: scanner
-  const offsets = [nx, ny, nz].map((n) => (-(n - 1) * spacing) / 2);
-  const rows = [
-    [spacing, 0, 0, offsets[0] ?? 0],
-    [0, spacing, 0, offsets[1] ?? 0],
-    [0, 0, spacing, offsets[2] ?? 0],
-  ];
-  for (const [r, row] of rows.entries()) {
-    for (const [c, v] of row.entries()) view.setFloat32(280 + 16 * r + 4 * c, v, true);
+  if ("sform" in transform) {
+    view.setInt16(254, 1, true); // sform_code: scanner; qform_code stays 0 (unknown).
+    for (const [r, row] of transform.sform.entries()) {
+      for (const [c, v] of row.entries()) view.setFloat32(280 + 16 * r + 4 * c, v, true);
+    }
+  } else {
+    view.setInt16(252, 1, true); // qform_code: scanner; sform_code stays 0 (unknown).
+    for (const [i, v] of [...transform.quatern, ...transform.offset].entries()) {
+      view.setFloat32(256 + 4 * i, v, true);
+    }
   }
   out.set(ascii("n+1\0"), 344);
-  for (let z = 0; z < nz; z++) {
-    for (let y = 0; y < ny; y++) {
-      for (let x = 0; x < nx; x++) {
-        const index = voxOffset + 2 * (x + nx * (y + ny * z));
-        view.setInt16(index, mrValue(x / nx - 0.5, y / ny - 0.5, z / nz - 0.5), true);
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        view.setInt16(voxOffset + 2 * (i + nx * (j + ny * k)), voxel(i, j, k), true);
       }
     }
   }
   return out;
+}
+
+/** An MR-like volume as NIfTI-1: int16 voxels and a scanner sform centred on the origin. */
+export function niftiVolume(nx = 48, ny = 48, nz = 24, spacing = 4): Uint8Array {
+  const offsets = [nx, ny, nz].map((n) => (-(n - 1) * spacing) / 2);
+  const sform = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (r === c ? spacing : 0)));
+  for (const [r, row] of sform.entries()) row.push(offsets[r] ?? 0);
+  return nifti1([nx, ny, nz], [spacing, spacing, spacing], { sform }, (x, y, z) =>
+    mrValue(x / nx - 0.5, y / ny - 0.5, z / nz - 0.5),
+  );
+}
+
+/** Values of {@link orientationPhantom}: a body box and one cube marker per positive RAS axis. */
+export const ORIENTATION_PHANTOM = {
+  body: 100,
+  /** Centred 35 mm to the patient's right. */
+  right: 400,
+  /** Centred 35 mm anterior. */
+  anterior: 700,
+  /** Centred 35 mm superior. */
+  superior: 1000,
+} as const;
+
+function orientationValue(x: number, y: number, z: number): number {
+  const cube = (cx: number, cy: number, cz: number) =>
+    Math.max(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)) <= 8;
+  if (cube(35, 0, 0)) return ORIENTATION_PHANTOM.right;
+  if (cube(0, 35, 0)) return ORIENTATION_PHANTOM.anterior;
+  if (cube(0, 0, 35)) return ORIENTATION_PHANTOM.superior;
+  if (Math.abs(x) < 50 && Math.abs(y) < 60 && Math.abs(z) < 70) return ORIENTATION_PHANTOM.body;
+  return 0;
+}
+
+/**
+ * A NIfTI-1 phantom defined in RAS+ millimetres (see {@link ORIENTATION_PHANTOM}), sampled on a
+ * 41×37×33 grid of 3×4×5 mm voxels whose centre voxel sits at the origin. The storage differs:
+ * - `sform-las`: an sform; i runs right to left, j posterior to anterior, k inferior to superior;
+ * - `qform-rps`: a qform (180° about x, qfac −1); i runs left to right, j anterior to posterior.
+ * A reader that maps either file correctly to patient space shows the same image.
+ */
+export function orientationPhantom(storage: "sform-las" | "qform-rps"): Uint8Array {
+  const dims = [41, 37, 33] as const;
+  const pixdim = [3, 4, 5] as const;
+  // Signed world step of each index axis, and the world position of voxel (0, 0, 0).
+  const step = storage === "sform-las" ? [-3, 4, 5] : [3, -4, 5];
+  const origin = step.map((s, axis) => (-s * ((dims[axis] ?? 1) - 1)) / 2);
+  const transform: NiftiTransform =
+    storage === "sform-las"
+      ? {
+          sform: [0, 1, 2].map((r) =>
+            [0, 1, 2].map((c) => (r === c ? (step[r] ?? 0) : 0)).concat(origin[r] ?? 0),
+          ),
+        }
+      : { quatern: [1, 0, 0], offset: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], qfac: -1 };
+  return nifti1(dims, pixdim, transform, (i, j, k) =>
+    orientationValue(
+      (origin[0] ?? 0) + i * (step[0] ?? 0),
+      (origin[1] ?? 0) + j * (step[1] ?? 0),
+      (origin[2] ?? 0) + k * (step[2] ?? 0),
+    ),
+  );
 }
 
 function mrValue(x: number, y: number, z: number): number {

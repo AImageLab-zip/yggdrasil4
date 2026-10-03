@@ -3,6 +3,9 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
+  "exports": {
+    "./synthetic": "./seed/synthetic.ts"
+  },
   "scripts": {
     "seed": "node seed.ts",
     "typecheck": "tsc -p tsconfig.json",

@@ -5,10 +5,19 @@ packages:
   - specs
   - scripts
 
+# core-js-pure (via @cornerstonejs) only prints a funding message on install.
+allowBuilds:
+  core-js-pure: false
+
 # Shared versions: packages reference these as "catalog:" so every workspace
 # package moves together.
 catalog:
   "@axe-core/playwright": 4.13.0
+  "@cornerstonejs/codec-charls": 1.2.7
+  "@cornerstonejs/core": 5.11.4
+  "@cornerstonejs/dicom-image-loader": 5.11.4
+  "@cornerstonejs/metadata": 5.11.4
+  "@cornerstonejs/utils": 5.11.4
   "@fontsource/ibm-plex-mono": 5.3.0
   "@fontsource/ibm-plex-sans": 5.3.0
   "@formatjs/cli": 6.16.32
@@ -30,11 +39,14 @@ catalog:
   "@vitejs/plugin-react": 6.1.1
   ajv: 8.20.0
   axe-core: 4.13.0
+  dicom-parser: 1.8.21
+  events: 3.3.0
   fake-indexeddb: 6.2.5
   jsdom: 30.1.1
   json-schema-to-typescript: 16.0.0
   libsodium-wrappers: 0.8.4
   lucide-react: 1.49.0
+  nifti-reader-js: 0.8.0
   openapi-fetch: 0.17.0
   openapi-typescript: 7.13.0
   react: 19.3.0
