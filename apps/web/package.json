@@ -8,19 +8,36 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run && node scripts/messages.ts check",
+    "messages": "node scripts/messages.ts extract",
+    "e2e": "playwright test"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "@yggdrasil/ui": "workspace:*",
+    "lucide-react": "catalog:",
+    "openapi-fetch": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-aria-components": "catalog:",
+    "react-dom": "catalog:",
+    "react-intl": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@formatjs/cli": "catalog:",
+    "@playwright/test": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "catalog:",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

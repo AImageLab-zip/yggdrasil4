@@ -26,22 +26,29 @@ def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
     )
 
 
-async def create_superadmin(settings: Settings, email: str) -> None:
-    """Create the account if needed and make it a superadmin (idempotent)."""
+async def create_account(settings: Settings, email: str, *, superadmin: bool = False) -> None:
+    """Create the account if needed and, with ``superadmin``, promote it (idempotent).
+
+    It never demotes: ``create-user`` on an existing superadmin leaves it one.
+    """
     async with db.open_database(settings) as pool:
         engine = db.create_engine(pool)
         try:
             async with db.create_sessionmaker(engine)() as session:
                 user = await get_or_create_user(session, email)
-                user.is_superadmin = True
+                user.is_superadmin = user.is_superadmin or superadmin
                 await session.commit()
         finally:
             await engine.dispose()
-    logger.info("Superadmin ready", extra={"user_id": str(user.id)})
+    logger.info("Superadmin ready" if superadmin else "User ready", extra={"user_id": str(user.id)})
+
+
+def _create_user(settings: Settings, args: argparse.Namespace) -> None:
+    asyncio.run(create_account(settings, args.email))
 
 
 def _create_superadmin(settings: Settings, args: argparse.Namespace) -> None:
-    asyncio.run(create_superadmin(settings, args.email))
+    asyncio.run(create_account(settings, args.email, superadmin=True))
 
 
 def _email(value: str) -> str:
@@ -62,6 +69,14 @@ def main(argv: list[str] | None = None) -> None:
         help="Set the bucket CORS rules (from the web-origins setting) and the lifecycle rule "
         "that aborts incomplete multipart uploads.",
     ).set_defaults(run=_storage_bootstrap)
+
+    user = commands.add_parser(
+        "create-user",
+        help="Create an account that signs in with an email code (for development and tests; "
+        "invitations create accounts in normal use).",
+    )
+    user.add_argument("email", type=_email)
+    user.set_defaults(run=_create_user)
 
     superadmin = commands.add_parser(
         "create-superadmin",

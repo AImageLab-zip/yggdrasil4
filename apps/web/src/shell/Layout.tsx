@@ -1,0 +1,90 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Button, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { ChevronDown, KeyRound, LogOut, MonitorSmartphone } from "lucide-react";
+import type { Key } from "react-aria-components";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { meQuery, signOut } from "../auth/session.ts";
+import { AboutButton } from "./AboutDialog.tsx";
+
+const messages = defineMessages({
+  skipToContent: { id: "shell.skipToContent", defaultMessage: "Skip to content" },
+  home: { id: "shell.home", defaultMessage: "Yggdrasil home" },
+  account: { id: "shell.account", defaultMessage: "Account" },
+  devices: { id: "shell.devices", defaultMessage: "Devices" },
+  passkeys: { id: "shell.passkeys", defaultMessage: "Passkeys" },
+  signOut: { id: "shell.signOut", defaultMessage: "Sign out" },
+});
+
+/** The signed-in app: top bar, content and footer. */
+export function Layout() {
+  const intl = useIntl();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+
+  const onAction = async (key: Key) => {
+    if (key === "devices") await navigate({ to: "/devices" });
+    if (key === "passkeys") await navigate({ to: "/passkeys" });
+    if (key === "sign-out") {
+      await signOut(queryClient);
+      await navigate({ to: "/sign-in" });
+    }
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-canvas text-fg">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-surface focus:p-2 focus:text-sm focus:focus-ring"
+      >
+        <FormattedMessage {...messages.skipToContent} />
+      </a>
+      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
+        <Link
+          to="/"
+          aria-label={intl.formatMessage(messages.home)}
+          className="rounded-control outline-none focus-visible:focus-ring"
+        >
+          <Logo size={24} />
+        </Link>
+        <div className="flex-1" />
+        {me && (
+          <MenuTrigger>
+            <Button variant="ghost" data-guide="account-menu">
+              <span className="max-w-60 truncate">{me.email}</span>
+              <ChevronDown aria-hidden />
+            </Button>
+            <Menu
+              placement="bottom end"
+              aria-label={intl.formatMessage(messages.account)}
+              onAction={(key) => void onAction(key)}
+            >
+              {!me.passkeyRequired && (
+                <MenuItem id="devices" data-guide="menu-devices">
+                  <MonitorSmartphone aria-hidden />
+                  <FormattedMessage {...messages.devices} />
+                </MenuItem>
+              )}
+              <MenuItem id="passkeys" data-guide="menu-passkeys">
+                <KeyRound aria-hidden />
+                <FormattedMessage {...messages.passkeys} />
+              </MenuItem>
+              <MenuItem id="sign-out" data-guide="menu-sign-out">
+                <LogOut aria-hidden />
+                <FormattedMessage {...messages.signOut} />
+              </MenuItem>
+            </Menu>
+          </MenuTrigger>
+        )}
+      </header>
+      <main id="content" className="flex-1 px-4 py-6">
+        <Outlet />
+      </main>
+      <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-line bg-surface px-4 py-2">
+        <Lockup size="sm" />
+        <AboutButton />
+      </footer>
+    </div>
+  );
+}

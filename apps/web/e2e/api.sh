@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Prepares the E2E database (created on first use, then migrated) and runs the API on it.
+# Settings come from the environment (e2e/env.ts) on top of deploy/dev.env.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+uv run python - <<'PY'
+import os
+from urllib.parse import urlsplit
+
+import psycopg
+
+url = os.environ["YGG_DATABASE_URL"]
+name = urlsplit(url).path.lstrip("/")
+admin = url.rsplit("/", 1)[0] + "/postgres"
+with psycopg.connect(admin, autocommit=True) as conn:
+    if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
+        conn.execute(f'CREATE DATABASE "{name}"')
+PY
+uv run ygg-admin migrate
+exec uv run uvicorn ygg_api.app:create_app --factory --host 127.0.0.1 --port "$1"

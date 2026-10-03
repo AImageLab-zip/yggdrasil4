@@ -2,10 +2,10 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker gen lint typecheck test check fmt
+.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker gen lint typecheck test check fmt e2e
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 setup: ## Install JS and Python dependencies
 	pnpm install
@@ -32,10 +32,11 @@ worker: ## Run the background-job worker
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev
 
-gen: ## Regenerate code, YGG1 test vectors and the OpenAPI client types (output is committed)
+gen: ## Regenerate code, YGG1 test vectors, the OpenAPI client types and the en catalog (output is committed)
 	pnpm --filter @yggdrasil/specs gen
 	pnpm --filter @yggdrasil/crypto gen
 	pnpm --filter @yggdrasil/api gen
+	pnpm --filter @yggdrasil/web messages
 
 lint: ## Lint and check formatting (JS/TS/JSON and Python)
 	pnpm lint
@@ -51,6 +52,9 @@ test: ## Run all test suites (Python tests need `make dev-up`)
 	uv run pytest
 
 check: lint typecheck test ## Everything a PR must pass
+
+e2e: ## Run the Playwright suite (needs `make dev-up`; starts its own API, worker and web server)
+	pnpm --filter @yggdrasil/web e2e
 
 fmt: ## Apply formatters and safe lint fixes
 	pnpm fmt

@@ -1,0 +1,83 @@
+import { defineMessage, defineMessages, type IntlShape } from "react-intl";
+import { ApiError } from "./api/client.ts";
+
+const messages = defineMessages({
+  otpInvalid: {
+    id: "errors.otpInvalid",
+    defaultMessage:
+      "Wrong or expired code. Codes last 10 minutes and allow 5 attempts; request a new one if needed.",
+  },
+  rateLimitedNoDelay: {
+    id: "errors.rateLimitedNoDelay",
+    defaultMessage: "Too many attempts. Try again later.",
+  },
+  accountSuspended: { id: "errors.accountSuspended", defaultMessage: "This account is suspended." },
+  passkeyRequired: {
+    id: "errors.passkeyRequired",
+    defaultMessage: "Superadmins sign in with a passkey.",
+  },
+  passkeyInvalid: {
+    id: "errors.passkeyInvalid",
+    defaultMessage: "The passkey was not accepted. Try again.",
+  },
+  passkeyExists: {
+    id: "errors.passkeyExists",
+    defaultMessage: "This passkey is already registered.",
+  },
+  passkeyCancelled: {
+    id: "errors.passkeyCancelled",
+    defaultMessage: "The passkey prompt was cancelled or timed out.",
+  },
+  network: {
+    id: "errors.network",
+    defaultMessage: "The server is unreachable. Check the connection.",
+  },
+});
+
+const rateLimitedMessage = defineMessage<{ minutes: number }>({
+  id: "errors.rateLimited",
+  defaultMessage:
+    "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+});
+
+const unexpectedMessage = defineMessage<{ detail: string }>({
+  id: "errors.unexpected",
+  defaultMessage: "Something went wrong ({detail}).",
+});
+
+/** A short, literal sentence for an error from an API call or a WebAuthn ceremony. */
+export function errorMessage(intl: IntlShape, error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.slug) {
+      case "otp-invalid":
+        return intl.formatMessage(messages.otpInvalid);
+      case "rate-limited":
+        return error.retryAfterSeconds
+          ? intl.formatMessage(rateLimitedMessage, {
+              minutes: Math.ceil(error.retryAfterSeconds / 60),
+            })
+          : intl.formatMessage(messages.rateLimitedNoDelay);
+      case "account-suspended":
+        return intl.formatMessage(messages.accountSuspended);
+      case "passkey-required":
+        return intl.formatMessage(messages.passkeyRequired);
+      case "passkey-invalid":
+        return intl.formatMessage(messages.passkeyInvalid);
+      case "passkey-exists":
+        return intl.formatMessage(messages.passkeyExists);
+      default:
+        return intl.formatMessage(unexpectedMessage, { detail: error.message });
+    }
+  }
+  if (error instanceof Error) {
+    // WebAuthn: NotAllowedError when the user cancels or the prompt times out;
+    // InvalidStateError when the authenticator already holds a passkey for this account.
+    if (error.name === "NotAllowedError" || error.name === "AbortError") {
+      return intl.formatMessage(messages.passkeyCancelled);
+    }
+    if (error.name === "InvalidStateError") return intl.formatMessage(messages.passkeyExists);
+    if (error instanceof TypeError) return intl.formatMessage(messages.network);
+    return intl.formatMessage(unexpectedMessage, { detail: error.message });
+  }
+  return intl.formatMessage(unexpectedMessage, { detail: String(error) });
+}

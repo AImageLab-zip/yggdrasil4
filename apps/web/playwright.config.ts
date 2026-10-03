@@ -1,0 +1,52 @@
+import { defineConfig, devices } from "@playwright/test";
+import { API_PORT, apiEnv, WEB_PORT, WEB_URL } from "./e2e/env.ts";
+
+const root = new URL("../..", import.meta.url).pathname;
+
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: WEB_URL,
+    trace: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+      },
+    },
+  ],
+  // Started in order: the API migrates the database the worker needs.
+  webServer: [
+    {
+      name: "api",
+      command: `apps/web/e2e/api.sh ${API_PORT}`,
+      cwd: root,
+      env: apiEnv,
+      url: `http://127.0.0.1:${API_PORT}/v1/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      name: "worker",
+      command: "uv run ygg-worker",
+      cwd: root,
+      env: { ...apiEnv, YGG_LOG_LEVEL: "INFO" },
+      wait: { stderr: /Worker starting/ },
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      name: "web",
+      command: "pnpm exec vite",
+      env: { YGG_WEB_PORT: String(WEB_PORT), YGG_API_URL: `http://127.0.0.1:${API_PORT}` },
+      url: `http://127.0.0.1:${WEB_PORT}`,
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
+});

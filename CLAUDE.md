@@ -39,14 +39,16 @@ Work is split into work packages, **one per context-clean session**. Start one w
 make setup      # pnpm install + uv sync --all-packages
 make dev-up     # start services, configure Garage and the bucket, migrate (idempotent; after setup)
 make check      # lint + typecheck + tests (what PRs must pass)
+make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker and web :5180 on database ygg_e2e)
 make fmt        # Biome + ruff fixes
-make gen        # regenerate code, YGG1 test vectors and apps/web/src/api/schema.d.ts (commit the output; CI checks for drift)
+make gen        # regenerate code, YGG1 test vectors, apps/web/src/api/schema.d.ts and the en catalog (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
 pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
+uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
@@ -65,7 +67,7 @@ Dev services listen on 127.0.0.1:
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
-- **Every user-facing string goes through FormatJS catalogs** (from WP-07). UI voice is short, literal and technical.
+- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json`, and `pnpm test` fails on missing, unused or stale IDs. UI voice is short, literal and technical.
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 

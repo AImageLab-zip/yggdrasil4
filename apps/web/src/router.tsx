@@ -1,0 +1,102 @@
+/**
+ * Routes are declared in code: the tree is small, explicit and needs no generator or generated
+ * file. Every page is a lazily imported chunk (`lazyRouteComponent`); the shell stays in the
+ * entry chunk.
+ */
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  redirect,
+} from "@tanstack/react-router";
+import { meQuery } from "./auth/session.ts";
+import { Layout } from "./shell/Layout.tsx";
+import { NotFound, RouteError } from "./shell/RouteStates.tsx";
+
+export interface RouterContext {
+  queryClient: QueryClient;
+}
+
+/** Only same-app paths are followed after sign-in (no `//host` or absolute URLs). */
+export function safeRedirect(value: unknown): string | undefined {
+  return typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : undefined;
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+});
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "sign-in",
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const target = safeRedirect(search.redirect);
+    return target ? { redirect: target } : {};
+  },
+  beforeLoad: async ({ context, search }) => {
+    if (await context.queryClient.ensureQueryData(meQuery)) {
+      throw redirect({ href: search.redirect ?? "/" });
+    }
+  },
+  component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "SignInPage"),
+});
+
+/** Everything behind sign-in. A superadmin without a passkey may only register one. */
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "app",
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me) {
+      throw redirect({ to: "/sign-in", search: { redirect: location.href } });
+    }
+    if (me.passkeyRequired && location.pathname !== "/passkeys") {
+      throw redirect({ to: "/passkeys" });
+    }
+  },
+  component: Layout,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/",
+  component: lazyRouteComponent(() => import("./pages/Home.tsx"), "HomePage"),
+});
+
+const devicesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "devices",
+  component: lazyRouteComponent(() => import("./pages/Devices.tsx"), "DevicesPage"),
+});
+
+const passkeysRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "passkeys",
+  component: lazyRouteComponent(() => import("./pages/Passkeys.tsx"), "PasskeysPage"),
+});
+
+const routeTree = rootRoute.addChildren([
+  signInRoute,
+  appRoute.addChildren([homeRoute, devicesRoute, passkeysRoute]),
+]);
+
+export function createAppRouter(queryClient: QueryClient) {
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: RouteError,
+    defaultPreload: "intent",
+    // Route data comes from TanStack Query, which has its own cache.
+    defaultPreloadStaleTime: 0,
+  });
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>;
+  }
+}

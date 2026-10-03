@@ -179,6 +179,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 ## 10. Web app
 
 - React 19, Vite, TanStack Router + Query, React Aria Components. Tailwind v4 maps onto the CSS-variable design tokens in `packages/ui`. Icons are Lucide.
+- **Routing:** code-based TanStack routes in `apps/web/src/router.tsx` (no generator or generated route tree), each page a lazily imported chunk. Route guards read the `me` query through `ensureQueryData`; route data lives in TanStack Query, not router loaders' caches.
+- **API calls** go through the openapi-fetch client in `apps/web/src/api/client.ts`. Its fetch refreshes the session once across concurrent requests and tabs (a Web Lock plus a refresh counter in localStorage), then retries once.
 - **Text:** every user-facing string goes through FormatJS (ICU) catalogs. v1 ships English only. Use CSS logical properties (RTL-ready).
 - **Accessibility:** the application shell targets WCAG 2.2 AA. axe checks run in component and E2E tests.
 - **Guide anchors:** stable `data-guide` attributes on every element a guide or test points at.
@@ -206,7 +208,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 
 - **Real services:** tests use Postgres, Garage and Mailpit from `deploy/compose.dev.yml`, locally and in CI. No SQLite, moto or mocked storage.
 - **E2E:** Playwright runs in headless Chrome. WebGL2 in CI needs `--enable-unsafe-swiftshader`. Read OTPs through the Mailpit API. Passkeys use a CDP virtual authenticator (`hasPrf: true`).
-- **Workflows:** `web`, `api` and `dco` run with path filters; later WPs add `e2e` and drift checks.
+- **Workflows:** `web`, `api`, `e2e` and `dco` run with path filters. The `web` workflow includes the `make gen` drift check.
+- **E2E:** the suite starts its own API (port 8180), worker and web server (port 5180) against the database `ygg_e2e` on the compose Postgres; tests create accounts with `ygg-admin create-user` and use fresh addresses.
 - **Merging:** a PR merges only when CI is green.
 
 ## 14. MVP scope boundaries
