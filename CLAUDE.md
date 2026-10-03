@@ -1,0 +1,69 @@
+# CLAUDE.md
+
+Orientation for AI agents. Short on purpose: the spec, the decisions and the plan live in `docs/`.
+
+## What this is
+
+Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, process and export medical images ("Yggdrasil by AImageLab"). Browsers de-identify and encrypt; the server stores only ciphertext plus the metadata listed in spec §4. It is a from-scratch rewrite: never copy code, config or docs from Yggdrasil 3.
+
+| Read | For |
+| --- | --- |
+| [docs/plan/README.md](docs/plan/README.md) | Work packages, their status, and the session protocol |
+| [docs/architecture.md](docs/architecture.md) | Binding technical decisions and recorded deviations from the spec. Do not relitigate them |
+| [docs/spec/yggdrasil-4-platform-specification.md](docs/spec/yggdrasil-4-platform-specification.md) | Product behaviour (source of truth). Read only the sections your WP cites |
+
+## Sessions
+
+Work is split into work packages, **one per context-clean session**. Start one with `/wp` (next available WP) or `/wp NN`. In short:
+
+1. Orient on the WP file and its dependencies' handoff notes.
+2. Branch `wp/NN-slug`.
+3. Implement.
+4. Run `make check` and the WP's acceptance checks.
+5. Write the handoff notes and set the status.
+6. Open the PR, merge it once CI is green, and report the next WP.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `apps/api` | FastAPI server, package `ygg_api` (uv workspace member) |
+| `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
+| `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
+| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/` |
+| `docs/` | Spec, architecture decisions, plan, spikes |
+
+## Commands
+
+```bash
+make setup      # pnpm install + uv sync --all-packages
+make dev-up     # start services + configure Garage (idempotent)
+make check      # lint + typecheck + tests (what PRs must pass)
+make fmt        # Biome + ruff fixes
+make dev-api    # API on 127.0.0.1:8000
+make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
+```
+
+Dev services listen on 127.0.0.1:
+- Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
+- Garage S3 on 3900: region `garage`, bucket `ygg-dev`, key in `deploy/dev.env`.
+- Mailpit: SMTP on 1025, UI and API on 8025.
+
+## Invariants
+
+- **Plaintext patient data and private keys never reach the server.**
+  - In the browser, private keys live only in the crypto worker.
+  - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
+- **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
+- **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
+- **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files.
+- **Alembic history is linear.** Never edit a migration that is already on `main`.
+- **Every user-facing string goes through FormatJS catalogs** (from WP-07). UI voice is short, literal and technical.
+- **Tests use the real compose services.** No SQLite, moto or mocked S3.
+
+## House style
+
+- **TypeScript:** strict mode, Biome formatting, named exports, no `any`. React components wrap React Aria for interactive controls.
+- **Python:** typed for `mypy --strict`, ruff, async database access. Errors are problem+json.
+- **Commits:** subject `wp-NN: summary`, always `git commit -s`. "Signed" means the DCO sign-off, not GPG.
+- **Library versions:** check the installed library's types and docs before using an API; versions are recent and APIs change.

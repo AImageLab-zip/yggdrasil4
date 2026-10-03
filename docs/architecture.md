@@ -1,0 +1,241 @@
+# Architecture decisions
+
+This file records **how** Yggdrasil 4 is built. The specification ([docs/spec](spec/yggdrasil-4-platform-specification.md)) says **what** it does and stays the source of truth for behaviour. Every work package (WP) follows these decisions. To change one, edit this file in the same PR and give the reason; do not silently diverge. Deviations from the specification are listed in §15.
+
+## 1. Sources of truth
+
+| Question | Source |
+| --- | --- |
+| Product behaviour, roles, data model, UX | `docs/spec/yggdrasil-4-platform-specification.md` (v1.0 baseline) |
+| Cross-cutting technical decisions | this file |
+| Public formats (manifest, annotations, processors, YGG1) | `specs/` (JSON Schema, RFC-style docs, test vectors) |
+| Work breakdown, status, session protocol | `docs/plan/README.md` |
+
+Everything is written from scratch; nothing is copied from Yggdrasil 3.
+
+## 2. Repository and tooling
+
+- **Monorepo.** `apps/{api,web,landing}`, `packages/*` (TS libraries), `plugins/*` (modality and annotation-type plugins), `specs/` (public contracts), `sdk/python-processor`, `deploy/`, `docs/`.
+- **TypeScript.**
+  - Tooling: pnpm workspaces (versions pinned in the `catalog:` of `pnpm-workspace.yaml`), TypeScript 7 (`tsc` for typechecking only), Biome (lint + format), Vitest, and Playwright from WP-07.
+  - Internal packages export `src/index.ts` directly and have no per-package build step; Vite, Vitest and tsc consume the source.
+  - A tool that needs the TypeScript JS API may pin `typescript@6` locally.
+- **Python.** A uv workspace (virtual root `pyproject.toml`), Python 3.14 for the API (stdlib `uuid.uuid7()`), ruff, mypy `--strict` and pytest. The processor SDK targets Python ≥3.10 (§12).
+- **One entry point.** The root `Makefile` covers `setup`, `dev-up`, `check`, `fmt` and so on. CI runs the same targets.
+- **Library APIs move fast.** Before using a library, read the installed version's types and docs (`node_modules`, site-packages) rather than relying on memory.
+
+## 3. Public contracts (`specs/`)
+
+- JSON Schema 2020-12 files are the source of truth for the manifest, annotation envelope, selectors, annotation-type bodies, per-type task configuration, modality and processor descriptors, and the processor HTTP API payloads.
+- `specs/` is the pnpm package `@yggdrasil/specs`.
+  - It holds shared `valid/` and `invalid/` fixtures.
+  - TS types are generated with json-schema-to-typescript into `specs/src/generated/` and committed; never edit them by hand.
+  - It exports Ajv validators.
+- Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture.
+- `make gen` regenerates all generated code deterministically, and CI fails on any diff.
+- Contracts are versioned per schema with semantic versioning. v1 freezes at gate G1 (tag `specs-v1.0.0`).
+- `specs/` stays in this repository until the user decides to extract it into a public `yggdrasil-specs` repository (§15).
+
+## 4. Cryptography (YGG1)
+
+No primitive is hand-rolled. The authoritative format document is `specs/ygg1/README.md`, written in WP-02 and WP-03. This section fixes its design.
+
+### 4.1 Libraries
+
+- **TypeScript:** libsodium.js (XChaCha20-Poly1305, X25519, Ed25519, keyed BLAKE2b), WebCrypto (HKDF-SHA256, SHA-256, device AES-GCM keys), and `@hpke/core` + `@hpke/dhkem-x25519` + `@hpke/chacha20poly1305`. Recovery codes use `@scure/bip39`.
+- **Python:** PyNaCl, and pyca `cryptography` ≥47 for HPKE and HKDF.
+  - pyca's HPKE has no `aad` parameter, so context is bound through `info`.
+  - Use `pyhpke` only if pyca turns out to lack a needed feature.
+- **HPKE** (RFC 9180): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305, base mode, single-shot. Wire format is `enc ‖ ciphertext`. RFC 9180 test vectors run in CI in both languages.
+
+### 4.2 Key hierarchy
+
+1. **Identity.** Each user has X25519 (encryption) and Ed25519 (signing) keypairs, generated in the browser.
+2. **Key bundle.**
+   - The identity private keys are encrypted under a random 256-bit bundle key.
+   - Independent slots wrap the bundle key:
+     - `passkey-prf`: HKDF of the WebAuthn PRF output;
+     - `device`: a non-extractable WebCrypto AES-GCM key kept in IndexedDB;
+     - `recovery`: a 24-word BIP39 code, put through HKDF.
+   - The server stores the bundle and its slots as opaque bytes.
+3. **Project epochs.**
+   - Each epoch `e` has an X25519 keypair (`pk_e`, `sk_e`), created in an admin's browser.
+   - An admin-signed epoch record publishes `pk_e`.
+   - `sk_e` is HPKE-wrapped to every member (and every full-access processor). `sk_{e-1}` is sealed to `pk_e` (the chain), so a member needs only the latest wrap.
+   - Removing a member, or revoking a full-access processor, creates epoch `e+1` via compare-and-swap on the expected current epoch.
+4. **Object keys.** Every encrypted object (asset, entity metadata, annotation body, project secret) has its own 256-bit key.
+   - **Derived:** objects written by members use `K = KDF(S_e, object ID)`, where the epoch secret `S_e` is derived from `sk_e`. This makes bulk decryption cheap.
+   - **Sealed:** objects written by processors, which are not members, use a random `K`, HPKE-sealed to `pk_e`, with object ID and epoch bound in `info`.
+   - Every object row records `(epoch, key mode)`.
+   - Sealed keys live in Postgres, never inside blobs. Re-sealing and crypto-shredding therefore never touch object storage.
+   - The server rejects writes whose epoch is not the current one.
+5. **Object IDs** of encrypted objects are UUIDv7, generated by the client because they are bound into the ciphertext. The server validates their format and uniqueness.
+
+### 4.3 Asset container
+
+- Plaintext is split into 64 KiB chunks, each sealed with XChaCha20-Poly1305.
+- **Header** (fixed size): magic `YGG1`, version, chunk size, plaintext length, 15-byte random nonce prefix, epoch, key mode.
+- **Nonce** = nonce prefix ‖ u64 chunk index ‖ u8 last-chunk flag.
+- **AAD** = `"YGG1"` ‖ SHA-256(header) ‖ asset UUID ‖ chunk index ‖ last flag. Tampering with the header, reordering chunks, swapping chunks between assets, or truncating the stream all fail authentication.
+- **Edge cases:**
+  - an empty plaintext is a single empty final chunk;
+  - a length that is an exact multiple of 64 KiB ends with a full final chunk, not an extra empty one;
+  - bytes after the final chunk are an error.
+- Chunk `i` starts at `header_len + i × (65536 + 16)`. Viewers fetch only the chunks they need with HTTP Range requests.
+
+### 4.4 Small objects
+
+Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypted, and audit reasons all use XChaCha20-Poly1305 under the object key, with a random 24-byte nonce. The AAD binds the domain, object type, object ID and revision.
+
+### 4.5 Signed membership log and trust
+
+- Admins Ed25519-sign the following records. The server stores the exact signed bytes and checks them structurally; clients verify them:
+  - invitations, role changes, removals, admin promotions;
+  - epoch records;
+  - manifest versions;
+  - processor registrations.
+- The admin set is derived from the log, rooted at the project creator. Clients pin the root on first contact (TOFU) and alert on any change.
+- **Automatic key wrapping** happens only for an admin-signed invitation whose invitee key the admin's client has never seen.
+- **Any key change** (an identity reset, a new key for a known member) needs an explicit admin confirmation that shows a safety code covering both people's public keys (§15).
+
+### 4.6 Processor access
+
+- **Per-job (the default):** the triggering client re-seals only the input object keys to the processor's X25519 key.
+- **Full-project:** the processor receives epoch wraps like a member. This is shown to every member as a badge.
+- Processors pin the admin keys at registration and verify epoch records before sealing outputs to `pk_e`.
+
+### 4.7 Browser keys and plaintext
+
+- All private key material lives inside **one crypto Web Worker**. The main thread asks the worker for operations and receives only the content it requested. WebAuthn runs on the page, so the PRF output crosses into the worker once.
+- **Plaintext exists only in memory:** ArrayBuffers, ImageBitmaps, canvases.
+  - It is never placed in a `Blob`, a `File` or an object URL.
+  - It never goes into the Cache API, localStorage or unencrypted IndexedDB.
+  - The only exception is a user-initiated export (Phase 2).
+- Drafts and caches written to IndexedDB are encrypted, either with object keys or with a non-extractable device key.
+
+## 5. Encrypted index
+
+- There is no single index blob. Each patient, study, series and asset row carries `enc_meta` plus its epoch and key mode.
+- Clients bulk-fetch rows (cursor-paginated, `updated_since`), derive keys and decrypt them in the worker, then search and filter locally.
+- The decrypted index is cached in IndexedDB, encrypted with a device key.
+- Target: 100k rows decrypted and indexed in under 5 s.
+
+## 6. Authentication and sessions
+
+- **Email OTP.** 6 digits, valid 10 minutes, single use, 5 attempts.
+  - Codes are stored as HMAC-SHA256 with a server pepper.
+  - Requests are rate-limited per email and per IP (state in Postgres).
+  - Responses are identical whether or not the email exists.
+  - Sign-in codes go only to existing users.
+- **Sessions.**
+  - Opaque access token (10 minutes) and rotating refresh token, both stored hashed.
+  - The previous refresh token keeps about 30 s of grace; reuse after that revokes the session.
+  - Cookies are HttpOnly, Secure, SameSite=Strict. The refresh cookie is scoped to the path `/v1/auth`.
+  - Unsafe methods require a matching `Origin`.
+  - The SPA refreshes once across tabs (Web Locks), then retries the request once.
+- **Passkeys.** py_webauthn 3 on the server and SimpleWebAuthn in the browser.
+  - Optional for sign-in, mandatory for superadmins.
+  - The PRF extension unlocks keys.
+  - WebAuthn rejects IP addresses as an RP ID, so the dev web app is served at `http://localhost:5173`.
+- **Bootstrap.** The first superadmin is created with `ygg-admin create-superadmin <email>`.
+- **Project requests** are a public route of the SPA (same origin, OTP-verified email), linked from the landing page.
+
+## 7. API conventions
+
+- FastAPI, Pydantic v2, SQLAlchemy 2 async on **psycopg 3** (`postgresql+psycopg`). No sync database calls in request paths.
+- **Alembic:** one linear history, one migration per WP that needs one. CI checks:
+  - exactly one head;
+  - `upgrade head` + `alembic check` pass;
+  - migrations already on `main` are never edited.
+- **Routes** live under `/v1`. Errors are RFC 9457 `application/problem+json` with stable `type` identifiers.
+- **Authorization:** one dependency checks a permission against `(project, site)`. Roles are permission bundles (spec §2) plus per-member flags. Project status gates writes (read-only, archived, suspended).
+- **Audit:** events are appended in the same transaction as the action they record. They are hash-chained per project and instance-wide.
+- **IDs and pagination:** UUIDv7 everywhere, keyset pagination by ID.
+- **Typed client:** OpenAPI is exported by `make gen` into `apps/web/src/api/schema.d.ts` (openapi-typescript) and consumed with openapi-fetch. A drift check runs in CI.
+
+## 8. Object storage
+
+- Any S3 API; Garage in development and in the reference deployment.
+- Bulk bytes move only between clients and storage through presigned URLs. The API never proxies content.
+- Object keys carry no meaning: `p/{project_id}/a/{asset_id}`.
+- **Two configurations:**
+  - an internal client for HEAD, DELETE, ListParts, CORS and lifecycle;
+  - a presigner bound to the browser-reachable public endpoint.
+  - Both use path-style addressing, region `garage`, and botocore `request_checksum_calculation="when_required"`.
+- **Bucket configuration** (`ygg-admin storage-bootstrap`):
+  - CORS allowing GET/PUT/HEAD and the `Range` and `Content-Type` headers, and exposing `Content-Range`, `Content-Length` and `ETag`;
+  - a lifecycle rule aborting incomplete multipart uploads.
+- **Large uploads** use multipart, and the server completes them via ListParts. Quotas are checked when a slot is requested and again on completion.
+
+## 9. Background jobs
+
+- Procrastinate runs on the same psycopg pool, so jobs are enqueued in the same transaction as the change that causes them.
+- Its schema ships as an Alembic migration, excluded from autogenerate.
+- Uses include email, lease expiry, purges after crypto-shredding, and cleanup of expired OTPs and sessions.
+
+## 10. Web app
+
+- React 19, Vite, TanStack Router + Query, React Aria Components. Tailwind v4 maps onto the CSS-variable design tokens in `packages/ui`. Icons are Lucide.
+- **Text:** every user-facing string goes through FormatJS (ICU) catalogs. v1 ships English only. Use CSS logical properties (RTL-ready).
+- **Accessibility:** the application shell targets WCAG 2.2 AA. axe checks run in component and E2E tests.
+- **Guide anchors:** stable `data-guide` attributes on every element a guide or test points at.
+- **Licence:** the About dialog links to the exact source of the running version (AGPL §13).
+
+## 11. Imaging and viewers
+
+- The core never assumes a rendering library. Cornerstone3D 5.x (pinned) powers the radiology plugins through `packages/cornerstone`.
+- Decrypting loaders hand ArrayBuffers to Cornerstone. Never use `dicomfile:`, `wadouri` URLs, Blobs or object URLs for plaintext (WP-12 proves the approach).
+- **Volume geometry:** `specs` defines one volume geometry for DICOM series (instances sorted by ImagePositionPatient projected on the slice normal, LPS axes) and its mapping from NIfTI qform/sform.
+- **Labelmaps** are `nifti+gzip` and aligned to that geometry.
+- The viewer canvas is always the dark `bark-950` surface, whatever the app theme.
+
+## 12. Processors
+
+- Processors pull work over HTTPS (spec §10). The processor HTTP API is a public contract in `specs/processor/`.
+- **Triggers run in clients**, because the server cannot re-seal keys. MVP triggers are manual and on-upload.
+- **SDK** (`sdk/python-processor`, distribution `yggdrasil-processor`):
+  - Python ≥3.10, with no dependency on stdlib `uuid7`.
+  - Tested on a matrix of Python versions.
+- **Reference processor:** TotalSegmentator, which is nnU-Net-based, ships its weights, and has a CPU `--fast` mode. A tiny threshold processor drives the CI end-to-end test.
+- Outputs start as `proposal` unless the task allows auto-accept.
+
+## 13. Testing and CI
+
+- **Real services:** tests use Postgres, Garage and Mailpit from `deploy/compose.dev.yml`, locally and in CI. No SQLite, moto or mocked storage.
+- **E2E:** Playwright runs in headless Chrome. WebGL2 in CI needs `--enable-unsafe-swiftshader`. Read OTPs through the Mailpit API. Passkeys use a CDP virtual authenticator (`hasPrf: true`).
+- **Workflows:** `web`, `api` and `dco` run with path filters; later WPs add `e2e` and drift checks.
+- **Merging:** a PR merges only when CI is green.
+
+## 14. MVP scope boundaries
+
+- **MVP annotation types** (spec §18):
+  - single choice, multiple choice, boolean, ordinal scale;
+  - free text, plus number with an optional unit, needed by clinical forms;
+  - point/landmark, box, polygon, labelmap.
+- **MVP modalities:** volumes (CT, MRI, CBCT, PET/CT; DICOM, NIfTI, NRRD), 2D images (DICOM projection radiography, PNG, JPEG), and forms only.
+- **Deferred to Phase 2** (see `docs/plan/later-phases.md`):
+  - export and the `ygg` CLI;
+  - voice captions (the first Phase 2 item), the attachment type, and the remaining geometry, temporal and relation types;
+  - OCR, the pixel mask tool, HEIC;
+  - multi-reader consensus;
+  - all non-MVP modalities.
+
+## 15. Deviations from the specification
+
+| # | Spec | Decision | Reason |
+| --- | --- | --- | --- |
+| 1 | §15: contracts in their own `yggdrasil-specs` repository | Kept in `specs/` until the user decides to extract them (from G1 on) | A single repository is simpler for a solo build; extraction is a mechanical step |
+| 2 | §8, §9: re-share after a reset happens automatically | Automatic only for signed invites of never-seen keys; key changes need explicit admin confirmation with safety codes | Otherwise a malicious server could fake a reset and receive the project key |
+| 3 | §8: each data key is random and sealed to the project public key | Member-written objects derive per-object keys from the epoch secret; processor-written objects keep random sealed keys | One HPKE open per row makes the encrypted index far too slow; still one key per object, still re-sealable per job |
+| 4 | §6 example: `"encoding": "nifti+zstd"` | `nifti+gzip` | `.nii.gz` is what processors read and write |
+| 5 | §18: reference processor is nnU-Net segmentation | TotalSegmentator (nnU-Net-based) | Ships its weights and runs on CPU for testing |
+| 6 | §16: request form on the landing page | Public SPA route linked from the landing page | Keeps OTP verification and cookies same-origin |
+| 7 | §18 MVP type list | Adds number (with unit) | Clinical forms, which are MVP, need numeric fields |
+
+## 16. Honest limits (documented to users)
+
+- **Visible metadata:** sizes, counts, timing, modality types, task progress and the other plaintext fields of spec §4 are visible to the operator.
+- **Site scoping** is enforced by the server only. Every member of a project holds its key.
+- **Removed members** may keep keys or data they cached before removal.
+- **A malicious operator** could ship altered JavaScript. Mitigations come in WP-36 (SRI, reproducible builds, signed releases) and later.
+- **First contact** with a member's key is trust-on-first-use. Safety codes let people verify it out of band.
