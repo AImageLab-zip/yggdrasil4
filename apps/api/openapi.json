@@ -332,6 +332,12 @@
             "title": "Createdat",
             "type": "string"
           },
+          "credentialId": {
+            "contentEncoding": "base64",
+            "description": "Raw WebAuthn credential ID, matching `credentialId` of the account's `passkey-prf` slots.",
+            "title": "Credentialid",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -368,6 +374,7 @@
         },
         "required": [
           "id",
+          "credentialId",
           "name",
           "aaguid",
           "prf",

@@ -1,5 +1,6 @@
 import { defineMessage, defineMessages, type IntlShape } from "react-intl";
 import { ApiError } from "./api/client.ts";
+import { RpcError } from "./crypto/rpc.ts";
 
 const messages = defineMessages({
   otpInvalid: {
@@ -27,6 +28,14 @@ const messages = defineMessages({
   passkeyCancelled: {
     id: "errors.passkeyCancelled",
     defaultMessage: "The passkey prompt was cancelled or timed out.",
+  },
+  keysLocked: {
+    id: "errors.keysLocked",
+    defaultMessage: "Your keys are locked. Unlock them and try again.",
+  },
+  passkeyCannotUnlock: {
+    id: "errors.passkeyCannotUnlock",
+    defaultMessage: "This passkey does not unlock your keys.",
   },
   network: {
     id: "errors.network",
@@ -68,6 +77,11 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }
+  }
+  if (error instanceof RpcError) {
+    if (error.code === "locked") return intl.formatMessage(messages.keysLocked);
+    if (error.code === "no-matching-slot") return intl.formatMessage(messages.passkeyCannotUnlock);
+    return intl.formatMessage(unexpectedMessage, { detail: error.message });
   }
   if (error instanceof Error) {
     // WebAuthn: NotAllowedError when the user cancels or the prompt times out;

@@ -5,7 +5,7 @@ test("register a passkey, then sign in with it", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Passkeys" }).click();
@@ -24,7 +24,9 @@ test("register a passkey, then sign in with it", async ({ page }) => {
 
   await page.getByRole("button", { name: "Sign in with passkey" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByText(`Signed in as ${email}.`)).toBeVisible();
+  // The sign-in ceremony evaluated PRF: key setup can use that passkey right away.
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await expect(page.getByText("This passkey unlocks your keys.")).toBeVisible();
 
   await page.goto("/devices");
   await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");
@@ -34,7 +36,7 @@ test("delete a passkey", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
   await page.goto("/passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toContainText("Unnamed passkey");

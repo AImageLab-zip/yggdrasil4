@@ -48,7 +48,7 @@ Update this table in the same PR as the work.
 | [05](wp-05-auth-backend.md) | Auth and identity backend | 04 | done-with-followups |
 | [06](wp-06-design-system.md) | Design system core | 00 | done-with-followups |
 | [07](wp-07-web-shell.md) | Web shell and sign-in | 05, 06 | done-with-followups |
-| [08](wp-08-crypto-worker.md) | Crypto worker and key unlock | 03, 07 | todo |
+| [08](wp-08-crypto-worker.md) | Crypto worker and key unlock | 03, 07 | done-with-followups |
 | [09](wp-09-projects-backend.md) | Projects, manifests, authorization, audit | 01, 03, 05 | todo |
 | [10](wp-10-members-backend.md) | Members, invitations, key epochs | 09 | todo |
 | [11](wp-11-storage-backend.md) | Data hierarchy, encrypted storage, seed | 10 | todo |

@@ -6,6 +6,7 @@ import { I18nProvider } from "react-aria-components";
 import { IntlProvider } from "react-intl";
 import { sessionEvents } from "./api/client.ts";
 import { meQuery } from "./auth/session.ts";
+import { followLocks, lockKeys } from "./crypto/keys.ts";
 import { locale, messages } from "./i18n/index.ts";
 import { createAppRouter } from "./router.tsx";
 import { toasts } from "./toasts.ts";
@@ -26,13 +27,19 @@ export function App() {
     // The session ended under a signed-in page: drop everything and let the route guard send
     // the user to sign-in. On a cold start nobody is signed in yet and the guard handles it.
     const onEnded = () => {
+      void lockKeys(queryClient, "sign-out");
       if (!queryClient.getQueryData(meQuery.queryKey)) return;
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
       void router.invalidate();
     };
     sessionEvents.addEventListener("ended", onEnded);
-    return () => sessionEvents.removeEventListener("ended", onEnded);
+    // Another tab locked the keys or signed out: wipe them here too.
+    const unfollow = followLocks(queryClient);
+    return () => {
+      sessionEvents.removeEventListener("ended", onEnded);
+      unfollow();
+    };
   }, [queryClient, router]);
 
   return (

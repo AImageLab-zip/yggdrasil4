@@ -1,3 +1,4 @@
+import base64
 from typing import Any
 
 import httpx2
@@ -71,6 +72,7 @@ async def test_register_then_sign_in_with_a_passkey(
         listed = (await fresh.get("/v1/me/passkeys")).json()
     assert len(listed) == 1
     assert listed[0]["lastUsedAt"] is not None
+    assert base64.b64decode(listed[0]["credentialId"]) == authenticator.credential_id
 
 
 async def test_prf_support_is_recorded_as_reported(sign_in: SignIn) -> None:

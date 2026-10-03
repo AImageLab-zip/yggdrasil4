@@ -13,6 +13,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { meQuery } from "./auth/session.ts";
+import { KeyGate } from "./keys/KeyGate.tsx";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
 
@@ -60,8 +61,15 @@ const appRoute = createRoute({
   component: Layout,
 });
 
-const homeRoute = createRoute({
+/** Pages that need the user's keys: setup or unlock first (`KeyGate`). */
+const keysRoute = createRoute({
   getParentRoute: () => appRoute,
+  id: "keys",
+  component: KeyGate,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => keysRoute,
   path: "/",
   component: lazyRouteComponent(() => import("./pages/Home.tsx"), "HomePage"),
 });
@@ -78,9 +86,19 @@ const passkeysRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Passkeys.tsx"), "PasskeysPage"),
 });
 
+const securityRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "security",
+  component: lazyRouteComponent(() => import("./pages/Security.tsx"), "SecurityPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
-  appRoute.addChildren([homeRoute, devicesRoute, passkeysRoute]),
+  appRoute.addChildren([
+    keysRoute.addChildren([homeRoute, securityRoute]),
+    devicesRoute,
+    passkeysRoute,
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { Button, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
-import { ChevronDown, KeyRound, LogOut, MonitorSmartphone } from "lucide-react";
+import { ChevronDown, KeyRound, Lock, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import type { Key } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
+import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { AboutButton } from "./AboutDialog.tsx";
 
 const messages = defineMessages({
@@ -13,6 +14,8 @@ const messages = defineMessages({
   account: { id: "shell.account", defaultMessage: "Account" },
   devices: { id: "shell.devices", defaultMessage: "Devices" },
   passkeys: { id: "shell.passkeys", defaultMessage: "Passkeys" },
+  security: { id: "shell.security", defaultMessage: "Security" },
+  lock: { id: "shell.lock", defaultMessage: "Lock" },
   signOut: { id: "shell.signOut", defaultMessage: "Sign out" },
 });
 
@@ -22,10 +25,13 @@ export function Layout() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);
+  const { data: keyStatus } = useQuery(keyStatusQuery);
 
   const onAction = async (key: Key) => {
     if (key === "devices") await navigate({ to: "/devices" });
     if (key === "passkeys") await navigate({ to: "/passkeys" });
+    if (key === "security") await navigate({ to: "/security" });
+    if (key === "lock") await lockKeys(queryClient, "manual");
     if (key === "sign-out") {
       await signOut(queryClient);
       await navigate({ to: "/sign-in" });
@@ -70,6 +76,18 @@ export function Layout() {
                 <KeyRound aria-hidden />
                 <FormattedMessage {...messages.passkeys} />
               </MenuItem>
+              {!me.passkeyRequired && (
+                <MenuItem id="security" data-guide="menu-security">
+                  <ShieldCheck aria-hidden />
+                  <FormattedMessage {...messages.security} />
+                </MenuItem>
+              )}
+              {keyStatus?.unlocked && (
+                <MenuItem id="lock" data-guide="menu-lock">
+                  <Lock aria-hidden />
+                  <FormattedMessage {...messages.lock} />
+                </MenuItem>
+              )}
               <MenuItem id="sign-out" data-guide="menu-sign-out">
                 <LogOut aria-hidden />
                 <FormattedMessage {...messages.signOut} />

@@ -1,9 +1,12 @@
 import {
+  base64URLStringToBuffer,
   type PublicKeyCredentialRequestOptionsJSON,
   startAuthentication,
 } from "@simplewebauthn/browser";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, type Me, unwrap } from "../api/client.ts";
+import { lockKeys } from "../crypto/keys.ts";
+import { handOverPrfOutput, prfExtension, takePrfOutput, wipe } from "../crypto/passkeys.ts";
 
 /** The signed-in account, or null when there is no session. */
 export const meQuery = queryOptions({
@@ -26,21 +29,36 @@ export const passkeysQuery = queryOptions({
   queryFn: async () => unwrap(await api.GET("/v1/me/passkeys")),
 });
 
-/** Runs the WebAuthn ceremony with any passkey of this site and opens a session. */
+/**
+ * Runs the WebAuthn ceremony with any passkey of this site and opens a session. The same
+ * ceremony evaluates PRF, so a passkey slot can unlock the keys without a second prompt.
+ */
 export async function signInWithPasskey(): Promise<Me> {
   const { challengeId, options } = unwrap(await api.POST("/v1/auth/passkey/options"));
+  const optionsJSON = options as unknown as PublicKeyCredentialRequestOptionsJSON;
   const credential = await startAuthentication({
-    optionsJSON: options as unknown as PublicKeyCredentialRequestOptionsJSON,
+    optionsJSON: { ...optionsJSON, extensions: { ...optionsJSON.extensions, ...prfExtension } },
   });
-  return unwrap(
-    await api.POST("/v1/auth/passkey/verify", {
-      body: { challengeId, credential: { ...credential } },
-    }),
-  );
+  // The PRF output unlocks keys; it never goes to the server.
+  const { results, output } = takePrfOutput(credential.clientExtensionResults);
+  try {
+    const me = unwrap(
+      await api.POST("/v1/auth/passkey/verify", {
+        body: { challengeId, credential: { ...credential, clientExtensionResults: results } },
+      }),
+    );
+    if (output) {
+      await handOverPrfOutput(new Uint8Array(base64URLStringToBuffer(credential.rawId)), output);
+    }
+    return me;
+  } finally {
+    wipe(output);
+  }
 }
 
 export async function signOut(queryClient: QueryClient): Promise<void> {
   try {
+    await lockKeys(queryClient, "sign-out");
     await api.POST("/v1/auth/logout");
   } finally {
     queryClient.clear();

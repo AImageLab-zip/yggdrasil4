@@ -530,6 +530,11 @@ export interface components {
              */
             createdAt: string;
             /**
+             * Credentialid
+             * @description Raw WebAuthn credential ID, matching `credentialId` of the account's `passkey-prf` slots.
+             */
+            credentialId: string;
+            /**
              * Id
              * Format: uuid
              */

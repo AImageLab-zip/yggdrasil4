@@ -1,7 +1,3 @@
-import {
-  type PublicKeyCredentialCreationOptionsJSON,
-  startRegistration,
-} from "@simplewebauthn/browser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, Modal, TextField } from "@yggdrasil/ui";
@@ -9,8 +5,10 @@ import { KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { api, type Schemas, unwrap } from "../api/client.ts";
+import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
+import { keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
+import { type PasskeyCredential, registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { toasts } from "../toasts.ts";
 
@@ -59,24 +57,8 @@ const detailsMessage = defineMessage<{ created: string; lastUsed: string }>({
 const deleteTextMessage = defineMessage<{ name: string }>({
   id: "passkeys.deleteText",
   defaultMessage:
-    "{name} will no longer sign in to this account. Remove it from the authenticator as well.",
+    "{name} will no longer sign in to this account or unlock its keys. Remove it from the authenticator as well.",
 });
-
-type PasskeyCredential = Schemas["PasskeyCredential"];
-
-/** Registers a passkey, asking for the PRF extension so it can later unlock the key bundle. */
-async function registerPasskey(name: string): Promise<PasskeyCredential> {
-  const { challengeId, options } = unwrap(await api.POST("/v1/me/passkeys/options"));
-  const optionsJSON = options as unknown as PublicKeyCredentialCreationOptionsJSON;
-  const credential = await startRegistration({
-    optionsJSON: { ...optionsJSON, extensions: { ...optionsJSON.extensions, prf: {} } },
-  });
-  return unwrap(
-    await api.POST("/v1/me/passkeys", {
-      body: { challengeId, credential: { ...credential }, name: name.trim() || null },
-    }),
-  );
-}
 
 export function PasskeysPage() {
   const intl = useIntl();
@@ -88,7 +70,7 @@ export function PasskeysPage() {
   const required = me?.passkeyRequired ?? false;
 
   const register = useMutation({
-    mutationFn: registerPasskey,
+    mutationFn: (passkeyName: string) => registerPasskey(passkeyName),
     onSuccess: async () => {
       setName("");
       toasts.add({ title: intl.formatMessage(messages.added), tone: "ok" }, { timeout: 5000 });
@@ -96,10 +78,22 @@ export function PasskeysPage() {
     },
   });
   const remove = useMutation({
-    mutationFn: async (id: string) =>
+    mutationFn: async (passkey: PasskeyCredential) => {
       unwrap(
-        await api.DELETE("/v1/me/passkeys/{passkey_id}", { params: { path: { passkey_id: id } } }),
-      ),
+        await api.DELETE("/v1/me/passkeys/{passkey_id}", {
+          params: { path: { passkey_id: passkey.id } },
+        }),
+      );
+      // Its key slot goes too, unless it is the last way left to unlock the keys.
+      const bundle = me && (await queryClient.fetchQuery({ ...keysQuery(me.id), staleTime: 0 }));
+      if (!bundle) return;
+      const slots = bundle.slots.filter(
+        (slot) => !(slot.credentialId && toBase64(slot.credentialId) === passkey.credentialId),
+      );
+      if (slots.length > 0 && slots.length < bundle.slots.length) {
+        await saveBundle(queryClient, { ...bundle, slots });
+      }
+    },
     onSuccess: async () => {
       toasts.add({ title: intl.formatMessage(messages.deleted), tone: "ok" }, { timeout: 5000 });
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
@@ -270,7 +264,7 @@ export function PasskeysPage() {
                             </Button>
                             <Button
                               variant="danger"
-                              onPress={() => remove.mutate(passkey.id, { onSettled: close })}
+                              onPress={() => remove.mutate(passkey, { onSettled: close })}
                               isPending={remove.isPending}
                             >
                               <FormattedMessage {...messages.delete} />

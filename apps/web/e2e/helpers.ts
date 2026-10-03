@@ -86,3 +86,44 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
 }
+
+/**
+ * Completes first-time key setup from the setup screen and waits for the start page. Returns the
+ * recovery code.
+ */
+export async function setUpKeys(
+  page: Page,
+  { passkey = false, trustDevice = true } = {},
+): Promise<string> {
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  if (passkey) {
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await expect(page.getByText("This passkey unlocks your keys.")).toBeVisible();
+  }
+  if (!trustDevice) await page.getByText("Trust this device").click();
+  await expect(page.getByRole("checkbox", { name: "Trust this device" })).toBeChecked({
+    checked: trustDevice,
+  });
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  const wordList = page.locator('[data-guide="recovery-word"]');
+  await expect(wordList).toHaveCount(24);
+  const words = await wordList.allTextContents();
+  await page.getByRole("button", { name: "I have written it down" }).click();
+  const labelList = page.locator("label", { hasText: /^Word \d+$/ });
+  await expect(labelList).toHaveCount(3);
+  const labels = await labelList.allTextContents();
+  for (const label of labels) {
+    const position = Number(label.replace("Word ", ""));
+    await page.getByLabel(label, { exact: true }).fill(words[position - 1] ?? "");
+  }
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  return words.join(" ");
+}
+
+/** Opens the account menu and picks `item`. */
+export async function accountMenu(page: Page, email: string, item: string): Promise<void> {
+  await page.getByRole("button", { name: email }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}

@@ -45,7 +45,7 @@ from ygg_api.auth.sessions import (
 from ygg_api.auth.users import Me
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.schema import ApiModel
+from ygg_api.schema import ApiModel, Base64Bytes
 from ygg_api.settings import Settings
 
 CEREMONY_TTL = timedelta(minutes=5)
@@ -81,6 +81,8 @@ class PasskeyAssertion(ApiModel):
 
 class PasskeyCredential(ApiModel):
     id: uuid.UUID
+    credential_id: Base64Bytes
+    """Raw WebAuthn credential ID, matching `credentialId` of the account's `passkey-prf` slots."""
     name: str | None
     aaguid: str
     """Authenticator model identifier (all zeros when the authenticator withholds it)."""
@@ -95,6 +97,7 @@ class PasskeyCredential(ApiModel):
     def of(cls, row: Passkey) -> PasskeyCredential:
         return cls(
             id=row.id,
+            credential_id=row.credential_id,
             name=row.name,
             aaguid=row.aaguid,
             prf=row.prf,

@@ -115,6 +115,9 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - It never goes into the Cache API, localStorage or unencrypted IndexedDB.
   - The only exception is a user-initiated export (Phase 2).
 - Drafts and caches written to IndexedDB are encrypted, either with object keys or with a non-extractable device key.
+- **One crypto worker per tab** (`apps/web/src/crypto/`), reached through a small typed `postMessage` RPC. Tabs unlock independently; a manual lock or a sign-out in one tab locks every tab (`BroadcastChannel`).
+- **Device keys** live in the IndexedDB database `ygg-keys`, one per account, and only the worker opens it. A trusted device unlocks at app start without asking; after a manual lock it waits for the user until the page reloads.
+- **Key slots** are changed by sending the latest bundle with its full slot list to `PUT /v1/me/keys`. Removing a slot needs no key; adding one needs the unlocked bundle key.
 
 ## 5. Encrypted index
 
@@ -245,3 +248,4 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Removed members** may keep keys or data they cached before removal.
 - **A malicious operator** could ship altered JavaScript. Mitigations come in WP-36 (SRI, reproducible builds, signed releases) and later.
 - **First contact** with a member's key is trust-on-first-use. Safety codes let people verify it out of band.
+- **A trusted device** unlocks the keys for anyone who can use that browser profile and its session. Locking it only clears the keys from memory; use "Remove this device" (or never trust shared computers) to stop that.

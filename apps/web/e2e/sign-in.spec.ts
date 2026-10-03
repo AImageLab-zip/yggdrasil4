@@ -5,7 +5,7 @@ test("email code sign-in and sign-out", async ({ page }) => {
   const email = createUser(uniqueEmail());
 
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
   await expect(page).toHaveURL("/");
 
   await page.getByRole("button", { name: email }).click();
@@ -52,7 +52,7 @@ test("a wrong code gets a plain error", async ({ page }) => {
 test("an expired access token is refreshed without leaving the page", async ({ page, context }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
 
   // Secure cookies must survive on http://localhost (Chrome treats it as a secure context).
   const names = (await context.cookies()).map((c) => c.name).sort();
