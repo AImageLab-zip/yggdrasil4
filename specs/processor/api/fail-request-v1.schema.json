@@ -20,7 +20,7 @@
           "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
         },
         "content": {
-          "description": "A job log entry with level `error`, sealed.",
+          "description": "A job log entry with level `error`, as a `job-log` small object, sealed.",
           "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
         }
       },

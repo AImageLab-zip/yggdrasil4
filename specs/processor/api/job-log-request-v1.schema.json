@@ -29,7 +29,7 @@
           },
           "time": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" },
           "content": {
-            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), sealed.",
+            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`) as a `job-log` small object, sealed.",
             "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
           }
         },

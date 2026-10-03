@@ -17,6 +17,7 @@
     "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"]
   },
   "layouts": ["mpr", "stack", "mpr-3d"],
+  "hangingProtocols": ["single", "t1-t1c-t2-flair"],
   "supportsSequences": true,
   "annotationTypes": [
     "ygg.geometry.point@1",

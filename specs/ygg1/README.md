@@ -127,6 +127,8 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `manifest-text` | an encrypted manifest `Name` or `Text` field (specs/README.md) | the field's `id` |
 | `audit-reason` | the free-text reason of an audit event | the event ID |
 | `project-secret` | a project secret's value, such as the key of the de-identification UID mapping | the `id` of its `EncryptedText` |
+| `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2) | the `id` of its `GrantedPayload` |
+| `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`) | the line's or the failure's `id` |
 | `key-bundle` | a user's identity private keys (§11.1) | the user ID |
 | `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
@@ -174,7 +176,7 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 | `purpose` | Plaintext | Recipient | Subject | Epoch |
 | --- | --- | --- | --- | --- |
 | `object-key` | an object key in mode `sealed` (§2.2) | epoch public key `pk_e` | the object ID | `e` |
-| `object-key-grant` | an object key, re-sealed for one processor job (per-job access, spec §10) | the processor's X25519 key | the object ID | the object's epoch |
+| `object-key-grant` | an object key granted for one processor job: an input's key re-sealed (per-job access, spec §10), or the key of the job's parameters | the processor's X25519 key | the object ID | the object's epoch |
 | `epoch-key` | an epoch private key `sk_e` (§12.3) | a member's identity X25519 key, or a full-project processor's X25519 key | the project ID | `e` |
 | `epoch-chain` | the epoch private key `sk_e` (§12.4) | the next epoch's public key `pk_{e+1}` | the project ID | `e` |
 

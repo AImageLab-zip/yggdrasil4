@@ -104,7 +104,7 @@ Validators MUST also check these rules. The server enforces the manifest and env
    - In `requiredSeries`: `modality` names a modality entry, `sequence` one of that entry's sequences, and `timepoints` existing timepoints.
    - A processor output's `task` names a task, and `guides.tasks` keys name tasks.
    - Show-if `ref`s resolve as described above, never to the task itself, and form no cycle.
-3. **Plugin IDs.** A modality entry's `formats`, `deid` profile and options, and `layout` are IDs from its plugin descriptor. A series-, asset- or region-level task's type is among the `annotationTypes` of its modality's descriptor.
+3. **Plugin IDs.** A modality entry's `formats`, `deid` profile and options, `layout` and `hangingProtocol` are IDs from its plugin descriptor. A series-, asset- or region-level task's type is among the `annotationTypes` of its modality's descriptor.
 4. **Bounds:** `minSelected ≤ maxSelected ≤` the number of options, and `minimum ≤ maximum`.
 5. **Versions:** each published manifest has `manifestVersion` one higher than the previous one.
 6. **Orphans:** a new version must not remove a task, option, level or label that annotations use, unless they are migrated (spec §6, §11).

@@ -49,8 +49,8 @@
       }
     },
     "parameters": {
-      "description": "Job parameters sealed to the processor, if any.",
-      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+      "description": "Job parameters granted to the processor, if any (a `job-parameters` small object).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
     },
     "objects": {
       "description": "Every encrypted object the job may read.",

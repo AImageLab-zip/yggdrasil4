@@ -74,6 +74,13 @@
       "uniqueItems": true,
       "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
     },
+    "hangingProtocols": {
+      "description": "Hanging protocol IDs (multi-viewport layouts with series-assignment rules) a manifest entry may name; the first is the default.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    },
     "supportsSequences": {
       "description": "Studies may hold named sequences or views (manifest `sequences`).",
       "type": "boolean",

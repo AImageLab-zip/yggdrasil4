@@ -57,9 +57,10 @@
     },
     "epoch": {
       "title": "Epoch",
-      "description": "Project key epoch. Epoch 1 is created when the project is keyed.",
+      "description": "Project key epoch. Epoch 1 is created when the project is keyed. YGG1 encodes epochs as `u32be`.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "maximum": 4294967295
     },
     "color": {
       "title": "Color",
@@ -254,6 +255,28 @@
       "properties": {
         "epoch": { "$ref": "#/$defs/epoch" },
         "sealedKey": { "$ref": "#/$defs/base64" },
+        "ciphertext": { "$ref": "#/$defs/base64" }
+      },
+      "additionalProperties": false
+    },
+    "grantedPayload": {
+      "title": "GrantedPayload",
+      "description": "An object a member's client encrypts for one processor job, such as the job's parameters: a YGG1 small object under a random key, and that key HPKE-sealed to the processor's X25519 key (purpose `object-key-grant`, subject `id`, epoch `epoch`).",
+      "type": "object",
+      "required": ["id", "epoch", "key", "ciphertext"],
+      "properties": {
+        "id": {
+          "description": "Object ID bound into the small object and the key grant.",
+          "$ref": "#/$defs/uuid"
+        },
+        "epoch": {
+          "description": "The project's current epoch when the object was written.",
+          "$ref": "#/$defs/epoch"
+        },
+        "key": {
+          "description": "The object key HPKE-sealed to the processor (80 bytes).",
+          "$ref": "#/$defs/base64"
+        },
         "ciphertext": { "$ref": "#/$defs/base64" }
       },
       "additionalProperties": false

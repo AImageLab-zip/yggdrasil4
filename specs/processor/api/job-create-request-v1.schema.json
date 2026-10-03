@@ -36,8 +36,8 @@
       }
     },
     "parameters": {
-      "description": "Job parameters as UTF-8 JSON, HPKE-sealed to the processor's X25519 key.",
-      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+      "description": "Job parameters: UTF-8 JSON as a YGG1 small object of type `job-parameters`, its key granted to the processor.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
     }
   },
   "additionalProperties": false

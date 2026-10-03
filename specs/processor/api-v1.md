@@ -32,7 +32,7 @@ Formats are defined in `specs/ygg1` (WP-02, WP-03).
    - `{ epoch, grant }`: per-job access. The triggering client HPKE-sealed the object key to the processor's X25519 key.
    - `{ epoch, mode: "derived" }`: full-project access. Derive the key from the epoch secret, opened through the wrap chain in the context.
    - `{ epoch, mode: "sealed", sealedKey }`: full-project access. Open `sealedKey` with the epoch private key.
-4. **Parameters** are UTF-8 JSON, HPKE-sealed to the processor's X25519 key by the triggering client. They MUST validate against the descriptor's `parameters` schema. `parametersHash` is the SHA-256 of these exact plaintext bytes, or of the empty string when there are none.
+4. **Parameters** are UTF-8 JSON that MUST validate against the descriptor's `parameters` schema. The triggering client encrypts them as a `GrantedPayload` (`common/v1`): a YGG1 small object of type `job-parameters` under a random key, and that key HPKE-sealed to the processor's X25519 key with purpose `object-key-grant`. `parametersHash` is the SHA-256 of the exact plaintext bytes, or of the empty string when there are none.
 5. **Outputs.** Everything a processor writes uses key mode `sealed`: a fresh random key per object, HPKE-sealed to the current epoch's public key. That covers assets (YGG1 container) and annotation payloads, log lines and error details (YGG1 small objects). Annotation payloads validate against `urn:ygg:schema:annotation:payload:1`; log lines and error details against `…:job-log-entry:1`.
 6. **Epoch checks.** The server rejects outputs sealed to a non-current epoch (`epoch-mismatch`). The processor then reloads the context, verifies the new epoch record and seals again.
 
@@ -76,11 +76,12 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
 - **Heartbeat.** Renews the lease and may move the job to `running` or `uploading`. The response carries the job status: on `cancelled` the processor MUST stop.
 - **Logs.** Encrypted progress and log lines. `seq` increases per job; a repeated `seq` is ignored, so retries are safe.
 - **Uploads.**
-  - Request slots for output assets, giving ciphertext size, SHA-256, chunk size and sealed key. The quota is checked at this point.
+  - Request slots for output assets, giving the target the asset belongs to (one of the job's targets, or an object inside one), ciphertext size, SHA-256, chunk size and sealed key. The quota is checked at this point.
   - Each slot is a single presigned `PUT` or a multipart upload (part URLs and part size). The first upload request moves the job to `uploading`.
   - After uploading, call `uploads:complete`. The server checks sizes (HEAD), completes multipart uploads (ListParts) and checks the quota again.
 - **Results.** Annotations, each with a processor-generated ID, a task ref from the lease's `outputs`, type, target, `parametersHash`, the sealed payload, and the completed assets it references.
   - The server sets the provenance (processor ID and descriptor version, job ID, method, parameters hash), revision 1 and the status: `proposal`, or `accepted` when the task has `autoAccept`.
+  - Every asset a result references MUST have been requested by this job for the result's target (`invalid-output` otherwise).
   - Re-posting an identical annotation ID returns the stored envelope; a different body for an existing ID is a conflict.
 - **Complete or fail.** Ends the job. `fail` MAY carry sealed error details. `complete` on a job that already succeeded returns it unchanged.
 
@@ -102,7 +103,7 @@ These endpoints are called from a member's browser session, not with a processor
   - The token appears only in this response.
 - **Token rotation and revocation.** Rotation replaces the token and the old one stops working at once. Revocation sets the processor to `revoked`. Revoking a full-project processor also needs an epoch rotation (WP-10).
 - **Job creation.**
-  - The client sends the targets, the sealed parameters, and, for per-job access, one `KeyGrant` per input object: every patient, study, series, asset and annotation the job reads.
+  - The client sends the targets, the parameters (a `GrantedPayload`, also for full-project access), and, for per-job access, one `KeyGrant` per input object: every patient, study, series, asset and annotation the job reads.
   - The server rejects grants for non-current epochs and requests whose grants do not cover the inputs.
   - Triggers (`manual`, `on-upload`) run in clients, because only clients can re-seal keys.
 
