@@ -10,8 +10,10 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from ygg_api import __version__, db, health, jobs
+from ygg_api.auth import keys, otp, passkeys, sessions
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
+from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import Storage
 
@@ -49,10 +51,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
         generate_unique_id_function=operation_id,
     )
+    app.state.settings = settings
     install_error_handlers(app)
 
     v1 = APIRouter(prefix="/v1", responses=PROBLEM_RESPONSES)
-    v1.include_router(health.router)
+    for router in (
+        health.router,
+        otp.router,
+        passkeys.auth_router,
+        sessions.auth_router,
+        sessions.me_router,
+        passkeys.me_router,
+        keys.me_router,
+        keys.users_router,
+    ):
+        v1.include_router(router)
     app.include_router(v1)
 
     if settings.api_cors_origins:
@@ -64,6 +77,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["*"],
             expose_headers=[REQUEST_ID_HEADER],
         )
+    # Inside the request-ID middleware, so refusals carry the ID; outside CORS, which answers
+    # preflights (safe OPTIONS) itself.
+    app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.web_origins)
     # Added last, so it wraps CORS and tags preflight responses too.
     app.add_middleware(RequestIdMiddleware)
 

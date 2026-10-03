@@ -1,0 +1,60 @@
+"""Periodic cleanup of expired sign-in state."""
+
+import logging
+from datetime import timedelta
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, delete, or_
+
+from ygg_api import jobs
+from ygg_api.auth.models import (
+    AccessToken,
+    OtpChallenge,
+    RateLimitCounter,
+    Session,
+    WebAuthnChallenge,
+)
+from ygg_api.auth.sessions import now
+from ygg_api.settings import get_settings
+
+# Revoked and expired sessions stay listed nowhere, but are kept a while for investigations.
+SESSION_RETENTION = timedelta(days=30)
+
+logger = logging.getLogger(__name__)
+
+
+@jobs.app.periodic(cron="*/15 * * * *")
+@jobs.app.task(name="auth.cleanup", queueing_lock="auth.cleanup")
+async def cleanup(timestamp: int) -> None:
+    """Delete expired codes, ceremonies, rate-limit windows, access tokens and old sessions."""
+    del timestamp  # the scheduled time; cleanup is relative to now
+    settings = get_settings()
+    current = now()
+    statements = {
+        "otp_challenges": delete(OtpChallenge).where(
+            OtpChallenge.expires_at < current,
+            or_(OtpChallenge.grant_expires_at.is_(None), OtpChallenge.grant_expires_at < current),
+        ),
+        "webauthn_challenges": delete(WebAuthnChallenge).where(
+            WebAuthnChallenge.expires_at < current
+        ),
+        "rate_limit_counters": delete(RateLimitCounter).where(
+            RateLimitCounter.window_start
+            < current - timedelta(seconds=settings.rate_limit_window_seconds)
+        ),
+        "access_tokens": delete(AccessToken).where(AccessToken.expires_at < current),
+        "sessions": delete(Session).where(
+            or_(Session.expires_at < current, Session.revoked_at.is_not(None)),
+            or_(
+                Session.expires_at < current - SESSION_RETENTION,
+                Session.revoked_at < current - SESSION_RETENTION,
+            ),
+        ),
+    }
+    async with jobs.session() as db:
+        deleted = {
+            name: cast("CursorResult[Any]", await db.execute(stmt)).rowcount
+            for name, stmt in statements.items()
+        }
+        await db.commit()
+    logger.info("Auth cleanup", extra={"deleted": deleted})

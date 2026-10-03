@@ -8,10 +8,10 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+# Import every module that declares tables, so autogenerate sees them.
+import ygg_api.auth.models  # noqa: F401
 from ygg_api.db import Base
 from ygg_api.settings import get_settings
-
-# Import every module that declares tables here, so autogenerate sees them.
 
 # Procrastinate's schema comes from its own SQL (migration 0001), not from these models.
 EXCLUDED_TABLE_PREFIXES = ("procrastinate_",)

@@ -1,6 +1,119 @@
 {
   "components": {
     "schemas": {
+      "CeremonyOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "description": "Pass it back with the credential.",
+            "format": "uuid",
+            "title": "Challengeid",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "description": "WebAuthn options JSON (`PublicKeyCredentialCreationOptionsJSON` or\n`PublicKeyCredentialRequestOptionsJSON`).",
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "title": "CeremonyOptions",
+        "type": "object"
+      },
+      "DeviceSession": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "current": {
+            "description": "This is the session making the request.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ipPrefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Coarse network of the last refresh: IPv4 /24 or IPv6 /48.",
+            "title": "Ipprefix"
+          },
+          "lastSeenAt": {
+            "description": "Time of sign-in or of the last refresh (every few minutes while in use).",
+            "format": "date-time",
+            "title": "Lastseenat",
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SignInMethod"
+          },
+          "userAgent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Useragent"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "userAgent",
+          "ipPrefix",
+          "createdAt",
+          "lastSeenAt",
+          "current"
+        ],
+        "title": "DeviceSession",
+        "type": "object"
+      },
+      "EmailVerifiedResult": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "purpose": {
+            "const": "verify-email",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "verificationToken": {
+            "description": "Single-use proof that the address was verified; pass it to the request that needs it.",
+            "title": "Verificationtoken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "verificationToken",
+          "expiresAt"
+        ],
+        "title": "EmailVerifiedResult",
+        "type": "object"
+      },
       "InvalidParam": {
         "properties": {
           "code": {
@@ -27,6 +140,45 @@
         "title": "InvalidParam",
         "type": "object"
       },
+      "Keys": {
+        "additionalProperties": false,
+        "description": "The account's public identity and its key bundle.",
+        "properties": {
+          "bundle": {
+            "contentEncoding": "base64",
+            "description": "The identity secret sealed under the bundle key (a `key-bundle` small object).",
+            "title": "Bundle",
+            "type": "string"
+          },
+          "ed25519": {
+            "contentEncoding": "base64",
+            "title": "Ed25519",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Slots",
+            "type": "array"
+          },
+          "x25519": {
+            "contentEncoding": "base64",
+            "title": "X25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "x25519",
+          "ed25519",
+          "bundle",
+          "slots"
+        ],
+        "title": "Keys",
+        "type": "object"
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -44,6 +196,222 @@
           "version"
         ],
         "title": "Liveness",
+        "type": "object"
+      },
+      "Me": {
+        "additionalProperties": false,
+        "description": "The signed-in account.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "hasKeys": {
+            "description": "The identity keys and key bundle are set.",
+            "title": "Haskeys",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isSuperadmin": {
+            "title": "Issuperadmin",
+            "type": "boolean"
+          },
+          "keyGeneration": {
+            "description": "Identities this account has had; it grows when keys are set after a reset.",
+            "title": "Keygeneration",
+            "type": "integer"
+          },
+          "passkeyRequired": {
+            "description": "The session may only register a passkey: a superadmin signed in without one.",
+            "title": "Passkeyrequired",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "isSuperadmin",
+          "passkeyRequired",
+          "hasKeys",
+          "keyGeneration"
+        ],
+        "title": "Me",
+        "type": "object"
+      },
+      "OtpPurpose": {
+        "enum": [
+          "sign-in",
+          "verify-email"
+        ],
+        "title": "OtpPurpose",
+        "type": "string"
+      },
+      "OtpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/OtpPurpose"
+          }
+        },
+        "required": [
+          "email",
+          "purpose"
+        ],
+        "title": "OtpRequest",
+        "type": "object"
+      },
+      "OtpVerify": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/OtpPurpose"
+          }
+        },
+        "required": [
+          "email",
+          "purpose",
+          "code"
+        ],
+        "title": "OtpVerify",
+        "type": "object"
+      },
+      "PasskeyAssertion": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "format": "uuid",
+            "title": "Challengeid",
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "description": "`AuthenticationResponseJSON` from the browser.",
+            "title": "Credential",
+            "type": "object"
+          }
+        },
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "title": "PasskeyAssertion",
+        "type": "object"
+      },
+      "PasskeyCredential": {
+        "additionalProperties": false,
+        "properties": {
+          "aaguid": {
+            "description": "Authenticator model identifier (all zeros when the authenticator withholds it).",
+            "title": "Aaguid",
+            "type": "string"
+          },
+          "backedUp": {
+            "description": "The credential is synced (a multi-device passkey).",
+            "title": "Backedup",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prf": {
+            "description": "The authenticator supports the PRF extension, so it can unlock keys.",
+            "title": "Prf",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "aaguid",
+          "prf",
+          "backedUp",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "title": "PasskeyCredential",
+        "type": "object"
+      },
+      "PasskeyRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "challengeId": {
+            "format": "uuid",
+            "title": "Challengeid",
+            "type": "string"
+          },
+          "credential": {
+            "additionalProperties": true,
+            "description": "`RegistrationResponseJSON` from the browser.",
+            "title": "Credential",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A label for the account's passkey list.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "title": "PasskeyRegistration",
         "type": "object"
       },
       "Problem": {
@@ -86,6 +454,44 @@
         "title": "Problem",
         "type": "object"
       },
+      "PublicKeys": {
+        "additionalProperties": false,
+        "properties": {
+          "ed25519": {
+            "contentEncoding": "base64",
+            "title": "Ed25519",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "Lowercase hex SHA-256 of `x25519 \u2016 ed25519`: changes whenever the identity does.",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "keyGeneration": {
+            "title": "Keygeneration",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          },
+          "x25519": {
+            "contentEncoding": "base64",
+            "title": "X25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "x25519",
+          "ed25519",
+          "fingerprint",
+          "keyGeneration"
+        ],
+        "title": "PublicKeys",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "database": {
@@ -120,6 +526,130 @@
         ],
         "title": "Readiness",
         "type": "object"
+      },
+      "SignInMethod": {
+        "enum": [
+          "otp",
+          "passkey"
+        ],
+        "title": "SignInMethod",
+        "type": "string"
+      },
+      "SignedInResult": {
+        "additionalProperties": false,
+        "properties": {
+          "purpose": {
+            "const": "sign-in",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        },
+        "required": [
+          "purpose",
+          "user"
+        ],
+        "title": "SignedInResult",
+        "type": "object"
+      },
+      "Slot": {
+        "additionalProperties": false,
+        "properties": {
+          "credentialId": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots.",
+            "title": "Credentialid"
+          },
+          "id": {
+            "description": "Slot ID chosen by the client and bound into `wrapped`.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SlotKind"
+          },
+          "wrapped": {
+            "contentEncoding": "base64",
+            "title": "Wrapped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "wrapped"
+        ],
+        "title": "Slot",
+        "type": "object"
+      },
+      "SlotKind": {
+        "enum": [
+          "recovery",
+          "passkey-prf",
+          "device"
+        ],
+        "title": "SlotKind",
+        "type": "string"
+      },
+      "StoredKeys": {
+        "additionalProperties": false,
+        "properties": {
+          "bundle": {
+            "contentEncoding": "base64",
+            "description": "The identity secret sealed under the bundle key (a `key-bundle` small object).",
+            "title": "Bundle",
+            "type": "string"
+          },
+          "ed25519": {
+            "contentEncoding": "base64",
+            "title": "Ed25519",
+            "type": "string"
+          },
+          "keyGeneration": {
+            "title": "Keygeneration",
+            "type": "integer"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Slots",
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "x25519": {
+            "contentEncoding": "base64",
+            "title": "X25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "x25519",
+          "ed25519",
+          "bundle",
+          "slots",
+          "keyGeneration",
+          "updatedAt"
+        ],
+        "title": "StoredKeys",
+        "type": "object"
       }
     }
   },
@@ -129,6 +659,282 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/auth/logout": {
+      "post": {
+        "description": "End the current session, whichever of its cookies is still present.",
+        "operationId": "auth_logout",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/otp": {
+      "post": {
+        "description": "Email a code. The answer is the same whether or not a code was sent.",
+        "operationId": "auth_request_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Request Code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/otp/verify": {
+      "post": {
+        "description": "Check a code. Sign-in codes open a session; verify-email codes yield a token.",
+        "operationId": "auth_verify_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "sign-in": "#/components/schemas/SignedInResult",
+                      "verify-email": "#/components/schemas/EmailVerifiedResult"
+                    },
+                    "propertyName": "purpose"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SignedInResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailVerifiedResult"
+                    }
+                  ],
+                  "title": "Response Auth Verify Code"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Verify Code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/passkey/options": {
+      "post": {
+        "description": "Start signing in with a passkey (any discoverable credential of this site).",
+        "operationId": "auth_start_passkey_sign_in",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CeremonyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/passkey/verify": {
+      "post": {
+        "description": "Finish signing in with a passkey; opens a session.",
+        "operationId": "auth_finish_passkey_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Finish Passkey Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "description": "Rotate the refresh token and issue a new access token (cookies only).",
+        "operationId": "auth_refresh",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Refresh",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "description": "The process is up. Says nothing about its dependencies.",
@@ -220,6 +1026,472 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "description": "The signed-in account. Open to a superadmin's passkey-less session.",
+        "operationId": "me_get_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/keys": {
+      "get": {
+        "description": "The account's identity and key bundle with all its slots.",
+        "operationId": "me_get_keys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Keys",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "description": "Set the identity (first time), or replace the bundle and slots of the same identity.",
+        "operationId": "me_put_keys",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Keys"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Put Keys",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/passkeys": {
+      "get": {
+        "description": "The account's passkeys, oldest first.",
+        "operationId": "me_list_passkeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PasskeyCredential"
+                  },
+                  "title": "Response Me List Passkeys",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Passkeys",
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "description": "Finish registering a passkey. Open to a superadmin's passkey-less session.",
+        "operationId": "me_register_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCredential"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Register Passkey",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/passkeys/options": {
+      "post": {
+        "description": "Start registering a passkey. Open to a superadmin's passkey-less session.",
+        "operationId": "me_start_passkey_registration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CeremonyOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Passkey Registration",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "Remove a passkey from the account. Key-bundle slots are the client's to update.",
+        "operationId": "me_delete_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Passkey",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/sessions": {
+      "get": {
+        "description": "The account's open sessions, most recently used first.",
+        "operationId": "me_list_sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceSession"
+                  },
+                  "title": "Response Me List Sessions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/sessions/{session_id}": {
+      "delete": {
+        "description": "Sign a device out. Revoking the current session also clears its cookies.",
+        "operationId": "me_revoke_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Revoke Session",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/users/{user_id}/public-keys": {
+      "get": {
+        "description": "Another account's public identity, for wrapping keys to it and checking safety codes.",
+        "operationId": "users_get_public_keys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Public Keys",
+        "tags": [
+          "users"
         ]
       }
     }

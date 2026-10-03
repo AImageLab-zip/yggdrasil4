@@ -45,6 +45,7 @@ make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
+uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
@@ -65,6 +66,7 @@ Dev services listen on 127.0.0.1:
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
 - **Every user-facing string goes through FormatJS catalogs** (from WP-07). UI voice is short, literal and technical.
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
+- **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 
 ## House style
 

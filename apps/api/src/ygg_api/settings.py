@@ -59,6 +59,57 @@ class Settings(BaseSettings):
         "only: the web app reaches the API on its own origin (the Vite proxy in development).",
     )
 
+    # --- Authentication -------------------------------------------------------------------
+    auth_pepper: SecretStr = Field(
+        description="Server secret (at least 32 characters) keying the OTP code hashes and the "
+        "encryption of codes waiting in the email queue. Changing it invalidates pending codes.",
+        min_length=32,
+    )
+    otp_ttl_seconds: int = Field(600, ge=60, description="Lifetime of an email code.")
+    otp_max_attempts: int = Field(5, ge=1, description="Wrong guesses that burn an email code.")
+    rate_limit_window_seconds: int = Field(
+        3600, ge=1, description="Fixed window over which the rate limits below are counted."
+    )
+    otp_requests_per_email: int = Field(
+        5, ge=1, description="Email codes one address may request per window."
+    )
+    auth_requests_per_ip: int = Field(
+        30,
+        ge=1,
+        description="Unauthenticated sign-in requests (codes requested, codes checked, passkey "
+        "challenges) one client IP may make per window, counted per kind.",
+    )
+    access_token_ttl_seconds: int = Field(600, ge=30, description="Lifetime of an access token.")
+    session_idle_ttl_seconds: int = Field(
+        1209600,
+        ge=600,
+        description="A session not refreshed for this long ends (14 days by default).",
+    )
+    refresh_grace_seconds: int = Field(
+        30,
+        ge=0,
+        description="How long a just-rotated refresh token still works, for concurrent "
+        "refreshes. Presenting it later revokes the session.",
+    )
+    webauthn_rp_id: str = Field(
+        "localhost",
+        description="WebAuthn relying-party ID: the registrable domain of the web app. "
+        "Allowed origins are web_origins.",
+    )
+    webauthn_rp_name: str = Field("Yggdrasil", description="Relying-party name passkeys show.")
+
+    # --- Email (SMTP) ---------------------------------------------------------------------
+    smtp_host: str = Field("127.0.0.1", description="SMTP server.")
+    smtp_port: int = Field(1025, ge=1, le=65535, description="SMTP port.")
+    smtp_security: Literal["none", "starttls", "tls"] = Field(
+        "none", description="Transport security: plain (development only), STARTTLS or TLS."
+    )
+    smtp_username: str | None = Field(None, description="SMTP user, if the server needs one.")
+    smtp_password: SecretStr | None = Field(None, description="SMTP password.")
+    smtp_from: str = Field(
+        "Yggdrasil <no-reply@localhost>", description="From header of outgoing email."
+    )
+
     # --- Logging --------------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         "INFO", description="Minimum level of the JSON logs written to stderr."

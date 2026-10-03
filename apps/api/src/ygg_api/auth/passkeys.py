@@ -1,0 +1,328 @@
+"""Passkeys (WebAuthn, py_webauthn): registration, sign-in, listing and removal.
+
+Credentials are discoverable and user-verifying, so sign-in needs no email: the authenticator
+names the account. Each ceremony starts with an options call that stores a challenge for
+``CEREMONY_TTL``; the matching verification consumes it whether or not it succeeds.
+
+The browser adds the PRF extension itself; the server only records whether the authenticator
+reported PRF support at registration (``clientExtensionResults.prf.enabled``).
+"""
+
+import uuid
+from datetime import datetime, timedelta
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Request, Response
+from pydantic import StringConstraints
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import base64url_to_bytes, options_to_json_dict
+from webauthn.helpers.exceptions import WebAuthnException
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
+
+from ygg_api.auth import ratelimit
+from ygg_api.auth.models import CeremonyKind, Passkey, SignInMethod, User, WebAuthnChallenge
+from ygg_api.auth.sessions import (
+    AppSettings,
+    CurrentAuth,
+    SignedIn,
+    client_ip,
+    ensure_active,
+    now,
+    start_session,
+)
+from ygg_api.auth.users import Me
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.schema import ApiModel
+from ygg_api.settings import Settings
+
+CEREMONY_TTL = timedelta(minutes=5)
+MAX_TRANSPORTS = 8
+
+auth_router = APIRouter(prefix="/auth/passkey", tags=["auth"])
+me_router = APIRouter(prefix="/me/passkeys", tags=["me"])
+
+
+class CeremonyOptions(ApiModel):
+    challenge_id: uuid.UUID
+    """Pass it back with the credential."""
+    options: dict[str, Any]
+    """WebAuthn options JSON (`PublicKeyCredentialCreationOptionsJSON` or
+    `PublicKeyCredentialRequestOptionsJSON`)."""
+
+
+class PasskeyRegistration(ApiModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+    """`RegistrationResponseJSON` from the browser."""
+    name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None
+    ) = None
+    """A label for the account's passkey list."""
+
+
+class PasskeyAssertion(ApiModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+    """`AuthenticationResponseJSON` from the browser."""
+
+
+class PasskeyCredential(ApiModel):
+    id: uuid.UUID
+    name: str | None
+    aaguid: str
+    """Authenticator model identifier (all zeros when the authenticator withholds it)."""
+    prf: bool
+    """The authenticator supports the PRF extension, so it can unlock keys."""
+    backed_up: bool
+    """The credential is synced (a multi-device passkey)."""
+    created_at: datetime
+    last_used_at: datetime | None
+
+    @classmethod
+    def of(cls, row: Passkey) -> PasskeyCredential:
+        return cls(
+            id=row.id,
+            name=row.name,
+            aaguid=row.aaguid,
+            prf=row.prf,
+            backed_up=row.backed_up,
+            created_at=row.created_at,
+            last_used_at=row.last_used_at,
+        )
+
+
+def _invalid(detail: str = "The passkey response could not be verified.") -> ProblemError:
+    return ProblemError(400, "passkey-invalid", detail)
+
+
+async def _new_challenge(
+    db: AsyncSession, kind: CeremonyKind, challenge: bytes, user_id: uuid.UUID | None
+) -> uuid.UUID:
+    row = WebAuthnChallenge(
+        id=uuid.uuid7(),
+        kind=kind,
+        challenge=challenge,
+        user_id=user_id,
+        expires_at=now() + CEREMONY_TTL,
+    )
+    db.add(row)
+    await db.commit()
+    return row.id
+
+
+async def _take_challenge(
+    db: AsyncSession, challenge_id: uuid.UUID, kind: CeremonyKind, user_id: uuid.UUID | None
+) -> bytes:
+    """Consume a pending challenge (committed, so it cannot be replayed)."""
+    challenge: bytes | None = await db.scalar(
+        delete(WebAuthnChallenge)
+        .where(
+            WebAuthnChallenge.id == challenge_id,
+            WebAuthnChallenge.kind == kind,
+            WebAuthnChallenge.user_id.is_not_distinct_from(user_id),
+            WebAuthnChallenge.expires_at > now(),
+        )
+        .returning(WebAuthnChallenge.challenge)
+    )
+    await db.commit()
+    if challenge is None:
+        raise _invalid("The challenge is unknown or expired; start again.")
+    return challenge
+
+
+def _timeout_ms() -> int:
+    return int(CEREMONY_TTL.total_seconds() * 1000)
+
+
+# --- Registration (signed in) ------------------------------------------------------------------
+
+
+@me_router.post("/options")
+async def start_passkey_registration(
+    auth: SignedIn, db: Session, settings: AppSettings
+) -> CeremonyOptions:
+    """Start registering a passkey. Open to a superadmin's passkey-less session."""
+    existing = await db.scalars(
+        select(Passkey.credential_id).where(Passkey.user_id == auth.user.id)
+    )
+    options = generate_registration_options(
+        rp_id=settings.webauthn_rp_id,
+        rp_name=settings.webauthn_rp_name,
+        user_id=auth.user.id.bytes,
+        user_name=auth.user.email,
+        timeout=_timeout_ms(),
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
+        exclude_credentials=[PublicKeyCredentialDescriptor(id=c) for c in existing],
+    )
+    challenge_id = await _new_challenge(db, CeremonyKind.REGISTER, options.challenge, auth.user.id)
+    return CeremonyOptions(challenge_id=challenge_id, options=options_to_json_dict(options))
+
+
+@me_router.post("", status_code=201)
+async def register_passkey(
+    body: PasskeyRegistration, auth: SignedIn, db: Session, settings: AppSettings
+) -> PasskeyCredential:
+    """Finish registering a passkey. Open to a superadmin's passkey-less session."""
+    challenge = await _take_challenge(db, body.challenge_id, CeremonyKind.REGISTER, auth.user.id)
+    try:
+        verified = verify_registration_response(
+            credential=body.credential,
+            expected_challenge=challenge,
+            expected_rp_id=settings.webauthn_rp_id,
+            expected_origin=settings.web_origins,
+            require_user_verification=True,
+        )
+    except WebAuthnException as exc:
+        raise _invalid() from exc
+
+    taken = await db.scalar(
+        select(Passkey.id).where(Passkey.credential_id == verified.credential_id)
+    )
+    if taken is not None:
+        raise ProblemError(409, "passkey-exists", "This passkey is already registered.")
+    row = Passkey(
+        id=uuid.uuid7(),
+        user_id=auth.user.id,
+        credential_id=verified.credential_id,
+        public_key=verified.credential_public_key,
+        sign_count=verified.sign_count,
+        transports=_transports(body.credential),
+        aaguid=verified.aaguid,
+        backed_up=verified.credential_backed_up,
+        prf=_prf_enabled(body.credential),
+        name=body.name,
+        created_at=now(),
+    )
+    db.add(row)
+    await db.commit()
+    return PasskeyCredential.of(row)
+
+
+def _transports(credential: dict[str, Any]) -> list[str]:
+    response = credential.get("response")
+    values = response.get("transports") if isinstance(response, dict) else None
+    if not isinstance(values, list):
+        return []
+    return [v for v in values if isinstance(v, str) and len(v) <= 32][:MAX_TRANSPORTS]
+
+
+def _prf_enabled(credential: dict[str, Any]) -> bool:
+    results = credential.get("clientExtensionResults")
+    prf = results.get("prf") if isinstance(results, dict) else None
+    return isinstance(prf, dict) and prf.get("enabled") is True
+
+
+@me_router.get("")
+async def list_passkeys(auth: SignedIn, db: Session) -> list[PasskeyCredential]:
+    """The account's passkeys, oldest first."""
+    rows = await db.scalars(
+        select(Passkey).where(Passkey.user_id == auth.user.id).order_by(Passkey.id)
+    )
+    return [PasskeyCredential.of(row) for row in rows]
+
+
+@me_router.delete("/{passkey_id}", status_code=204, response_class=Response)
+async def delete_passkey(passkey_id: uuid.UUID, auth: CurrentAuth, db: Session) -> Response:
+    """Remove a passkey from the account. Key-bundle slots are the client's to update."""
+    deleted = await db.scalar(
+        delete(Passkey)
+        .where(Passkey.id == passkey_id, Passkey.user_id == auth.user.id)
+        .returning(Passkey.id)
+    )
+    if deleted is None:
+        raise ProblemError(404, "not-found", "No such passkey.")
+    await db.commit()
+    return Response(status_code=204)
+
+
+# --- Sign-in ------------------------------------------------------------------------------------
+
+
+@auth_router.post("/options")
+async def start_passkey_sign_in(
+    request: Request, db: Session, settings: AppSettings
+) -> CeremonyOptions:
+    """Start signing in with a passkey (any discoverable credential of this site)."""
+    await ratelimit.hit(
+        db, settings, "passkey-options-ip", client_ip(request), settings.auth_requests_per_ip
+    )
+    options = generate_authentication_options(
+        rp_id=settings.webauthn_rp_id,
+        timeout=_timeout_ms(),
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    challenge_id = await _new_challenge(db, CeremonyKind.AUTHENTICATE, options.challenge, None)
+    return CeremonyOptions(challenge_id=challenge_id, options=options_to_json_dict(options))
+
+
+@auth_router.post("/verify")
+async def finish_passkey_sign_in(
+    body: PasskeyAssertion,
+    request: Request,
+    response: Response,
+    db: Session,
+    settings: AppSettings,
+) -> Me:
+    """Finish signing in with a passkey; opens a session."""
+    challenge = await _take_challenge(db, body.challenge_id, CeremonyKind.AUTHENTICATE, None)
+    user = await _verify_assertion(db, body.credential, challenge, settings)
+    ensure_active(user)
+    me = await start_session(db, request, response, user, SignInMethod.PASSKEY, settings)
+    await db.commit()
+    return me
+
+
+def _b64url(value: object) -> bytes:
+    if not isinstance(value, str):
+        raise _invalid()
+    try:
+        return base64url_to_bytes(value)
+    except ValueError as exc:
+        raise _invalid() from exc
+
+
+async def _verify_assertion(
+    db: AsyncSession, credential: dict[str, Any], challenge: bytes, settings: Settings
+) -> User:
+    raw_id = _b64url(credential.get("rawId"))
+    passkey = await db.scalar(
+        select(Passkey).where(Passkey.credential_id == raw_id).with_for_update()
+    )
+    if passkey is None:
+        raise _invalid("This passkey is not registered.")
+    try:
+        verified = verify_authentication_response(
+            credential=credential,
+            expected_challenge=challenge,
+            expected_rp_id=settings.webauthn_rp_id,
+            expected_origin=settings.web_origins,
+            credential_public_key=passkey.public_key,
+            credential_current_sign_count=passkey.sign_count,
+            require_user_verification=True,
+        )
+    except WebAuthnException as exc:
+        raise _invalid() from exc
+    response = credential.get("response")
+    handle = response.get("userHandle") if isinstance(response, dict) else None
+    if handle is not None and _b64url(handle) != passkey.user_id.bytes:
+        raise _invalid()
+    passkey.sign_count = verified.new_sign_count
+    passkey.backed_up = verified.credential_backed_up
+    passkey.last_used_at = now()
+    return await db.get_one(User, passkey.user_id)

@@ -20,7 +20,10 @@ from ygg_api import db
 from ygg_api.logs import configure_logging
 from ygg_api.settings import get_settings
 
-app = procrastinate.App(connector=procrastinate.PsycopgConnector())
+# The worker imports these modules so their tasks are registered.
+TASK_MODULES = ["ygg_api.auth.otp", "ygg_api.auth.housekeeping"]
+
+app = procrastinate.App(connector=procrastinate.PsycopgConnector(), import_paths=TASK_MODULES)
 
 
 @asynccontextmanager
@@ -35,6 +38,20 @@ async def open_jobs(pool: AsyncConnectionPool) -> AsyncIterator[procrastinate.Ap
             yield bound
         finally:
             await bound.close_async()
+
+
+@asynccontextmanager
+async def session() -> AsyncIterator[AsyncSession]:
+    """A database session for a running task, on the pool ``app`` is bound to."""
+    connector = app.connector
+    if not isinstance(connector, procrastinate.PsycopgConnector):
+        raise TypeError("The job app is not bound to a psycopg pool")
+    engine = db.create_engine(connector.pool)
+    try:
+        async with db.create_sessionmaker(engine)() as task_session:
+            yield task_session
+    finally:
+        await engine.dispose()
 
 
 async def defer(session: AsyncSession, task: Task[Any, Any, Any], **kwargs: Any) -> int:

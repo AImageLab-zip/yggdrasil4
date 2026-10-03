@@ -4,27 +4,51 @@
   per test session and dropped afterwards.
 - Every test starts from empty tables: the ones it wrote are truncated after it.
 - ``app`` (session): the application with its lifespan running; ``client``: an async HTTP
-  client calling it in-process.
+  client calling it in-process over "https" (so Secure cookies flow) from the web origin;
+  ``make_client`` builds more, from other client IPs or origins.
+- ``sign_in``: an account and a signed-in client for it, through the real OTP endpoints.
 - ``s3_prefix``: a key prefix unique to the test; objects under it are deleted afterwards.
 """
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from typing import Any
 
 import httpx2
 import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg import sql
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ygg_api import migrations
 from ygg_api.app import create_app
+from ygg_api.auth import otp
+from ygg_api.auth.models import User
+from ygg_api.auth.users import get_or_create_user
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import Storage
 
 # Tables filled by migrations would lose their rows to truncation; list them here.
 KEEP_TABLES = frozenset({"alembic_version"})
+
+WEB_ORIGIN = "http://localhost:5173"
+# Auth settings the tests rely on, whatever the developer's environment says.
+FIXED_SETTINGS = {
+    "web_origins": [WEB_ORIGIN],
+    "webauthn_rp_id": "localhost",
+    "otp_ttl_seconds": 600,
+    "otp_max_attempts": 5,
+    "rate_limit_window_seconds": 3600,
+    "otp_requests_per_email": 3,
+    "auth_requests_per_ip": 20,
+    "access_token_ttl_seconds": 600,
+    "session_idle_ttl_seconds": 86400,
+    "refresh_grace_seconds": 30,
+}
 
 
 @pytest.fixture(scope="session")
@@ -36,7 +60,7 @@ def settings() -> Iterator[Settings]:
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
         migrations.upgrade(url)
-        yield base.model_copy(update={"database_url": url})
+        yield base.model_copy(update={"database_url": url, **FIXED_SETTINGS})
     finally:
         with psycopg.connect(base.database_url, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
@@ -63,11 +87,29 @@ async def app(settings: Settings) -> AsyncIterator[FastAPI]:
         yield application
 
 
+type ClientFactory = Callable[..., AbstractAsyncContextManager[httpx2.AsyncClient]]
+
+
 @pytest.fixture
-async def client(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
-    # Unhandled errors come back as 500 responses, as in production.
-    transport = httpx2.ASGITransport(app=app, raise_app_exceptions=False)
-    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
+def make_client(app: FastAPI) -> ClientFactory:
+    @asynccontextmanager
+    async def build(
+        ip: str = "127.0.0.1", origin: str | None = WEB_ORIGIN
+    ) -> AsyncIterator[httpx2.AsyncClient]:
+        # Unhandled errors come back as 500 responses, as in production.
+        transport = httpx2.ASGITransport(app=app, raise_app_exceptions=False, client=(ip, 50000))
+        headers = {"Origin": origin} if origin else {}
+        async with httpx2.AsyncClient(
+            transport=transport, base_url="https://test", headers=headers
+        ) as http:
+            yield http
+
+    return build
+
+
+@pytest.fixture
+async def client(make_client: ClientFactory) -> AsyncIterator[httpx2.AsyncClient]:
+    async with make_client() as http:
         yield http
 
 
@@ -84,3 +126,76 @@ async def s3_prefix(storage: Storage) -> AsyncIterator[str]:
     for page in listing.paginate(Bucket=storage.bucket, Prefix=prefix):
         for item in page.get("Contents", []):
             await storage.delete(item["Key"])
+
+
+@pytest.fixture
+def sessionmaker(app: FastAPI) -> async_sessionmaker[AsyncSession]:
+    maker: async_sessionmaker[AsyncSession] = app.state.sessionmaker
+    return maker
+
+
+type CodeReader = Callable[[str], Awaitable[str]]
+
+
+@pytest.fixture
+def queued_code(settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]) -> CodeReader:
+    """The code in the newest queued email job for an address, opened as the worker would."""
+
+    async def read(email: str) -> str:
+        async with sessionmaker() as db:
+            args = await db.scalar(
+                text(
+                    "SELECT args FROM procrastinate_jobs WHERE task_name = 'auth.send_otp_email' "
+                    "AND args->>'to' = :to ORDER BY id DESC LIMIT 1"
+                ),
+                {"to": email},
+            )
+        assert args is not None, f"no code queued for {email}"
+        return otp.open_code(settings, args["to"], args["purpose"], args["sealed_code"])
+
+    return read
+
+
+async def create_user(
+    sessionmaker: async_sessionmaker[AsyncSession], email: str, **fields: object
+) -> User:
+    async with sessionmaker() as db:
+        user = await get_or_create_user(db, email)
+        for name, value in fields.items():
+            setattr(user, name, value)
+        await db.commit()
+        return user
+
+
+type SignIn = Callable[..., Awaitable[tuple[httpx2.AsyncClient, dict[str, Any]]]]
+
+
+@pytest.fixture
+async def sign_in(
+    make_client: ClientFactory,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    queued_code: CodeReader,
+) -> AsyncIterator[SignIn]:
+    """Create an account (unless it exists) and sign a new client in with an email code.
+
+    Returns the client and the sign-in response body.
+    """
+    async with AsyncExitStack() as stack:
+
+        async def run(
+            email: str | None = None, **fields: object
+        ) -> tuple[httpx2.AsyncClient, dict[str, Any]]:
+            email = email or f"user-{uuid.uuid4().hex[:8]}@example.org"
+            await create_user(sessionmaker, email, **fields)
+            http = await stack.enter_async_context(make_client())
+            requested = await http.post("/v1/auth/otp", json={"email": email, "purpose": "sign-in"})
+            assert requested.status_code == 202, requested.text
+            verified = await http.post(
+                "/v1/auth/otp/verify",
+                json={"email": email, "purpose": "sign-in", "code": await queued_code(email)},
+            )
+            assert verified.status_code == 200, verified.text
+            body: dict[str, Any] = verified.json()
+            return http, body
+
+        yield run

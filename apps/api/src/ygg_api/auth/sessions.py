@@ -1,0 +1,361 @@
+"""Sessions: cookies, the authentication dependency, refresh, logout and the device list.
+
+A session holds one refresh token (rotated on every refresh) and issues short-lived access
+tokens. Both are random and stored as SHA-256 hashes. The access token travels in the
+``ygg_access`` cookie (path ``/v1``), the refresh token in ``ygg_refresh`` (path ``/v1/auth``);
+both are HttpOnly, Secure and SameSite=Strict.
+
+Refreshing with the token that was just rotated out still works for ``refresh_grace_seconds``
+(two tabs refreshing at once): it yields a new access token and leaves the refresh cookie alone,
+since the browser already holds the new one. Presenting it later means it was copied, so the
+session is revoked.
+"""
+
+import hashlib
+import ipaddress
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy import delete, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api.auth.models import AccessToken, Passkey, SignInMethod, User, UserStatus
+from ygg_api.auth.models import Session as SessionRow
+from ygg_api.auth.users import Me
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError, problem_response
+from ygg_api.schema import ApiModel
+from ygg_api.settings import Settings
+
+ACCESS_COOKIE = "ygg_access"
+REFRESH_COOKIE = "ygg_refresh"
+ACCESS_COOKIE_PATH = "/v1"
+REFRESH_COOKIE_PATH = "/v1/auth"
+MAX_USER_AGENT = 512
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def token_hash(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+def get_app_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+AppSettings = Annotated[Settings, Depends(get_app_settings)]
+
+
+def ip_prefix(request: Request) -> str | None:
+    """The client's network, coarse enough not to identify a household."""
+    if request.client is None:
+        return None
+    try:
+        address = ipaddress.ip_address(request.client.host)
+    except ValueError:
+        return None
+    prefix = 24 if address.version == 4 else 48
+    return str(ipaddress.ip_network(f"{address}/{prefix}", strict=False))
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _set_cookie(response: Response, name: str, value: str, *, path: str, max_age: int) -> None:
+    response.set_cookie(
+        name, value, max_age=max_age, path=path, secure=True, httponly=True, samesite="strict"
+    )
+
+
+def clear_cookies(response: Response) -> None:
+    for name, path in ((ACCESS_COOKIE, ACCESS_COOKIE_PATH), (REFRESH_COOKIE, REFRESH_COOKIE_PATH)):
+        response.delete_cookie(name, path=path, secure=True, httponly=True, samesite="strict")
+
+
+def _issue_access_token(
+    db: AsyncSession, response: Response, session_id: uuid.UUID, settings: Settings
+) -> None:
+    token = new_token()
+    ttl = settings.access_token_ttl_seconds
+    db.add(
+        AccessToken(
+            token_hash=token_hash(token),
+            session_id=session_id,
+            expires_at=now() + timedelta(seconds=ttl),
+        )
+    )
+    _set_cookie(response, ACCESS_COOKIE, token, path=ACCESS_COOKIE_PATH, max_age=ttl)
+
+
+def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
+    _set_cookie(
+        response,
+        REFRESH_COOKIE,
+        token,
+        path=REFRESH_COOKIE_PATH,
+        max_age=settings.session_idle_ttl_seconds,
+    )
+
+
+def passkey_required(user: User, method: SignInMethod) -> bool:
+    """A superadmin's session is restricted unless it was opened with a passkey."""
+    return user.is_superadmin and method is not SignInMethod.PASSKEY
+
+
+async def start_session(
+    db: AsyncSession,
+    request: Request,
+    response: Response,
+    user: User,
+    method: SignInMethod,
+    settings: Settings,
+) -> Me:
+    """Open a session for ``user`` and set its cookies. The caller commits."""
+    refresh = new_token()
+    timestamp = now()
+    row = SessionRow(
+        id=uuid.uuid7(),
+        user_id=user.id,
+        method=method,
+        refresh_hash=token_hash(refresh),
+        expires_at=timestamp + timedelta(seconds=settings.session_idle_ttl_seconds),
+        user_agent=(request.headers.get("user-agent") or "")[:MAX_USER_AGENT] or None,
+        ip_prefix=ip_prefix(request),
+        last_seen_at=timestamp,
+    )
+    db.add(row)
+    await db.flush()
+    _issue_access_token(db, response, row.id, settings)
+    _set_refresh_cookie(response, refresh, settings)
+    user.last_sign_in_at = timestamp
+    return Me.of(user, passkey_required=passkey_required(user, method))
+
+
+async def user_has_passkey(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    found = await db.scalar(select(Passkey.id).where(Passkey.user_id == user_id).limit(1))
+    return found is not None
+
+
+def ensure_active(user: User) -> None:
+    if user.status is UserStatus.SUSPENDED:
+        raise ProblemError(403, "account-suspended", "This account is suspended.")
+
+
+# --- Authentication dependency ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Auth:
+    user: User
+    session: SessionRow
+
+    @property
+    def passkey_required(self) -> bool:
+        return passkey_required(self.user, self.session.method)
+
+
+async def _signed_in(request: Request, db: Session) -> Auth:
+    token = request.cookies.get(ACCESS_COOKIE)
+    if not token:
+        raise ProblemError(401, "unauthenticated", "Sign in first.")
+    timestamp = now()
+    row = (
+        await db.execute(
+            select(User, SessionRow)
+            .join(SessionRow, SessionRow.user_id == User.id)
+            .join(AccessToken, AccessToken.session_id == SessionRow.id)
+            .where(
+                AccessToken.token_hash == token_hash(token),
+                AccessToken.expires_at > timestamp,
+                SessionRow.revoked_at.is_(None),
+                SessionRow.expires_at > timestamp,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise ProblemError(401, "unauthenticated", "The access token is invalid or expired.")
+    user, session = row
+    ensure_active(user)
+    return Auth(user=user, session=session)
+
+
+async def _full_access(auth: Annotated[Auth, Depends(_signed_in)]) -> Auth:
+    if auth.passkey_required:
+        raise ProblemError(
+            403, "passkey-required", "Superadmins must register a passkey and sign in with it."
+        )
+    return auth
+
+
+SignedIn = Annotated[Auth, Depends(_signed_in)]
+"""Any valid session, including a superadmin's that may only register a passkey."""
+CurrentAuth = Annotated[Auth, Depends(_full_access)]
+"""A session allowed to do everything its user may do. The default for routes."""
+
+
+# --- Routes -----------------------------------------------------------------------------------
+
+auth_router = APIRouter(prefix="/auth", tags=["auth"])
+me_router = APIRouter(prefix="/me", tags=["me"])
+
+
+def _session_ended(slug: str, detail: str) -> Response:
+    response = problem_response(401, slug, detail=detail)
+    clear_cookies(response)
+    return response
+
+
+@auth_router.post("/refresh", status_code=204, response_class=Response)
+async def refresh(request: Request, db: Session, settings: AppSettings) -> Response:
+    """Rotate the refresh token and issue a new access token (cookies only)."""
+    response = Response(status_code=204)
+    token = request.cookies.get(REFRESH_COOKIE)
+    hashed = token_hash(token) if token else b""
+    timestamp = now()
+    session = await db.scalar(
+        select(SessionRow)
+        .where(or_(SessionRow.refresh_hash == hashed, SessionRow.previous_refresh_hash == hashed))
+        .with_for_update()
+    )
+    if session is None or session.revoked_at is not None or session.expires_at <= timestamp:
+        return _session_ended("session-expired", "Sign in again.")
+
+    if session.refresh_hash != hashed:
+        rotated_at = session.rotated_at or session.created_at
+        if timestamp > rotated_at + timedelta(seconds=settings.refresh_grace_seconds):
+            session.revoked_at = timestamp
+            await db.execute(delete(AccessToken).where(AccessToken.session_id == session.id))
+            await db.commit()
+            return _session_ended(
+                "refresh-token-reused", "A refresh token was used twice; the session is closed."
+            )
+    else:
+        fresh = new_token()
+        session.previous_refresh_hash = hashed
+        session.refresh_hash = token_hash(fresh)
+        session.rotated_at = timestamp
+        _set_refresh_cookie(response, fresh, settings)
+
+    user = await db.get_one(User, session.user_id)
+    ensure_active(user)
+    session.expires_at = timestamp + timedelta(seconds=settings.session_idle_ttl_seconds)
+    session.last_seen_at = timestamp
+    session.ip_prefix = ip_prefix(request)
+    _issue_access_token(db, response, session.id, settings)
+    await db.commit()
+    return response
+
+
+@auth_router.post("/logout", status_code=204, response_class=Response)
+async def logout(request: Request, db: Session) -> Response:
+    """End the current session, whichever of its cookies is still present."""
+    hashes = [
+        token_hash(token)
+        for token in (request.cookies.get(ACCESS_COOKIE), request.cookies.get(REFRESH_COOKIE))
+        if token
+    ]
+    if hashes:
+        by_access = select(AccessToken.session_id).where(AccessToken.token_hash.in_(hashes))
+        await _revoke(
+            db,
+            or_(
+                SessionRow.id.in_(by_access),
+                SessionRow.refresh_hash.in_(hashes),
+                SessionRow.previous_refresh_hash.in_(hashes),
+            ),
+        )
+        await db.commit()
+    response = Response(status_code=204)
+    clear_cookies(response)
+    return response
+
+
+async def _revoke(db: AsyncSession, condition: object) -> None:
+    ids = list(
+        await db.scalars(
+            update(SessionRow)
+            .where(condition, SessionRow.revoked_at.is_(None))  # type: ignore[arg-type]
+            .values(revoked_at=now())
+            .returning(SessionRow.id)
+        )
+    )
+    if ids:
+        await db.execute(delete(AccessToken).where(AccessToken.session_id.in_(ids)))
+
+
+@me_router.get("")
+async def get_me(auth: SignedIn) -> Me:
+    """The signed-in account. Open to a superadmin's passkey-less session."""
+    return Me.of(auth.user, passkey_required=auth.passkey_required)
+
+
+class DeviceSession(ApiModel):
+    id: uuid.UUID
+    method: SignInMethod
+    user_agent: str | None
+    ip_prefix: str | None
+    """Coarse network of the last refresh: IPv4 /24 or IPv6 /48."""
+    created_at: datetime
+    last_seen_at: datetime
+    """Time of sign-in or of the last refresh (every few minutes while in use)."""
+    current: bool
+    """This is the session making the request."""
+
+
+@me_router.get("/sessions")
+async def list_sessions(auth: CurrentAuth, db: Session) -> list[DeviceSession]:
+    """The account's open sessions, most recently used first."""
+    rows = await db.scalars(
+        select(SessionRow)
+        .where(
+            SessionRow.user_id == auth.user.id,
+            SessionRow.revoked_at.is_(None),
+            SessionRow.expires_at > now(),
+        )
+        .order_by(SessionRow.last_seen_at.desc())
+    )
+    return [
+        DeviceSession(
+            id=row.id,
+            method=row.method,
+            user_agent=row.user_agent,
+            ip_prefix=row.ip_prefix,
+            created_at=row.created_at,
+            last_seen_at=row.last_seen_at,
+            current=row.id == auth.session.id,
+        )
+        for row in rows
+    ]
+
+
+@me_router.delete("/sessions/{session_id}", status_code=204, response_class=Response)
+async def revoke_session(session_id: uuid.UUID, auth: CurrentAuth, db: Session) -> Response:
+    """Sign a device out. Revoking the current session also clears its cookies."""
+    owned = await db.scalar(
+        select(SessionRow.id).where(
+            SessionRow.id == session_id,
+            SessionRow.user_id == auth.user.id,
+            SessionRow.revoked_at.is_(None),
+        )
+    )
+    if owned is None:
+        raise ProblemError(404, "not-found", "No such session.")
+    await _revoke(db, SessionRow.id == session_id)
+    await db.commit()
+    response = Response(status_code=204)
+    if session_id == auth.session.id:
+        clear_cookies(response)
+    return response

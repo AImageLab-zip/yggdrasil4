@@ -1,0 +1,48 @@
+"""Fixed-window request counters in PostgreSQL.
+
+Subjects (emails, IP addresses) are stored as an HMAC under the server pepper, so the table
+does not list who tried to sign in.
+"""
+
+import hashlib
+import hmac
+from datetime import UTC, datetime
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api.auth.models import RateLimitCounter
+from ygg_api.errors import ProblemError
+from ygg_api.settings import Settings
+
+
+async def hit(db: AsyncSession, settings: Settings, kind: str, subject: str, limit: int) -> None:
+    """Count one request by ``subject``; answer 429 once it exceeds ``limit`` this window.
+
+    The count is written in the caller's transaction, so the caller must commit it.
+    """
+    window = settings.rate_limit_window_seconds
+    epoch = int(datetime.now(UTC).timestamp())
+    start = epoch - epoch % window
+    bucket = hmac.digest(
+        settings.auth_pepper.get_secret_value().encode(),
+        f"rate-limit\0{kind}\0{subject}".encode(),
+        hashlib.sha256,
+    )
+    statement = (
+        insert(RateLimitCounter)
+        .values(bucket=bucket, window_start=datetime.fromtimestamp(start, UTC), count=1)
+        .on_conflict_do_update(
+            index_elements=[RateLimitCounter.bucket, RateLimitCounter.window_start],
+            set_={"count": RateLimitCounter.count + 1},
+        )
+        .returning(RateLimitCounter.count)
+    )
+    count = await db.scalar(statement)
+    if count is not None and count > limit:
+        raise ProblemError(
+            429,
+            "rate-limited",
+            "Too many attempts; try again later.",
+            headers={"Retry-After": str(start + window - epoch)},
+        )

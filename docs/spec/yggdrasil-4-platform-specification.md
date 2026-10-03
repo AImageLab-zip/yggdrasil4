@@ -138,6 +138,7 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Annotation | ID, target ID, task ID, type ID, author ID, status, revision, timestamps | Body (labels, geometry, text, audio, masks) |
 | Job | ID, processor ID, status, timestamps, input and output IDs | Parameters, logs, error details |
 | Audit event | Actor, action, object ID, time | Free-text reasons |
+| User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |
 
 The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.
 

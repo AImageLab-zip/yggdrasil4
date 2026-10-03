@@ -40,7 +40,10 @@ async def client(settings: Settings) -> AsyncIterator[httpx2.AsyncClient]:
     app = create_app(settings)
     app.include_router(probe)
     transport = httpx2.ASGITransport(app=app, raise_app_exceptions=False)
-    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
+    headers = {"Origin": settings.web_origins[0]}
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="http://test", headers=headers
+    ) as http:
         yield http
 
 
