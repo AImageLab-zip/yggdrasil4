@@ -1,0 +1,174 @@
+"""The project's signed log (specs/ygg1 §13 and §14) on the server side.
+
+Records and signatures are stored exactly as received. Before appending, the server replays the
+log with the reference implementation (`yggdrasil_processor.crypto`): the record must continue
+the head (compare-and-swap, 409 otherwise), be signed by an admin of the replayed admin set and
+follow every replay rule. Clients replay and verify the log themselves; this is defence in
+depth, not the trust anchor.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.models import User
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import LogRecord, Project
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
+from yggdrasil_processor.crypto import LogState, Record, Ygg1Error, decode_record, replay_log
+
+MAX_RECORD_BYTES = 4096
+
+
+class SignedRecord(ApiModel):
+    """A signed log record (`SignedRecord` in specs/common)."""
+
+    record: Annotated[Base64Bytes, byte_length(1, MAX_RECORD_BYTES)]
+    """The record's exact bytes (specs/ygg1 §13.1)."""
+    signature: Annotated[Base64Bytes, byte_length(64, 64)]
+    """Ed25519 signature over `record`."""
+    signer: UUID7
+    """User ID of the signing admin; equals the record's signer."""
+
+
+class LogEntry(SignedRecord):
+    seq: int
+    type: str
+
+
+_SLUGS = {"malformed": "record-malformed", "authentication-failed": "record-signature"}
+
+
+def _refused(error: Ygg1Error) -> ProblemError:
+    return ProblemError(422, _SLUGS.get(error.code, "record-rejected"), str(error))
+
+
+def decode(signed: SignedRecord, project: Project, signer: User) -> Record:
+    """Decode a record ``signer`` submits to ``project``; it must be theirs and the project's."""
+    try:
+        record = decode_record(signed.record)
+    except Ygg1Error as error:
+        raise _refused(error) from None
+    if record.project_id != str(project.id):
+        raise ProblemError(422, "record-rejected", "The record belongs to another project.")
+    if record.signer != str(signed.signer) or signed.signer != signer.id:
+        raise ProblemError(422, "record-rejected", "Submit only records you signed yourself.")
+    return record
+
+
+async def log_state(db: AsyncSession, project_id: uuid.UUID) -> LogState | None:
+    """The replayed log, or None while it is empty."""
+    rows = (
+        await db.execute(
+            select(LogRecord.record, LogRecord.signature)
+            .where(LogRecord.project_id == project_id)
+            .order_by(LogRecord.seq)
+        )
+    ).all()
+    if not rows:
+        return None
+    # Every stored record passed this replay when appended; a failure here is corruption.
+    return replay_log(project_id, [(record, signature) for record, signature in rows])
+
+
+async def append(
+    db: AsyncSession, project: Project, signed: SignedRecord, record: Record
+) -> LogState:
+    """Append a decoded record after replaying the log; the caller holds the project row lock
+    (``require(..., lock=True)``) and commits. Returns the state after the record."""
+    state = await log_state(db, project.id)
+    head_seq, head_hash = (state.head_seq, state.head_hash) if state else (0, bytes(32))
+    if record.seq != head_seq + 1 or record.previous != head_hash:
+        raise ProblemError(
+            409,
+            "log-conflict",
+            f"The log head is at {head_seq}: read the log again, re-check and sign again.",
+        )
+    try:
+        after = replay_log(project.id, [(signed.record, signed.signature)], state=state)
+    except Ygg1Error as error:
+        raise _refused(error) from None
+    db.add(
+        LogRecord(
+            project_id=project.id,
+            seq=record.seq,
+            type=record.type,
+            record=signed.record,
+            signature=signed.signature,
+            signer_id=signed.signer,
+        )
+    )
+    await db.flush()
+    return after
+
+
+router = APIRouter(prefix="/projects/{project_id}", tags=["projects"])
+
+
+@router.get("/log")
+async def list_log(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+    after: Annotated[int, Query(ge=0, description="Return records after this `seq`.")] = 0,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
+) -> list[LogEntry]:
+    """The signed log in order, for clients to replay and verify (specs/ygg1 §14)."""
+    rows = await db.scalars(
+        select(LogRecord)
+        .where(LogRecord.project_id == access.project.id, LogRecord.seq > after)
+        .order_by(LogRecord.seq)
+        .limit(limit)
+    )
+    return [
+        LogEntry(
+            seq=row.seq,
+            type=row.type,
+            record=row.record,
+            signature=row.signature,
+            signer=row.signer_id,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/genesis", status_code=201)
+async def post_genesis(
+    body: SignedRecord,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> LogEntry:
+    """Start the project's log with the creator's `genesis` record, rooting the admin set.
+
+    Only the project's creator may post it, signed with the identity keys of their account.
+    """
+    project, user = access.project, auth.user
+    if user.id != project.creator_id:
+        raise ProblemError(403, "forbidden", "Only the project's creator signs its genesis.")
+    record = decode(body, project, user)
+    if record.type != "genesis":
+        raise ProblemError(422, "record-rejected", "Expected a genesis record.")
+    if (record.bytes_field("x25519"), record.bytes_field("ed25519")) != (
+        user.x25519_public,
+        user.ed25519_public,
+    ):
+        raise ProblemError(
+            422, "record-rejected", "The genesis keys must be your account's identity keys."
+        )
+    await append(db, project, body, record)
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_GENESIS,
+        actor_id=user.id,
+        object_id=project.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return LogEntry(**body.model_dump(), seq=record.seq, type=record.type)

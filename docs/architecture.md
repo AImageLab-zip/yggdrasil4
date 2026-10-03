@@ -33,7 +33,7 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
   - TS types are generated with json-schema-to-typescript into `specs/src/generated/` and committed; never edit them by hand.
   - It exports Ajv validators (`validate(id, data)`), compiled at runtime.
   - Schema `$id`s are URNs derived from file paths (`urn:ygg:schema:manifest:1`). Patterns are written to behave identically in ECMA-262 and Python `re`, and `format` is never asserted. `specs/README.md` lists these rules and the semantic rules that JSON Schema cannot express.
-- Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture.
+- Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture. The API reads them at runtime from the repository's `specs/` (`ygg_api.contracts`), so a deployment ships that directory with the API.
 - `make gen` regenerates all generated code deterministically, and CI fails on any diff.
 - Contracts are versioned per schema with semantic versioning. v1 freezes at gate G1 (tag `specs-v1.0.0`).
 - `specs/` stays in this repository until the user decides to extract it into a public `yggdrasil-specs` repository (§15).
@@ -97,6 +97,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - manifest versions;
   - processor registrations.
 - The records form **one hash-chained log per project** (`seq`, `previous` = hash of the record before), which also carries a genesis record and member-key bindings (specs/ygg1 §13–§14). The server appends with compare-and-swap on the log head and stores the record and signature bytes exactly.
+- The server's structural check replays the log with the Python reference implementation (`yggdrasil_processor.crypto`, a dependency of the API), so YGG1 stays implemented once per language. The project's creator, named when the shell is created, posts the genesis record.
 - The admin set is derived from the log, rooted at the project creator. Clients pin the root on first contact (TOFU) and alert on any change.
 - **Automatic key wrapping** happens only for an admin-signed invitation whose invitee key the admin's client has never seen.
 - **Any key change** (an identity reset, a new key for a known member) needs an explicit admin confirmation that shows a safety code covering both people's public keys (§15).
@@ -154,8 +155,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - `upgrade head` + `alembic check` pass;
   - migrations already on `main` are never edited.
 - **Routes** live under `/v1`. Errors are RFC 9457 `application/problem+json` with stable `type` identifiers.
-- **Authorization:** one dependency checks a permission against `(project, site)`. Roles are permission bundles (spec §2) plus per-member flags. Project status gates writes (read-only, archived, suspended).
-- **Audit:** events are appended in the same transaction as the action they record. They are hash-chained per project and instance-wide.
+- **Authorization:** one dependency checks a permission against `(project, site)`. Roles are permission bundles (spec §2) plus per-member flags. Project status gates writes: `shell`, `keyed` and `read-only` refuse data writes, `archived` allows only reads, `suspended` nothing. Non-members get 404.
+- **Audit:** events are appended in the same transaction as the action they record. They are hash-chained per project and instance-wide (a superadmin action on a project goes into both), each chain serialized by a transaction-scoped advisory lock. The hash encoding is documented in `apps/api/src/ygg_api/audit.py`.
 - **IDs and pagination:** UUIDv7 everywhere, keyset pagination by ID.
 - **Typed client:** OpenAPI is exported by `make gen` into `apps/web/src/api/schema.d.ts` (openapi-typescript) and consumed with openapi-fetch. A drift check runs in CI.
 

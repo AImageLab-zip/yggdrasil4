@@ -13,7 +13,6 @@ from sqlalchemy import (
     ARRAY,
     CheckConstraint,
     DateTime,
-    Enum,
     ForeignKey,
     Index,
     LargeBinary,
@@ -22,23 +21,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ygg_api.db import Base, IdMixin, TimestampMixin
-
-
-def _enum[E: StrEnum](cls: type[E]) -> Enum:
-    """A text column holding the enum's values; pair it with ``_one_of``."""
-    return Enum(
-        cls,
-        native_enum=False,
-        create_constraint=False,
-        length=max(len(m.value) for m in cls),
-        values_callable=lambda members: [m.value for m in members],
-    )
-
-
-def _one_of(column: str, cls: type[StrEnum]) -> CheckConstraint:
-    values = ", ".join(f"'{m.value}'" for m in cls)
-    return CheckConstraint(f"{column} IN ({values})", name=column)
+from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
 
 
 class UserStatus(StrEnum):
@@ -74,7 +57,7 @@ def _ts(*, nullable: bool = False) -> Any:
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
     __table_args__ = (
-        _one_of("status", UserStatus),
+        one_of("status", UserStatus),
         CheckConstraint(
             "(x25519_public IS NULL) = (ed25519_public IS NULL) "
             "AND (x25519_public IS NULL) = (key_bundle IS NULL)",
@@ -84,7 +67,7 @@ class User(IdMixin, TimestampMixin, Base):
 
     email: Mapped[str] = mapped_column(String(254), unique=True)
     """Normalized (trimmed, lowercase)."""
-    status: Mapped[UserStatus] = mapped_column(_enum(UserStatus), default=UserStatus.ACTIVE)
+    status: Mapped[UserStatus] = mapped_column(enum_column(UserStatus), default=UserStatus.ACTIVE)
     is_superadmin: Mapped[bool] = mapped_column(default=False)
     last_sign_in_at: Mapped[datetime | None] = _ts(nullable=True)
 
@@ -102,14 +85,14 @@ class KeySlot(Base):
     """One way to open the key bundle (specs/ygg1 §11.2)."""
 
     __tablename__ = "key_slots"
-    __table_args__ = (_one_of("kind", SlotKind),)
+    __table_args__ = (one_of("kind", SlotKind),)
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     """The client's slot ID, bound into `wrapped`."""
-    kind: Mapped[SlotKind] = mapped_column(_enum(SlotKind))
+    kind: Mapped[SlotKind] = mapped_column(enum_column(SlotKind))
     wrapped: Mapped[bytes] = mapped_column(LargeBinary)
     credential_id: Mapped[bytes | None] = mapped_column(LargeBinary)
     """Raw WebAuthn credential ID of a passkey-prf slot."""
@@ -121,11 +104,11 @@ class OtpChallenge(IdMixin, Base):
     __tablename__ = "otp_challenges"
     __table_args__ = (
         Index("ix_otp_challenges_email_purpose", "email", "purpose"),
-        _one_of("purpose", OtpPurpose),
+        one_of("purpose", OtpPurpose),
     )
 
     email: Mapped[str] = mapped_column(String(254))
-    purpose: Mapped[OtpPurpose] = mapped_column(_enum(OtpPurpose))
+    purpose: Mapped[OtpPurpose] = mapped_column(enum_column(OtpPurpose))
     code_hash: Mapped[bytes] = mapped_column(LargeBinary)
     attempts: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -151,12 +134,12 @@ class Session(IdMixin, Base):
     """A signed-in device: a rotating refresh token and the access tokens issued from it."""
 
     __tablename__ = "sessions"
-    __table_args__ = (_one_of("method", SignInMethod),)
+    __table_args__ = (one_of("method", SignInMethod),)
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    method: Mapped[SignInMethod] = mapped_column(_enum(SignInMethod))
+    method: Mapped[SignInMethod] = mapped_column(enum_column(SignInMethod))
     refresh_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     previous_refresh_hash: Mapped[bytes | None] = mapped_column(LargeBinary, index=True)
     rotated_at: Mapped[datetime | None] = _ts(nullable=True)
@@ -206,9 +189,9 @@ class WebAuthnChallenge(IdMixin, Base):
     """A pending ceremony; consumed by its verification."""
 
     __tablename__ = "webauthn_challenges"
-    __table_args__ = (_one_of("kind", CeremonyKind),)
+    __table_args__ = (one_of("kind", CeremonyKind),)
 
-    kind: Mapped[CeremonyKind] = mapped_column(_enum(CeremonyKind))
+    kind: Mapped[CeremonyKind] = mapped_column(enum_column(CeremonyKind))
     challenge: Mapped[bytes] = mapped_column(LargeBinary)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     """The registering user; null for sign-in, where the credential names the user."""

@@ -1,0 +1,276 @@
+"""The append-only, hash-chained audit log (spec §13, architecture §7).
+
+Events form chains: one per project, holding what happens inside it, and one for the instance,
+holding what superadmins do. A superadmin action on a project goes into both. Events are
+appended in the transaction of the action they record, so both commit or neither does. A
+transaction-scoped advisory lock per chain serializes appends.
+
+**Event hash.** Event ``n`` of a chain stores ``prev_hash`` (the hash of event ``n - 1``, or 32
+zero bytes for event 1) and ``hash = SHA-256(encoding)``, where::
+
+    encoding = "YGG-AUDIT" ‖ u8(1) ‖ prev_hash ‖ f(chain) ‖ f(u64be(seq)) ‖ f(event id)
+               ‖ f(actor) ‖ f(action) ‖ f(object) ‖ f(u64be(time)) ‖ f(reason)
+    f(value) = u32be(len(value)) ‖ value
+
+- ``chain`` is the 16-byte project ID, or empty for the instance chain;
+- IDs are 16 bytes; a missing actor or object is empty;
+- ``action`` is UTF-8; ``time`` is microseconds since 1970-01-01T00:00:00Z;
+- ``reason`` is empty, or ``u32be(epoch) ‖ id ‖ enc`` of its `EncryptedText`.
+
+Changing any stored field, deleting an event or reordering events breaks the chain;
+``verify_chain`` finds the first event where it breaks.
+"""
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query
+from sqlalchemy import BigInteger, DateTime, LargeBinary, String, UniqueConstraint, select, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ygg_api.auth.sessions import Superadmin
+from ygg_api.db import Base, IdMixin, Session
+from ygg_api.schema import ApiModel, Base64Bytes, EncryptedText
+
+HASH_BYTES = 32
+GENESIS_HASH = bytes(HASH_BYTES)
+_MAGIC = b"YGG-AUDIT\x01"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class AuditAction(StrEnum):
+    PROJECT_CREATE = "project.create"
+    PROJECT_UPDATE = "project.update"
+    PROJECT_GENESIS = "project.genesis"
+    MANIFEST_PUBLISH = "manifest.publish"
+    SITE_CREATE = "site.create"
+    SITE_UPDATE = "site.update"
+    SITE_DELETE = "site.delete"
+
+
+def status_action(status: str) -> str:
+    """The action recording a project's move to ``status``: ``project.read-only``, …"""
+    return f"project.{status}"
+
+
+class AuditEvent(IdMixin, Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (UniqueConstraint("project_id", "seq", postgresql_nulls_not_distinct=True),)
+
+    project_id: Mapped[uuid.UUID | None]
+    """The project's chain, or null for the instance chain. No foreign key: the chain outlives
+    the project."""
+    seq: Mapped[int] = mapped_column(BigInteger)
+    actor_id: Mapped[uuid.UUID | None]
+    action: Mapped[str] = mapped_column(String(64))
+    object_id: Mapped[uuid.UUID | None]
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """An `EncryptedText` under the project's keys (project chain only)."""
+    prev_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    hash: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+def _field(value: bytes) -> bytes:
+    return len(value).to_bytes(4, "big") + value
+
+
+def _id(value: uuid.UUID | None) -> bytes:
+    return value.bytes if value is not None else b""
+
+
+def _reason(reason: dict[str, Any] | None) -> bytes:
+    if reason is None:
+        return b""
+    parsed = EncryptedText.model_validate(reason)
+    return parsed.epoch.to_bytes(4, "big") + parsed.id.bytes + parsed.enc
+
+
+def event_hash(event: AuditEvent) -> bytes:
+    """The hash of ``event`` from its stored fields (encoding in the module docstring)."""
+    micros = (event.occurred_at - _EPOCH) // timedelta(microseconds=1)
+    encoding = b"".join(
+        (
+            _MAGIC,
+            event.prev_hash,
+            _field(_id(event.project_id)),
+            _field(event.seq.to_bytes(8, "big")),
+            _field(event.id.bytes),
+            _field(_id(event.actor_id)),
+            _field(event.action.encode("utf-8")),
+            _field(_id(event.object_id)),
+            _field(micros.to_bytes(8, "big")),
+            _field(_reason(event.reason)),
+        )
+    )
+    return hashlib.sha256(encoding).digest()
+
+
+def _in_chain(project_id: uuid.UUID | None) -> Any:
+    # Not IS NOT DISTINCT FROM, which cannot use the (project_id, seq) index.
+    if project_id is None:
+        return AuditEvent.project_id.is_(None)
+    return AuditEvent.project_id == project_id
+
+
+async def _append_to(
+    db: AsyncSession,
+    project_id: uuid.UUID | None,
+    action: str,
+    actor_id: uuid.UUID | None,
+    object_id: uuid.UUID | None,
+    occurred_at: datetime,
+    reason: dict[str, Any] | None,
+) -> AuditEvent:
+    chain = f"ygg.audit:{project_id or 'instance'}"
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:chain, 0))"), {"chain": chain}
+    )
+    last = (
+        await db.execute(
+            select(AuditEvent.seq, AuditEvent.hash)
+            .where(_in_chain(project_id))
+            .order_by(AuditEvent.seq.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    seq, prev_hash = (last[0] + 1, last[1]) if last else (1, GENESIS_HASH)
+    event = AuditEvent(
+        id=uuid.uuid7(),
+        project_id=project_id,
+        seq=seq,
+        actor_id=actor_id,
+        action=action,
+        object_id=object_id,
+        occurred_at=occurred_at,
+        reason=reason,
+        prev_hash=prev_hash,
+    )
+    event.hash = event_hash(event)
+    db.add(event)
+    await db.flush()
+    return event
+
+
+async def append(
+    db: AsyncSession,
+    action: str,
+    *,
+    actor_id: uuid.UUID | None,
+    object_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    instance: bool = False,
+    reason: EncryptedText | None = None,
+) -> None:
+    """Record an event in the project's chain, the instance chain (``instance``), or both.
+
+    Call it inside the action's transaction; the caller commits. ``reason`` goes only to the
+    project chain, whose keys encrypt it.
+    """
+    if project_id is None and not instance:
+        raise ValueError("An audit event needs a project chain, the instance chain, or both")
+    if reason is not None and project_id is None:
+        raise ValueError("Only project events carry an encrypted reason")
+    occurred_at = datetime.now(UTC)
+    if project_id is not None:
+        stored = reason.model_dump(mode="json") if reason else None
+        await _append_to(db, project_id, action, actor_id, object_id, occurred_at, stored)
+    if instance:
+        await _append_to(db, None, action, actor_id, object_id, occurred_at, None)
+
+
+@dataclass(frozen=True)
+class ChainCheck:
+    events: int
+    """Events checked before the first break (all of them when the chain is intact)."""
+    broken_at: int | None
+    """``seq`` of the first event that does not verify, or None."""
+
+    @property
+    def valid(self) -> bool:
+        return self.broken_at is None
+
+
+async def verify_chain(db: AsyncSession, project_id: uuid.UUID | None = None) -> ChainCheck:
+    """Recompute a chain from its first event: sequence, links and hashes."""
+    events = await db.stream_scalars(
+        select(AuditEvent)
+        .where(_in_chain(project_id))
+        .order_by(AuditEvent.seq)
+        .execution_options(yield_per=1000)
+    )
+    previous, count = GENESIS_HASH, 0
+    async for event in events:
+        expected_seq = count + 1
+        if (
+            event.seq != expected_seq
+            or event.prev_hash != previous
+            or event.hash != event_hash(event)
+        ):
+            return ChainCheck(events=count, broken_at=expected_seq)
+        previous, count = event.hash, expected_seq
+    return ChainCheck(events=count, broken_at=None)
+
+
+class AuditEventOut(ApiModel):
+    """One audit event, with the hashes that chain it.
+
+    `hash` is SHA-256 over `prev_hash` and the event's fields (encoding in `ygg_api/audit.py`).
+    """
+
+    id: uuid.UUID
+    seq: int
+    actor_id: uuid.UUID | None
+    action: str
+    object_id: uuid.UUID | None
+    occurred_at: datetime
+    reason: EncryptedText | None
+    prev_hash: Base64Bytes
+    hash: Base64Bytes
+
+    @classmethod
+    def of(cls, event: AuditEvent) -> AuditEventOut:
+        return cls(
+            id=event.id,
+            seq=event.seq,
+            actor_id=event.actor_id,
+            action=event.action,
+            object_id=event.object_id,
+            occurred_at=event.occurred_at,
+            reason=EncryptedText.model_validate(event.reason) if event.reason else None,
+            prev_hash=event.prev_hash,
+            hash=event.hash,
+        )
+
+
+AfterSeq = Annotated[int, Query(ge=0, description="Return events after this `seq`.")]
+Limit = Annotated[int, Query(ge=1, le=1000)]
+
+
+async def list_chain(
+    db: AsyncSession, project_id: uuid.UUID | None, after: int, limit: int
+) -> list[AuditEventOut]:
+    events = await db.scalars(
+        select(AuditEvent)
+        .where(_in_chain(project_id), AuditEvent.seq > after)
+        .order_by(AuditEvent.seq)
+        .limit(limit)
+    )
+    return [AuditEventOut.of(event) for event in events]
+
+
+admin_router = APIRouter(prefix="/admin/audit", tags=["admin"])
+
+
+@admin_router.get("")
+async def list_instance_events(
+    _: Superadmin, db: Session, after: AfterSeq = 0, limit: Limit = 100
+) -> list[AuditEventOut]:
+    """The instance chain, oldest first: what superadmins did."""
+    return await list_chain(db, None, after, limit)

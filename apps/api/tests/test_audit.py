@@ -1,0 +1,146 @@
+"""The hash-chained audit log: chains, verification, tampering, concurrent appends."""
+
+import asyncio
+import base64
+import itertools
+import uuid
+
+import httpx2
+import pytest
+from conftest import NewProject
+from sqlalchemy import delete, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from ygg_api import audit
+from ygg_api.audit import AuditEvent, verify_chain
+from ygg_api.schema import EncryptedText
+
+
+async def append_events(
+    sessionmaker: async_sessionmaker[AsyncSession], project_id: uuid.UUID | None, count: int
+) -> None:
+    for index in range(count):
+        async with sessionmaker() as db:
+            await audit.append(
+                db,
+                f"test.event-{index}",
+                actor_id=uuid.uuid7(),
+                object_id=uuid.uuid7() if index % 2 else None,
+                project_id=project_id,
+                instance=project_id is None,
+            )
+            await db.commit()
+
+
+async def check(
+    sessionmaker: async_sessionmaker[AsyncSession], project_id: uuid.UUID | None
+) -> audit.ChainCheck:
+    async with sessionmaker() as db:
+        return await verify_chain(db, project_id)
+
+
+async def test_chains_verify(
+    new_project: NewProject,
+    superadmin: httpx2.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    setup = await new_project()
+    reason = EncryptedText(enc=b"\x02" * 40, id=uuid.uuid7(), epoch=1)
+    async with sessionmaker() as db:
+        await audit.append(
+            db, "test.reasoned", actor_id=setup.admin_id, project_id=setup.id, reason=reason
+        )
+        await db.commit()
+    await append_events(sessionmaker, setup.id, 3)
+    await append_events(sessionmaker, None, 3)
+
+    project_check = await check(sessionmaker, setup.id)
+    assert project_check.valid and project_check.events == 6  # create, genesis, reasoned, 3
+    instance_check = await check(sessionmaker, None)
+    assert instance_check.valid and instance_check.events == 4  # create, 3
+
+    events = (await setup.admin.get(f"{setup.url}/audit")).json()
+    assert [e["seq"] for e in events] == [1, 2, 3, 4, 5, 6]
+    assert events[0]["prevHash"] == base64.b64encode(bytes(32)).decode()
+    assert all(b["prevHash"] == a["hash"] for a, b in itertools.pairwise(events))
+    assert events[2]["reason"] == reason.model_dump(mode="json")
+    page = (await setup.admin.get(f"{setup.url}/audit?after=4&limit=1")).json()
+    assert [e["seq"] for e in page] == [5]
+
+    instance = (await superadmin.get("/v1/admin/audit")).json()
+    assert instance[0]["action"] == "project.create"
+    assert instance[0]["objectId"] == str(setup.id)
+    assert (await setup.admin.get("/v1/admin/audit")).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        {"action": "test.other"},
+        {"actor_id": uuid.UUID(int=1)},
+        {"object_id": uuid.UUID(int=2)},
+        {"occurred_at": text("occurred_at + interval '1 microsecond'")},
+        {"reason": {"enc": "AAAA", "id": str(uuid.uuid7()), "epoch": 1}},
+        {"prev_hash": bytes(32)},
+        {"hash": bytes(32)},
+    ],
+    ids=lambda t: next(iter(t)),
+)
+async def test_tampering_is_detected(
+    new_project: NewProject,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    tamper: dict[str, object],
+) -> None:
+    setup = await new_project()
+    await append_events(sessionmaker, setup.id, 3)
+    async with sessionmaker() as db:
+        await db.execute(
+            update(AuditEvent)
+            .where(AuditEvent.project_id == setup.id, AuditEvent.seq == 3)
+            .values(**tamper)
+        )
+        await db.commit()
+    assert await check(sessionmaker, setup.id) == audit.ChainCheck(events=2, broken_at=3)
+
+
+async def test_deleted_and_reordered_events_are_detected(
+    new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    setup = await new_project()
+    await append_events(sessionmaker, setup.id, 3)
+    async with sessionmaker() as db:
+        await db.execute(
+            delete(AuditEvent).where(AuditEvent.project_id == setup.id, AuditEvent.seq == 4)
+        )
+        await db.commit()
+    assert (await check(sessionmaker, setup.id)).broken_at == 4
+    async with sessionmaker() as db:
+        # Renumber the tail to close the gap: the links still break.
+        await db.execute(
+            update(AuditEvent)
+            .where(AuditEvent.project_id == setup.id, AuditEvent.seq == 5)
+            .values(seq=4)
+        )
+        await db.commit()
+    assert (await check(sessionmaker, setup.id)).broken_at == 4
+
+
+async def test_concurrent_appends_serialize(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    async def one(index: int) -> None:
+        async with sessionmaker() as db:
+            await audit.append(db, f"test.concurrent-{index}", actor_id=None, instance=True)
+            await asyncio.sleep(0.01)  # Hold the lock while others wait.
+            await db.commit()
+
+    await asyncio.gather(*(one(i) for i in range(8)))
+    result = await check(sessionmaker, None)
+    assert result.valid and result.events == 8
+
+
+async def test_append_needs_a_chain(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    async with sessionmaker() as db:
+        with pytest.raises(ValueError, match="chain"):
+            await audit.append(db, "test.nowhere", actor_id=None)
+        reason = EncryptedText(enc=b"x", id=uuid.uuid7(), epoch=1)
+        with pytest.raises(ValueError, match="reason"):
+            await audit.append(db, "test.reason", actor_id=None, instance=True, reason=reason)

@@ -9,11 +9,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
-from ygg_api import __version__, db, health, jobs
+from ygg_api import __version__, audit, db, health, jobs
 from ygg_api.auth import keys, otp, passkeys, sessions
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
+from ygg_api.projects import log, manifests
+from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import Storage
 
@@ -64,6 +66,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         passkeys.me_router,
         keys.me_router,
         keys.users_router,
+        projects.router,
+        log.router,
+        manifests.router,
+        projects.admin_router,
+        audit.admin_router,
     ):
         v1.include_router(router)
     app.include_router(v1)

@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Instance Events
+         * @description The instance chain, oldest first: what superadmins did.
+         */
+        get: operations["admin_list_instance_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Project
+         * @description Create a project shell and make `adminEmail` its first admin (on-prem path).
+         */
+        post: operations["admin_create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -312,6 +352,192 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Projects
+         * @description Projects the caller is an active member of, by ID.
+         */
+        get: operations["projects_list_projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project */
+        get: operations["projects_get_project"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Project
+         * @description Change the public fields and the encrypted protocol text and notes.
+         */
+        patch: operations["projects_update_project"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Events
+         * @description The project's audit chain, oldest first.
+         */
+        get: operations["projects_list_project_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/genesis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Genesis
+         * @description Start the project's log with the creator's `genesis` record, rooting the admin set.
+         *
+         *     Only the project's creator may post it, signed with the identity keys of their account.
+         */
+        post: operations["projects_post_genesis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Log
+         * @description The signed log in order, for clients to replay and verify (specs/ygg1 §14).
+         */
+        get: operations["projects_list_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/manifests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Manifests
+         * @description Published manifest versions, oldest first.
+         */
+        get: operations["projects_list_manifests"];
+        put?: never;
+        /**
+         * Publish Manifest
+         * @description Publish the next manifest version with its signed `manifest` record.
+         */
+        post: operations["projects_publish_manifest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/manifests/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Manifest
+         * @description One manifest version with its exact text.
+         */
+        get: operations["projects_get_manifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sites */
+        get: operations["projects_list_sites"];
+        put?: never;
+        /** Create Site */
+        post: operations["projects_create_site"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Site
+         * @description Delete a site that no member or data refers to.
+         */
+        delete: operations["projects_delete_site"];
+        options?: never;
+        head?: never;
+        /** Update Site */
+        patch: operations["projects_update_site"];
+        trace?: never;
+    };
     "/v1/users/{user_id}/public-keys": {
         parameters: {
             query?: never;
@@ -336,6 +562,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AuditEventOut
+         * @description One audit event, with the hashes that chain it.
+         *
+         *     `hash` is SHA-256 over `prev_hash` and the event's fields (encoding in `ygg_api/audit.py`).
+         */
+        AuditEventOut: {
+            /** Action */
+            action: string;
+            /** Actorid */
+            actorId: string | null;
+            /** Hash */
+            hash: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Objectid */
+            objectId: string | null;
+            /**
+             * Occurredat
+             * Format: date-time
+             */
+            occurredAt: string;
+            /** Prevhash */
+            prevHash: string;
+            reason: components["schemas"]["EncryptedText"] | null;
+            /** Seq */
+            seq: number;
+        };
         /** CeremonyOptions */
         CeremonyOptions: {
             /**
@@ -352,6 +609,27 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+        };
+        /** CreateProject */
+        CreateProject: {
+            /**
+             * Adminemail
+             * @description The first admin, who keys the project. Created as an account if needed.
+             */
+            adminEmail: string;
+            quotas?: components["schemas"]["Quotas"];
+            /**
+             * Slug
+             * @description Unique URL name: lowercase letters, digits and inner hyphens.
+             */
+            slug: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Title */
+            title: string;
         };
         /** DeviceSession */
         DeviceSession: {
@@ -403,11 +681,34 @@ export interface components {
              */
             verificationToken: string;
         };
+        /**
+         * EncryptedText
+         * @description Text a member encrypted (`EncryptedText` in specs/common): a YGG1 small object under the
+         *     key derived from the epoch secret and `id`. The server stores it and never opens it.
+         */
+        EncryptedText: {
+            /**
+             * Enc
+             * @description YGG1 small-object ciphertext.
+             */
+            enc: string;
+            /**
+             * Epoch
+             * @description The project key epoch it was encrypted under.
+             */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** InvalidParam */
         InvalidParam: {
             /**
              * Code
-             * @description Machine-readable reason (the Pydantic error type, such as `missing`).
+             * @description Machine-readable reason: the Pydantic error type (`missing`), the failing JSON Schema
+             *     keyword (`required`), or the name of a rule (`duplicate-id`).
              */
             code: string;
             /**
@@ -420,6 +721,12 @@ export interface components {
              * @description JSON Pointer to the invalid input, rooted at its location: `/body/title`.
              */
             pointer: string;
+            /**
+             * Schemapath
+             * @description Where the failing keyword sits in the contract schema, when one failed: its evaluation
+             *     path from the schema root (`$ref` steps omitted, as `jsonschema` reports it).
+             */
+            schemaPath?: string;
         };
         /**
          * Keys
@@ -447,6 +754,84 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /** LogEntry */
+        LogEntry: {
+            /**
+             * Record
+             * @description The record's exact bytes (specs/ygg1 §13.1).
+             */
+            record: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Signature
+             * @description Ed25519 signature over `record`.
+             */
+            signature: string;
+            /**
+             * Signer
+             * Format: uuid
+             * @description User ID of the signing admin; equals the record's signer.
+             */
+            signer: string;
+            /** Type */
+            type: string;
+        };
+        /** Manifest */
+        Manifest: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Logseq
+             * @description The `manifest` record publishing it.
+             */
+            logSeq: number;
+            /**
+             * Manifest
+             * @description The exact JSON text.
+             */
+            manifest: string;
+            /**
+             * Sha256
+             * @description Lowercase hex SHA-256 of the manifest's UTF-8 bytes.
+             */
+            sha256: string;
+            /**
+             * Signer
+             * Format: uuid
+             */
+            signer: string;
+            /** Version */
+            version: number;
+        };
+        /** ManifestInfo */
+        ManifestInfo: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Logseq
+             * @description The `manifest` record publishing it.
+             */
+            logSeq: number;
+            /**
+             * Sha256
+             * @description Lowercase hex SHA-256 of the manifest's UTF-8 bytes.
+             */
+            sha256: string;
+            /**
+             * Signer
+             * Format: uuid
+             */
+            signer: string;
+            /** Version */
+            version: number;
         };
         /**
          * Me
@@ -477,6 +862,33 @@ export interface components {
              * @description The session may only register a passkey: a superadmin signed in without one.
              */
             passkeyRequired: boolean;
+        };
+        /** MemberFlags */
+        MemberFlags: {
+            /** Canexport */
+            canExport: boolean;
+            /** Canrunprocessors */
+            canRunProcessors: boolean;
+            /** Canupload */
+            canUpload: boolean;
+            /** Reviewer */
+            reviewer: boolean;
+        };
+        /**
+         * MyMembership
+         * @description The caller's place in the project.
+         */
+        MyMembership: {
+            flags: components["schemas"]["MemberFlags"];
+            /**
+             * Permissions
+             * @description What the role and flags allow, before the project's status gates them.
+             */
+            permissions: components["schemas"]["Permission"][];
+            /** Role */
+            role: string;
+            /** Siteid */
+            siteId: string | null;
         };
         /**
          * OtpPurpose
@@ -570,6 +982,11 @@ export interface components {
             name?: string | null;
         };
         /**
+         * Permission
+         * @enum {string}
+         */
+        Permission: "project.read" | "usage.read" | "data.read" | "manifest.edit" | "members.manage" | "data.upload" | "annotations.write" | "annotations.review" | "processors.manage" | "jobs.run" | "data.export";
+        /**
          * Problem
          * @description The body of every error response (RFC 9457).
          */
@@ -600,6 +1017,48 @@ export interface components {
              */
             type: string;
         };
+        /** ProjectOut */
+        ProjectOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Epoch
+             * @description The current key epoch; 0 until the project is keyed.
+             */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /** @description Absent for a superadmin who is not a member. */
+            membership: components["schemas"]["MyMembership"] | null;
+            notes: components["schemas"]["EncryptedText"] | null;
+            protocol: components["schemas"]["EncryptedText"] | null;
+            quotas: components["schemas"]["Quotas"];
+            /** Slug */
+            slug: string;
+            status: components["schemas"]["ProjectStatus"];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /**
+         * ProjectStatus
+         * @enum {string}
+         */
+        ProjectStatus: "shell" | "keyed" | "active" | "read-only" | "archived" | "suspended";
         /** PublicKeys */
         PublicKeys: {
             /** Ed25519 */
@@ -618,6 +1077,35 @@ export interface components {
             userId: string;
             /** X25519 */
             x25519: string;
+        };
+        /** PublishManifest */
+        PublishManifest: {
+            /**
+             * Manifest
+             * @description The manifest as exact JSON text. The server stores and serves its UTF-8 bytes, which
+             *     `record` hashes.
+             */
+            manifest: string;
+            /** @description The admin's `manifest` record for this version. */
+            record: components["schemas"]["SignedRecord"];
+        };
+        /** Quotas */
+        Quotas: {
+            /**
+             * Members
+             * @default 50
+             */
+            members: number;
+            /**
+             * Processors
+             * @default 5
+             */
+            processors: number;
+            /**
+             * Storagebytes
+             * @default 107374182400
+             */
+            storageBytes: number;
         };
         /** Readiness */
         Readiness: {
@@ -650,6 +1138,64 @@ export interface components {
              */
             purpose: "sign-in";
             user: components["schemas"]["Me"];
+        };
+        /**
+         * SignedRecord
+         * @description A signed log record (`SignedRecord` in specs/common).
+         */
+        SignedRecord: {
+            /**
+             * Record
+             * @description The record's exact bytes (specs/ygg1 §13.1).
+             */
+            record: string;
+            /**
+             * Signature
+             * @description Ed25519 signature over `record`.
+             */
+            signature: string;
+            /**
+             * Signer
+             * Format: uuid
+             * @description User ID of the signing admin; equals the record's signer.
+             */
+            signer: string;
+        };
+        /** SiteIn */
+        SiteIn: {
+            contact?: components["schemas"]["EncryptedText"] | null;
+            /** Name */
+            name: string;
+        };
+        /** SiteOut */
+        SiteOut: {
+            contact?: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /**
+         * SiteUpdate
+         * @description Members present are changed; `contact` set to null is removed.
+         */
+        SiteUpdate: {
+            contact?: components["schemas"]["EncryptedText"] | null;
+            /** Name */
+            name?: string | null;
         };
         /** Slot */
         Slot: {
@@ -694,6 +1240,18 @@ export interface components {
             /** X25519 */
             x25519: string;
         };
+        /**
+         * UpdateProject
+         * @description Members present are changed; `protocol` or `notes` set to null are removed.
+         */
+        UpdateProject: {
+            notes?: components["schemas"]["EncryptedText"] | null;
+            protocol?: components["schemas"]["EncryptedText"] | null;
+            /** Summary */
+            summary?: string | null;
+            /** Title */
+            title?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -703,6 +1261,90 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_list_instance_events: {
+        parameters: {
+            query?: {
+                /** @description Return events after this `seq`. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_create_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProject"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     auth_logout: {
         parameters: {
             query?: never;
@@ -1351,6 +1993,557 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_projects: {
+        parameters: {
+            query?: {
+                /** @description Return projects after this ID. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_get_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_update_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProject"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_project_events: {
+        parameters: {
+            query?: {
+                /** @description Return events after this `seq`. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_post_genesis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogEntry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_log: {
+        parameters: {
+            query?: {
+                /** @description Return records after this `seq`. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogEntry"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_manifests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManifestInfo"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_publish_manifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishManifest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManifestInfo"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_get_manifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Manifest"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_list_sites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_create_site: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_delete_site: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_update_site: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"];
+                };
             };
             /** @description Client error */
             "4XX": {

@@ -7,12 +7,16 @@
   client calling it in-process over "https" (so Secure cookies flow) from the web origin;
   ``make_client`` builds more, from other client IPs or origins.
 - ``sign_in``: an account and a signed-in client for it, through the real OTP endpoints.
+- ``superadmin``: a signed-in superadmin client with a full (passkey) session.
+- ``new_project``: a project shell created by a superadmin, with its first admin signed in,
+  holding identity keys and (by default) the project's genesis record posted.
 - ``s3_prefix``: a key prefix unique to the test; objects under it are deleted afterwards.
 """
 
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
@@ -20,14 +24,16 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from psycopg import sql
-from sqlalchemy import text
+from signing import Identity, Log
+from sqlalchemy import text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ygg_api import migrations
 from ygg_api.app import create_app
 from ygg_api.auth import otp
-from ygg_api.auth.models import User
+from ygg_api.auth.models import Session as SessionRow
+from ygg_api.auth.models import SignInMethod, User
 from ygg_api.auth.users import get_or_create_user
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import Storage
@@ -199,3 +205,102 @@ async def sign_in(
             return http, body
 
         yield run
+
+
+@pytest.fixture
+async def superadmin(
+    sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
+) -> httpx2.AsyncClient:
+    """A superadmin whose session counts as a passkey sign-in."""
+    http, body = await sign_in()
+    user_id = uuid.UUID(body["user"]["id"])
+    async with sessionmaker() as db:
+        await db.execute(update(User).where(User.id == user_id).values(is_superadmin=True))
+        await db.execute(
+            update(SessionRow)
+            .where(SessionRow.user_id == user_id)
+            .values(method=SignInMethod.PASSKEY)
+        )
+        await db.commit()
+    return http
+
+
+async def give_identity(
+    sessionmaker: async_sessionmaker[AsyncSession], user_id: uuid.UUID
+) -> Identity:
+    """Identity keys for an account, set directly (the bundle is a stand-in)."""
+    identity = Identity()
+    async with sessionmaker() as db:
+        await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                x25519_public=identity.x25519,
+                ed25519_public=identity.ed25519,
+                key_bundle=b"bundle",
+                key_generation=1,
+            )
+        )
+        await db.commit()
+    return identity
+
+
+@dataclass
+class ProjectSetup:
+    id: uuid.UUID
+    admin: httpx2.AsyncClient
+    """The first admin (the creator), signed in."""
+    admin_id: uuid.UUID
+    identity: Identity
+    log: Log
+    """The creator's view of the signed log."""
+    body: dict[str, Any]
+    """The creation response."""
+
+    @property
+    def url(self) -> str:
+        return f"/v1/projects/{self.id}"
+
+
+type NewProject = Callable[..., Awaitable[ProjectSetup]]
+
+
+@pytest.fixture
+async def new_project(
+    superadmin: httpx2.AsyncClient,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> NewProject:
+    async def run(*, genesis: bool = True, **fields: Any) -> ProjectSetup:
+        admin, signed_in = await sign_in()
+        admin_id = uuid.UUID(signed_in["user"]["id"])
+        body = {
+            "slug": f"p-{uuid.uuid4().hex[:10]}",
+            "title": "Glioma follow-up",
+            "adminEmail": signed_in["user"]["email"],
+            **fields,
+        }
+        created = await superadmin.post("/v1/admin/projects", json=body)
+        assert created.status_code == 201, created.text
+        project_id = uuid.UUID(created.json()["id"])
+        setup = ProjectSetup(
+            id=project_id,
+            admin=admin,
+            admin_id=admin_id,
+            identity=await give_identity(sessionmaker, admin_id),
+            log=Log(project_id),
+            body=created.json(),
+        )
+        if genesis:
+            record = setup.log.sign(
+                setup.identity,
+                admin_id,
+                "genesis",
+                x25519=setup.identity.x25519,
+                ed25519=setup.identity.ed25519,
+            )
+            posted = await admin.post(f"{setup.url}/genesis", json=record)
+            assert posted.status_code == 201, posted.text
+        return setup
+
+    return run

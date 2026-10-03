@@ -1,0 +1,414 @@
+"""Project, site and project-audit routes.
+
+On-prem, a superadmin creates a project shell for its first admin (the request flow is WP-32).
+That admin is the project's creator: the only member until WP-10's invitations, and the signer
+of its genesis record.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Self
+
+from fastapi import APIRouter, Query, Response
+from pydantic import Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from ygg_api import audit
+from ygg_api.auth.sessions import CurrentAuth, Superadmin
+from ygg_api.auth.users import Email, get_or_create_user
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects.authz import (
+    Flag,
+    Permission,
+    ProjectAccess,
+    Role,
+    allowed,
+    flags_of,
+    permissions_of,
+)
+from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus, Site
+from ygg_api.schema import ApiModel, EncryptedText
+
+GIB = 2**30
+
+Slug = Annotated[str, Field(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")]
+Title = Annotated[str, Field(min_length=1, max_length=200)]
+Summary = Annotated[str, Field(max_length=2000)]
+SiteName = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class Quotas(ApiModel):
+    storage_bytes: Annotated[int, Field(ge=0)] = 100 * GIB
+    members: Annotated[int, Field(ge=1)] = 50
+    processors: Annotated[int, Field(ge=0)] = 5
+
+
+class MemberFlags(ApiModel):
+    can_upload: bool
+    reviewer: bool
+    can_run_processors: bool
+    can_export: bool
+
+
+class MyMembership(ApiModel):
+    """The caller's place in the project."""
+
+    role: str
+    site_id: uuid.UUID | None
+    flags: MemberFlags
+    permissions: list[Permission]
+    """What the role and flags allow, before the project's status gates them."""
+
+    @classmethod
+    def of(cls, membership: Membership) -> MyMembership:
+        flags = flags_of(membership)
+        return cls(
+            role=membership.role,
+            site_id=membership.site_id,
+            flags=MemberFlags(**{flag.value: flag in flags for flag in Flag}),
+            permissions=sorted(permissions_of(membership.role, flags)),
+        )
+
+
+class ProjectOut(ApiModel):
+    id: uuid.UUID
+    slug: str
+    title: str
+    summary: str
+    status: ProjectStatus
+    quotas: Quotas
+    manifest_version: int | None
+    epoch: int
+    """The current key epoch; 0 until the project is keyed."""
+    protocol: EncryptedText | None
+    notes: EncryptedText | None
+    created_at: datetime
+    updated_at: datetime
+    membership: MyMembership | None
+    """Absent for a superadmin who is not a member."""
+
+    @classmethod
+    def of(cls, project: Project, membership: Membership | None) -> ProjectOut:
+        return cls(
+            id=project.id,
+            slug=project.slug,
+            title=project.title,
+            summary=project.summary,
+            status=project.status,
+            quotas=Quotas(
+                storage_bytes=project.quota_storage_bytes,
+                members=project.quota_members,
+                processors=project.quota_processors,
+            ),
+            manifest_version=project.manifest_version,
+            epoch=project.epoch,
+            protocol=_text(project.protocol),
+            notes=_text(project.notes),
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+            membership=MyMembership.of(membership) if membership else None,
+        )
+
+
+def _text(stored: dict[str, Any] | None) -> EncryptedText | None:
+    return EncryptedText.model_validate(stored) if stored is not None else None
+
+
+def _store(text: EncryptedText | None, project: Project) -> dict[str, Any] | None:
+    """Ciphertext to store; it must use the current epoch (architecture §4.2)."""
+    if text is None:
+        return None
+    if text.epoch != project.epoch:
+        raise ProblemError(409, "stale-epoch", f"Encrypt under the current epoch, {project.epoch}.")
+    return text.model_dump(mode="json")
+
+
+# --- Superadmin: create a shell ---------------------------------------------------------------
+
+
+class CreateProject(ApiModel):
+    slug: Slug
+    """Unique URL name: lowercase letters, digits and inner hyphens."""
+    title: Title
+    summary: Summary = ""
+    admin_email: Email
+    """The first admin, who keys the project. Created as an account if needed."""
+    quotas: Quotas = Field(default_factory=Quotas)
+
+
+admin_router = APIRouter(prefix="/admin/projects", tags=["admin"])
+
+
+@admin_router.post("", status_code=201)
+async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> ProjectOut:
+    """Create a project shell and make `adminEmail` its first admin (on-prem path)."""
+    admin = await get_or_create_user(db, body.admin_email)
+    if admin.is_superadmin:
+        raise ProblemError(
+            422,
+            "admin-is-superadmin",
+            "Superadmins are not project members; name another account as the first admin.",
+        )
+    project = Project(
+        id=uuid.uuid7(),
+        slug=body.slug,
+        title=body.title,
+        summary=body.summary,
+        quota_storage_bytes=body.quotas.storage_bytes,
+        quota_members=body.quotas.members,
+        quota_processors=body.quotas.processors,
+        creator_id=admin.id,
+    )
+    db.add(project)
+    try:
+        await db.flush()
+    except IntegrityError:
+        raise ProblemError(409, "slug-taken", "Another project uses this slug.") from None
+    db.add(
+        Membership(
+            project_id=project.id,
+            user_id=admin.id,
+            role=Role.ADMIN,
+            state=MembershipState.ACTIVE,
+        )
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_CREATE,
+        actor_id=auth.user.id,
+        object_id=project.id,
+        project_id=project.id,
+        instance=True,
+    )
+    await db.commit()
+    await db.refresh(project)
+    return ProjectOut.of(project, None)
+
+
+# --- Members: projects ------------------------------------------------------------------------
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+@router.get("")
+async def list_projects(
+    auth: CurrentAuth,
+    db: Session,
+    after: Annotated[uuid.UUID | None, Query(description="Return projects after this ID.")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[ProjectOut]:
+    """Projects the caller is an active member of, by ID."""
+    query = (
+        select(Project, Membership)
+        .join(Membership, Membership.project_id == Project.id)
+        .where(Membership.user_id == auth.user.id, Membership.state == MembershipState.ACTIVE)
+        .order_by(Project.id)
+        .limit(limit)
+    )
+    if after is not None:
+        query = query.where(Project.id > after)
+    return [ProjectOut.of(project, membership) for project, membership in await db.execute(query)]
+
+
+@router.get("/{project_id}")
+async def get_project(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+) -> ProjectOut:
+    return ProjectOut.of(access.project, access.membership)
+
+
+class UpdateProject(ApiModel):
+    """Members present are changed; `protocol` or `notes` set to null are removed."""
+
+    title: Title | None = None
+    summary: Summary | None = None
+    protocol: EncryptedText | None = None
+    notes: EncryptedText | None = None
+
+    @model_validator(mode="after")
+    def _plain_fields_not_null(self) -> Self:
+        for name in ("title", "summary"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
+
+
+@router.patch("/{project_id}")
+async def update_project(
+    body: UpdateProject,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ProjectOut:
+    """Change the public fields and the encrypted protocol text and notes."""
+    project = access.project
+    changed = body.model_fields_set
+    if "title" in changed and body.title is not None:
+        project.title = body.title
+    if "summary" in changed and body.summary is not None:
+        project.summary = body.summary
+    if "protocol" in changed:
+        project.protocol = _store(body.protocol, project)
+    if "notes" in changed:
+        project.notes = _store(body.notes, project)
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_UPDATE,
+        actor_id=auth.user.id,
+        object_id=project.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(project)
+    return ProjectOut.of(project, access.membership)
+
+
+@router.get("/{project_id}/audit")
+async def list_project_events(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+    after: audit.AfterSeq = 0,
+    limit: audit.Limit = 100,
+) -> list[audit.AuditEventOut]:
+    """The project's audit chain, oldest first."""
+    return await audit.list_chain(db, access.project.id, after, limit)
+
+
+# --- Sites ------------------------------------------------------------------------------------
+
+
+class SiteIn(ApiModel):
+    name: SiteName
+    contact: EncryptedText | None = None
+
+
+class SiteUpdate(ApiModel):
+    """Members present are changed; `contact` set to null is removed."""
+
+    name: SiteName | None = None
+    contact: EncryptedText | None = None
+
+
+class SiteOut(SiteIn):
+    id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, site: Site) -> SiteOut:
+        return cls(
+            id=site.id,
+            name=site.name,
+            contact=_text(site.contact),
+            created_at=site.created_at,
+            updated_at=site.updated_at,
+        )
+
+
+async def _site(db: Session, project: Project, site_id: uuid.UUID) -> Site:
+    site = await db.get(Site, site_id)
+    if site is None or site.project_id != project.id:
+        raise ProblemError(404, "not-found", "No such site.")
+    return site
+
+
+async def _flush_site(db: Session) -> None:
+    try:
+        await db.flush()
+    except IntegrityError:
+        raise ProblemError(409, "site-name-taken", "Another site has this name.") from None
+
+
+@router.get("/{project_id}/sites")
+async def list_sites(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
+) -> list[SiteOut]:
+    sites = await db.scalars(
+        select(Site).where(Site.project_id == access.project.id).order_by(Site.id)
+    )
+    return [SiteOut.of(site) for site in sites]
+
+
+@router.post("/{project_id}/sites", status_code=201)
+async def create_site(
+    body: SiteIn,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> SiteOut:
+    project = access.project
+    site = Site(
+        id=uuid.uuid7(),
+        project_id=project.id,
+        name=body.name,
+        contact=_store(body.contact, project),
+    )
+    db.add(site)
+    await _flush_site(db)
+    await audit.append(
+        db,
+        audit.AuditAction.SITE_CREATE,
+        actor_id=auth.user.id,
+        object_id=site.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(site)
+    return SiteOut.of(site)
+
+
+@router.patch("/{project_id}/sites/{site_id}")
+async def update_site(
+    site_id: uuid.UUID,
+    body: SiteUpdate,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> SiteOut:
+    project = access.project
+    site = await _site(db, project, site_id)
+    if body.name is not None:
+        site.name = body.name
+    if "contact" in body.model_fields_set:
+        site.contact = _store(body.contact, project)
+    await _flush_site(db)
+    await audit.append(
+        db,
+        audit.AuditAction.SITE_UPDATE,
+        actor_id=auth.user.id,
+        object_id=site.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(site)
+    return SiteOut.of(site)
+
+
+@router.delete("/{project_id}/sites/{site_id}", status_code=204)
+async def delete_site(
+    site_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> Response:
+    """Delete a site that no member or data refers to."""
+    project = access.project
+    site = await _site(db, project, site_id)
+    await db.delete(site)
+    try:
+        await db.flush()
+    except IntegrityError:
+        raise ProblemError(
+            409, "site-in-use", "Members or data still refer to this site."
+        ) from None
+    await audit.append(
+        db,
+        audit.AuditAction.SITE_DELETE,
+        actor_id=auth.user.id,
+        object_id=site_id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return Response(status_code=204)

@@ -2,9 +2,18 @@
 
 import base64
 import binascii
+import uuid
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer, PlainValidator, WithJsonSchema
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    PlainValidator,
+    WithJsonSchema,
+)
 from pydantic.alias_generators import to_camel
 
 
@@ -39,3 +48,33 @@ Base64Bytes = Annotated[
     WithJsonSchema({"type": "string", "contentEncoding": "base64"}),
 ]
 """Bytes as standard base64 with padding (RFC 4648 §4), as in `specs/common`."""
+
+
+def _uuid7(value: uuid.UUID) -> uuid.UUID:
+    if value.version != 7:
+        raise ValueError("Expected a UUIDv7")
+    return value
+
+
+UUID7 = Annotated[uuid.UUID, AfterValidator(_uuid7)]
+"""A UUIDv7, as clients generate for the objects they encrypt."""
+
+
+def byte_length(low: int, high: int) -> AfterValidator:
+    def check(value: bytes) -> bytes:
+        if not low <= len(value) <= high:
+            raise ValueError(f"Expected {low} to {high} bytes, got {len(value)}")
+        return value
+
+    return AfterValidator(check)
+
+
+class EncryptedText(ApiModel):
+    """Text a member encrypted (`EncryptedText` in specs/common): a YGG1 small object under the
+    key derived from the epoch secret and `id`. The server stores it and never opens it."""
+
+    enc: Annotated[Base64Bytes, byte_length(1, 45000)]
+    """YGG1 small-object ciphertext."""
+    id: UUID7
+    epoch: Annotated[int, Field(ge=1)]
+    """The project key epoch it was encrypted under."""

@@ -39,14 +39,22 @@ def _absent_when_none() -> Any:
 
 
 class InvalidParam(BaseModel):
-    model_config = ConfigDict(use_attribute_docstrings=True)
+    model_config = ConfigDict(
+        use_attribute_docstrings=True, validate_by_name=True, serialize_by_alias=True
+    )
 
     pointer: str
     """JSON Pointer to the invalid input, rooted at its location: `/body/title`."""
     detail: str
     """Human-readable explanation."""
     code: str
-    """Machine-readable reason (the Pydantic error type, such as `missing`)."""
+    """Machine-readable reason: the Pydantic error type (`missing`), the failing JSON Schema
+    keyword (`required`), or the name of a rule (`duplicate-id`)."""
+    schema_path: str | SkipJsonSchema[None] = Field(
+        default=None, alias="schemaPath", json_schema_extra=_drop_default
+    )
+    """Where the failing keyword sits in the contract schema, when one failed: its evaluation
+    path from the schema root (`$ref` steps omitted, as `jsonschema` reports it)."""
 
 
 class Problem(BaseModel):
@@ -77,6 +85,7 @@ class ProblemError(Exception):
         *,
         title: str | None = None,
         headers: dict[str, str] | None = None,
+        errors: list[InvalidParam] | None = None,
     ) -> None:
         super().__init__(detail or slug)
         self.status = status
@@ -84,6 +93,7 @@ class ProblemError(Exception):
         self.title = title or _phrase(status)
         self.detail = detail
         self.headers = headers
+        self.errors = errors
 
 
 def _phrase(status: int) -> str:
@@ -128,7 +138,12 @@ def _pointer(loc: Sequence[Any]) -> str:
 
 async def _on_problem(_: Request, exc: ProblemError) -> JSONResponse:
     return problem_response(
-        exc.status, exc.slug, title=exc.title, detail=exc.detail, headers=exc.headers
+        exc.status,
+        exc.slug,
+        title=exc.title,
+        detail=exc.detail,
+        errors=exc.errors,
+        headers=exc.headers,
     )
 
 

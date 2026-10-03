@@ -11,14 +11,14 @@ from datetime import datetime
 from typing import Annotated, Self
 
 from fastapi import APIRouter
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import Field, model_validator
 from sqlalchemy import delete, select
 
 from ygg_api.auth.models import KeySlot, SlotKind, User
 from ygg_api.auth.sessions import CurrentAuth, now
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.schema import ApiModel, Base64Bytes
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 
 MAX_SLOTS = 16
 
@@ -26,31 +26,15 @@ me_router = APIRouter(prefix="/me/keys", tags=["me"])
 users_router = APIRouter(prefix="/users", tags=["users"])
 
 
-def _length(low: int, high: int) -> AfterValidator:
-    def check(value: bytes) -> bytes:
-        if not low <= len(value) <= high:
-            raise ValueError(f"Expected {low} to {high} bytes, got {len(value)}")
-        return value
-
-    return AfterValidator(check)
-
-
-def _uuid7(value: uuid.UUID) -> uuid.UUID:
-    if value.version != 7:
-        raise ValueError("Expected a UUIDv7")
-    return value
-
-
-PublicKey = Annotated[Base64Bytes, _length(32, 32)]
-UUID7 = Annotated[uuid.UUID, AfterValidator(_uuid7)]
+PublicKey = Annotated[Base64Bytes, byte_length(32, 32)]
 
 
 class Slot(ApiModel):
     id: UUID7
     """Slot ID chosen by the client and bound into `wrapped`."""
     kind: SlotKind
-    wrapped: Annotated[Base64Bytes, _length(1, 1024)]
-    credential_id: Annotated[Base64Bytes, _length(1, 1023)] | None = None
+    wrapped: Annotated[Base64Bytes, byte_length(1, 1024)]
+    credential_id: Annotated[Base64Bytes, byte_length(1, 1023)] | None = None
     """Raw WebAuthn credential ID; required for, and only for, `passkey-prf` slots."""
 
     @model_validator(mode="after")
@@ -65,7 +49,7 @@ class Keys(ApiModel):
 
     x25519: PublicKey
     ed25519: PublicKey
-    bundle: Annotated[Base64Bytes, _length(1, 4096)]
+    bundle: Annotated[Base64Bytes, byte_length(1, 4096)]
     """The identity secret sealed under the bundle key (a `key-bundle` small object)."""
     slots: Annotated[list[Slot], Field(min_length=1, max_length=MAX_SLOTS)]
 

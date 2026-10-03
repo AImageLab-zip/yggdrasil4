@@ -129,15 +129,18 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 
 | Entity | Server can read (plaintext) | Encrypted with project keys |
 | --- | --- | --- |
-| Project | ID, slug, title, public summary, status, quotas, manifest version | Full protocol text, internal notes |
+| Project | ID, slug, title, public summary, status (and, while suspended, the status to resume), quotas, manifest version, current key epoch, creator | Full protocol text, internal notes |
 | Site | ID, display name | Contact details |
+| Membership | Project ID, user ID, role, per-member flags, site scope, state | |
+| Signed log record | Project ID, sequence number, type, signer, the exact record bytes and signature (public keys, invitee emails, roles, epoch public keys, manifest and descriptor hashes) | |
+| Manifest version | Project ID, version, the exact JSON text, its SHA-256 | Descriptive text the project marks as encrypted |
 | Patient | ID, site ID, created date, completion flags | Pseudonym code, demographics, clinical form values |
 | Study | ID, patient ID, ordinal | Shifted date, label (baseline, follow-up), description |
 | Series | ID, study ID, modality plugin ID, asset count, total bytes | Description, acquisition parameters, de-identified DICOM header |
 | Asset | ID, object key, ciphertext size, ciphertext SHA-256, chunk size | Content, MIME type, original structure |
 | Annotation | ID, target ID, task ID, type ID, author ID, status, revision, timestamps | Body (labels, geometry, text, audio, masks) |
 | Job | ID, processor ID, status, timestamps, input and output IDs | Parameters, logs, error details |
-| Audit event | Actor, action, object ID, time | Free-text reasons |
+| Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes | Free-text reasons |
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |
 
 The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.

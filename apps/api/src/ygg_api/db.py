@@ -9,12 +9,13 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated
 
 import psycopg
 from fastapi import Depends, Request
 from psycopg_pool import AsyncConnectionPool
-from sqlalchemy import DateTime, MetaData, func
+from sqlalchemy import CheckConstraint, DateTime, Enum, MetaData, func
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -51,6 +52,26 @@ class TimestampMixin:
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+def enum_column[E: StrEnum](cls: type[E]) -> Enum:
+    """A text column holding the enum's values; pair it with ``one_of``.
+
+    ``sa.Enum(create_constraint=True)`` would make autogenerate emit duplicate constraints.
+    """
+    return Enum(
+        cls,
+        native_enum=False,
+        create_constraint=False,
+        length=max(len(m.value) for m in cls),
+        values_callable=lambda members: [m.value for m in members],
+    )
+
+
+def one_of(column: str, cls: type[StrEnum]) -> CheckConstraint:
+    """A named check constraint limiting ``column`` to the enum's values."""
+    values = ", ".join(f"'{m.value}'" for m in cls)
+    return CheckConstraint(f"{column} IN ({values})", name=column)
 
 
 def create_pool(settings: Settings) -> AsyncConnectionPool:

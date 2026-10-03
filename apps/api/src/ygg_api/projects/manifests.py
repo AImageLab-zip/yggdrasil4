@@ -1,0 +1,427 @@
+"""Manifest versions: validated against `specs/manifest/v1`, published as signed log records.
+
+A publication carries the manifest's exact JSON text and the admin's `manifest` record, whose
+hash covers the text's UTF-8 bytes (specs/ygg1 §13.3). The server checks, in order:
+
+1. the text is JSON without duplicate members or non-finite numbers;
+2. the record continues the log and passes its rules (409 when the head moved);
+3. the JSON Schema (errors carry the instance pointer and the failing keyword's schema path);
+4. the rules beyond JSON Schema in specs/README.md that need no plugin descriptors: unique IDs,
+   references, show-if scope and cycles, bounds and the version increment. Encrypted text must
+   use an epoch the project has reached. (Rule 3, plugin IDs, needs the descriptors: WP-13.)
+5. ``orphan_problems`` (WP-25: removed tasks, options, levels or labels still in use);
+6. the record names this version and the SHA-256 of these bytes.
+
+Any refusal rolls back the whole transaction, the log append included.
+"""
+
+import hashlib
+import json
+import math
+import uuid
+from collections.abc import Iterable, Iterator, Mapping
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter
+from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit, contracts
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.projects import log
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import LogRecord, ManifestVersion, Project
+from ygg_api.schema import ApiModel
+
+MAX_MANIFEST_CHARS = 1_000_000
+MAX_ERRORS = 100
+ROOT = "/manifest"
+
+type Json = Any
+
+
+def _pointer(path: Iterable[str | int]) -> str:
+    return "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in path)
+
+
+def _problem(path: Iterable[str | int], detail: str, code: str) -> InvalidParam:
+    return InvalidParam(pointer=ROOT + _pointer(path), detail=detail, code=code)
+
+
+# --- Parsing ----------------------------------------------------------------------------------
+
+
+def _no_duplicates(pairs: list[tuple[str, Json]]) -> dict[str, Json]:
+    members: dict[str, Json] = {}
+    for key, value in pairs:
+        if key in members:
+            raise ValueError(f"duplicate member {key!r}")
+        members[key] = value
+    return members
+
+
+def _no_constant(name: str) -> Json:
+    raise ValueError(f"{name} is not JSON")
+
+
+def parse(text: str) -> tuple[bytes, Json]:
+    """The UTF-8 bytes of ``text`` and the JSON value they hold, or a 422 problem."""
+    try:
+        data = text.encode("utf-8")
+        document = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except ValueError as error:  # Includes JSONDecodeError and UnicodeEncodeError.
+        raise _invalid([_problem([], f"Not a valid JSON document: {error}", "json")]) from None
+    return data, document
+
+
+def _invalid(errors: list[InvalidParam]) -> ProblemError:
+    return ProblemError(
+        422,
+        "manifest-invalid",
+        "The manifest does not pass validation.",
+        errors=errors[:MAX_ERRORS],
+    )
+
+
+# --- Schema -----------------------------------------------------------------------------------
+
+
+def schema_problems(document: Json) -> list[InvalidParam]:
+    found = contracts.validator(contracts.MANIFEST).iter_errors(document)
+    return [
+        InvalidParam(
+            pointer=ROOT + _pointer(error.absolute_path),
+            detail=error.message,
+            code=str(error.validator),
+            schema_path=_pointer(error.absolute_schema_path),
+        )
+        for error in sorted(found, key=lambda e: [str(p) for p in e.absolute_path])
+    ]
+
+
+# --- Rules beyond JSON Schema (specs/README.md) ------------------------------------------------
+
+_OPTION_LISTS = ("options", "scale", "labels")
+_REGION_TYPE_PREFIXES = ("ygg.geometry.", "ygg.segmentation.")
+
+
+def _unique(items: list[Json], path: list[str | int], what: str) -> Iterator[InvalidParam]:
+    seen: set[str] = set()
+    for index, item in enumerate(items):
+        if item["id"] in seen:
+            yield _problem(
+                [*path, index, "id"], f"Duplicate {what} ID {item['id']!r}.", "duplicate-id"
+            )
+        seen.add(item["id"])
+
+
+def _ids(items: list[Json]) -> set[str]:
+    return {item["id"] for item in items}
+
+
+def _configured(item: Json, path: list[str | int]) -> Iterator[InvalidParam]:
+    """Unique option, level and label IDs, and the bounds of a task or form field's config."""
+    config = item.get("config", {})
+    for key in _OPTION_LISTS:
+        if isinstance(config.get(key), list):
+            yield from _unique(config[key], [*path, "config", key], key.rstrip("s"))
+    if item["type"] == "ygg.classification.multi@1":
+        count = len(config["options"])
+        low, high = config.get("minSelected", 0), config.get("maxSelected", count)
+        if not low <= high <= count:
+            yield _problem(
+                [*path, "config"],
+                f"Needs minSelected ≤ maxSelected ≤ {count} options.",
+                "bounds",
+            )
+    if item["type"] == "ygg.value.number@1" and config.get("minimum", -math.inf) > config.get(
+        "maximum", math.inf
+    ):
+        yield _problem([*path, "config"], "Needs minimum ≤ maximum.", "bounds")
+
+
+def _condition_refs(
+    condition: Json, path: list[str | int]
+) -> Iterator[tuple[str, list[str | int]]]:
+    if condition["op"] in ("eq", "in"):
+        yield condition["ref"], [*path, "ref"]
+    elif condition["op"] in ("and", "or"):
+        for index, argument in enumerate(condition["args"]):
+            yield from _condition_refs(argument, [*path, "args", index])
+    else:
+        yield from _condition_refs(condition["arg"], [*path, "arg"])
+
+
+def _show_if(items: list[Json], path: list[str | int], what: str) -> Iterator[InvalidParam]:
+    """Show-if refs name another item of the same list, and the conditions form no cycle."""
+    known = _ids(items)
+    edges: dict[str, set[str]] = {}
+    for index, item in enumerate(items):
+        if "showIf" not in item:
+            continue
+        for ref, ref_path in _condition_refs(item["showIf"], [*path, index, "showIf"]):
+            if ref == item["id"]:
+                yield _problem(ref_path, f"A {what} cannot depend on itself.", "show-if-self")
+            elif ref not in known:
+                yield _problem(ref_path, f"No {what} {ref!r}.", "unknown-ref")
+            else:
+                edges.setdefault(item["id"], set()).add(ref)
+    for index, item in enumerate(items):
+        if _reaches(edges, item["id"], item["id"]):
+            yield _problem(
+                [*path, index, "showIf"], "Show-if conditions form a cycle.", "show-if-cycle"
+            )
+
+
+def _reaches(edges: Mapping[str, set[str]], start: str, target: str) -> bool:
+    stack, seen = list(edges.get(start, ())), set()
+    while stack:
+        node = stack.pop()
+        if node == target:
+            return True
+        if node not in seen:
+            seen.add(node)
+            stack.extend(edges.get(node, ()))
+    return False
+
+
+def _encrypted_epochs(value: Json, path: list[str | int]) -> Iterator[tuple[int, list[str | int]]]:
+    if isinstance(value, dict):
+        if set(value) == {"enc", "id", "epoch"}:
+            yield value["epoch"], path
+            return
+        for key, item in value.items():
+            yield from _encrypted_epochs(item, [*path, key])
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _encrypted_epochs(item, [*path, index])
+
+
+def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[InvalidParam]:
+    """The manifest rules of specs/README.md for a schema-valid ``document``."""
+    problems: list[InvalidParam] = []
+    add = problems.extend
+    modalities: list[Json] = document["modalities"]
+    tasks: list[Json] = document["tasks"]
+    structure: Json = document.get("structure", {})
+    timepoints: list[Json] = structure.get("timepoints", [])
+    form: list[Json] = structure.get("clinicalForm", [])
+    processors: list[Json] = document.get("processors", [])
+
+    # 5. Versions.
+    if document["manifestVersion"] != latest_version + 1:
+        add([_problem(["manifestVersion"], f"Expected version {latest_version + 1}.", "version")])
+
+    # 1. Unique IDs.
+    add(_unique(modalities, ["modalities"], "modality entry"))
+    for index, modality in enumerate(modalities):
+        add(_unique(modality.get("sequences", []), ["modalities", index, "sequences"], "sequence"))
+    add(_unique(timepoints, ["structure", "timepoints"], "timepoint"))
+    add(_unique(tasks, ["tasks"], "task"))
+    add(_unique(form, ["structure", "clinicalForm"], "form field"))
+    add(_unique(processors, ["processors"], "processor entry"))
+    for index, task in enumerate(tasks):
+        add(_configured(task, ["tasks", index]))
+    for index, field in enumerate(form):
+        add(_configured(field, ["structure", "clinicalForm", index]))
+
+    # 2. References.
+    sequences = {m["id"]: _ids(m.get("sequences", [])) for m in modalities}
+    by_id = {task["id"]: task for task in tasks}
+    for index, task in enumerate(tasks):
+        if "modality" in task and task["modality"] not in sequences:
+            add([_problem(["tasks", index, "modality"], "No such modality entry.", "unknown-ref")])
+        if "regionOf" in task:
+            target = by_id.get(task["regionOf"])
+            if (
+                target is None
+                or target["level"] not in ("series", "asset")
+                or (
+                    target["type"].startswith("ygg.")
+                    and not target["type"].startswith(_REGION_TYPE_PREFIXES)
+                )
+            ):
+                add(
+                    [
+                        _problem(
+                            ["tasks", index, "regionOf"],
+                            "regionOf must name a series- or asset-level geometry or "
+                            "segmentation task.",
+                            "unknown-ref",
+                        )
+                    ]
+                )
+    timepoint_ids = _ids(timepoints)
+    for index, required in enumerate(structure.get("requiredSeries", [])):
+        path: list[str | int] = ["structure", "requiredSeries", index]
+        entry = sequences.get(required["modality"])
+        if entry is None:
+            add([_problem([*path, "modality"], "No such modality entry.", "unknown-ref")])
+        elif "sequence" in required and required["sequence"] not in entry:
+            add([_problem([*path, "sequence"], "No such sequence in that entry.", "unknown-ref")])
+        for t_index, timepoint in enumerate(required.get("timepoints", [])):
+            if timepoint not in timepoint_ids:
+                add([_problem([*path, "timepoints", t_index], "No such timepoint.", "unknown-ref")])
+    for index, processor in enumerate(processors):
+        for o_index, output in enumerate(processor.get("outputs", [])):
+            if output["task"] not in by_id:
+                path = ["processors", index, "outputs", o_index, "task"]
+                add([_problem(path, "No such task.", "unknown-ref")])
+    for task_id in document.get("guides", {}).get("tasks", {}):
+        if task_id not in by_id:
+            add([_problem(["guides", "tasks", task_id], "No such task.", "unknown-ref")])
+    add(_show_if(tasks, ["tasks"], "task"))
+    add(_show_if(form, ["structure", "clinicalForm"], "form field"))
+
+    # Encrypted text needs a key the project has.
+    for used, path in _encrypted_epochs(document, []):
+        if used > epoch:
+            add(
+                [_problem([*path, "epoch"], f"The project is at epoch {epoch}.", "encrypted-epoch")]
+            )
+    return problems
+
+
+async def orphan_problems(
+    db: AsyncSession, project: Project, previous: Json | None, document: Json
+) -> list[InvalidParam]:
+    """Removals that annotations still use, between ``previous`` and ``document``.
+
+    Nothing references manifest IDs yet; WP-25 fills this in with the annotation tables.
+    """
+    return []
+
+
+# --- Routes -----------------------------------------------------------------------------------
+
+
+class PublishManifest(ApiModel):
+    manifest: Annotated[str, Field(min_length=2, max_length=MAX_MANIFEST_CHARS)]
+    """The manifest as exact JSON text. The server stores and serves its UTF-8 bytes, which
+    `record` hashes."""
+    record: log.SignedRecord
+    """The admin's `manifest` record for this version."""
+
+
+class ManifestInfo(ApiModel):
+    version: int
+    sha256: str
+    """Lowercase hex SHA-256 of the manifest's UTF-8 bytes."""
+    log_seq: int
+    """The `manifest` record publishing it."""
+    signer: uuid.UUID
+    created_at: datetime
+
+
+class Manifest(ManifestInfo):
+    manifest: str
+    """The exact JSON text."""
+
+
+def _info(row: ManifestVersion, signer: uuid.UUID) -> ManifestInfo:
+    return ManifestInfo(
+        version=row.version,
+        sha256=row.sha256.hex(),
+        log_seq=row.log_seq,
+        signer=signer,
+        created_at=row.created_at,
+    )
+
+
+def _versions(project_id: uuid.UUID) -> Any:
+    return (
+        select(ManifestVersion, LogRecord.signer_id)
+        .join(
+            LogRecord,
+            (LogRecord.project_id == ManifestVersion.project_id)
+            & (LogRecord.seq == ManifestVersion.log_seq),
+        )
+        .where(ManifestVersion.project_id == project_id)
+    )
+
+
+router = APIRouter(prefix="/projects/{project_id}/manifests", tags=["projects"])
+
+
+@router.get("")
+async def list_manifests(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
+) -> list[ManifestInfo]:
+    """Published manifest versions, oldest first."""
+    rows = await db.execute(_versions(access.project.id).order_by(ManifestVersion.version))
+    return [_info(row, signer) for row, signer in rows]
+
+
+@router.get("/{version}")
+async def get_manifest(
+    version: int,
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+) -> Manifest:
+    """One manifest version with its exact text."""
+    found = (
+        await db.execute(_versions(access.project.id).where(ManifestVersion.version == version))
+    ).one_or_none()
+    if found is None:
+        raise ProblemError(404, "not-found", "No such manifest version.")
+    row, signer = found
+    return Manifest(**_info(row, signer).model_dump(), manifest=row.document.decode("utf-8"))
+
+
+@router.post("", status_code=201)
+async def publish_manifest(
+    body: PublishManifest,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ManifestInfo:
+    """Publish the next manifest version with its signed `manifest` record."""
+    project = access.project
+    data, document = parse(body.manifest)
+    record = log.decode(body.record, project, auth.user)
+    if record.type != "manifest":
+        raise ProblemError(422, "record-rejected", "Expected a manifest record.")
+    # The head first: a stale client learns to re-read before anything else. Every refusal
+    # below rolls the append back with the transaction.
+    await log.append(db, project, body.record, record)
+
+    if problems := schema_problems(document):
+        raise _invalid(problems)
+    latest = project.manifest_version or 0
+    problems = rule_problems(document, latest_version=latest, epoch=project.epoch)
+    previous = None
+    if latest:
+        stored = await db.get_one(ManifestVersion, (project.id, latest))
+        previous = json.loads(stored.document)
+    problems += await orphan_problems(db, project, previous, document)
+    if problems:
+        raise _invalid(problems)
+    digest = hashlib.sha256(data).digest()
+    if record.int_field("version") != document["manifestVersion"]:
+        raise ProblemError(422, "record-rejected", "The record names another manifest version.")
+    if record.bytes_field("sha256") != digest:
+        raise ProblemError(422, "record-rejected", "The record hashes other manifest bytes.")
+
+    row = ManifestVersion(
+        project_id=project.id,
+        version=document["manifestVersion"],
+        document=data,
+        sha256=digest,
+        log_seq=record.seq,
+    )
+    db.add(row)
+    project.manifest_version = row.version
+    await audit.append(
+        db,
+        audit.AuditAction.MANIFEST_PUBLISH,
+        actor_id=auth.user.id,
+        object_id=project.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return _info(row, auth.user.id)

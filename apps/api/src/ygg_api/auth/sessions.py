@@ -206,6 +206,16 @@ CurrentAuth = Annotated[Auth, Depends(_full_access)]
 """A session allowed to do everything its user may do. The default for routes."""
 
 
+async def _superadmin(auth: Annotated[Auth, Depends(_full_access)]) -> Auth:
+    if not auth.user.is_superadmin:
+        raise ProblemError(403, "forbidden", "Only superadmins may do this.")
+    return auth
+
+
+Superadmin = Annotated[Auth, Depends(_superadmin)]
+"""A superadmin's passkey session, for instance administration."""
+
+
 # --- Routes -----------------------------------------------------------------------------------
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
