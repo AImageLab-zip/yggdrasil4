@@ -1,6 +1,6 @@
 # Processor HTTP API v1
 
-Status: draft, frozen at gate G1. Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server in WP-29 and by the Python SDK in WP-30.
+Status: v1, frozen at gate G1 (`specs-v1.0.0`). Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:processor:api:<payload>:1`. Implemented by the server in WP-29 and WP-29b and by the Python SDK in WP-30.
 
 A processor is an annotator that runs outside the platform (spec §10). It pulls work over HTTPS, so it needs no inbound ports. It never sees plaintext it was not granted, and it encrypts everything it writes. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 

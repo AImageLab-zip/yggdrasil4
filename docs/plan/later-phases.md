@@ -28,6 +28,8 @@ Real patient data is allowed on the hosted service only after the review of the 
 15. **Annotation signatures:** authors sign annotations with Ed25519.
 16. **Observability:** OpenTelemetry traces and metrics.
 17. **Yggdrasil 3 re-upload guide**, and the re-upload of v3 projects through the new client.
+18. **Thumbnails** generated at ingest for worklists, and **example images** in label guideline cards (deferred at G1: thumbnails need one more asset role, and example images are not patient data although every asset belongs to a patient's series; `docs/architecture.md` §15, deviation 8).
+19. **Annotation migration:** archive or migrate annotations so a manifest edit can remove a label, option or task in use (WP-16b only blocks it).
 
 **Gate G3:** the Yggdrasil 3 projects have been re-uploaded.
 
@@ -45,5 +47,4 @@ Real patient data is allowed on the hosted service only after the review of the 
 
 - Write the terms of use.
 - Who performs the external cryptography review, and when.
-- Should manifest label names be encrypted by default?
 - Will AImageLab offer shared GPU processors, and on what terms?

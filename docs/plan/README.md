@@ -20,7 +20,7 @@ Phase 0 Foundations ─▶ G1 specs v1 frozen + re-plan ─▶ Phase 1 MVP ─�
 
 - **Phase 0:** contracts, the YGG1 crypto format, API, auth, design system, projects and storage, plus the Cornerstone3D loader spike. Its WP files are written in full detail.
 - **G1:** a planning-only session. It freezes the contracts (tag `specs-v1.0.0`) and **re-validates every Phase 1 WP file** against what Phase 0 actually produced.
-- **Phase 1:** the MVP in spec §18. Its WP files are complete but lighter, and G1 refines them.
+- **Phase 1:** the MVP in spec §18. G1 re-planned its WP files against what Phase 0 produced; each lists the inputs it inherits from earlier WPs.
 - **G2:** real patient data waits for an external cryptography review. Before G2, use only public or synthetic data.
 - **Phase 2/3:** epics in [later-phases.md](later-phases.md), broken into WPs when reached.
 
@@ -53,37 +53,45 @@ Update this table in the same PR as the work.
 | [10](wp-10-members-backend.md) | Members, invitations, key epochs | 09 | done-with-followups |
 | [11](wp-11-storage-backend.md) | Data hierarchy, encrypted storage, seed | 10 | done-with-followups |
 | [12](wp-12-cs3d-spike.md) | Cornerstone3D loader spike | 02 | done-with-followups |
-| [G1](g1-gate.md) | Gate: specs v1 frozen, Phase 1 re-plan | 01, 02, 03, 11, 12 | todo |
+| [G1](g1-gate.md) | Gate: specs v1 frozen, Phase 1 re-plan | 01, 02, 03, 11, 12 | done |
 
-### Phase 1 — MVP (re-validated at G1)
+### Phase 1 — MVP (re-planned at G1)
 
 | WP | Title | Depends on | Status |
 | --- | --- | --- | --- |
-| [13](wp-13-plugin-api.md) | Plugin API and non-geometric annotation types | 01, 06 | todo |
-| [14](wp-14-projects-ui.md) | Projects UI and key re-share | 08, 10 | todo |
-| [15](wp-15-wizard-basics.md) | Wizard I: basics, members, publish | 13, 14 | todo |
-| [16](wp-16-wizard-structure.md) | Wizard II: structure, modalities, tasks | 15 | todo |
+| [13](wp-13-plugin-api.md) | Plugin API, catalog and validators | 01 | todo |
+| [13b](wp-13b-field-plugins.md) | Classification and value plugins, field renderer | 06, 13 | todo |
+| [14](wp-14-projects-ui.md) | Projects UI and project keys | 08, 10, 11 | todo |
+| [14b](wp-14b-members-ui.md) | Members UI and key re-share | 14 | todo |
+| [15](wp-15-wizard-basics.md) | Wizard I: basics, members, publish | 13, 14b | todo |
+| [16](wp-16-wizard-structure.md) | Wizard II: structure, modalities, tasks | 13b, 15 | todo |
+| [16b](wp-16b-manifest-edits.md) | Manifest edits after publishing | 16, 19, 25 | todo |
 | [17](wp-17-deid-dicom.md) | De-identification I: DICOM Annex E | 01 | todo |
-| [18](wp-18-deid-other.md) | De-identification II: other formats | 17 | todo |
-| [19](wp-19-data-access.md) | Data access layer | 08, 11 | todo |
-| [20](wp-20-viewer-shell.md) | Viewer shell UI | 13, 19 | todo |
-| [21](wp-21-upload-orchestrator.md) | Upload orchestrator | 11, 13, 16 | todo |
+| [18](wp-18-deid-other.md) | De-identification II: other formats and risk flags | 17 | todo |
+| [19](wp-19-data-access.md) | Data access layer | 11, 14 | todo |
+| [20](wp-20-viewer-shell.md) | Viewer shell and worklist | 13, 19 | todo |
+| [21](wp-21-upload-orchestrator.md) | Upload orchestrator | 11, 13b, 19 | todo |
 | [22](wp-22-modality-ingest.md) | Modality ingest and review screen | 18, 21 | todo |
-| [23](wp-23-cornerstone-stack.md) | Cornerstone core and stack viewers | 12, 20, 22 | todo |
+| [23](wp-23-cornerstone-stack.md) | Cornerstone core and stack viewers | 12, 20 | todo |
 | [24](wp-24-volume-viewing.md) | Volume viewing: MPR, crosshairs, hanging protocols | 23 | todo |
 | [25](wp-25-annotation-backend.md) | Annotation backend | 09, 11 | todo |
-| [26](wp-26-task-panel.md) | Task panel and annotation workflow | 13, 20, 25 | todo |
+| [26](wp-26-task-panel.md) | Task panel and annotation workflow | 13b, 20, 25 | todo |
 | [27](wp-27-geometry.md) | Geometry annotations | 24, 26 | todo |
-| [28](wp-28-labelmap.md) | Labelmap segmentation | 24, 26 | todo |
-| [29](wp-29-processor-api.md) | Processor API backend | 10, 11, 25 | todo |
-| [30](wp-30-processor-sdk.md) | Processor SDK and reference processors | 03, 29 | todo |
-| [31](wp-31-processor-ui.md) | Processor UI and triggers | 22, 26, 29, 30 | todo |
-| [32](wp-32-superadmin-backend.md) | Superadmin backend and project requests | 05, 10, 11, 25, 29 | todo |
-| [33](wp-33-superadmin-ui.md) | Superadmin console UI and request form | 07, 32 | todo |
+| [28](wp-28-labelmap.md) | Labelmap segmentation | 21, 24, 26 | todo |
+| [29](wp-29-processor-api.md) | Processor API I: registration, jobs and leases | 10, 11 | todo |
+| [29b](wp-29b-processor-outputs.md) | Processor API II: logs, uploads and results | 25, 29 | todo |
+| [30](wp-30-processor-sdk.md) | Processor SDK and reference processors | 03, 19, 29b | todo |
+| [31](wp-31-processor-ui.md) | Processor UI and triggers | 16, 22, 26, 29b, 30 | todo |
+| [32](wp-32-superadmin-backend.md) | Superadmin backend I: usage, actions, crypto-shredding | 05, 11, 25, 29 | todo |
+| [32b](wp-32b-requests-users-backend.md) | Superadmin backend II: project requests and users | 05, 10 | todo |
+| [33](wp-33-superadmin-ui.md) | Superadmin console I: projects, health, audit | 07, 32 | todo |
+| [33b](wp-33b-requests-users-ui.md) | Request form, requests inbox and users UI | 15, 32b, 33 | todo |
 | [34](wp-34-guides.md) | In-page guides | 16, 22, 26, 27, 28 | todo |
-| [35](wp-35-landing.md) | Landing page and docs site | 06, 33 | todo |
-| [36](wp-36-deployment.md) | Production deployment | 33, 35 | todo |
+| [35](wp-35-landing.md) | Landing page and docs site | 06, 33b | todo |
+| [36](wp-36-deployment.md) | Production deployment | 33, 33b, 35 | todo |
 | [37](wp-37-hardening.md) | MVP hardening and G2 package | all | todo |
+
+G1 split six WPs that no longer fit one session; the halves carry a `b` suffix so earlier references stay valid. The [G1 handoff notes](g1-gate.md#handoff-notes) list every change.
 
 ## Session protocol
 
@@ -119,10 +127,9 @@ The default is one session at a time. To run several at once, give each its own 
 
 **Safe pairings:**
 
-- 01, 02, 04 and 06 right after 00;
-- 12 once 02 is done;
-- 17 once 01 is done;
-- the backend WPs 25, 29 and 32 alongside the frontend WPs 19–24.
+- 17 (and then 18) any time: it needs only WP-01;
+- 13 and 13b alongside 14 and 14b;
+- the backend WPs 25, 29, 29b, 32 and 32b alongside the frontend WPs 19–24.
 
 **Watch for conflicts:**
 
@@ -136,6 +143,7 @@ Every WP file has the same sections:
 
 - **Header lines:** Status, Phase, Depends on, Spec (sections to read).
 - **Goal**
+- **Inputs from earlier WPs** (Phase 1 on): handoff facts and follow-ups the WP relies on.
 - **Scope**
 - **Out of scope**
 - **Design notes** (only when the WP fixes decisions beyond `docs/architecture.md`): do not relitigate them.

@@ -35,8 +35,10 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
   - Schema `$id`s are URNs derived from file paths (`urn:ygg:schema:manifest:1`). Patterns are written to behave identically in ECMA-262 and Python `re`, and `format` is never asserted. `specs/README.md` lists these rules and the semantic rules that JSON Schema cannot express.
 - Python validates the same schema files with `jsonschema`. Both languages must return the same verdict on every fixture. The API reads them at runtime from the repository's `specs/` (`ygg_api.contracts`), so a deployment ships that directory with the API.
 - `make gen` regenerates all generated code deterministically, and CI fails on any diff.
-- Contracts are versioned per schema with semantic versioning. v1 freezes at gate G1 (tag `specs-v1.0.0`).
-- `specs/` stays in this repository until the user decides to extract it into a public `yggdrasil-specs` repository (§15).
+- Contracts are versioned per schema with semantic versioning. v1 froze at gate G1 (tag `specs-v1.0.0`): a breaking change now needs a new major schema file; additions (a new optional field, a new schema) are minor releases (`specs-v1.N.0`).
+- `specs/` stays in this repository; at G1 the user chose not to extract it into a public `yggdrasil-specs` repository yet (§15).
+- **Manifest text is plaintext by default** (decided at G1, spec §18). The wizard offers a project-level switch that encrypts names and guideline texts as `EncryptedText`; per-label progress and processors with per-job access then see only IDs.
+- **Built-in plugin descriptors** are JSON files in their plugin packages (`plugins/modality-*`). The API reads the built-in ones to check manifest rule 3, as it reads `specs/`.
 
 ## 4. Cryptography (YGG1)
 
@@ -66,7 +68,8 @@ No primitive is hand-rolled. The authoritative format document is `specs/ygg1/RE
    - `sk_e` is HPKE-wrapped to every member (and every full-access processor). `sk_{e-1}` is sealed to `pk_e` (the chain), so a member needs only the latest wrap.
    - Removing a member, or revoking a full-access processor, creates epoch `e+1` via compare-and-swap on the expected current epoch.
 4. **Object keys.** Every encrypted object (asset, entity metadata, annotation body, project secret) has its own 256-bit key.
-   - **Derived:** objects written by members use `K = KDF(S_e, object ID)`, where the epoch secret `S_e` is derived from `sk_e`. This makes bulk decryption cheap.
+   - **Derived:** objects written by members use `K = KDF(S_e, object ID)`, where the epoch secret `S_e` is derived from `sk_e` with HKDF and the KDF is keyed BLAKE2b (synchronous, so bulk decryption stays cheap).
+   - One key covers an object's container and its small objects: an asset's bytes and its `enc_meta` share the asset key.
    - **Sealed:** objects written by processors, which are not members, use a random `K`, HPKE-sealed to `pk_e`, with object ID and epoch bound in `info`.
    - Every object row records `(epoch, key mode)`.
    - Sealed keys live in Postgres, never inside blobs. Re-sealing and crypto-shredding therefore never touch object storage.
@@ -99,6 +102,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - The records form **one hash-chained log per project** (`seq`, `previous` = hash of the record before), which also carries a genesis record and member-key bindings (specs/ygg1 §13–§14). The server appends with compare-and-swap on the log head and stores the record and signature bytes exactly.
 - The server's structural check replays the log with the Python reference implementation (`yggdrasil_processor.crypto`, a dependency of the API), so YGG1 stays implemented once per language. The project's creator, named when the shell is created, posts the genesis record.
 - The admin set is derived from the log, rooted at the project creator. Clients pin the root on first contact (TOFU) and alert on any change.
+- **Endpoints pair a record with what it needs:** admitting a member is a `member-key` record plus the wrap; removing one is a `removal` record plus the epoch rotation; keying is the first `epoch` record. Invitees with keys and members whose identity was reset both wait as `awaiting_key`.
+- **Lifecycle:** epoch 1 moves a project `shell → keyed`; it becomes `active` (one way) once two admins of the log hold a wrap of the current epoch. Only `active` memberships see a project; pending ones see only `GET /v1/me/invitations`.
 - **Automatic key wrapping** happens only for an admin-signed invitation whose invitee key the admin's client has never seen.
 - **Any key change** (an identity reset, a new key for a known member) needs an explicit admin confirmation that shows a safety code covering both people's public keys (§15).
 
@@ -116,7 +121,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - It never goes into the Cache API, localStorage or unencrypted IndexedDB.
   - The only exception is a user-initiated export (Phase 2).
 - Drafts and caches written to IndexedDB are encrypted, either with object keys or with a non-extractable device key.
-- **One crypto worker per tab** (`apps/web/src/crypto/`), reached through a small typed `postMessage` RPC. Tabs unlock independently; a manual lock or a sign-out in one tab locks every tab (`BroadcastChannel`).
+- **One crypto worker per tab** (`apps/web/src/crypto/`), reached through a small typed `postMessage` RPC (`crypto/rpc.ts`, which keeps error codes). Tabs unlock independently; a manual lock or a sign-out in one tab locks every tab (`BroadcastChannel`).
+- **The worker never calls the API.** The page fetches ciphertext (bundles, wraps, rows, chunks) and hands it over; the worker returns only the plaintext asked for, transferring its buffer. New key operations go into `crypto/service.ts` behind `requireUnlocked()`.
 - **Device keys** live in the IndexedDB database `ygg-keys`, one per account, and only the worker opens it. A trusted device unlocks at app start without asking; after a manual lock it waits for the user until the page reloads.
 - **Key slots** are changed by sending the latest bundle with its full slot list to `PUT /v1/me/keys`. Removing a slot needs no key; adding one needs the unlocked bundle key.
 
@@ -129,6 +135,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - Rows repeat their project and site; composite foreign keys keep a child in its parent's project and site, so site scoping is one filter on every table.
 - The decrypted index is cached in IndexedDB, encrypted with a device key.
 - Target: 100k rows decrypted and indexed in under 5 s.
+- **`enc_meta` plaintext** follows one public schema, `specs/data/entity-meta-v1` (added by WP-19 as a minor release), because uploaders, the index, viewers and processors all read it. Asset `enc_meta` is immutable (it shares the content's key); patients, studies and series may re-encrypt theirs under the current epoch, last writer wins.
 
 ## 6. Authentication and sessions
 
@@ -144,7 +151,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - Unsafe methods require a matching `Origin`.
   - The SPA refreshes once across tabs (Web Locks), then retries the request once.
 - **Passkeys.** py_webauthn 3 on the server and SimpleWebAuthn in the browser.
-  - Optional for sign-in, mandatory for superadmins.
+  - Optional for sign-in, mandatory for superadmins. A superadmin's OTP session is restricted to passkey registration (`SignedIn`); every other route takes `CurrentAuth`, which needs a passkey session for superadmins.
   - The PRF extension unlocks keys.
   - WebAuthn rejects IP addresses as an RP ID, so the dev web app is served at `http://localhost:5173`.
 - **Bootstrap.** The first superadmin is created with `ygg-admin create-superadmin <email>`.
@@ -158,6 +165,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - `upgrade head` + `alembic check` pass;
   - migrations already on `main` are never edited.
 - **Routes** live under `/v1`. Errors are RFC 9457 `application/problem+json` with stable `type` identifiers.
+- **Models:** request and response bodies extend `ApiModel` (camelCase aliases, unknown members rejected); bytes are standard padded base64. Enum columns are text with a named check constraint (`db.enum_column`).
+- **Processor routes** (`/v1/processors/…`) authenticate with a bearer token instead of cookies, so they are exempt from the `Origin` check.
 - **Authorization:** one dependency checks a permission against `(project, site)`. Roles are permission bundles (spec §2) plus per-member flags. Project status gates writes: `shell`, `keyed` and `read-only` refuse data writes, `archived` allows only reads, `suspended` nothing. Non-members get 404.
 - **Audit:** events are appended in the same transaction as the action they record. They are hash-chained per project and instance-wide (a superadmin action on a project goes into both), each chain serialized by a transaction-scoped advisory lock. The hash encoding is documented in `apps/api/src/ygg_api/audit.py`.
 - **IDs and pagination:** UUIDv7 everywhere, keyset pagination by ID.
@@ -178,6 +187,10 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Uploads** (`ygg_api.data.assets`): a batch slot request records `pending` assets and returns a presigned PUT per asset, or, from `upload_multipart_threshold_bytes` (64 MiB) on, a multipart upload with one presigned URL per `upload_part_size_bytes` (16 MiB) part; asking again re-issues the URLs. Completion is per asset: the server completes a multipart upload from ListParts, checks the size with HEAD, and deletes (or aborts) an object of the wrong size.
 - **Quotas** count the ciphertext bytes of live assets: pending ones at slot time, complete ones again at completion. Tombstoned assets stop counting.
 - **Downloads** are presigned GETs valid for `download_url_ttl_seconds` (300 s); they serve Range requests.
+- **Derived assets** (decided at G1): assets that an annotation body references, such as labelmaps and processor outputs, are ordinary `assets` rows, so they share the upload, completion, quota, download and purge paths.
+  - They are filed under the series of the annotation's target (the target series, or the series of a target asset). Processors name that target in their upload request.
+  - A plaintext role column (`source | derived`, to be listed in spec §4) keeps them out of the series' `asset_count`, `total_bytes` and asset listings. Clients reach them through the annotation that references them.
+  - WP-25 adds the column and the member path; WP-29b uses it for processors.
 - **Data writes lock the project row** (`allowed(..., lock=True)`), so the current-epoch check and the quota hold until commit and an epoch cannot rotate under a write.
 
 ## 9. Background jobs
@@ -203,6 +216,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - **DICOM:** a `ygg:<asset UUID>` image loader registers each decrypted Part 10 buffer with `prefetchPart10Instance`, then delegates to `wadouri.loadImageFromNaturalizedMetadata`.
   - **NIfTI:** parsed in a worker into `volumeLoader.createLocalVolume`.
 - **Asset granularity:** one asset per DICOM instance (a multi-frame instance is one asset), one per NIfTI, NRRD, PNG or JPEG file. Range reads serve large single assets.
+- **2D images:** `createImageBitmap` and `<img>` need a Blob or a URL for encoded bytes, which §4.7 forbids for plaintext. PNG and JPEG are decoded from ArrayBuffers (WebCodecs `ImageDecoder` where available, or a JS/wasm decoder in a worker); WP-23 picks one and records it here.
 - **Volume geometry:** `specs` defines one volume geometry for DICOM series (instances sorted by ImagePositionPatient projected on the slice normal, LPS axes) and its mapping from NIfTI qform/sform.
 - **Labelmaps** are `nifti+gzip` and aligned to that geometry.
 - The viewer canvas is always the dark `bark-950` surface, whatever the app theme.
@@ -222,6 +236,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Real services:** tests use Postgres, Garage and Mailpit from `deploy/compose.dev.yml`, locally and in CI. No SQLite, moto or mocked storage.
 - **E2E:** Playwright runs in headless Chrome. WebGL2 in CI needs `--enable-unsafe-swiftshader`. Read OTPs through the Mailpit API. Passkeys use a CDP virtual authenticator (`hasPrf: true`).
 - **Workflows:** `web`, `api`, `e2e` and `dco` run with path filters. The `web` workflow includes the `make gen` drift check.
+- **API tests** run over `https://test` (httpx withholds `Secure` cookies over http) and isolate tests by truncating tables, so code under test may commit and a test may run the worker.
 - **E2E:** the suite starts its own API (port 8180), worker and web server (port 5180) against the database `ygg_e2e` on the compose Postgres; tests create accounts with `ygg-admin create-user` and use fresh addresses.
 - **Merging:** a PR merges only when CI is green.
 
@@ -233,6 +248,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
   - point/landmark, box, polygon, labelmap.
 - **MVP modalities:** volumes (CT, MRI, CBCT, PET/CT; DICOM, NIfTI, NRRD), 2D images (DICOM projection radiography, PNG, JPEG), and forms only.
 - **Deferred to Phase 2** (see `docs/plan/later-phases.md`):
+  - thumbnails and label-guideline example images (§15, deviation 8);
   - export and the `ygg` CLI;
   - voice captions (the first Phase 2 item), the attachment type, and the remaining geometry, temporal and relation types;
   - OCR, the pixel mask tool, HEIC;
@@ -243,13 +259,14 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 
 | # | Spec | Decision | Reason |
 | --- | --- | --- | --- |
-| 1 | §15: contracts in their own `yggdrasil-specs` repository | Kept in `specs/` until the user decides to extract them (from G1 on) | A single repository is simpler for a solo build; extraction is a mechanical step |
+| 1 | §15: contracts in their own `yggdrasil-specs` repository | Kept in `specs/`; at G1 the user chose not to extract them yet | A single repository is simpler for a solo build; extraction is a mechanical step |
 | 2 | §8, §9: re-share after a reset happens automatically | Automatic only for signed invites of never-seen keys; key changes need explicit admin confirmation with safety codes | Otherwise a malicious server could fake a reset and receive the project key |
 | 3 | §8: each data key is random and sealed to the project public key | Member-written objects derive per-object keys from the epoch secret; processor-written objects keep random sealed keys | One HPKE open per row makes the encrypted index far too slow; still one key per object, still re-sealable per job |
 | 4 | §6 example: `"encoding": "nifti+zstd"` | `nifti+gzip` | `.nii.gz` is what processors read and write |
 | 5 | §18: reference processor is nnU-Net segmentation | TotalSegmentator (nnU-Net-based) | Ships its weights and runs on CPU for testing |
 | 6 | §16: request form on the landing page | Public SPA route linked from the landing page | Keeps OTP verification and cookies same-origin |
 | 7 | §18 MVP type list | Adds number (with unit) | Clinical forms, which are MVP, need numeric fields |
+| 8 | §5 ingest pipeline: generate thumbnails; §11, §12: example images in label guidelines | Deferred to Phase 2 | Thumbnails need one more asset role and add an upload per series; example images are not patient data, yet every asset belongs to a patient's series. Worklists and guideline cards work without them |
 
 ## 16. Honest limits (documented to users)
 

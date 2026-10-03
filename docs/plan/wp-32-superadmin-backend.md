@@ -1,39 +1,41 @@
-# WP-32 · Superadmin backend and project requests
+# WP-32 · Superadmin backend I: usage, actions, crypto-shredding
 
 - **Status:** todo
-- **Phase:** 1 — MVP *(re-validate at G1; may run alongside frontend WPs)*
-- **Depends on:** WP-05, WP-10, WP-11, WP-25, WP-29
-- **Spec:** §2 (superadmin row), §8 (how superadmins help), §11 (step 1), §13 (superadmin console), §16 (request form fields)
+- **Phase:** 1 — MVP *(may run alongside frontend WPs)*
+- **Depends on:** WP-05, WP-11, WP-25, WP-29
+- **Spec:** §2 (superadmin row), §4 (what superadmins see), §13 (superadmin console); `docs/architecture.md` §7, §9
 
 ## Goal
 
-Instance administration built only on plaintext metadata. Also: the project request flow and crypto-shredding deletion.
+Instance administration built only on plaintext metadata, and deletion by crypto-shredding. (G1 split the original WP-32; project requests and user administration are WP-32b.)
+
+## Inputs from earlier WPs
+
+- `auth.sessions.Superadmin` is the dependency (passkey session required) (WP-09). Status actions go through `status.set_status(..., instance=True)`, which audits on both chains (WP-09).
+- Usage sources: `assets.size` by project and `series.plugin` (live, complete, `source` and `derived` roles), counts of patients, studies, annotations (WP-25) and members, jobs (WP-29), `users.last_sign_in_at` and `sessions` (WP-05).
+- Instance health (WP-04 follow-up): queue depth from `procrastinate_jobs`, pending migrations (`ScriptDirectory` heads vs `alembic_version`), version; `GET /v1/health/ready` already checks database and storage.
+- Audit (WP-09): truncating a chain's tail is undetectable from the chain alone, so exports record the chain heads.
+- Tombstoned rows and their objects are never purged yet; leftover multipart uploads too (WP-11 follow-up).
 
 ## Scope
 
 - **Usage metadata:**
   - projects table: status, storage used against quota, patients, studies, annotations, members, last activity, jobs failed in 7 days, recovery mode;
   - project detail: storage by modality, uploads and annotations over time, active users over 7 and 30 days, task completion, members with last sign-in, processors with job history.
-- **Project requests:**
-  - a public endpoint whose email is verified by OTP (purpose `verify-email`, WP-05), with the §16 fields;
-  - an inbox with approve, decline and ask-for-details;
-  - approving creates a project shell and invites the requester as its admin.
-- **Users:**
-  - search, suspend, sign-in history;
-  - **reset identity**: increments the user's key generation and removes the bundle. Admin clients then need an explicit confirmation before re-wrapping (WP-14).
 - **Instance health:** database, storage, queue depth, email delivery, version, pending migrations.
-- **Actions:** change quotas, set read-only, archive.
-- **Delete = crypto-shred:** destroy all wraps, chain entries and sealed keys in one transaction, then purge the blobs with a background job.
-- **Audit export** of the instance and project chains.
-- **Prometheus metrics** at `/metrics`, protected or bound internally.
+- **Actions:** change quotas, set read-only, archive, resume.
+- **Delete = crypto-shred:** destroy all wraps, chain entries, sealed keys and encrypted project texts and secrets in one transaction, then purge the blobs with a background job.
+- **Purges:** a periodic job deletes the objects of tombstoned assets and aborts stale multipart uploads.
+- **Audit export** of the instance and project chains, with their heads.
+- **Prometheus metrics** at `/metrics`, bound internally or protected.
 
 ## Out of scope
 
-The console UI and the public form UI (WP-33).
+Project requests and users (WP-32b); the console UI (WP-33).
 
 ## Acceptance
 
-- Endpoint tests, including authorization: superadmin only, with a passkey session.
+- Endpoint tests, including authorization: superadmin only, with a passkey session; a superadmin who is not a member still sees no ciphertext.
 - After crypto-shredding, no key material for the project remains, and the purge job removes its objects from Garage.
 - `make check` is green and the OpenAPI client is regenerated.
 

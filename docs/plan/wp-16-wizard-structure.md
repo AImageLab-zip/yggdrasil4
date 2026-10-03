@@ -1,41 +1,45 @@
 # WP-16 · Wizard II: structure, modalities, tasks
 
 - **Status:** todo
-- **Phase:** 1 — MVP *(re-validate at G1)*
-- **Depends on:** WP-15
-- **Spec:** §6 (tasks, labels, lifecycle), §7 (de-identification options), §11 (steps 3–5; edits after data exists), §17 (label palette)
+- **Phase:** 1 — MVP
+- **Depends on:** WP-13b, WP-15
+- **Spec:** §6 (tasks, labels), §7 (de-identification options), §11 (steps 3–5), §17 (label palette); `docs/architecture.md` §3
 
 ## Goal
 
-The remaining manifest-editing steps, and safe versioned edits once the project holds data.
+The remaining manifest-editing steps, so every starter template can be built in the UI. (G1 moved edits after publishing to WP-16b, because the label orphan check needs the annotation backend and the data layer.)
+
+## Inputs from earlier WPs
+
+- WP-15: the wizard frame, the encrypted draft, and the TS manifest rules.
+- WP-13: the plugin registry with all ten MVP types, the modality descriptors (formats, de-identification profiles and options, layouts, hanging protocols, `supportsSequences`, `annotationTypes`) and the de-identification option catalog. WP-13b: the classification and value config editors, and `FieldRenderer`.
+- Task configs live in `task.config` and are checked against the type's config schema (`typeSchemaId`); a `region`-level task names its target task in `regionOf`; labels and options are `{ id, name, … }` with stable IDs (WP-01).
+- Manifest text is plaintext by default; encryption is a project-level opt-in (G1, `docs/architecture.md` §3).
 
 ## Scope
 
 - **Data structure:**
   - timepoints;
-  - required series and sequences per study;
+  - required series per study (modality entry, optional sequence, optional timepoints);
   - a clinical form builder (fields typed with the annotation-type vocabulary), previewed with `FieldRenderer`.
-- **Modalities:** the catalog grouped by category, with search. Per modality: accepted formats, de-identification options, default layout and hanging protocol.
+- **Modalities:** the catalog grouped by category, with search. Per entry: name, sequences (when the plugin supports them), accepted formats, de-identification profile and options, default layout and hanging protocol.
 - **Annotation tasks:**
-  - pick a type from the catalog and bind it to a modality and a level;
-  - labels: name, colour from the palette (overridable), optional ontology code;
-  - options, scale or unit;
-  - required, readers and review workflow;
-  - a show-if builder.
-- **Placeholders:** the processors step is filled by WP-31 and the guides step by WP-34.
-- **Edits after publishing:**
-  - each edit creates a new manifest version, with a diff view;
-  - the server runs task-level orphan checks (WP-25);
-  - a client-side label orphan check decrypts the bodies of the affected tasks, counts label usage, and blocks the removal of labels in use.
+  - pick a type from the catalog and bind it to a level and, at the series and asset levels, a modality entry (only types the entry's descriptor lists); region tasks pick their `regionOf` task;
+  - config through the type's config editor; a shared labels editor (name, colour from the palette in order, overridable, optional ontology code) serves the geometry and labelmap types;
+  - required, readers, review workflow, auto-accept;
+  - a show-if builder for the condition AST.
+- **Encrypted text switch:** a project-level setting that encrypts names and guideline texts as `EncryptedText` under the current epoch. It is inferred from the published manifest (any encrypted field means on).
 
 ## Out of scope
 
-Example images in label guidelines (WP-34).
+- Edits after publishing and orphan checks (WP-16b).
+- The processors step (WP-31) and the guides step (WP-34).
 
 ## Acceptance
 
-- Each starter template can be recreated through the UI, and the result equals the template JSON.
-- Removing a label that is in use is blocked, and the dialog shows the count.
+- Each starter template can be recreated through the UI, and the exported result equals the template JSON (Playwright, one test per template).
+- With the switch on, names in the published manifest are `EncryptedText` and display decrypted for members.
+- axe on every step, both themes.
 - `make check` is green.
 
 ## Handoff notes

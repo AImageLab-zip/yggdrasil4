@@ -2,7 +2,7 @@
 
 The formats other tools need to interoperate with Yggdrasil 4: the project manifest, annotations, annotation types, modality and processor descriptors, and the processor HTTP API. They are JSON Schemas (draft 2020-12) and are the source of truth. Code is generated from them, never the reverse.
 
-Status: **v1 draft**, frozen at gate G1 (tag `specs-v1.0.0`). Until then, any v1 schema may still change.
+Status: **v1, frozen** at gate G1 (tag `specs-v1.0.0`, 4 October 2026). Breaking changes now need a new major schema file; additions are minor releases (see below).
 
 | Contract | Schema `$id` | Files |
 | --- | --- | --- |
@@ -131,4 +131,4 @@ Validators MUST also check these rules. The server enforces the manifest and env
 
 ## Changelog
 
-- **1.0.0** (unreleased): first version, frozen at G1.
+- **1.0.0** (4 October 2026): first version, frozen at gate G1. Planned minor additions in Phase 1: `deid/receipt-v1` (WP-17) and `data/entity-meta-v1` (WP-19).

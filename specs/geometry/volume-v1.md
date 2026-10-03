@@ -1,6 +1,6 @@
 # Volume geometry v1
 
-Status: draft, frozen at gate G1. Schema: [`volume-v1.schema.json`](volume-v1.schema.json) (`urn:ygg:schema:geometry:volume:1`).
+Status: v1, frozen at gate G1 (`specs-v1.0.0`). Schema: [`volume-v1.schema.json`](volume-v1.schema.json) (`urn:ygg:schema:geometry:volume:1`).
 
 This document defines **one canonical geometry per volumetric series**, how to compute it from DICOM, NIfTI and NRRD, the coordinate spaces used by annotation selectors, and the layout of labelmaps. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 

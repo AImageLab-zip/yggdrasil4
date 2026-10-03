@@ -607,7 +607,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 
 - [ ] Write the terms of use: data responsibility, best-effort service, no GDPR role guarantee, unrecoverable data if all admins lose access.
 - [ ] Who performs the external cryptography review, and when?
-- [ ] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console?
+- [x] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console? **No** (decided at gate G1, 4 Oct 2026): the manifest stays plaintext by default, and a project can opt in to encrypting names and guideline texts.
 - [ ] Will AImageLab offer shared GPU processors, and on what terms?
 
 ## Appendix A. Sources

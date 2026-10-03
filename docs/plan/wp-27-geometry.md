@@ -1,13 +1,18 @@
 # WP-27 · Geometry annotations
 
 - **Status:** todo
-- **Phase:** 1 — MVP *(re-validate at G1)*
+- **Phase:** 1 — MVP
 - **Depends on:** WP-24, WP-26
 - **Spec:** §6 (2D/3D geometry, selectors), §12 (precision tools, undo); `docs/architecture.md` §14
 
 ## Goal
 
 Point/landmark, box and polygon annotations, drawn with Cornerstone tools and stored in the envelope format.
+
+## Inputs from earlier WPs
+
+- Contracts (WP-01): `annotation/selectors-v1` (`pixel` with frame index, `voxel`, `patient-LPS` with frame of reference; GeoJSON-style Point, Polygon and an explicit Box); integer pixel and voxel coordinates are centres (`volume-v1.md` §1); payload rules 2–3 (geometry matches the type, closed and planar polygons, `min ≤ max`).
+- WP-13 registered the three types; this WP adds their input tools and overlays. WP-26 provides the panel, autosave and review.
 
 ## Scope
 

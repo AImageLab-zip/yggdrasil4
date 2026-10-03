@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: draft, frozen at gate G1. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1, frozen at gate G1 (`specs-v1.0.0`). Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1, and from part 2 the signed log (§13–§14), epoch secrets and the wrap chain (§12). Test vectors: [`vectors/`](vectors), described in §9 and §16.
 
