@@ -131,8 +131,9 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | --- | --- | --- |
 | Project | ID, slug, title, public summary, status (and, while suspended, the status to resume), quotas, manifest version, current key epoch, creator | Full protocol text, internal notes |
 | Site | ID, display name | Contact details |
-| Membership | Project ID, user ID, role, per-member flags, site scope, state | |
+| Membership | Project ID, user ID, role, per-member flags, site scope, state, invitation ID, the signed record that last changed it | |
 | Signed log record | Project ID, sequence number, type, signer, the exact record bytes and signature (public keys, invitee emails, roles, epoch public keys, manifest and descriptor hashes) | |
+| Key epoch | Project ID, epoch, its public key and signed record, recipient IDs of its wraps | Epoch private key, wrapped to each recipient and chained to the next epoch |
 | Manifest version | Project ID, version, the exact JSON text, its SHA-256 | Descriptive text the project marks as encrypted |
 | Patient | ID, site ID, created date, completion flags | Pseudonym code, demographics, clinical form values |
 | Study | ID, patient ID, ordinal | Shifted date, label (baseline, follow-up), description |

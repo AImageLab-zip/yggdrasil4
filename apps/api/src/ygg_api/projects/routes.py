@@ -1,8 +1,8 @@
 """Project, site and project-audit routes.
 
 On-prem, a superadmin creates a project shell for its first admin (the request flow is WP-32).
-That admin is the project's creator: the only member until WP-10's invitations, and the signer
-of its genesis record.
+That admin is the project's creator, the signer of its genesis record and of its first key epoch.
+Memberships and keys are in ``members`` and ``epochs``.
 """
 
 import uuid
@@ -14,7 +14,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from ygg_api import audit
+from ygg_api import audit, jobs
 from ygg_api.auth.sessions import CurrentAuth, Superadmin
 from ygg_api.auth.users import Email, get_or_create_user
 from ygg_api.db import Session
@@ -29,6 +29,7 @@ from ygg_api.projects.authz import (
     permissions_of,
 )
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus, Site
+from ygg_api.projects.notify import send_invitation_email
 from ygg_api.schema import ApiModel, EncryptedText
 
 GIB = 2**30
@@ -46,10 +47,10 @@ class Quotas(ApiModel):
 
 
 class MemberFlags(ApiModel):
-    can_upload: bool
-    reviewer: bool
-    can_run_processors: bool
-    can_export: bool
+    can_upload: bool = False
+    reviewer: bool = False
+    can_run_processors: bool = False
+    can_export: bool = False
 
 
 class MyMembership(ApiModel):
@@ -143,7 +144,7 @@ admin_router = APIRouter(prefix="/admin/projects", tags=["admin"])
 
 @admin_router.post("", status_code=201)
 async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> ProjectOut:
-    """Create a project shell and make `adminEmail` its first admin (on-prem path)."""
+    """Create a project shell, make `adminEmail` its first admin (on-prem path) and email them."""
     admin = await get_or_create_user(db, body.admin_email)
     if admin.is_superadmin:
         raise ProblemError(
@@ -173,6 +174,13 @@ async def create_project(body: CreateProject, auth: Superadmin, db: Session) -> 
             role=Role.ADMIN,
             state=MembershipState.ACTIVE,
         )
+    )
+    await jobs.defer(
+        db,
+        send_invitation_email,
+        to=admin.email,
+        project_title=project.title,
+        role=Role.ADMIN.value,
     )
     await audit.append(
         db,

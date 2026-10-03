@@ -1,0 +1,464 @@
+"""Memberships: invitations, admission with a key wrap, role changes, flags and removal.
+
+Every change to who is a member, or with which keys or role, is an admin-signed log record
+(specs/ygg1 §13) appended with ``log.append``; the membership row mirrors the log and points to
+the record that last changed it. Flags and site scope are the server's alone and unsigned.
+
+The lifecycle of a membership:
+
+1. An admin posts a signed `invitation`. The server creates the account if needed, adds the
+   membership as `invited` (or `awaiting_key` if the account already has identity keys) and
+   emails the invitee.
+2. The invitee signs in and sets identity keys (``PUT /v1/me/keys``): `awaiting_key`.
+3. An admin's client signs a `member-key` record binding those keys and wraps the current epoch
+   key to them, in one request: `active`. The same request with a `member-key` record without
+   an invitation records a confirmed key change (specs/ygg1 §14.3).
+4. A removal is signed and, for a member who held keys, submitted with the rotation it requires.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from pydantic import Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit, jobs
+from ygg_api.auth.keys import PublicKeys, fingerprint
+from ygg_api.auth.models import User
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.auth.users import get_or_create_user, normalize_email
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects import epochs, log
+from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
+from ygg_api.projects.models import (
+    KeyWrap,
+    Membership,
+    MembershipState,
+    Project,
+    ProjectStatus,
+    Site,
+)
+from ygg_api.projects.notify import send_invitation_email
+from ygg_api.projects.routes import MemberFlags
+from ygg_api.schema import ApiModel
+from yggdrasil_processor.crypto import Record
+
+PENDING = (MembershipState.INVITED, MembershipState.AWAITING_KEY)
+
+
+class MemberOut(ApiModel):
+    user_id: uuid.UUID
+    email: str
+    role: str
+    state: MembershipState
+    flags: MemberFlags
+    site_id: uuid.UUID | None
+    invitation_id: uuid.UUID | None
+    """The invitation that admitted or will admit the member; absent for the creator."""
+    record_seq: int | None
+    """The signed record that last created or changed the membership."""
+    keys: PublicKeys | None
+    """The account's current public identity, to sign a `member-key` record and wrap to."""
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, membership: Membership, user: User) -> MemberOut:
+        flags = flags_of(membership)
+        keys = None
+        if user.x25519_public is not None and user.ed25519_public is not None:
+            keys = PublicKeys(
+                user_id=user.id,
+                x25519=user.x25519_public,
+                ed25519=user.ed25519_public,
+                fingerprint=fingerprint(user.x25519_public, user.ed25519_public),
+                key_generation=user.key_generation,
+            )
+        return cls(
+            user_id=user.id,
+            email=user.email,
+            role=membership.role,
+            state=membership.state,
+            flags=MemberFlags(**{flag.value: flag in flags for flag in Flag}),
+            site_id=membership.site_id,
+            invitation_id=membership.invitation_id,
+            record_seq=membership.record_seq,
+            keys=keys,
+            created_at=membership.created_at,
+            updated_at=membership.updated_at,
+        )
+
+
+class Invite(ApiModel):
+    record: log.SignedRecord
+    """The `invitation` record: invitation ID, the invitee's email (normalized) and role."""
+    flags: MemberFlags = Field(default_factory=MemberFlags)
+    """Per-member flags; all off when absent."""
+    site_id: uuid.UUID | None = None
+
+
+class EpochKeyWrap(ApiModel):
+    epoch: int
+    """The current epoch, whose private key `key` wraps."""
+    key: epochs.SealedKey
+    """The epoch's private key sealed to the member's X25519 key (purpose `epoch-key`)."""
+
+
+class Admission(ApiModel):
+    record: log.SignedRecord
+    """The `member-key` record binding the account's current public identity."""
+    wrap: EpochKeyWrap
+
+
+class MemberUpdate(ApiModel):
+    """Members present are changed; `siteId` set to null removes the site scope."""
+
+    flags: MemberFlags | None = None
+    site_id: uuid.UUID | None = None
+
+
+class Removal(ApiModel):
+    record: log.SignedRecord
+    """The `removal` record: a member's user ID or a pending invitation's ID."""
+    rotation: epochs.Rotation | None = None
+    """The next epoch, signed after the removal; required when a member who held keys leaves."""
+
+
+class PendingMembership(ApiModel):
+    """A project the caller was invited to and cannot open yet."""
+
+    project_id: uuid.UUID
+    slug: str
+    title: str
+    role: str
+    state: MembershipState
+    updated_at: datetime
+
+
+def _record(signed: log.SignedRecord, project: Project, signer: User, type_: str) -> Record:
+    record = log.decode(signed, project, signer)
+    if record.type != type_:
+        raise ProblemError(422, "record-rejected", f"Expected a {type_} record.")
+    return record
+
+
+def _role(record: Record) -> Role:
+    try:
+        return Role(record.str_field("role"))
+    except ValueError:
+        raise ProblemError(
+            422, "unknown-role", f"Roles are {', '.join(Role)}; not {record.str_field('role')}."
+        ) from None
+
+
+async def _check_site(db: AsyncSession, project: Project, site_id: uuid.UUID | None) -> None:
+    if site_id is None:
+        return
+    site = await db.get(Site, site_id)
+    if site is None or site.project_id != project.id:
+        raise ProblemError(422, "unknown-site", "The project has no such site.")
+
+
+def _set_flags(membership: Membership, flags: MemberFlags) -> None:
+    for flag in Flag:
+        setattr(membership, flag.value, getattr(flags, flag.value))
+
+
+async def _member(
+    db: AsyncSession, project: Project, user_id: uuid.UUID
+) -> tuple[Membership, User]:
+    """A membership that is not removed, with its user."""
+    row = (
+        await db.execute(
+            select(Membership, User)
+            .join(User, User.id == Membership.user_id)
+            .where(
+                Membership.project_id == project.id,
+                Membership.user_id == user_id,
+                Membership.state != MembershipState.REMOVED,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise ProblemError(404, "not-found", "No such member.")
+    membership, user = row
+    return membership, user
+
+
+async def _out(db: AsyncSession, membership: Membership, user: User) -> MemberOut:
+    await db.refresh(membership)
+    return MemberOut.of(membership, user)
+
+
+router = APIRouter(prefix="/projects/{project_id}", tags=["members"])
+
+
+@router.get("/members")
+async def list_members(
+    access: Annotated[ProjectAccess, allowed(Permission.USAGE_READ)],
+    db: Session,
+    state: Annotated[
+        MembershipState | None, Query(description="Only memberships in this state.")
+    ] = None,
+    after: Annotated[uuid.UUID | None, Query(description="Return members after this ID.")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[MemberOut]:
+    """The project's memberships by user ID. `state=awaiting_key` lists who waits for a wrap."""
+    query = (
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.project_id == access.project.id)
+        .order_by(Membership.user_id)
+        .limit(limit)
+    )
+    if state is not None:
+        query = query.where(Membership.state == state)
+    if after is not None:
+        query = query.where(Membership.user_id > after)
+    return [MemberOut.of(membership, user) for membership, user in await db.execute(query)]
+
+
+@router.post("/invitations", status_code=201)
+async def invite(
+    body: Invite,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> MemberOut:
+    """Invite someone by email with a signed `invitation` record, and email them."""
+    project = access.project
+    record = _record(body.record, project, auth.user, "invitation")
+    await log.append(db, project, body.record, record)
+    role = _role(record)
+    email = record.str_field("email")
+    if normalize_email(email) != email:
+        raise ProblemError(422, "record-rejected", "Sign the email address in normalized form.")
+    await _check_site(db, project, body.site_id)
+    seats = await db.scalar(
+        select(func.count())
+        .select_from(Membership)
+        .where(Membership.project_id == project.id, Membership.state != MembershipState.REMOVED)
+    )
+    if (seats or 0) >= project.quota_members:
+        raise ProblemError(409, "member-quota", f"The project allows {project.quota_members}.")
+
+    user = await get_or_create_user(db, email)
+    membership = await db.get(Membership, (project.id, user.id))
+    if membership is None:
+        membership = Membership(project_id=project.id, user_id=user.id)
+        db.add(membership)
+    elif membership.state is not MembershipState.REMOVED:
+        raise ProblemError(409, "already-member", "This person is already a member or invited.")
+    membership.role = role
+    membership.state = (
+        MembershipState.INVITED if user.x25519_public is None else MembershipState.AWAITING_KEY
+    )
+    membership.site_id = body.site_id
+    membership.invitation_id = uuid.UUID(record.str_field("invitationId"))
+    membership.record_seq = record.seq
+    _set_flags(membership, body.flags)
+    await jobs.defer(
+        db, send_invitation_email, to=email, project_title=project.title, role=role.value
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_INVITE,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return await _out(db, membership, user)
+
+
+@router.post("/members/{user_id}/key")
+async def admit(
+    user_id: uuid.UUID,
+    body: Admission,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> MemberOut:
+    """Bind a member's keys with a signed `member-key` record and wrap the current epoch key to
+    them: admits an invitee, or records a confirmed key change of a member."""
+    project = access.project
+    membership, user = await _member(db, project, user_id)
+    record = _record(body.record, project, auth.user, "member-key")
+    if record.str_field("userId") != str(user_id):
+        raise ProblemError(422, "record-rejected", "The record names another user.")
+    if project.epoch == 0:
+        raise ProblemError(409, "project-not-keyed", "Create the project's first epoch first.")
+    if user.x25519_public is None:
+        raise ProblemError(409, "no-identity", "The invitee has not set up identity keys yet.")
+    if body.wrap.epoch != project.epoch:
+        raise ProblemError(409, "stale-epoch", f"Wrap the current epoch, {project.epoch}.")
+    if (user.x25519_public, user.ed25519_public) != (
+        record.bytes_field("x25519"),
+        record.bytes_field("ed25519"),
+    ):
+        raise ProblemError(
+            409, "keys-changed", "The record must bind the account's current identity keys."
+        )
+    invitation_id = record.fields["invitationId"]
+    if invitation_id is not None and invitation_id != str(membership.invitation_id):
+        raise ProblemError(422, "record-rejected", "The record names another invitation.")
+    state = await log.append(db, project, body.record, record)
+
+    membership.state = MembershipState.ACTIVE
+    membership.record_seq = record.seq
+    await db.merge(
+        KeyWrap(project_id=project.id, recipient_id=user.id, epoch=project.epoch, key=body.wrap.key)
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_KEY,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        project_id=project.id,
+    )
+    await epochs.activate_if_ready(db, project, state, auth.user.id)
+    await db.commit()
+    return await _out(db, membership, user)
+
+
+@router.post("/members/{user_id}/role")
+async def change_role(
+    user_id: uuid.UUID,
+    body: log.SignedRecord,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> MemberOut:
+    """Change a member's role with a signed `role-change` record; to or from `admin` promotes
+    or demotes."""
+    project = access.project
+    membership, user = await _member(db, project, user_id)
+    record = _record(body, project, auth.user, "role-change")
+    if record.str_field("userId") != str(user_id):
+        raise ProblemError(422, "record-rejected", "The record names another user.")
+    state = await log.append(db, project, body, record)
+    membership.role = _role(record)
+    membership.record_seq = record.seq
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_ROLE,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        project_id=project.id,
+    )
+    await epochs.activate_if_ready(db, project, state, auth.user.id)
+    await db.commit()
+    return await _out(db, membership, user)
+
+
+@router.patch("/members/{user_id}")
+async def update_member(
+    user_id: uuid.UUID,
+    body: MemberUpdate,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> MemberOut:
+    """Change a member's flags or site scope (unsigned: the server enforces them alone)."""
+    project = access.project
+    membership, user = await _member(db, project, user_id)
+    if body.flags is not None:
+        _set_flags(membership, body.flags)
+    if "site_id" in body.model_fields_set:
+        await _check_site(db, project, body.site_id)
+        membership.site_id = body.site_id
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_UPDATE,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return await _out(db, membership, user)
+
+
+@router.post("/removals")
+async def remove(
+    body: Removal,
+    access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> MemberOut:
+    """Remove a member or revoke a pending invitation with a signed `removal` record.
+
+    Removing a member who held keys needs the rotation in the same request: the removal record
+    first, then the `epoch` record signed on top of it, with wraps for the remaining members.
+    """
+    project = access.project
+    record = _record(body.record, project, auth.user, "removal")
+    subject = uuid.UUID(record.str_field("subjectId"))
+    membership = await db.scalar(
+        select(Membership).where(
+            Membership.project_id == project.id,
+            Membership.state != MembershipState.REMOVED,
+            (Membership.user_id == subject)
+            | ((Membership.invitation_id == subject) & Membership.state.in_(PENDING)),
+        )
+    )
+    if membership is None:
+        raise ProblemError(422, "record-rejected", "No member or pending invitation has this ID.")
+    await log.append(db, project, body.record, record)
+    held_keys = membership.user_id == subject
+    if held_keys and body.rotation is None:
+        raise ProblemError(
+            422, "rotation-required", "Removing a member rotates the epoch in the same request."
+        )
+    if body.rotation is not None:
+        await epochs.rotate(db, project, body.rotation, auth.user)
+    membership.state = MembershipState.REMOVED
+    membership.record_seq = record.seq
+    await db.execute(
+        delete(KeyWrap).where(
+            KeyWrap.project_id == project.id, KeyWrap.recipient_id == membership.user_id
+        )
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.MEMBER_REMOVE if held_keys else audit.AuditAction.INVITATION_REVOKE,
+        actor_id=auth.user.id,
+        object_id=membership.user_id,
+        project_id=project.id,
+    )
+    await db.commit()
+    user = await db.get_one(User, membership.user_id)
+    return await _out(db, membership, user)
+
+
+me_router = APIRouter(prefix="/me/invitations", tags=["me"])
+
+
+@me_router.get("")
+async def list_my_invitations(auth: CurrentAuth, db: Session) -> list[PendingMembership]:
+    """Projects the caller was invited to and still waits on: for identity keys (`invited`) or
+    for an admin to share the project key (`awaiting_key`)."""
+    rows = await db.execute(
+        select(Membership, Project)
+        .join(Project, Project.id == Membership.project_id)
+        .where(
+            Membership.user_id == auth.user.id,
+            Membership.state.in_(PENDING),
+            Project.status != ProjectStatus.SUSPENDED,
+        )
+        .order_by(Project.id)
+    )
+    return [
+        PendingMembership(
+            project_id=project.id,
+            slug=project.slug,
+            title=project.title,
+            role=membership.role,
+            state=membership.state,
+            updated_at=membership.updated_at,
+        )
+        for membership, project in rows
+    ]

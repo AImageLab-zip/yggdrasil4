@@ -1,7 +1,9 @@
-"""Tables of projects, sites, memberships, the signed log and manifest versions.
+"""Tables of projects, sites, memberships, the signed log, manifest versions and key epochs.
 
 Plaintext columns are the ones spec §4 lists. Protocol text, internal notes and site contact
-details are `EncryptedText` (specs/common) under the project's keys.
+details are `EncryptedText` (specs/common) under the project's keys. Chain entries and wraps
+are epoch private keys HPKE-sealed by an admin's client (specs/ygg1 §12); the server never opens
+them.
 """
 
 import uuid
@@ -115,6 +117,12 @@ class Membership(TimestampMixin, Base):
             ["sites.project_id", "sites.id"],
             name="fk_memberships_site",
         ),
+        ForeignKeyConstraint(
+            ["project_id", "record_seq"],
+            ["signed_log.project_id", "signed_log.seq"],
+            name="fk_memberships_log_record",
+        ),
+        UniqueConstraint("project_id", "invitation_id"),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -129,6 +137,12 @@ class Membership(TimestampMixin, Base):
     can_export: Mapped[bool] = mapped_column(default=False)
     site_id: Mapped[uuid.UUID | None]
     """Limits the member to one site; admins see every site whatever this says."""
+    invitation_id: Mapped[uuid.UUID | None]
+    """The `invitation` record's ID that admitted, or will admit, the member; null for the
+    project's creator."""
+    record_seq: Mapped[int | None]
+    """The signed record that last created or changed the membership; null for the creator
+    until the genesis record."""
 
 
 class LogRecord(Base):
@@ -166,4 +180,50 @@ class ManifestVersion(Base):
     document: Mapped[bytes] = mapped_column(LargeBinary)
     sha256: Mapped[bytes] = mapped_column(LargeBinary)
     log_seq: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KeyEpoch(Base):
+    """A project key epoch (specs/ygg1 §12): the public key its `epoch` record publishes and the
+    chain entry that lets holders of this epoch's key open the previous one."""
+
+    __tablename__ = "key_epochs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "log_seq"],
+            ["signed_log.project_id", "signed_log.seq"],
+            name="fk_key_epochs_log_record",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    epoch: Mapped[int] = mapped_column(primary_key=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    log_seq: Mapped[int]
+    """The `epoch` record."""
+    chain: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The previous epoch's private key sealed to this epoch's public key; null for epoch 1."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KeyWrap(Base):
+    """An epoch private key sealed to one recipient: a member, or a processor with full-project
+    access (whose ID is its registration ID, so there is no foreign key)."""
+
+    __tablename__ = "key_wraps"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "epoch"],
+            ["key_epochs.project_id", "key_epochs.epoch"],
+            name="fk_key_wraps_epoch",
+            ondelete="CASCADE",
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    recipient_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    epoch: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -31,6 +31,7 @@ __all__ = [
     "CHUNK_SIZE",
     "HEADER_BYTES",
     "KEY_BYTES",
+    "SEALED_KEY_BYTES",
     "TAG_BYTES",
     "AssetHeader",
     "BytesLike",

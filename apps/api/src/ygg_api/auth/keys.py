@@ -1,7 +1,8 @@
 """Identity public keys and the key bundle (specs/ygg1 §10 and §11), opaque to the server.
 
-``PUT /v1/me/keys`` sets the identity once. Later calls must carry the same public keys and
-may replace the bundle and its slots (adding or removing a way to unlock). A new identity
+``PUT /v1/me/keys`` sets the identity once, which moves the account's pending invitations to
+`awaiting_key`. Later calls must carry the same public keys and may replace the bundle and its
+slots (adding or removing a way to unlock). A new identity
 needs an identity reset first (superadmin action, WP-32), which clears the keys.
 """
 
@@ -12,12 +13,13 @@ from typing import Annotated, Self
 
 from fastapi import APIRouter
 from pydantic import Field, model_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from ygg_api.auth.models import KeySlot, SlotKind, User
 from ygg_api.auth.sessions import CurrentAuth, now
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.projects.models import Membership, MembershipState
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 
 MAX_SLOTS = 16
@@ -84,6 +86,12 @@ async def put_keys(body: Keys, auth: CurrentAuth, db: Session) -> StoredKeys:
     user = await db.get_one(User, auth.user.id, with_for_update=True)
     if user.x25519_public is None:
         user.key_generation += 1
+        # Invitations now wait for an admin to wrap the project key to these keys.
+        await db.execute(
+            update(Membership)
+            .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
+            .values(state=MembershipState.AWAITING_KEY)
+        )
     elif (user.x25519_public, user.ed25519_public) != (body.x25519, body.ed25519):
         raise ProblemError(
             409,

@@ -1,6 +1,24 @@
 {
   "components": {
     "schemas": {
+      "Admission": {
+        "additionalProperties": false,
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The `member-key` record binding the account's current public identity."
+          },
+          "wrap": {
+            "$ref": "#/components/schemas/EpochKeyWrap"
+          }
+        },
+        "required": [
+          "record",
+          "wrap"
+        ],
+        "title": "Admission",
+        "type": "object"
+      },
       "AuditEventOut": {
         "additionalProperties": false,
         "description": "One audit event, with the hashes that chain it.\n\n`hash` is SHA-256 over `prev_hash` and the event's fields (encoding in `ygg_api/audit.py`).",
@@ -103,6 +121,27 @@
           "options"
         ],
         "title": "CeremonyOptions",
+        "type": "object"
+      },
+      "ChainEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The private key of `epoch`, sealed to the next epoch's public key.",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "key"
+        ],
+        "title": "ChainEntry",
         "type": "object"
       },
       "CreateProject": {
@@ -263,6 +302,85 @@
         "title": "EncryptedText",
         "type": "object"
       },
+      "EpochKeyWrap": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "description": "The current epoch, whose private key `key` wraps.",
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The epoch's private key sealed to the member's X25519 key (purpose `epoch-key`).",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "key"
+        ],
+        "title": "EpochKeyWrap",
+        "type": "object"
+      },
+      "EpochOut": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "logSeq": {
+            "description": "The `epoch` record in the signed log.",
+            "title": "Logseq",
+            "type": "integer"
+          },
+          "publicKey": {
+            "contentEncoding": "base64",
+            "title": "Publickey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "publicKey",
+          "logSeq"
+        ],
+        "title": "EpochOut",
+        "type": "object"
+      },
+      "EpochWrap": {
+        "additionalProperties": false,
+        "description": "The caller's newest wrap with the chain below it (`EpochWrap` in the processor context).",
+        "properties": {
+          "chain": {
+            "description": "Earlier epoch keys, newest first, each sealed to its successor.",
+            "items": {
+              "$ref": "#/components/schemas/ChainEntry"
+            },
+            "title": "Chain",
+            "type": "array"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The private key of `epoch` sealed to the caller's X25519 key.",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "key",
+          "chain"
+        ],
+        "title": "EpochWrap",
+        "type": "object"
+      },
       "InvalidParam": {
         "properties": {
           "code": {
@@ -292,6 +410,36 @@
           "code"
         ],
         "title": "InvalidParam",
+        "type": "object"
+      },
+      "Invite": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "$ref": "#/components/schemas/MemberFlags",
+            "description": "Per-member flags; all off when absent."
+          },
+          "record": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The `invitation` record: invitation ID, the invitee's email (normalized) and role."
+          },
+          "siteId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Siteid"
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "title": "Invite",
         "type": "object"
       },
       "Keys": {
@@ -522,30 +670,165 @@
         "additionalProperties": false,
         "properties": {
           "canExport": {
+            "default": false,
             "title": "Canexport",
             "type": "boolean"
           },
           "canRunProcessors": {
+            "default": false,
             "title": "Canrunprocessors",
             "type": "boolean"
           },
           "canUpload": {
+            "default": false,
             "title": "Canupload",
             "type": "boolean"
           },
           "reviewer": {
+            "default": false,
             "title": "Reviewer",
             "type": "boolean"
           }
         },
-        "required": [
-          "canUpload",
-          "reviewer",
-          "canRunProcessors",
-          "canExport"
-        ],
         "title": "MemberFlags",
         "type": "object"
+      },
+      "MemberOut": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/MemberFlags"
+          },
+          "invitationId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The invitation that admitted or will admit the member; absent for the creator.",
+            "title": "Invitationid"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicKeys"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account's current public identity, to sign a `member-key` record and wrap to."
+          },
+          "recordSeq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signed record that last created or changed the membership.",
+            "title": "Recordseq"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "siteId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Siteid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MembershipState"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "role",
+          "state",
+          "flags",
+          "siteId",
+          "invitationId",
+          "recordSeq",
+          "keys",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "MemberOut",
+        "type": "object"
+      },
+      "MemberUpdate": {
+        "additionalProperties": false,
+        "description": "Members present are changed; `siteId` set to null removes the site scope.",
+        "properties": {
+          "flags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberFlags"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "siteId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Siteid"
+          }
+        },
+        "title": "MemberUpdate",
+        "type": "object"
+      },
+      "MembershipState": {
+        "enum": [
+          "invited",
+          "awaiting_key",
+          "active",
+          "removed"
+        ],
+        "title": "MembershipState",
+        "type": "string"
       },
       "MyMembership": {
         "additionalProperties": false,
@@ -765,6 +1048,47 @@
           "credential"
         ],
         "title": "PasskeyRegistration",
+        "type": "object"
+      },
+      "PendingMembership": {
+        "additionalProperties": false,
+        "description": "A project the caller was invited to and cannot open yet.",
+        "properties": {
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MembershipState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "slug",
+          "title",
+          "role",
+          "state",
+          "updatedAt"
+        ],
+        "title": "PendingMembership",
         "type": "object"
       },
       "Permission": {
@@ -1056,6 +1380,70 @@
           "storage"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "Removal": {
+        "additionalProperties": false,
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The `removal` record: a member's user ID or a pending invitation's ID."
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rotation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The next epoch, signed after the removal; required when a member who held keys leaves."
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "title": "Removal",
+        "type": "object"
+      },
+      "Rotation": {
+        "additionalProperties": false,
+        "description": "A new epoch: its signed record, the chain entry and a wrap per recipient.",
+        "properties": {
+          "chain": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The previous epoch's private key sealed to the new public key (purpose `epoch-chain`).\nRequired from epoch 2 on, absent for epoch 1.",
+            "title": "Chain"
+          },
+          "record": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The `epoch` record, continuing the log head."
+          },
+          "wraps": {
+            "description": "One per member and per full-project processor of the replayed log, no more.",
+            "items": {
+              "$ref": "#/components/schemas/Wrap"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Wraps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "record",
+          "wraps"
+        ],
+        "title": "Rotation",
         "type": "object"
       },
       "SignInMethod": {
@@ -1366,6 +1754,29 @@
         },
         "title": "UpdateProject",
         "type": "object"
+      },
+      "Wrap": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The epoch's private key sealed to the recipient's X25519 key (purpose `epoch-key`).",
+            "title": "Key",
+            "type": "string"
+          },
+          "recipientId": {
+            "description": "A member's user ID, or the ID of a processor with full-project access.",
+            "format": "uuid",
+            "title": "Recipientid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipientId",
+          "key"
+        ],
+        "title": "Wrap",
+        "type": "object"
       }
     }
   },
@@ -1450,7 +1861,7 @@
     },
     "/v1/admin/projects": {
       "post": {
-        "description": "Create a project shell and make `adminEmail` its first admin (on-prem path).",
+        "description": "Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.",
         "operationId": "admin_create_project",
         "requestBody": {
           "content": {
@@ -1907,6 +2318,52 @@
           }
         },
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/invitations": {
+      "get": {
+        "description": "Projects the caller was invited to and still waits on: for identity keys (`invited`) or\nfor an admin to share the project key (`awaiting_key`).",
+        "operationId": "me_list_my_invitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PendingMembership"
+                  },
+                  "title": "Response Me List My Invitations",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List My Invitations",
         "tags": [
           "me"
         ]
@@ -2559,6 +3016,70 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/epochs": {
+      "post": {
+        "description": "Create the next key epoch: epoch 1 keys the project, later ones rotate its key.\n\nA compare-and-swap on the current epoch and the log head: 409 `epoch-conflict` or\n`log-conflict` when another admin got there first. Removing a member rotates through\n`POST \u2026/removals` instead, in the same request as the removal.",
+        "operationId": "keys_post_epoch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rotation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpochOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Post Epoch",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/genesis": {
       "post": {
         "description": "Start the project's log with the creator's `genesis` record, rooting the admin set.\n\nOnly the project's creator may post it, signed with the identity keys of their account.",
@@ -2620,6 +3141,70 @@
         "summary": "Post Genesis",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/invitations": {
+      "post": {
+        "description": "Invite someone by email with a signed `invitation` record, and email them.",
+        "operationId": "members_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Invite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Invite",
+        "tags": [
+          "members"
         ]
       }
     },
@@ -2889,6 +3474,399 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/members": {
+      "get": {
+        "description": "The project's memberships by user ID. `state=awaiting_key` lists who waits for a wrap.",
+        "operationId": "members_list_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only memberships in this state.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MembershipState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only memberships in this state.",
+              "title": "State"
+            }
+          },
+          {
+            "description": "Return members after this ID.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return members after this ID.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberOut"
+                  },
+                  "title": "Response Members List Members",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Members",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/members/{user_id}": {
+      "patch": {
+        "description": "Change a member's flags or site scope (unsigned: the server enforces them alone).",
+        "operationId": "members_update_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Member",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/members/{user_id}/key": {
+      "post": {
+        "description": "Bind a member's keys with a signed `member-key` record and wrap the current epoch key to\nthem: admits an invitee, or records a confirmed key change of a member.",
+        "operationId": "members_admit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Admission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admit",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/members/{user_id}/role": {
+      "post": {
+        "description": "Change a member's role with a signed `role-change` record; to or from `admin` promotes\nor demotes.",
+        "operationId": "members_change_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change Role",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/removals": {
+      "post": {
+        "description": "Remove a member or revoke a pending invitation with a signed `removal` record.\n\nRemoving a member who held keys needs the rotation in the same request: the removal record\nfirst, then the `epoch` record signed on top of it, with wraps for the remaining members.",
+        "operationId": "members_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Removal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Remove",
+        "tags": [
+          "members"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/sites": {
       "get": {
         "operationId": "projects_list_sites",
@@ -3132,6 +4110,60 @@
         "summary": "Update Site",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/wrap": {
+      "get": {
+        "description": "The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 \u00a712.4).",
+        "operationId": "keys_get_wrap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpochWrap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Wrap",
+        "tags": [
+          "keys"
         ]
       }
     },

@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Create Project
-         * @description Create a project shell and make `adminEmail` its first admin (on-prem path).
+         * @description Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.
          */
         post: operations["admin_create_project"];
         delete?: never;
@@ -216,6 +216,27 @@ export interface paths {
          * @description The signed-in account. Open to a superadmin's passkey-less session.
          */
         get: operations["me_get_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Invitations
+         * @description Projects the caller was invited to and still waits on: for identity keys (`invited`) or
+         *     for an admin to share the project key (`awaiting_key`).
+         */
+        get: operations["me_list_my_invitations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -413,6 +434,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/epochs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Epoch
+         * @description Create the next key epoch: epoch 1 keys the project, later ones rotate its key.
+         *
+         *     A compare-and-swap on the current epoch and the log head: 409 `epoch-conflict` or
+         *     `log-conflict` when another admin got there first. Removing a member rotates through
+         *     `POST …/removals` instead, in the same request as the removal.
+         */
+        post: operations["keys_post_epoch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/genesis": {
         parameters: {
             query?: never;
@@ -429,6 +474,26 @@ export interface paths {
          *     Only the project's creator may post it, signed with the identity keys of their account.
          */
         post: operations["projects_post_genesis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite
+         * @description Invite someone by email with a signed `invitation` record, and email them.
+         */
+        post: operations["members_invite"];
         delete?: never;
         options?: never;
         head?: never;
@@ -499,6 +564,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Members
+         * @description The project's memberships by user ID. `state=awaiting_key` lists who waits for a wrap.
+         */
+        get: operations["members_list_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Member
+         * @description Change a member's flags or site scope (unsigned: the server enforces them alone).
+         */
+        patch: operations["members_update_member"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/members/{user_id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admit
+         * @description Bind a member's keys with a signed `member-key` record and wrap the current epoch key to
+         *     them: admits an invitee, or records a confirmed key change of a member.
+         */
+        post: operations["members_admit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/members/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Role
+         * @description Change a member's role with a signed `role-change` record; to or from `admin` promotes
+         *     or demotes.
+         */
+        post: operations["members_change_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove
+         * @description Remove a member or revoke a pending invitation with a signed `removal` record.
+         *
+         *     Removing a member who held keys needs the rotation in the same request: the removal record
+         *     first, then the `epoch` record signed on top of it, with wraps for the remaining members.
+         */
+        post: operations["members_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/sites": {
         parameters: {
             query?: never;
@@ -538,6 +708,26 @@ export interface paths {
         patch: operations["projects_update_site"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/wrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wrap
+         * @description The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4).
+         */
+        get: operations["keys_get_wrap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users/{user_id}/public-keys": {
         parameters: {
             query?: never;
@@ -562,6 +752,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Admission */
+        Admission: {
+            /** @description The `member-key` record binding the account's current public identity. */
+            record: components["schemas"]["SignedRecord"];
+            wrap: components["schemas"]["EpochKeyWrap"];
+        };
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -609,6 +805,16 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+        };
+        /** ChainEntry */
+        ChainEntry: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Key
+             * @description The private key of `epoch`, sealed to the next epoch's public key.
+             */
+            key: string;
         };
         /** CreateProject */
         CreateProject: {
@@ -703,6 +909,49 @@ export interface components {
              */
             id: string;
         };
+        /** EpochKeyWrap */
+        EpochKeyWrap: {
+            /**
+             * Epoch
+             * @description The current epoch, whose private key `key` wraps.
+             */
+            epoch: number;
+            /**
+             * Key
+             * @description The epoch's private key sealed to the member's X25519 key (purpose `epoch-key`).
+             */
+            key: string;
+        };
+        /** EpochOut */
+        EpochOut: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Logseq
+             * @description The `epoch` record in the signed log.
+             */
+            logSeq: number;
+            /** Publickey */
+            publicKey: string;
+        };
+        /**
+         * EpochWrap
+         * @description The caller's newest wrap with the chain below it (`EpochWrap` in the processor context).
+         */
+        EpochWrap: {
+            /**
+             * Chain
+             * @description Earlier epoch keys, newest first, each sealed to its successor.
+             */
+            chain: components["schemas"]["ChainEntry"][];
+            /** Epoch */
+            epoch: number;
+            /**
+             * Key
+             * @description The private key of `epoch` sealed to the caller's X25519 key.
+             */
+            key: string;
+        };
         /** InvalidParam */
         InvalidParam: {
             /**
@@ -727,6 +976,15 @@ export interface components {
              *     path from the schema root (`$ref` steps omitted, as `jsonschema` reports it).
              */
             schemaPath?: string;
+        };
+        /** Invite */
+        Invite: {
+            /** @description Per-member flags; all off when absent. */
+            flags?: components["schemas"]["MemberFlags"];
+            /** @description The `invitation` record: invitation ID, the invitee's email (normalized) and role. */
+            record: components["schemas"]["SignedRecord"];
+            /** Siteid */
+            siteId?: string | null;
         };
         /**
          * Keys
@@ -865,15 +1123,79 @@ export interface components {
         };
         /** MemberFlags */
         MemberFlags: {
-            /** Canexport */
+            /**
+             * Canexport
+             * @default false
+             */
             canExport: boolean;
-            /** Canrunprocessors */
+            /**
+             * Canrunprocessors
+             * @default false
+             */
             canRunProcessors: boolean;
-            /** Canupload */
+            /**
+             * Canupload
+             * @default false
+             */
             canUpload: boolean;
-            /** Reviewer */
+            /**
+             * Reviewer
+             * @default false
+             */
             reviewer: boolean;
         };
+        /** MemberOut */
+        MemberOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Email */
+            email: string;
+            flags: components["schemas"]["MemberFlags"];
+            /**
+             * Invitationid
+             * @description The invitation that admitted or will admit the member; absent for the creator.
+             */
+            invitationId: string | null;
+            /** @description The account's current public identity, to sign a `member-key` record and wrap to. */
+            keys: components["schemas"]["PublicKeys"] | null;
+            /**
+             * Recordseq
+             * @description The signed record that last created or changed the membership.
+             */
+            recordSeq: number | null;
+            /** Role */
+            role: string;
+            /** Siteid */
+            siteId: string | null;
+            state: components["schemas"]["MembershipState"];
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+        };
+        /**
+         * MemberUpdate
+         * @description Members present are changed; `siteId` set to null removes the site scope.
+         */
+        MemberUpdate: {
+            flags?: components["schemas"]["MemberFlags"] | null;
+            /** Siteid */
+            siteId?: string | null;
+        };
+        /**
+         * MembershipState
+         * @enum {string}
+         */
+        MembershipState: "invited" | "awaiting_key" | "active" | "removed";
         /**
          * MyMembership
          * @description The caller's place in the project.
@@ -980,6 +1302,29 @@ export interface components {
              * @description A label for the account's passkey list.
              */
             name?: string | null;
+        };
+        /**
+         * PendingMembership
+         * @description A project the caller was invited to and cannot open yet.
+         */
+        PendingMembership: {
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+            /** Role */
+            role: string;
+            /** Slug */
+            slug: string;
+            state: components["schemas"]["MembershipState"];
+            /** Title */
+            title: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /**
          * Permission
@@ -1125,6 +1470,32 @@ export interface components {
              */
             storage: "ok" | "unavailable";
         };
+        /** Removal */
+        Removal: {
+            /** @description The `removal` record: a member's user ID or a pending invitation's ID. */
+            record: components["schemas"]["SignedRecord"];
+            /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
+            rotation?: components["schemas"]["Rotation"] | null;
+        };
+        /**
+         * Rotation
+         * @description A new epoch: its signed record, the chain entry and a wrap per recipient.
+         */
+        Rotation: {
+            /**
+             * Chain
+             * @description The previous epoch's private key sealed to the new public key (purpose `epoch-chain`).
+             *     Required from epoch 2 on, absent for epoch 1.
+             */
+            chain?: string | null;
+            /** @description The `epoch` record, continuing the log head. */
+            record: components["schemas"]["SignedRecord"];
+            /**
+             * Wraps
+             * @description One per member and per full-project processor of the replayed log, no more.
+             */
+            wraps: components["schemas"]["Wrap"][];
+        };
         /**
          * SignInMethod
          * @enum {string}
@@ -1251,6 +1622,20 @@ export interface components {
             summary?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** Wrap */
+        Wrap: {
+            /**
+             * Key
+             * @description The epoch's private key sealed to the recipient's X25519 key (purpose `epoch-key`).
+             */
+            key: string;
+            /**
+             * Recipientid
+             * Format: uuid
+             * @description A member's user ID, or the ID of a processor with full-project access.
+             */
+            recipientId: string;
         };
     };
     responses: never;
@@ -1680,6 +2065,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_list_my_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingMembership"][];
                 };
             };
             /** @description Client error */
@@ -2184,6 +2607,50 @@ export interface operations {
             };
         };
     };
+    keys_post_epoch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rotation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpochOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     projects_post_genesis: {
         parameters: {
             query?: never;
@@ -2206,6 +2673,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogEntry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Invite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
                 };
             };
             /** @description Client error */
@@ -2397,6 +2908,231 @@ export interface operations {
             };
         };
     };
+    members_list_members: {
+        parameters: {
+            query?: {
+                /** @description Only memberships in this state. */
+                state?: components["schemas"]["MembershipState"] | null;
+                /** @description Return members after this ID. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_update_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_admit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Admission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_change_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Removal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     projects_list_sites: {
         parameters: {
             query?: never;
@@ -2543,6 +3279,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keys_get_wrap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpochWrap"];
                 };
             };
             /** @description Client error */

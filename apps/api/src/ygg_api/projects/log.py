@@ -163,6 +163,7 @@ async def post_genesis(
             422, "record-rejected", "The genesis keys must be your account's identity keys."
         )
     await append(db, project, body, record)
+    access.membership.record_seq = record.seq
     await audit.append(
         db,
         audit.AuditAction.PROJECT_GENESIS,
