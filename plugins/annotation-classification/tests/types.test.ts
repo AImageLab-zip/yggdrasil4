@@ -115,3 +115,28 @@ it("names the option and level IDs that bodies use (manifest rule 6)", () => {
   expect(ordinalScale.references?.used({ level: "2" })).toEqual(["2"]);
   expect(yesNo.references).toBeUndefined();
 });
+
+it("number keys pick, toggle and clear like the inputs (spec §12)", () => {
+  const choices = { options: options as [Option, Option, ...Option[]] };
+  const single = singleChoice.numberKeys;
+  const multi = multipleChoice.numberKeys;
+  const boolean = yesNo.numberKeys;
+  const ordinal = ordinalScale.numberKeys;
+  if (!single || !multi || !boolean || !ordinal) throw new Error("number keys missing");
+  expect(single.count(choices)).toBe(3);
+  expect(single.pick(choices, undefined, 1)).toEqual({ choice: "malignant" });
+  expect(single.pick(choices, { choice: "benign" }, 7)).toEqual({ choice: "benign" });
+  // Multiple choice toggles, keeps option order, and an empty selection is unanswered.
+  expect(multi.pick(choices, { choices: ["unsure"] }, 0)).toEqual({
+    choices: ["benign", "unsure"],
+  });
+  expect(multi.pick(choices, { choices: ["unsure"] }, 2)).toBeUndefined();
+  expect(boolean.count({})).toBe(2);
+  expect(boolean.pick({}, undefined, 0)).toEqual({ value: true });
+  expect(boolean.pick({}, undefined, 1)).toEqual({ value: false });
+  const scale = Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, name: `L${i}` }));
+  const twelve = { scale: scale as [Option, Option, ...Option[]] };
+  // Digits reach ten options: 1–9, then 0.
+  expect(ordinal.count(twelve)).toBe(10);
+  expect(ordinal.pick(twelve, undefined, 9)).toEqual({ level: "l9" });
+});

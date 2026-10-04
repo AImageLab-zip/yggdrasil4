@@ -4,6 +4,7 @@ export type {
   ConfigEditorProps,
   GeometryType,
   InputProps,
+  NumberKeys,
   OverlayItem,
   OverlayRenderer,
   PayloadProblem,

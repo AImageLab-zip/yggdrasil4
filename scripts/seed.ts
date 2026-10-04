@@ -402,19 +402,40 @@ async function admit(
   log(`admitted ${member.email}`);
 }
 
+/**
+ * Publishes `seed/manifest.json` as version 1, or, when a database seeded before the file changed
+ * holds another text, as the next version (only additions keep the data valid).
+ */
 async function publishManifest(project: Project): Promise<void> {
-  if ((await project.get()).manifestVersion !== null) return;
-  const manifest = readFileSync(new URL("seed/manifest.json", import.meta.url), "utf8");
+  const file = readFileSync(new URL("seed/manifest.json", import.meta.url), "utf8");
+  const published = (await project.get()).manifestVersion;
+  const params = { path: { project_id: project.id } };
+  let version = 1;
+  if (published !== null) {
+    const current = ok(
+      await project.admin.session.api.GET("/v1/projects/{project_id}/manifests/{version}", {
+        params: { path: { project_id: project.id, version: published } },
+      }),
+      "reading the manifest",
+    );
+    const withoutVersion = (text: string) => {
+      const { manifestVersion: _, ...rest } = JSON.parse(text) as Record<string, unknown>;
+      return JSON.stringify(rest);
+    };
+    if (withoutVersion(current.manifest) === withoutVersion(file)) return;
+    version = published + 1;
+  }
+  const manifest = file.replace('"manifestVersion": 1,', `"manifestVersion": ${version},`);
   await project.replay();
   const sha256 = createHash("sha256").update(manifest, "utf8").digest();
   ok(
     await project.admin.session.api.POST("/v1/projects/{project_id}/manifests", {
-      params: { path: { project_id: project.id } },
-      body: { manifest, record: project.sign({ type: "manifest", version: 1, sha256 }) },
+      params,
+      body: { manifest, record: project.sign({ type: "manifest", version, sha256 }) },
     }),
     "publishing the manifest",
   );
-  log("manifest version 1");
+  log(`manifest version ${version}`);
 }
 
 // --- Encrypted data ----------------------------------------------------------------------------

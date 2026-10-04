@@ -54,7 +54,17 @@
       "modality": "ct",
       "config": {
         "options": [{ "id": "normal", "name": "Normal" }, { "id": "lesion", "name": "Lesion" }]
-      }
+      },
+      "required": true
+    },
+    {
+      "id": "description",
+      "name": "Lesion description",
+      "type": "ygg.value.text@1",
+      "level": "series",
+      "modality": "ct",
+      "config": { "multiline": true, "maxLength": 500 },
+      "showIf": { "op": "eq", "ref": "finding", "value": "lesion" }
     }
   ]
 }

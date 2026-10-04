@@ -22,6 +22,8 @@
  *
  * Data (`data.ts`): rows' `enc_meta` and asset chunks the page fetched are decrypted here, and the
  * page's decrypted index is kept sealed under the device key on trusted devices (§10.3).
+ * Annotation drafts are kept on the device under each annotation's object key (§10.4,
+ * `annotationDrafts.ts`).
  */
 import {
   addSlot,
@@ -64,6 +66,7 @@ import {
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
+import { annotationDrafts, type OpenedDraft } from "./annotationDrafts.ts";
 import {
   assetHeader,
   decryptChunks,
@@ -84,6 +87,7 @@ import { type DraftStore, draftStore } from "./drafts.ts";
 import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
+export type { OpenedDraft } from "./annotationDrafts.ts";
 export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind, SealedAsset } from "./data.ts";
 export type { LogAlert } from "./trust.ts";
 
@@ -441,6 +445,13 @@ export function createKeyService() {
       subjectId: ref.id,
       epoch: ref.epoch,
     });
+  }
+
+  /** The annotation drafts of the unlocked identity in a project, under derived object keys. */
+  function draftsOf(userId: string, projectId: string, project: ProjectKeys) {
+    return annotationDrafts(userId, projectId, (annotationId, epoch) =>
+      objectKey(projectId, project, { id: annotationId, epoch, keyMode: "derived" }),
+    );
   }
 
   /** Remembers every member key of `state` as seen (§14.3). */
@@ -875,6 +886,33 @@ export function createKeyService() {
     ): Promise<OpenedPayload[]> {
       const project = requireProject(projectId);
       return openPayloads(items, (ref) => objectKey(projectId, project, ref));
+    },
+
+    /**
+     * Keeps `text` on this device as the draft of annotation `annotationId`, sealed under the
+     * annotation's key derived for the current epoch (specs/ygg1 §10.4).
+     */
+    async saveAnnotationDraft(projectId: string, annotationId: string, text: string) {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      const { epoch } = project.trust.state;
+      await draftsOf(userId, projectId, project).write(annotationId, epoch, text);
+    },
+
+    /**
+     * The annotation drafts kept on this device for the project. A draft that does not open
+     * comes back with its error (`no-epoch-key` while its epoch's key is not held).
+     */
+    async loadAnnotationDrafts(projectId: string): Promise<OpenedDraft[]> {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      return draftsOf(userId, projectId, project).readAll();
+    },
+
+    async deleteAnnotationDraft(projectId: string, annotationId: string): Promise<void> {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      await draftsOf(userId, projectId, project).remove(annotationId);
     },
 
     /**

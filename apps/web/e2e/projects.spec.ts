@@ -3,7 +3,17 @@ import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
 import { setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
-import { ADA, CHIARA, inviteToSeed, SEED_SLUG, SEED_TITLE, signInSeeded } from "./seeded.ts";
+import {
+  ADA,
+  BRUNO,
+  CHIARA,
+  clearAdaAnnotations,
+  inviteToSeed,
+  recoveryCode,
+  SEED_SLUG,
+  SEED_TITLE,
+  signInSeeded,
+} from "./seeded.ts";
 import { enableViewerHooks, instrumentPlaintext, leaks, viewerHook } from "./viewer.ts";
 
 // Seeded accounts sign in here; one at a time (seeded.ts).
@@ -506,4 +516,131 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(tasks.locator('[data-guide="item-summary"]')).toContainText("SEED-002");
   await page.keyboard.press("Escape");
   await expect(tasks).toBeHidden();
+});
+
+/** Unlocks the keys again on the page that asks (a reload, a new tab), without trusting it. */
+async function unlockAgain(page: Page, email: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode(email));
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+}
+
+/** Opens the seed's CT series in the workspace. */
+async function openCtSeries(page: Page): Promise<void> {
+  await openWorkspace(page);
+  await expand(page, "SEED-001");
+  await page
+    .locator('[data-guide="worklist-tree"]')
+    .getByRole("row")
+    .nth(1)
+    .getByRole("button")
+    .click();
+  await worklistRow(page, "Synthetic CT phantom").click();
+  await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
+}
+
+test("Ada annotates from her queue: autosave, reload, a closed tab's draft, submit; Bruno accepts", async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  await clearAdaAnnotations(["finding", "description"]);
+  const context = await browser.newContext();
+  let page = await context.newPage();
+  await signInSeeded(page, ADA);
+  await openWorkspace(page);
+  const panel = page.locator('[data-guide="workspace-task-panel"]');
+  // The queue opens the first target lacking her answer to a required task: the CT series.
+  await panel.locator('[data-guide="next-item"]').click();
+  await expect(panel.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
+
+  const finding = panel.locator('[data-guide="task-finding"]');
+  await expect(finding.getByRole("radiogroup", { name: "Finding" })).toBeVisible();
+  // The description is asked only for a lesion (show-if).
+  await expect(panel.locator('[data-guide="task-description"]')).toHaveCount(0);
+  await expect(panel.locator('[data-guide="progress-finding"]')).toBeVisible();
+  await expectNoViolations(page);
+
+  // Number keys pick the options of the active task from anywhere but a text field.
+  await panel.locator('[data-guide="item-summary"] h2').click();
+  await page.keyboard.press("2");
+  await expect(finding.getByRole("radio", { name: "Lesion" })).toBeChecked();
+  const description = panel.getByRole("textbox", { name: "Lesion description" });
+  await description.fill("Hyperdense lesion");
+  const saveState = panel.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
+  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
+  // Each change is on the undo stack.
+  await expect(page.locator('[data-guide="undo"]')).toBeEnabled();
+
+  // A reload locks the keys of this untrusted browser; once unlocked, the draft is back.
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(finding.getByRole("radio", { name: "Lesion" })).toBeChecked({ timeout: 20_000 });
+  await expect(description).toHaveValue("Hyperdense lesion");
+  await expect(finding.locator('[data-guide="annotation-status"]')).toHaveText("Draft");
+
+  // The server is unreachable: the change is kept on the device only, and the tab is closed.
+  await page.route(/\/annotations(\/[^/?]+\/revisions)?(\?.*)?$/, (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue(),
+  );
+  await description.fill("Hyperdense lesion, 12 mm");
+  await expect(saveState).toContainText("Cannot reach the server", { timeout: 15_000 });
+  const url = page.url();
+  await page.close();
+
+  // A new tab recovers the draft from the device and saves it.
+  page = await context.newPage();
+  await page.goto(url);
+  await unlockAgain(page, ADA);
+  const again = page.locator('[data-guide="workspace-task-panel"]');
+  await expect(again.getByRole("textbox", { name: "Lesion description" })).toHaveValue(
+    "Hyperdense lesion, 12 mm",
+    { timeout: 20_000 },
+  );
+  await expect(again.locator('[data-guide="draft-recovered"]')).toBeVisible();
+  const againState = again.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
+  await expect(againState).toHaveText("All changes saved.", { timeout: 15_000 });
+
+  await again.locator('[data-guide="submit-tasks"]').click();
+  await expect(again.locator('[data-guide="annotation-status"]')).toHaveText([
+    "Submitted",
+    "Submitted",
+  ]);
+  await expectNoViolations(page);
+  // Nothing else in her scope needs the finding.
+  await again.locator('[data-guide="next-item"]').click();
+  await expect(again.locator('[data-guide="queue-empty"]')).toHaveText(
+    "Nothing left in your queue.",
+  );
+  await context.close();
+
+  // Bruno, an admin, reviews: he accepts the finding with an encrypted reason.
+  const reviewer = await browser.newContext();
+  const bruno = await reviewer.newPage();
+  await signInSeeded(bruno, BRUNO);
+  await openCtSeries(bruno);
+  const brunoPanel = bruno.locator('[data-guide="workspace-task-panel"]');
+  await brunoPanel
+    .locator('[data-guide="task-mode"]')
+    .getByRole("radio", { name: "Review" })
+    .click();
+  const items = brunoPanel.locator('[data-guide="review-item"]');
+  await expect(items).toHaveCount(2);
+  const findingItem = items.filter({ hasText: "Finding" });
+  await expect(findingItem.locator('[data-guide="review-author"]')).toHaveText(ADA);
+  await expect(findingItem.getByRole("radio", { name: "Lesion" })).toBeChecked();
+  await expect(items.filter({ hasText: "Lesion description" }).getByRole("textbox")).toHaveValue(
+    "Hyperdense lesion, 12 mm",
+  );
+  await findingItem.locator('[data-guide="review-accept"]').click();
+  const dialog = bruno.locator('[data-guide="verdict-dialog"]');
+  await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("Agreed: 12 mm nodule");
+  await expectNoViolations(bruno);
+  await dialog.locator('[data-guide="verdict-confirm"]').click();
+  await expect(dialog).toBeHidden();
+  await expect(findingItem.locator('[data-guide="annotation-status"]')).toHaveText("Accepted");
+  await expect(findingItem.locator('[data-guide="review-reason"]')).toContainText(
+    "Agreed: 12 mm nodule",
+  );
+  await expectNoViolations(bruno);
+  await reviewer.close();
 });

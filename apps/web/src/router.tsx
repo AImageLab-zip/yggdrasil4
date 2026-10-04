@@ -87,13 +87,18 @@ const membersRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Members.tsx"), "MembersPage"),
 });
 
-/** The annotation workspace: immersive (no app chrome), with the selected worklist item. */
+/**
+ * The annotation workspace: immersive (no app chrome), with the selected worklist item and, for
+ * asset-level tasks, the image of its series.
+ */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/workspace",
   staticData: { immersive: true },
-  validateSearch: (search: Record<string, unknown>): { item?: string } =>
-    typeof search.item === "string" ? { item: search.item } : {},
+  validateSearch: (search: Record<string, unknown>): { item?: string; asset?: string } => ({
+    ...(typeof search.item === "string" && { item: search.item }),
+    ...(typeof search.asset === "string" && { asset: search.asset }),
+  }),
   component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
 });
 

@@ -1,0 +1,617 @@
+/**
+ * The workspace's task panel (spec §12): generated from the manifest for the open item, it shows
+ * the tasks of each level on the item's path with the reader's answers, which autosave (device
+ * first, then server) and are submitted per target. Reviewers switch to review mode to accept or
+ * reject others' work. "Next item" walks the reader's queue; progress bars show each task's
+ * completion. Digits pick the options of the active task.
+ */
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AnswerLookup, ConditionValue, PluginRegistry } from "@yggdrasil/plugin-api";
+import type { Manifest, Name, Task } from "@yggdrasil/specs";
+import {
+  Button,
+  ProgressBar,
+  Select,
+  SelectItem,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
+import { useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import { ArrowRight } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
+import { seriesAssetsQuery } from "../data/assets.ts";
+import { errorMessage } from "../errors.ts";
+import type { FieldContext } from "../fields/check.ts";
+import { type Project, projectKeysQuery } from "../projects/data.ts";
+import { membersQuery } from "../projects/members.ts";
+import { AnnotateSection } from "./AnnotateSection.tsx";
+import {
+  type NextItem,
+  nextItem,
+  type OpenedAnnotation,
+  patientAnnotationsQuery,
+  progressQuery,
+  setStatus,
+  type TaskProgress,
+} from "./api.ts";
+import { serverAnnotation } from "./backend.ts";
+import { ReviewSection, type Verdict } from "./ReviewSection.tsx";
+import {
+  type AnnotationSession,
+  decodeDraft,
+  editable,
+  type LocalDraft,
+  type ServerAnnotation,
+  slotKey,
+} from "./session.ts";
+import {
+  hasAssetTasks,
+  keyOf,
+  type OpenItem,
+  pathOf,
+  type Section,
+  type SectionLevel,
+  sectionsOf,
+  slotsOf,
+} from "./tasks.ts";
+
+const messages = defineMessages({
+  tasks: { id: "tasks.title", defaultMessage: "Tasks" },
+  mode: { id: "tasks.mode", defaultMessage: "Mode" },
+  annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
+  review: { id: "tasks.review", defaultMessage: "Review" },
+  next: { id: "tasks.next", defaultMessage: "Next item" },
+  queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
+  noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
+  noManifest: { id: "tasks.noManifest", defaultMessage: "The project has no published manifest." },
+  loading: { id: "tasks.loading", defaultMessage: "Decrypting the annotations…" },
+  patient: { id: "tasks.level.patient", defaultMessage: "Patient" },
+  study: { id: "tasks.level.study", defaultMessage: "Study" },
+  series: { id: "tasks.level.series", defaultMessage: "Series" },
+  image: { id: "tasks.image", defaultMessage: "Image" },
+  chooseImage: {
+    id: "tasks.chooseImage",
+    defaultMessage: "Choose an image to answer its tasks.",
+  },
+  progress: { id: "tasks.progress", defaultMessage: "Progress" },
+  shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
+  encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
+});
+
+const imageLabel = defineMessage<{ n: number; total: number }>({
+  id: "tasks.imageOf",
+  defaultMessage: "Image {n} of {total}",
+});
+const optionShortcut = defineMessage<{ n: number; task: string }>({
+  id: "tasks.optionShortcut",
+  defaultMessage: "Option {n} of {task}",
+});
+const progressValue = defineMessage<{ done: number; total: number }>({
+  id: "tasks.progressValue",
+  defaultMessage: "{done} of {total}",
+});
+const progressMine = defineMessage<{ count: number }>({
+  id: "tasks.progressMine",
+  defaultMessage: "{count, plural, one {# by you} other {# by you}}",
+});
+const annotatedCount = defineMessage<{ count: number }>({
+  id: "tasks.annotatedCount",
+  defaultMessage: "{count, plural, one {# annotation} other {# annotations}}",
+});
+
+export type PanelMode = "annotate" | "review";
+
+/** Number keys reach ten options: 1–9, then 0. */
+const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
+
+export interface TaskPanelProps {
+  project: Project;
+  userId: string;
+  /** The published manifest, names opened; undefined while loading or before publishing. */
+  manifest: Manifest | undefined;
+  registry: PluginRegistry;
+  item: OpenItem;
+  /** What the panel shows above the tasks: the open item. */
+  summary: ReactNode;
+  session: AnnotationSession;
+  mode: PanelMode;
+  onModeChange: (mode: PanelMode) => void;
+  /** Opens an item of the queue. */
+  onOpen: (item: NextItem) => void;
+  /** The `after` of the queue item on screen, so "Next item" skips it. */
+  queueAfter: string | undefined;
+  onAsset: (assetId: string) => void;
+}
+
+/** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
+function nameOf(name: Name, placeholder: string): string {
+  return typeof name === "string" ? name : placeholder;
+}
+
+/** Drafts kept on this device for the project, decoded; a draft that does not open is skipped. */
+const deviceDraftsQuery = (projectId: string, patientId: string) => ({
+  queryKey: [...KEYED, projectId, "annotation-drafts", patientId],
+  queryFn: async ({ client }: { client: QueryClient }): Promise<LocalDraft[]> => {
+    await client.ensureQueryData(projectKeysQuery(projectId));
+    const opened = await keyWorker().loadAnnotationDrafts(projectId);
+    return opened.flatMap((entry) =>
+      "text" in entry ? (decodeDraft(entry.annotationId, entry.text) ?? []) : [],
+    );
+  },
+  staleTime: 0,
+  gcTime: 0,
+});
+
+/** Digit `digit` picks an option of the active task while it is mounted. */
+function DigitShortcut({ digit, label, run }: { digit: string; label: string; run: () => void }) {
+  const intl = useIntl();
+  useShortcut({
+    id: `tasks.option-${digit}`,
+    keys: digit,
+    label,
+    group: intl.formatMessage(messages.shortcutGroup),
+    run,
+  });
+  return null;
+}
+
+function ProgressList({
+  progress,
+  tasks,
+  placeholder,
+}: {
+  progress: readonly TaskProgress[];
+  tasks: ReadonlyMap<string, Task>;
+  placeholder: string;
+}) {
+  const intl = useIntl();
+  return (
+    <section className="flex flex-col gap-2 border-t border-line pt-3" data-guide="task-progress">
+      <h3 className="text-sm font-semibold">
+        <FormattedMessage {...messages.progress} />
+      </h3>
+      {progress.map((entry) => {
+        const task = tasks.get(entry.task);
+        const name = task ? nameOf(task.name, placeholder) : entry.task;
+        const mine = entry.mine.submitted + entry.mine.accepted + entry.mine.draft;
+        // Show-if tasks apply to the targets whose answers say so, which only clients can read:
+        // their count of targets is no denominator.
+        if (entry.targets === null || task?.showIf) {
+          const count = Object.values(entry.byStatus).reduce((a, b) => a + b, 0);
+          return (
+            <p key={entry.task} className="text-xs" data-guide={`progress-${entry.task}`}>
+              <span className="font-medium">{name}</span>{" "}
+              <span className="text-fg-muted">{intl.formatMessage(annotatedCount, { count })}</span>
+            </p>
+          );
+        }
+        return (
+          <div
+            key={entry.task}
+            className="flex flex-col gap-0.5"
+            data-guide={`progress-${entry.task}`}
+          >
+            <ProgressBar
+              label={name}
+              showValue
+              value={entry.completed}
+              maxValue={Math.max(entry.targets, 1)}
+              valueLabel={intl.formatMessage(progressValue, {
+                done: entry.completed,
+                total: entry.targets,
+              })}
+            />
+            <span className="text-xs text-fg-muted">
+              {intl.formatMessage(progressMine, { count: mine })}
+            </span>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+export function TaskPanel({
+  project,
+  userId,
+  manifest,
+  registry,
+  item: opened,
+  summary,
+  session,
+  mode,
+  onModeChange,
+  onOpen,
+  queueAfter,
+  onAsset,
+}: TaskPanelProps) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const placeholder = intl.formatMessage(messages.encrypted);
+  const permissions = project.membership?.permissions ?? [];
+  const writable = project.status === "active";
+  const canWrite = writable && permissions.includes("annotations.write");
+  const canReview = writable && permissions.includes("annotations.review");
+  const patientId = opened.patient?.id;
+  const series = opened.series;
+  const assets = useQuery({
+    ...seriesAssetsQuery(project.id, series?.id ?? ""),
+    enabled:
+      series !== undefined && manifest !== undefined && hasAssetTasks(manifest, series.modality),
+  });
+  const assetList = assets.data?.assets ?? [];
+  // A series of one image answers its asset-level tasks on that image.
+  const only = assetList.length === 1 ? assetList[0]?.row.id : undefined;
+  const item = useMemo(
+    (): OpenItem => ({ ...opened, assetId: opened.assetId ?? only }),
+    [opened, only],
+  );
+
+  const sections = useMemo(() => (manifest ? sectionsOf(manifest, item) : []), [manifest, item]);
+  const slotInfos = useMemo(
+    () => (manifest ? slotsOf(manifest, sections) : []),
+    [manifest, sections],
+  );
+  const annotations = useQuery({
+    ...patientAnnotationsQuery(project.id, patientId ?? ""),
+    enabled: patientId !== undefined,
+  });
+  const drafts = useQuery({
+    ...deviceDraftsQuery(project.id, patientId ?? ""),
+    enabled: patientId !== undefined && canWrite,
+  });
+  const progress = useQuery(progressQuery(project.id));
+  const members = useQuery({
+    ...membersQuery(project.id),
+    enabled: mode === "review" && permissions.includes("usage.read"),
+  });
+
+  // The reader's own annotations, by slot and by ID.
+  const mine = useMemo(() => {
+    const bySlot = new Map<string, ServerAnnotation>();
+    const byId = new Map<string, OpenedAnnotation>();
+    for (const opened of annotations.data ?? []) {
+      const actor = opened.row.provenance.actor;
+      if (actor.kind !== "user" || actor.id !== userId) continue;
+      const taskId = opened.row.task.split("@")[0] ?? "";
+      bySlot.set(slotKey(taskId, opened.row.target.id), serverAnnotation(opened));
+      byId.set(opened.row.id, opened);
+    }
+    return { bySlot, byId };
+  }, [annotations.data, userId]);
+
+  const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
+  useEffect(() => {
+    if (ready) session.load(slotInfos, mine.bySlot, drafts.data ?? []);
+  }, [ready, session, slotInfos, mine, drafts.data]);
+
+  const slots = useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.getSnapshot(),
+  );
+
+  // Show-if across levels: the reader's current answers anywhere on the path.
+  const types = useMemo(
+    () =>
+      new Map((manifest?.tasks ?? []).map((task) => [task.id, registry.annotationType(task.type)])),
+    [manifest, registry],
+  );
+  const context = useMemo((): FieldContext => {
+    const answer: AnswerLookup = (id, target): ConditionValue | undefined => {
+      const type = types.get(id);
+      const value = slots.get(slotKey(id, target.id))?.value;
+      if (!type?.conditionValue || value === undefined) return undefined;
+      const body = type.body.validate(value);
+      return body.ok ? type.conditionValue(body.value) : undefined;
+    };
+    return { items: manifest?.tasks ?? [], path: pathOf(item), answer };
+  }, [types, slots, manifest, item]);
+
+  // The task number keys go to: the one last focused, else the first unanswered choice task.
+  const [focused, setFocused] = useState<string | undefined>();
+  const keyTasks = sections.flatMap((section) =>
+    section.tasks
+      .filter((task) => types.get(task.id)?.numberKeys)
+      .map((task) => ({ key: keyOf(section, task), task })),
+  );
+  const usable = keyTasks.filter(({ key }) => {
+    const state = slots.get(key);
+    return state !== undefined && editable(state);
+  });
+  const active =
+    usable.find(({ key }) => key === focused) ??
+    usable.find(({ key }) => slots.get(key)?.value === undefined) ??
+    usable[0];
+  const activeKeys = active ? types.get(active.task.id)?.numberKeys : undefined;
+  const activeConfig = active
+    ? registry.annotationType(active.task.type)?.config.validate(active.task.config ?? {})
+    : undefined;
+  const activeCount =
+    canWrite && mode === "annotate" && activeKeys && activeConfig?.ok
+      ? activeKeys.count(activeConfig.value)
+      : 0;
+
+  // Undo: one command per change, consecutive changes of one field merged.
+  const { stack } = useUndo();
+  const last = useRef<{ key: string; at: number; command: { after: unknown } } | null>(null);
+  const change = (key: string, task: Task, value: unknown) => {
+    const before = session.get(key)?.value;
+    session.change(key, value);
+    const now = Date.now();
+    const previous = last.current;
+    if (previous && previous.key === key && now - previous.at < 1500) {
+      previous.command.after = value;
+      previous.at = now;
+      return;
+    }
+    const command = { after: value };
+    const label = nameOf(task.name, placeholder);
+    stack.push({
+      label,
+      undo: () => {
+        last.current = null;
+        session.change(key, before);
+      },
+      redo: () => {
+        last.current = null;
+        session.change(key, command.after);
+      },
+    });
+    last.current = { key, at: now, command };
+  };
+
+  const pick = (index: number) => {
+    if (!active || !activeKeys || !activeConfig?.ok) return;
+    const value = slots.get(active.key)?.value;
+    change(active.key, active.task, activeKeys.pick(activeConfig.value, value as never, index));
+  };
+  const activeName = active ? nameOf(active.task.name, placeholder) : "";
+
+  // The queue.
+  const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
+    busy: false,
+    empty: false,
+  });
+  const next = async () => {
+    setQueue({ busy: true, empty: false });
+    try {
+      void session.flush();
+      const found = await nextItem(project.id, queueAfter);
+      setQueue({ busy: false, empty: found === null });
+      if (found) onOpen(found);
+    } catch (error) {
+      setQueue({ busy: false, empty: false, error: errorMessage(intl, error) });
+    }
+  };
+  useShortcut(
+    canWrite
+      ? {
+          id: "tasks.next",
+          keys: "n",
+          label: intl.formatMessage(messages.next),
+          group: intl.formatMessage(messages.shortcutGroup),
+          run: () => void next(),
+        }
+      : null,
+  );
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey });
+    if (patientId) {
+      void queryClient.invalidateQueries({
+        queryKey: patientAnnotationsQuery(project.id, patientId).queryKey,
+      });
+    }
+  };
+
+  const verdict = async (opened: OpenedAnnotation, status: Verdict, reason: string) => {
+    await setStatus(
+      queryClient,
+      project.id,
+      opened.row.id,
+      opened.row.revision,
+      status,
+      reason || undefined,
+    );
+    refresh();
+  };
+
+  const levelName: Record<SectionLevel, string> = {
+    patient: intl.formatMessage(messages.patient),
+    study: intl.formatMessage(messages.study),
+    series: intl.formatMessage(messages.series),
+    asset: intl.formatMessage(messages.image),
+  };
+  const assetIndex = assetList.findIndex(({ row }) => row.id === item.assetId);
+  const heading = (section: Section): ReactNode => {
+    if (section.level === "patient")
+      return `${levelName.patient} ${item.patient?.meta.pseudonym ?? ""}`;
+    if (section.level === "study") {
+      const meta = item.study?.meta;
+      return [levelName.study, meta?.label ?? meta?.timepoint, meta?.date]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (section.level === "series") {
+      return [levelName.series, item.series?.meta.description].filter(Boolean).join(" · ");
+    }
+    return assetIndex >= 0
+      ? intl.formatMessage(imageLabel, { n: assetIndex + 1, total: assetList.length })
+      : levelName.asset;
+  };
+
+  // Authors without an email get a number, in the order they appear.
+  const emails = useMemo(
+    () => new Map((members.data ?? []).map((member) => [member.userId, member.email])),
+    [members.data],
+  );
+  const readers = useMemo(() => {
+    const numbers = new Map<string, number>();
+    for (const { row } of annotations.data ?? []) {
+      const actor = row.provenance.actor;
+      if (actor.kind === "user" && actor.id !== userId && !numbers.has(actor.id)) {
+        numbers.set(actor.id, numbers.size + 1);
+      }
+    }
+    return numbers;
+  }, [annotations.data, userId]);
+
+  const tasksById = useMemo(
+    () => new Map((manifest?.tasks ?? []).map((task) => [task.id, task])),
+    [manifest],
+  );
+  const imagePicker =
+    series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
+      <Select
+        label={intl.formatMessage(messages.image)}
+        selectedKey={item.assetId ?? null}
+        onSelectionChange={(key) => key !== null && onAsset(String(key))}
+        placeholder={intl.formatMessage(messages.chooseImage)}
+        data-guide="task-image"
+      >
+        {assetList.map(({ row }, n) => (
+          <SelectItem key={row.id} id={row.id}>
+            {intl.formatMessage(imageLabel, { n: n + 1, total: assetList.length })}
+          </SelectItem>
+        ))}
+      </Select>
+    ) : null;
+  const assetSection = sections.some((section) => section.level === "asset");
+
+  let body: ReactNode;
+  if (!manifest) {
+    body = (
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.noManifest} />
+      </p>
+    );
+  } else if (!patientId) {
+    body = null;
+  } else if (annotations.isError) {
+    body = (
+      <p role="alert" className="text-sm text-error-fg">
+        {errorMessage(intl, annotations.error)}
+      </p>
+    );
+  } else if (!ready) {
+    body = (
+      <p role="status" className="text-sm text-fg-muted" data-guide="tasks-loading">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  } else if (sections.length === 0 && !imagePicker) {
+    body = (
+      <p className="text-sm text-fg-muted" data-guide="no-tasks">
+        <FormattedMessage {...messages.noTasks} />
+      </p>
+    );
+  } else if (mode === "review") {
+    body = sections.map((section) => (
+      <ReviewSection
+        key={`${section.level}-${section.target.id}`}
+        projectId={project.id}
+        section={section}
+        heading={heading(section)}
+        annotations={annotations.data ?? []}
+        registry={registry}
+        userId={userId}
+        emails={emails}
+        readers={readers}
+        canReview={canReview}
+        taskName={(task) => nameOf(task.name, placeholder)}
+        onVerdict={verdict}
+      />
+    ));
+  } else {
+    body = (
+      <>
+        {sections.map((section) => (
+          <AnnotateSection
+            key={`${section.level}-${section.target.id}`}
+            projectId={project.id}
+            section={section}
+            heading={heading(section)}
+            slots={slots}
+            session={session}
+            registry={registry}
+            context={context}
+            mine={mine.byId}
+            canWrite={canWrite}
+            active={active?.key}
+            onActivate={setFocused}
+            onChange={change}
+            onSubmitted={refresh}
+          >
+            {section.level === "asset" ? imagePicker : null}
+          </AnnotateSection>
+        ))}
+        {imagePicker && !assetSection && (
+          <div className="flex flex-col gap-2 border-t border-line pt-3">
+            {imagePicker}
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.chooseImage} />
+            </p>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3" data-guide="task-panel">
+      {DIGITS.slice(0, activeCount).map((digit, index) => (
+        <DigitShortcut
+          key={digit}
+          digit={digit}
+          label={intl.formatMessage(optionShortcut, { n: index + 1, task: activeName })}
+          run={() => pick(index)}
+        />
+      ))}
+      {summary}
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        {canReview && (
+          <ToggleButtonGroup
+            label={intl.formatMessage(messages.mode)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[mode]}
+            onSelectionChange={(keys) => {
+              const [key] = [...keys];
+              if (key === "annotate" || key === "review") onModeChange(key);
+            }}
+            data-guide="task-mode"
+          >
+            <ToggleButton id="annotate">
+              <FormattedMessage {...messages.annotate} />
+            </ToggleButton>
+            <ToggleButton id="review">
+              <FormattedMessage {...messages.review} />
+            </ToggleButton>
+          </ToggleButtonGroup>
+        )}
+        {canWrite && manifest && (
+          <Button onPress={() => void next()} isDisabled={queue.busy} data-guide="next-item">
+            <FormattedMessage {...messages.next} />
+            <ArrowRight aria-hidden />
+          </Button>
+        )}
+      </div>
+      {queue.empty && (
+        <p role="status" className="text-sm text-fg-muted" data-guide="queue-empty">
+          <FormattedMessage {...messages.queueEmpty} />
+        </p>
+      )}
+      {queue.error && (
+        <p role="alert" className="text-sm text-error-fg">
+          {queue.error}
+        </p>
+      )}
+      {body}
+      {progress.data && progress.data.tasks.length > 0 && (
+        <ProgressList progress={progress.data.tasks} tasks={tasksById} placeholder={placeholder} />
+      )}
+    </div>
+  );
+}

@@ -20,6 +20,7 @@ import {
 } from "@yggdrasil/ui";
 import type { Selection } from "react-aria-components";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { booleanKeys, multiBody, multiKeys, ordinalKeys, singleKeys } from "./keys.ts";
 import { NumberKeys, numberKey } from "./NumberKeys.tsx";
 
 const messages = defineMessages({
@@ -79,12 +80,9 @@ export function SingleChoiceInput(
   props: InputProps<ClassificationSingleBody, ClassificationSingleConfig>,
 ) {
   const { config, value, onChange, disabled, text } = props;
-  const pick = (index: number) => {
-    const option = config.options[index];
-    if (option) onChange({ choice: option.id });
-  };
+  const pick = (index: number) => onChange(singleKeys.pick(config, value, index));
   return (
-    <NumberKeys count={config.options.length} onPick={pick} disabled={disabled}>
+    <NumberKeys count={singleKeys.count(config)} onPick={pick} disabled={disabled}>
       <RadioGroup
         {...fieldProps(props)}
         {...validation(props)}
@@ -109,16 +107,10 @@ export function MultipleChoiceInput(
   const intl = useIntl();
   const chosen = value?.choices ?? [];
   // Bodies list choices in option order, whatever order they were picked in.
-  const change = (ids: readonly string[]) => {
-    const choices = config.options.filter((o) => ids.includes(o.id)).map((o) => o.id);
-    onChange(choices.length > 0 ? { choices } : undefined);
-  };
-  const toggle = (index: number) => {
-    const id = config.options[index]?.id;
-    if (id) change(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]);
-  };
+  const change = (ids: readonly string[]) => onChange(multiBody(config, ids));
+  const toggle = (index: number) => onChange(multiKeys.pick(config, value, index));
   return (
-    <NumberKeys count={config.options.length} onPick={toggle} disabled={disabled}>
+    <NumberKeys count={multiKeys.count(config)} onPick={toggle} disabled={disabled}>
       <CheckboxGroup
         {...fieldProps(props)}
         {...validation(props)}
@@ -154,7 +146,11 @@ export function YesNoInput(
   const { value, onChange, disabled } = props;
   const intl = useIntl();
   return (
-    <NumberKeys count={2} onPick={(index) => onChange({ value: index === 0 })} disabled={disabled}>
+    <NumberKeys
+      count={booleanKeys.count({})}
+      onPick={(index) => onChange(booleanKeys.pick({}, value, index))}
+      disabled={disabled}
+    >
       <ToggleButtonGroup
         {...fieldProps(props)}
         selectionMode="single"
@@ -180,12 +176,9 @@ export function OrdinalScaleInput(
   props: InputProps<ClassificationOrdinalBody, ClassificationOrdinalConfig>,
 ) {
   const { config, value, onChange, disabled, text } = props;
-  const pick = (index: number) => {
-    const level = config.scale[index];
-    if (level) onChange({ level: level.id });
-  };
+  const pick = (index: number) => onChange(ordinalKeys.pick(config, value, index));
   return (
-    <NumberKeys count={config.scale.length} onPick={pick} disabled={disabled}>
+    <NumberKeys count={ordinalKeys.count(config)} onPick={pick} disabled={disabled}>
       <ToggleButtonGroup
         {...fieldProps(props)}
         selectionMode="single"

@@ -1,9 +1,10 @@
 /**
  * The annotation workspace (spec §12) of one project: the viewer shell with the worklist over the
- * decrypted index, the selected item's viewer from its modality plugin, and the task panel zone
- * (tasks arrive in WP-26). The selected item is in the URL (`?item=`).
+ * decrypted index, the selected item's viewer from its modality plugin, and the task panel. The
+ * selected item is in the URL (`?item=`, with `&asset=` for an image of a series). The annotation
+ * session lives here, not in the panel, so saves go on while a phone's task sheet is closed.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
@@ -16,9 +17,14 @@ import {
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import type { NextItem } from "../annotate/api.ts";
+import { apiBackend } from "../annotate/backend.ts";
+import { AnnotationSession } from "../annotate/session.ts";
+import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
 import { ApiError } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
@@ -80,8 +86,8 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
   defaultMessage: "This app has no modality plugin {plugin}.",
 });
 
-/** The published manifest's modality entries, by ID, with their names decrypted. */
-function useEntries(project: Project): ReadonlyMap<string, ManifestModality> {
+/** The published manifest with its names decrypted where possible; undefined until loaded. */
+function useManifest(project: Project): Manifest | undefined {
   const version = project.manifestVersion ?? 0;
   const published = useQuery({ ...manifestQuery(project.id, version), enabled: version > 0 });
   const opened = useQuery({
@@ -89,11 +95,26 @@ function useEntries(project: Project): ReadonlyMap<string, ManifestModality> {
     enabled: published.data !== undefined,
   });
   const text = opened.data?.text;
-  return useMemo(() => {
-    if (text === undefined) return new Map();
-    const manifest = JSON.parse(text) as Manifest;
-    return new Map(manifest.modalities.map((entry) => [entry.id, entry]));
-  }, [text]);
+  return useMemo(() => (text === undefined ? undefined : (JSON.parse(text) as Manifest)), [text]);
+}
+
+/** The reader's annotation session of the project, alive as long as the workspace. */
+function useAnnotationSession(projectId: string, userId: string): AnnotationSession {
+  const queryClient = useQueryClient();
+  const [session] = useState(
+    () => new AnnotationSession(apiBackend(queryClient, projectId, userId)),
+  );
+  useEffect(() => {
+    // The tab is going away: keep what is not saved yet on the device.
+    const keep = () => session.flushLocal();
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      // Leaving the workspace: save what is pending now rather than on a timer.
+      void session.flush();
+    };
+  }, [session]);
+  return session;
 }
 
 /** A message centred on the viewer canvas. */
@@ -286,7 +307,7 @@ function SeriesViewer({
   );
 }
 
-/** The task panel zone until WP-26 fills it: what is open. */
+/** What is open, above the tasks. */
 function ItemSummary({ located }: { located: Located }) {
   const intl = useIntl();
   const { patient, study, series } = located;
@@ -378,15 +399,34 @@ function TopBar({
   );
 }
 
-function Workspace({ project }: { project: Project }) {
+function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item } = route.useSearch();
+  const { item, asset } = route.useSearch();
   const navigate = route.useNavigate();
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
-  const entries = useEntries(project);
+  const manifest = useManifest(project);
+  const entries = useMemo(
+    (): ReadonlyMap<string, ManifestModality> =>
+      new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry])),
+    [manifest],
+  );
   const [view, setView] = useState<WorklistView | null>(null);
-  const located = index.data ? locate(index.data, item) : {};
+  const located = useMemo(() => (index.data ? locate(index.data, item) : {}), [index.data, item]);
+  const open = useMemo(
+    () => ({ ...located, assetId: located.series ? asset : undefined }),
+    [located, asset],
+  );
+  const session = useAnnotationSession(project.id, userId);
+  const [mode, setMode] = useState<PanelMode>("annotate");
+  // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
+  const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
+  const onScreen = asset ?? item;
+  const openQueued = (next: NextItem) => {
+    setQueued({ after: next.after, target: next.target.id });
+    const id = next.seriesId ?? next.studyId ?? next.patientId;
+    void navigate({ search: { item: id, ...(next.assetId && { asset: next.assetId }) } });
+  };
 
   let worklist: ReactNode;
   if (index.isError) {
@@ -421,8 +461,23 @@ function Workspace({ project }: { project: Project }) {
     <WorkspaceShell
       header={<TopBar project={project} index={index.data} located={located} />}
       worklist={worklist}
-      taskPanel={<ItemSummary located={located} />}
-      undoScope={item}
+      taskPanel={
+        <TaskPanel
+          project={project}
+          userId={userId}
+          manifest={manifest}
+          registry={registry}
+          item={open}
+          summary={<ItemSummary located={located} />}
+          session={session}
+          mode={mode}
+          onModeChange={setMode}
+          onOpen={openQueued}
+          queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+          onAsset={(id) => void navigate({ search: { item, asset: id } })}
+        />
+      }
+      undoScope={`${item ?? ""}|${asset ?? ""}`}
     >
       <ViewerArea projectId={project.id} index={index.data} located={located} entries={entries} />
     </WorkspaceShell>
@@ -433,7 +488,8 @@ export function WorkspacePage() {
   const intl = useIntl();
   const { projectId } = route.useParams();
   const project = useQuery(projectQuery(projectId));
-  if (project.data) return <Workspace project={project.data} />;
+  const me = useQuery(meQuery);
+  if (project.data && me.data) return <Workspace project={project.data} userId={me.data.id} />;
   const notFound = project.error instanceof ApiError && project.error.status === 404;
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">

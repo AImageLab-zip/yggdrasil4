@@ -1,0 +1,194 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { classificationTypes } from "@yggdrasil/annotation-classification";
+import { valueTypes } from "@yggdrasil/annotation-values";
+import { uuidv7 } from "@yggdrasil/crypto";
+import { PluginRegistry } from "@yggdrasil/plugin-api";
+import type { Task } from "@yggdrasil/specs";
+import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
+import { useSyncExternalStore } from "react";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FieldContext } from "../fields/check.ts";
+import { messages } from "../i18n/index.ts";
+import { AnnotateSection } from "./AnnotateSection.tsx";
+import {
+  AnnotationSession,
+  type Backend,
+  type LocalDraft,
+  type ServerAnnotation,
+  slotKey,
+} from "./session.ts";
+import { type Section, slotsOf } from "./tasks.ts";
+
+afterEach(cleanup);
+
+const registry = new PluginRegistry();
+for (const type of [...classificationTypes, ...valueTypes]) registry.registerAnnotationType(type);
+
+const tasks: Task[] = [
+  {
+    id: "finding",
+    name: "Finding",
+    type: "ygg.classification.single@1",
+    level: "series",
+    modality: "ct",
+    required: true,
+    config: {
+      options: [
+        { id: "normal", name: "Normal" },
+        { id: "lesion", name: "Lesion" },
+      ],
+    },
+  },
+  {
+    id: "description",
+    name: "Lesion description",
+    type: "ygg.value.text@1",
+    level: "series",
+    modality: "ct",
+    showIf: { op: "eq", ref: "finding", value: "lesion" },
+  },
+];
+const seriesId = uuidv7();
+const section: Section = { level: "series", target: { kind: "series", id: seriesId }, tasks };
+const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
+const FINDING = slotKey("finding", seriesId);
+
+function backend() {
+  const stamp = () => new Date().toISOString();
+  return {
+    create: vi.fn<Backend["create"]>(async (_info, id, body, status) => ({
+      id,
+      revision: 1,
+      status,
+      body,
+      updatedAt: stamp(),
+    })),
+    revise: vi.fn<Backend["revise"]>(async (_info, server, body, status) => ({
+      ...server,
+      revision: server.revision + 1,
+      status,
+      body,
+      updatedAt: stamp(),
+    })),
+    submit: vi.fn<Backend["submit"]>(async (server) => ({ ...server, status: "submitted" })),
+    remove: vi.fn<Backend["remove"]>(async () => {}),
+    fetchMine: vi.fn<Backend["fetchMine"]>(async () => null),
+    saveLocal: vi.fn<Backend["saveLocal"]>(async () => {}),
+    deleteLocal: vi.fn<Backend["deleteLocal"]>(async () => {}),
+  } satisfies Backend;
+}
+
+function renderSection(session: AnnotationSession) {
+  const Host = () => {
+    const slots = useSyncExternalStore(
+      (listener) => session.subscribe(listener),
+      () => session.getSnapshot(),
+    );
+    const context: FieldContext = {
+      items: tasks,
+      path: { series: seriesId },
+      answer: (id, target) => {
+        const value = slots.get(slotKey(id, target.id))?.value as { choice?: string } | undefined;
+        return value?.choice;
+      },
+    };
+    return (
+      <AnnotateSection
+        projectId={uuidv7()}
+        section={section}
+        heading="Series · CT"
+        slots={slots}
+        session={session}
+        registry={registry}
+        context={context}
+        mine={new Map()}
+        canWrite
+        active={FINDING}
+        onActivate={() => {}}
+        onChange={(key, _task, value) => session.change(key, value)}
+        onSubmitted={() => {}}
+      />
+    );
+  };
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages}>
+        <Host />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("AnnotateSection", () => {
+  it("shows the tasks with show-if, requires answers to submit, and submits them", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    renderSection(session);
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("radiogroup", { name: "Finding" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Lesion description" })).toBeNull();
+    // Nothing answered: nothing to submit.
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit.hasAttribute("disabled") || submit.getAttribute("data-disabled")).toBeTruthy();
+
+    await user.click(screen.getByRole("radio", { name: /Lesion/ }));
+    const description = await screen.findByRole("textbox", { name: "Lesion description" });
+    await user.type(description, "Hyperdense");
+    expect(screen.getByText("Unsaved changes.")).toBeTruthy();
+    await expectNoAxeViolations();
+
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2));
+    expect(api.create).toHaveBeenCalledTimes(2);
+    expect(api.create.mock.calls.map((call) => call[3])).toEqual(["submitted", "submitted"]);
+    session.dispose();
+  });
+
+  it("offers the choice when the server moved on since the device draft", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const server: ServerAnnotation = {
+      id: uuidv7(),
+      revision: 2,
+      status: "draft",
+      body: { choice: "normal" },
+      updatedAt: new Date().toISOString(),
+    };
+    const draft: LocalDraft = {
+      id: server.id,
+      taskId: "finding",
+      target: section.target,
+      base: 1,
+      body: { choice: "lesion" },
+      savedAt: new Date().toISOString(),
+    };
+    session.load(slotsOf(manifest, [section]), new Map([[FINDING, server]]), [draft]);
+    const { container } = renderSection(session);
+    const user = userEvent.setup();
+
+    const card = container.querySelector('[data-guide="annotation-conflict"]') as HTMLElement;
+    expect(card.textContent).toContain("changed in another tab or on another device");
+    // The reader's answer is in the field, locked; the saved one is shown beside it.
+    const saved = within(card).getByRole("radiogroup", { name: "Saved answer" });
+    expect(within(saved).getByRole("radio", { name: /Normal/ })).toHaveProperty("checked", true);
+    const radios = screen.getAllByRole("radio", { name: /Lesion/ });
+    expect(radios[0]).toHaveProperty("checked", true);
+    expect(radios[0]).toHaveProperty("disabled", true);
+    expect(screen.getByText("Choose which version to keep.")).toBeTruthy();
+    await expectNoAxeViolations();
+
+    await user.click(within(card).getByRole("button", { name: "Keep my answer" }));
+    await waitFor(() => expect(api.revise).toHaveBeenCalledTimes(1));
+    expect(api.revise.mock.calls[0]?.[1]).toMatchObject({ revision: 2 });
+    expect(api.revise.mock.calls[0]?.[2]).toEqual({ choice: "lesion" });
+    await waitFor(() =>
+      expect(container.querySelector('[data-guide="annotation-conflict"]')).toBeNull(),
+    );
+    session.dispose();
+  });
+});

@@ -7,6 +7,7 @@ import {
   type EpochKey,
   encryptAsset,
   epochSecret,
+  openSmallObject,
   randomObjectKey,
   ready,
   sealKey,
@@ -18,7 +19,7 @@ import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
 import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
-import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
+import { member, ProjectLog, person, rejection, reload, sync, worker } from "./testing.ts";
 
 // Rows and asset chunks decrypted in the worker, the index cache, and the index's speed.
 
@@ -173,6 +174,109 @@ describe("annotation payloads", () => {
       { id: good.id, revision: 4, error: "authentication-failed" },
       { id: invalid.id, revision: 1, error: "invalid-payload" },
     ]);
+  });
+});
+
+describe("annotation drafts", () => {
+  /** The raw entries of the drafts database, as anyone with the browser profile could read them. */
+  async function rawEntries(): Promise<{ annotationId: string; epoch: number; enc: Uint8Array }[]> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("ygg-annotation-drafts", 1);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const req = db.transaction("entries").objectStore("entries").getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function putRaw(entry: object): Promise<void> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("ygg-annotation-drafts", 1);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("entries", "readwrite");
+        tx.objectStore("entries").put(entry);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  it("keeps drafts under the annotation's object key, across a reload", async () => {
+    const keys = worker();
+    await keys.startSetup(uuidv7());
+    const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle);
+    const epoch = createProjectEpoch();
+    await log.publishEpoch(epoch);
+    await sync(keys, log);
+    const wrap = { epoch: 1, key: await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519) };
+    await keys.openWrap(log.projectId, { ...wrap, chain: [] });
+
+    const id = uuidv7();
+    const other = uuidv7();
+    const text = JSON.stringify({ body: { text: "lesion in segment 4" } });
+    await keys.saveAnnotationDraft(log.projectId, id, text);
+    await keys.saveAnnotationDraft(log.projectId, other, "{}");
+    await keys.saveAnnotationDraft(log.projectId, other, "{}"); // replaces, does not add
+
+    // The stored entry is the small object under K = KDF(S_1, annotation ID); no plaintext.
+    const stored = (await rawEntries()).find((entry) => entry.annotationId === id);
+    if (!stored) throw new Error("no entry");
+    expect(stored.epoch).toBe(1);
+    expect(Buffer.from(stored.enc).includes(Buffer.from("lesion"))).toBe(false);
+    const secret = await epochSecret(log.projectId, epoch);
+    const opened = openSmallObject(deriveObjectKey(secret, id), stored.enc, {
+      type: "annotation-draft",
+      objectId: id,
+    });
+    expect(new TextDecoder().decode(opened)).toBe(text);
+
+    // A new worker (a reload, a closed tab) opens them once the project's keys are back.
+    const again = await reload(bundle);
+    expect((await rejection(again.loadAnnotationDrafts(log.projectId))).code).toBe(
+      "log-unverified",
+    );
+    await sync(again, log);
+    await again.openWrap(log.projectId, { ...wrap, chain: [] });
+    const drafts = await again.loadAnnotationDrafts(log.projectId);
+    expect(drafts).toHaveLength(2);
+    expect(drafts).toContainEqual({ annotationId: id, text });
+    expect(drafts).toContainEqual({ annotationId: other, text: "{}" });
+
+    // An entry moved onto another annotation no longer opens.
+    const moved = uuidv7();
+    await putRaw({ ...stored, annotationId: moved });
+    expect(await again.loadAnnotationDrafts(log.projectId)).toContainEqual({
+      annotationId: moved,
+      error: "authentication-failed",
+    });
+    await again.deleteAnnotationDraft(log.projectId, moved);
+
+    await again.deleteAnnotationDraft(log.projectId, other);
+    expect(await again.loadAnnotationDrafts(log.projectId)).toEqual([{ annotationId: id, text }]);
+    // Drafts are per project.
+    const second = await ProjectLog.create(person());
+    await second.admit(bundle);
+    const epoch2 = createProjectEpoch();
+    await second.publishEpoch(epoch2);
+    await sync(again, second);
+    const key2 = await wrapEpochKeyFor(second.projectId, epoch2, bundle.x25519);
+    await again.openWrap(second.projectId, { epoch: 1, key: key2, chain: [] });
+    expect(await again.loadAnnotationDrafts(second.projectId)).toEqual([]);
   });
 });
 

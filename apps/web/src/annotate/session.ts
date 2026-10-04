@@ -1,0 +1,552 @@
+/**
+ * The reader's work on annotations (spec §12): one slot per task and target on screen, whose
+ * value autosaves to the device first (an `annotation-draft` sealed under the annotation's
+ * object key, specs/ygg1 §10.4) and then to the server as a new revision, so a closed tab loses
+ * nothing. A save that meets a newer version written elsewhere becomes a conflict the reader
+ * settles; nothing is overwritten silently.
+ *
+ * The session is the page's, not the panel's: the task panel can unmount (a phone's sheet) while
+ * saves go on. It knows nothing of the network or the keys; a `Backend` does the writes.
+ */
+import { uuidv7 } from "@yggdrasil/crypto";
+import type { AnnotationStatus, Target } from "./api.ts";
+
+/** The reader's annotation of a slot on the server, at its current revision. */
+export interface ServerAnnotation {
+  readonly id: string;
+  readonly revision: number;
+  readonly status: AnnotationStatus;
+  /** The body; undefined when the payload could not be read. */
+  readonly body: unknown;
+  /** When the server last changed it (ISO 8601): newer states replace older ones. */
+  readonly updatedAt: string;
+}
+
+/** A task on a target: what one annotation answers. */
+export interface SlotInfo {
+  readonly taskId: string;
+  /** `task@manifestVersion` of the manifest on screen. */
+  readonly taskRef: string;
+  readonly type: string;
+  readonly target: Target;
+}
+
+export type ConflictReason =
+  /** Another tab or device saved a newer revision, or created this annotation first. */
+  | "changed"
+  /** A reviewer accepted it: it is final. */
+  | "accepted"
+  /** It was deleted elsewhere. */
+  | "deleted";
+
+export interface Conflict {
+  readonly reason: ConflictReason;
+  /** The server's version; null when it was deleted. */
+  readonly server: ServerAnnotation | null;
+}
+
+export interface SlotState {
+  readonly info: SlotInfo;
+  /** The annotation ID: the server's, or the one a new annotation will get. */
+  readonly id: string;
+  /** The value in the editor; undefined is unanswered. */
+  readonly value: unknown;
+  readonly server: ServerAnnotation | null;
+  /** The value is not on the server yet. */
+  readonly dirty: boolean;
+  /** A draft of it is kept on this device. */
+  readonly local: boolean;
+  readonly saving: boolean;
+  /** Why the last save failed (a problem slug, `offline`); it is retried while `offline`. */
+  readonly error?: string;
+  readonly conflict?: Conflict;
+  /** The value came back from a draft kept on this device (a closed tab, a lost connection). */
+  readonly recovered?: boolean;
+}
+
+/** What the session needs from the API and the crypto worker. */
+export interface Backend {
+  create(
+    info: SlotInfo,
+    id: string,
+    body: object,
+    status: "draft" | "submitted",
+  ): Promise<ServerAnnotation>;
+  revise(
+    info: SlotInfo,
+    server: ServerAnnotation,
+    body: object,
+    status: "draft" | "submitted",
+  ): Promise<ServerAnnotation>;
+  submit(server: ServerAnnotation): Promise<ServerAnnotation>;
+  remove(server: ServerAnnotation): Promise<void>;
+  /** The reader's live annotation of the slot as the server has it now, or null. */
+  fetchMine(info: SlotInfo): Promise<ServerAnnotation | null>;
+  saveLocal(id: string, text: string): Promise<void>;
+  deleteLocal(id: string): Promise<void>;
+}
+
+/** Errors the backend raises, by kind: the session decides what each means. */
+export class SaveError extends Error {
+  constructor(
+    /** `conflict` (the server's version moved), `offline` (retry later), or a problem slug. */
+    readonly kind: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SaveError";
+  }
+}
+
+/** A draft kept on the device, as `DraftText` encodes it. */
+export interface LocalDraft {
+  readonly id: string;
+  readonly taskId: string;
+  readonly target: Target;
+  /** The server revision the edit started from; 0 when the annotation was not on the server. */
+  readonly base: number;
+  /** The value; undefined when the reader cleared it. */
+  readonly body: unknown;
+  readonly savedAt: string;
+}
+
+const DRAFT_VERSION = 1;
+
+/** The plaintext of a device draft (the client's own format, specs/ygg1 §10.4). */
+export function encodeDraft(draft: LocalDraft): string {
+  return JSON.stringify({
+    v: DRAFT_VERSION,
+    task: draft.taskId,
+    target: draft.target,
+    base: draft.base,
+    body: draft.body ?? null,
+    savedAt: draft.savedAt,
+  });
+}
+
+export function decodeDraft(id: string, text: string): LocalDraft | null {
+  try {
+    const value = JSON.parse(text) as Record<string, unknown>;
+    const target = value.target as Target | undefined;
+    if (
+      value.v !== DRAFT_VERSION ||
+      typeof value.task !== "string" ||
+      typeof target?.id !== "string" ||
+      typeof target.kind !== "string" ||
+      typeof value.base !== "number" ||
+      typeof value.savedAt !== "string"
+    ) {
+      return null;
+    }
+    return {
+      id,
+      taskId: value.task,
+      target: { kind: target.kind, id: target.id },
+      base: value.base,
+      body: value.body === null ? undefined : value.body,
+      savedAt: value.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Structural equality of JSON values; `undefined` is unanswered. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const keysB = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((k) =>
+    sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+  );
+}
+
+export const slotKey = (taskId: string, targetId: string) => `${taskId}|${targetId}`;
+
+export interface SessionTiming {
+  /** Delay before a change is kept on the device. */
+  readonly localMs: number;
+  /** Delay from the first unsaved change to the server save ("every few seconds"). */
+  readonly serverMs: number;
+  /** First retry delay after a network failure; it doubles up to `maxRetryMs`. */
+  readonly retryMs: number;
+  readonly maxRetryMs: number;
+}
+
+export const DEFAULT_TIMING: SessionTiming = {
+  localMs: 250,
+  serverMs: 3000,
+  retryMs: 5000,
+  maxRetryMs: 60_000,
+};
+
+const FINAL: ReadonlySet<AnnotationStatus> = new Set(["accepted"]);
+
+/** Whether the reader may change a slot's value: not accepted, and no conflict to settle. */
+export function editable(state: SlotState): boolean {
+  return !(state.server && FINAL.has(state.server.status)) && state.conflict === undefined;
+}
+
+export class AnnotationSession {
+  private slots = new Map<string, SlotState>();
+  private snapshot: ReadonlyMap<string, SlotState> = this.slots;
+  private readonly listeners = new Set<() => void>();
+  private readonly localTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly serverTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly retries = new Map<string, number>();
+  /** Saves in flight, so a flush can wait for them. */
+  private readonly inflight = new Map<string, Promise<void>>();
+
+  constructor(
+    private readonly backend: Backend,
+    private readonly timing: SessionTiming = DEFAULT_TIMING,
+  ) {}
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  getSnapshot(): ReadonlyMap<string, SlotState> {
+    return this.snapshot;
+  }
+
+  get(key: string): SlotState | undefined {
+    return this.slots.get(key);
+  }
+
+  private set(key: string, state: SlotState): void {
+    this.slots = new Map(this.slots).set(key, state);
+    this.snapshot = this.slots;
+    for (const listener of this.listeners) listener();
+  }
+
+  private update(key: string, change: Partial<SlotState>): SlotState | undefined {
+    const state = this.slots.get(key);
+    if (!state) return undefined;
+    const next = { ...state, ...change };
+    this.set(key, next);
+    return next;
+  }
+
+  /**
+   * Adds the slots on screen. A slot already in the session keeps its state unless it has no
+   * unsaved work and the server moved on. A new slot starts from the reader's annotation on the
+   * server (`mine`) and the drafts kept on this device (`drafts`): a draft made on the server's
+   * current revision is recovered and saved again; one made on an older revision is a conflict.
+   */
+  load(
+    infos: readonly SlotInfo[],
+    mine: ReadonlyMap<string, ServerAnnotation>,
+    drafts: readonly LocalDraft[],
+  ): void {
+    for (const info of infos) {
+      const key = slotKey(info.taskId, info.target.id);
+      const server = mine.get(key) ?? null;
+      const existing = this.slots.get(key);
+      if (existing) {
+        this.refresh(key, existing, server);
+        continue;
+      }
+      const own = drafts.filter((d) => d.taskId === info.taskId && d.target.id === info.target.id);
+      const draft = newest(own);
+      const state = this.initial(info, server, draft);
+      this.set(key, state);
+      // Older drafts of the slot, and one the server already holds, are done with.
+      for (const old of own) {
+        if (old !== draft || !state.local) void this.backend.deleteLocal(old.id).catch(() => {});
+      }
+      if (state.dirty && !state.conflict) this.scheduleServer(key);
+    }
+  }
+
+  private initial(
+    info: SlotInfo,
+    server: ServerAnnotation | null,
+    draft: LocalDraft | undefined,
+  ): SlotState {
+    const clean: SlotState = {
+      info,
+      id: server?.id ?? uuidv7(),
+      value: server?.body,
+      server,
+      dirty: false,
+      local: false,
+      saving: false,
+    };
+    if (!draft || sameValue(draft.body, server?.body)) return clean;
+    const mineBase =
+      (server === null && draft.base === 0) ||
+      (server !== null && server.id === draft.id && server.revision === draft.base);
+    const recovered = { ...clean, value: draft.body, dirty: true, local: true, recovered: true };
+    if (mineBase && !(server && FINAL.has(server.status))) return { ...recovered, id: draft.id };
+    // The server moved on since the draft was made.
+    const reason: ConflictReason =
+      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    return { ...recovered, id: draft.id, conflict: { reason, server } };
+  }
+
+  /**
+   * Takes the server's state for a slot with no unsaved work when it is newer than the one the
+   * session holds (lists can be older than the session's own writes). An annotation missing from
+   * a list is left alone: a deletion elsewhere shows as a conflict at the next save.
+   */
+  private refresh(key: string, state: SlotState, server: ServerAnnotation | null): void {
+    if (state.dirty || state.saving || state.conflict || !server) return;
+    const current = state.server;
+    if (current && (current.id !== server.id || server.updatedAt <= current.updatedAt)) return;
+    this.set(key, { ...state, id: server.id, server, value: server.body, recovered: false });
+  }
+
+  /** The reader changed a slot's value. */
+  change(key: string, value: unknown): void {
+    const state = this.slots.get(key);
+    if (!state || !editable(state)) return;
+    const dirty = !sameValue(value, state.server?.body);
+    this.set(key, { ...state, value, dirty, recovered: false, error: undefined });
+    this.scheduleLocal(key);
+    if (dirty) this.scheduleServer(key);
+  }
+
+  private scheduleLocal(key: string): void {
+    clearTimeout(this.localTimers.get(key));
+    this.localTimers.set(
+      key,
+      setTimeout(() => void this.saveLocal(key), this.timing.localMs),
+    );
+  }
+
+  /** Keeps the slot's value on the device, or drops the device draft once nothing is unsaved. */
+  private async saveLocal(key: string): Promise<void> {
+    this.localTimers.delete(key);
+    const state = this.slots.get(key);
+    if (!state) return;
+    try {
+      if (!state.dirty) {
+        if (state.local) {
+          await this.backend.deleteLocal(state.id);
+          this.update(key, { local: false });
+        }
+        return;
+      }
+      const draft: LocalDraft = {
+        id: state.id,
+        taskId: state.info.taskId,
+        target: state.info.target,
+        base: state.server?.id === state.id ? state.server.revision : 0,
+        body: state.value,
+        savedAt: new Date().toISOString(),
+      };
+      await this.backend.saveLocal(state.id, encodeDraft(draft));
+      const now = this.slots.get(key);
+      // Saved to the server meanwhile: the draft is no longer needed.
+      if (now && !now.dirty) await this.backend.deleteLocal(state.id);
+      else this.update(key, { local: true });
+    } catch {
+      // The device store failed (private mode, quota): the server save still runs.
+    }
+  }
+
+  private scheduleServer(key: string, delay = this.timing.serverMs): void {
+    // Throttled, not debounced: continuous typing still saves every few seconds.
+    if (this.serverTimers.has(key)) return;
+    this.serverTimers.set(
+      key,
+      setTimeout(() => {
+        this.serverTimers.delete(key);
+        void this.saveServer(key);
+      }, delay),
+    );
+  }
+
+  /** Saves a slot's unsaved value to the server now (a draft revision unless `status`). */
+  saveServer(key: string, status: "draft" | "submitted" = "draft"): Promise<void> {
+    const running = this.inflight.get(key);
+    if (running) return running.then(() => this.saveServer(key, status));
+    const promise = this.write(key, status).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, promise);
+    return promise;
+  }
+
+  private async write(key: string, status: "draft" | "submitted"): Promise<void> {
+    clearTimeout(this.serverTimers.get(key));
+    this.serverTimers.delete(key);
+    const state = this.slots.get(key);
+    if (!state || state.conflict) return;
+    const resubmit = status === "submitted" && state.server?.status === "rejected";
+    if (!state.dirty && !resubmit) return;
+    const { value, info } = state;
+    this.update(key, { saving: true });
+    try {
+      let server: ServerAnnotation | null;
+      let id = state.id;
+      if (value === undefined || value === null || typeof value !== "object") {
+        if (state.server && !FINAL.has(state.server.status))
+          await this.backend.remove(state.server);
+        server = null;
+        // The deleted annotation's ID stays taken: a new answer is a new annotation.
+        id = state.server ? uuidv7() : state.id;
+      } else if (state.server) {
+        server = await this.backend.revise(info, state.server, value, status);
+      } else {
+        server = await this.backend.create(info, state.id, value, status);
+      }
+      this.retries.delete(key);
+      const now = this.slots.get(key) ?? state;
+      const dirty = !sameValue(now.value, value);
+      const oldId = state.id;
+      this.set(key, {
+        ...now,
+        id: server?.id ?? id,
+        server,
+        dirty,
+        saving: false,
+        error: undefined,
+      });
+      if (dirty) {
+        this.scheduleLocal(key);
+        this.scheduleServer(key);
+      } else if (now.local || this.localTimers.has(key)) {
+        clearTimeout(this.localTimers.get(key));
+        this.localTimers.delete(key);
+        await this.backend.deleteLocal(oldId).catch(() => {});
+        this.update(key, { local: false });
+      }
+    } catch (error) {
+      await this.failed(key, error);
+    }
+  }
+
+  private async failed(key: string, error: unknown): Promise<void> {
+    const kind = error instanceof SaveError ? error.kind : "error";
+    if (kind === "offline") {
+      const attempt = (this.retries.get(key) ?? 0) + 1;
+      this.retries.set(key, attempt);
+      const delay = Math.min(this.timing.retryMs * 2 ** (attempt - 1), this.timing.maxRetryMs);
+      this.update(key, { saving: false, error: "offline" });
+      this.scheduleServer(key, delay);
+      return;
+    }
+    if (kind !== "conflict") {
+      this.update(key, { saving: false, error: kind });
+      return;
+    }
+    // Someone else's version: read it, and ask the reader unless it holds this very value.
+    const before = this.slots.get(key);
+    if (!before) return;
+    let server: ServerAnnotation | null;
+    try {
+      server = await this.backend.fetchMine(before.info);
+    } catch {
+      this.update(key, { saving: false, error: "offline" });
+      this.scheduleServer(key, this.timing.retryMs);
+      return;
+    }
+    const state = this.slots.get(key);
+    if (!state) return;
+    if (server && sameValue(server.body, state.value)) {
+      // Our own earlier attempt got through.
+      this.set(key, { ...state, id: server.id, server, dirty: false, saving: false });
+      void this.saveLocal(key);
+      return;
+    }
+    const reason: ConflictReason =
+      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    this.set(key, { ...state, saving: false, error: undefined, conflict: { reason, server } });
+  }
+
+  /** Settles a conflict: keep the reader's value (saved on top of the server's) or take theirs. */
+  resolve(key: string, choice: "mine" | "theirs"): void {
+    const state = this.slots.get(key);
+    if (!state?.conflict) return;
+    const { server, reason } = state.conflict;
+    if (choice === "mine" && reason !== "accepted") {
+      this.set(key, {
+        ...state,
+        conflict: undefined,
+        server,
+        id: server?.id ?? uuidv7(),
+        dirty: true,
+        recovered: false,
+      });
+      this.scheduleLocal(key);
+      void this.saveServer(key);
+      return;
+    }
+    this.set(key, {
+      ...state,
+      conflict: undefined,
+      server,
+      id: server?.id ?? uuidv7(),
+      value: server?.body,
+      dirty: false,
+      recovered: false,
+    });
+    void this.backend.deleteLocal(state.id).catch(() => {});
+    this.update(key, { local: false });
+  }
+
+  /**
+   * Submits the slots' answers: unsaved values are written as submitted revisions, saved drafts
+   * are submitted, rejected annotations are resubmitted. Unanswered slots are skipped. Throws the
+   * first failure; slots in conflict are left for the reader.
+   */
+  async submit(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      const state = this.slots.get(key);
+      if (!state || state.conflict || state.value === undefined) continue;
+      if (state.dirty || state.server?.status === "rejected") {
+        await this.saveServer(key, "submitted");
+        const after = this.slots.get(key);
+        if (after?.error) throw new SaveError(after.error, `saving ${key} failed`);
+        continue;
+      }
+      if (state.server?.status === "draft") {
+        this.update(key, { saving: true });
+        try {
+          const server = await this.backend.submit(state.server);
+          const now = this.slots.get(key) ?? state;
+          this.set(key, { ...now, server, saving: false, error: undefined });
+        } catch (error) {
+          await this.failed(key, error);
+          throw error;
+        }
+      }
+    }
+  }
+
+  /** Writes every pending device draft now (the tab is going away). */
+  flushLocal(): void {
+    for (const [key, timer] of this.localTimers) {
+      clearTimeout(timer);
+      void this.saveLocal(key);
+    }
+  }
+
+  /** Saves everything unsaved now: device drafts, then the server. */
+  async flush(): Promise<void> {
+    this.flushLocal();
+    const keys = [...this.slots].filter(([, s]) => s.dirty && !s.conflict).map(([key]) => key);
+    await Promise.all(keys.map((key) => this.saveServer(key)));
+  }
+
+  /**
+   * Stops the timers; unsaved values stay in their device drafts. A later change starts them
+   * again (React mounts effects twice in development).
+   */
+  dispose(): void {
+    this.flushLocal();
+    for (const timer of this.serverTimers.values()) clearTimeout(timer);
+    this.serverTimers.clear();
+  }
+}
+
+function newest(drafts: readonly LocalDraft[]): LocalDraft | undefined {
+  return drafts.reduce<LocalDraft | undefined>(
+    (best, draft) => (!best || draft.savedAt > best.savedAt ? draft : best),
+    undefined,
+  );
+}

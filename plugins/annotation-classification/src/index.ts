@@ -16,6 +16,7 @@ import {
   SingleChoiceInput,
   YesNoInput,
 } from "./inputs.tsx";
+import { booleanKeys, multiKeys, ordinalKeys, singleKeys } from "./keys.ts";
 
 // Classifications answer about a whole target: any level, no selector geometry.
 const levels = ["patient", "study", "series", "asset", "region"] as const;
@@ -42,6 +43,7 @@ export const singleChoice: AnnotationTypePlugin<
   conditionValue: (body) => body.choice,
   references: { defined: (config) => ids(config.options), used: (body) => [body.choice] },
   aggregation: "majority-vote",
+  numberKeys: singleKeys,
   input: SingleChoiceInput,
   configEditor: SingleChoiceEditor,
 };
@@ -72,6 +74,7 @@ export const multipleChoice: AnnotationTypePlugin<
   conditionValue: (body) => body.choices,
   references: { defined: (config) => ids(config.options), used: (body) => body.choices },
   aggregation: "majority-vote",
+  numberKeys: multiKeys,
   input: MultipleChoiceInput,
   configEditor: MultipleChoiceEditor,
 };
@@ -87,6 +90,7 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
   selector,
   conditionValue: (body) => body.value,
   aggregation: "majority-vote",
+  numberKeys: booleanKeys,
   input: YesNoInput,
 };
 
@@ -106,6 +110,7 @@ export const ordinalScale: AnnotationTypePlugin<
   conditionValue: (body) => body.level,
   references: { defined: (config) => ids(config.scale), used: (body) => [body.level] },
   aggregation: "median",
+  numberKeys: ordinalKeys,
   input: OrdinalScaleInput,
   configEditor: OrdinalScaleEditor,
 };

@@ -137,6 +137,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `trust-store` | a client's local trust state, under the trust-store key (§10.1) | the project ID for a project's log state, the user ID for state across projects |
 | `draft-store` | a client's local draft, under the draft-store key (§10.2) | the ID of what the draft is for (a project's manifest draft: the project ID) |
 | `index-cache` | the AAD of a client's cached project index, which uses AES-GCM under the device key (§10.3) | the project ID |
+| `annotation-draft` | a client's local draft of an annotation, under the annotation's object key (§10.4) | the annotation ID |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
 
@@ -251,6 +252,17 @@ entry = u8(1) ‖ iv ‖ AES-GCM(deviceKey, iv, A, index)
 ```
 
 `iv` is 12 random bytes per write and `A` is the small-object AAD of §4 with type `index-cache`, object ID the project ID and revision 0. A reader MUST reject an entry shorter than 29 bytes or of another version (`malformed`) and treat a failed open as `authentication-failed`. The plaintext format is the client's own. A device without a device slot keeps no index, and removing the device slot deletes the entries with the key.
+
+### 10.4 Annotation drafts
+
+A client MAY keep unsaved work on an annotation on the device, so a closed tab or a lost connection loses nothing (spec §12). The draft is sealed under the **annotation's own object key**, derived for the epoch current when it is written (§2.1), and stored with that epoch:
+
+```
+K = KDF(S_e, annotation ID)
+entry = (epoch e, smallObject(key = K, plaintext = draft, type = "annotation-draft", objectId = annotation ID, revision = 0))
+```
+
+The annotation ID is the one the client generated for the annotation (§7), before or after the server stores it. The plaintext format is the client's own and never leaves the device; what reaches the server is a new `annotation-payload` revision, sealed separately. A reader that holds no key of the entry's epoch keeps the entry and reports it; one that fails to open MUST NOT be used.
 
 ## 11. Key bundles
 

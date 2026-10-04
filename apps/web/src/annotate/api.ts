@@ -1,0 +1,258 @@
+/**
+ * Annotations on the page (spec §6, §12): the reader's and others' annotations of a patient with
+ * their payloads decrypted in the worker, the progress counts and the "next item" queue, and the
+ * writes the task panel makes. Payloads are `annotation-payload` small objects bound to the
+ * annotation ID and the revision (specs/ygg1 §4), sealed under the current epoch.
+ */
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { uuidv7 } from "@yggdrasil/crypto";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
+
+export type Annotation = Schemas["AnnotationOut"];
+export type AnnotationStatus = Schemas["AnnotationStatus"];
+export type Target = Schemas["Target"];
+export type TaskProgress = Schemas["TaskProgress"];
+export type NextItem = Schemas["NextItem"];
+
+/** An annotation at its current revision, with its body decrypted when that worked. */
+export interface OpenedAnnotation {
+  readonly row: Annotation;
+  /** The payload's body; absent when the payload could not be opened (`error`). */
+  readonly body?: object;
+  readonly error?: string;
+}
+
+const PAGE = 500;
+
+async function listAnnotations(
+  projectId: string,
+  query: { patientId?: string; targetId?: string; task?: string },
+): Promise<Annotation[]> {
+  const items: Annotation[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Schemas["AnnotationPage"] = unwrap(
+      await api.GET("/v1/projects/{project_id}/annotations", {
+        params: {
+          path: { project_id: projectId },
+          query: { ...query, limit: PAGE, ...(cursor && { cursor }) },
+        },
+      }),
+    );
+    items.push(...page.items);
+    cursor = page.next;
+  } while (cursor);
+  return items;
+}
+
+/** Decrypts the current payloads of `rows` in the worker; a bad one keeps its error. */
+export async function openAnnotations(
+  projectId: string,
+  rows: readonly Annotation[],
+): Promise<OpenedAnnotation[]> {
+  if (rows.length === 0) return [];
+  const opened = await keyWorker().openAnnotations(
+    projectId,
+    rows.map(({ id, revision, payload }) => ({ id, revision, payload })),
+  );
+  return rows.map((row, i) => {
+    const result = opened[i];
+    if (!result || "error" in result) return { row, error: result?.error ?? "missing" };
+    return { row, body: result.payload.body };
+  });
+}
+
+/** The live annotations of a patient, at every level below it, with their bodies decrypted. */
+export const patientAnnotationsQuery = (projectId: string, patientId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "annotations", "patient", patientId],
+    queryFn: async ({ client }): Promise<OpenedAnnotation[]> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      return openAnnotations(projectId, await listAnnotations(projectId, { patientId }));
+    },
+    staleTime: 30_000,
+  });
+
+/** The caller's live annotation of `task` on `target`, opened, or null. */
+export async function fetchMine(
+  projectId: string,
+  userId: string,
+  task: string,
+  target: Target,
+): Promise<OpenedAnnotation | null> {
+  const rows = await listAnnotations(projectId, { targetId: target.id, task });
+  const mine = rows.find(
+    (row) =>
+      row.deletedAt === null &&
+      row.provenance.actor.kind === "user" &&
+      row.provenance.actor.id === userId,
+  );
+  if (!mine) return null;
+  const [opened] = await openAnnotations(projectId, [mine]);
+  return opened ?? null;
+}
+
+/** Progress per task of the current manifest, in the caller's site scope. */
+export const progressQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "annotations", "progress"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/annotations/progress", {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    staleTime: 15_000,
+  });
+
+/** The next target of the caller's queue after `after` (the current item's), or null. */
+export async function nextItem(projectId: string, after?: string): Promise<NextItem | null> {
+  const next = unwrap(
+    await api.GET("/v1/projects/{project_id}/annotations/next", {
+      params: { path: { project_id: projectId }, query: after ? { after } : {} },
+    }),
+  );
+  return next.item;
+}
+
+// --- Writes -------------------------------------------------------------------------------------
+
+/** The payload of revision `revision` of annotation `id`, sealed under the current epoch. */
+async function sealPayload(
+  projectId: string,
+  id: string,
+  revision: number,
+  body: object,
+): Promise<Schemas["Payload"]> {
+  const plaintext = new TextEncoder().encode(JSON.stringify({ body }));
+  const { epoch, sealed } = await keyWorker().sealSmall(
+    projectId,
+    { type: "annotation-payload", objectId: id, revision },
+    plaintext,
+  );
+  return { enc: toBase64(sealed), epoch, keyMode: "derived" };
+}
+
+/** A free-text reason sealed as an `EncryptedText` (type `audit-reason`) under the current epoch. */
+export async function sealReason(projectId: string, text: string): Promise<EncryptedText> {
+  const id = uuidv7();
+  const { epoch, sealed } = await keyWorker().sealSmall(
+    projectId,
+    { type: "audit-reason", objectId: id },
+    new TextEncoder().encode(text),
+  );
+  return { id, enc: toBase64(sealed), epoch };
+}
+
+export function isProblem(error: unknown, ...slugs: string[]): error is ApiError {
+  return error instanceof ApiError && slugs.includes(error.slug);
+}
+
+/**
+ * Runs a write that seals under the current epoch; after `stale-epoch` (the project's key
+ * rotated), re-reads the keys and runs it once more, sealing again.
+ */
+async function sealed<T>(
+  queryClient: QueryClient,
+  projectId: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (!isProblem(error, "stale-epoch")) throw error;
+    await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+    return write();
+  }
+}
+
+export interface WriteInput {
+  readonly id: string;
+  /** `task@manifestVersion`. */
+  readonly task: string;
+  readonly type: string;
+  readonly target: Target;
+  readonly body: object;
+  readonly status: "draft" | "submitted";
+}
+
+export async function createAnnotation(
+  queryClient: QueryClient,
+  projectId: string,
+  input: WriteInput,
+): Promise<OpenedAnnotation> {
+  const row = await sealed(queryClient, projectId, async () =>
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/annotations", {
+        params: { path: { project_id: projectId } },
+        body: {
+          id: input.id,
+          task: input.task,
+          type: input.type,
+          target: input.target,
+          status: input.status,
+          provenance: { method: "manual", derivedFrom: [] },
+          payload: await sealPayload(projectId, input.id, 1, input.body),
+          assets: [],
+        },
+      }),
+    ),
+  );
+  return { row, body: input.body };
+}
+
+export async function reviseAnnotation(
+  queryClient: QueryClient,
+  projectId: string,
+  input: Omit<WriteInput, "type" | "target"> & { readonly revision: number },
+): Promise<OpenedAnnotation> {
+  const row = await sealed(queryClient, projectId, async () =>
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/revisions", {
+        params: { path: { project_id: projectId, annotation_id: input.id } },
+        body: {
+          revision: input.revision,
+          task: input.task,
+          status: input.status,
+          provenance: { method: "manual", derivedFrom: [] },
+          payload: await sealPayload(projectId, input.id, input.revision, input.body),
+          assets: [],
+        },
+      }),
+    ),
+  );
+  return { row, body: input.body };
+}
+
+/** Submits a draft (its author), or accepts or rejects an annotation (reviewers). */
+export async function setStatus(
+  queryClient: QueryClient,
+  projectId: string,
+  id: string,
+  revision: number,
+  status: "submitted" | "accepted" | "rejected",
+  reason?: string,
+): Promise<Annotation> {
+  return sealed(queryClient, projectId, async () =>
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/status", {
+        params: { path: { project_id: projectId, annotation_id: id } },
+        body: {
+          status,
+          revision,
+          reason: reason ? await sealReason(projectId, reason) : null,
+        },
+      }),
+    ),
+  );
+}
+
+export async function deleteAnnotation(projectId: string, id: string): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/projects/{project_id}/annotations/{annotation_id}", {
+      params: { path: { project_id: projectId, annotation_id: id } },
+    }),
+  );
+}

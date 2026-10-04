@@ -1,0 +1,374 @@
+import { uuidv7 } from "@yggdrasil/crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AnnotationSession,
+  type Backend,
+  decodeDraft,
+  encodeDraft,
+  type LocalDraft,
+  SaveError,
+  type ServerAnnotation,
+  type SlotInfo,
+  sameValue,
+  slotKey,
+} from "./session.ts";
+
+const TIMING = { localMs: 10, serverMs: 100, retryMs: 1000, maxRetryMs: 4000 };
+
+const info: SlotInfo = {
+  taskId: "finding",
+  taskRef: "finding@1",
+  type: "ygg.classification.single@1",
+  target: { kind: "series", id: uuidv7() },
+};
+const KEY = slotKey(info.taskId, info.target.id);
+
+let clock = 0;
+const stamp = () => new Date(Date.UTC(2026, 9, 4) + ++clock * 1000).toISOString();
+
+/** The server and the device store, in memory. */
+class FakeBackend implements Backend {
+  server = new Map<string, ServerAnnotation>();
+  /** The task of each annotation on the server. */
+  tasks = new Map<string, string>();
+  local = new Map<string, string>();
+  offline = false;
+  calls: string[] = [];
+
+  private check(): void {
+    if (this.offline) throw new SaveError("offline", "no network");
+  }
+
+  mine(taskId = info.taskId): ServerAnnotation | undefined {
+    return [...this.server.values()].find((a) => (this.tasks.get(a.id) ?? info.taskId) === taskId);
+  }
+
+  async create(slot: SlotInfo, id: string, body: object, status: "draft" | "submitted") {
+    this.calls.push(`create ${status}`);
+    this.check();
+    if (this.mine(slot.taskId)) throw new SaveError("conflict", "annotation-exists");
+    const created = { id, revision: 1, status, body, updatedAt: stamp() };
+    this.server.set(id, created);
+    this.tasks.set(id, slot.taskId);
+    return created;
+  }
+
+  async revise(
+    _info: SlotInfo,
+    base: ServerAnnotation,
+    body: object,
+    status: "draft" | "submitted",
+  ) {
+    this.calls.push(`revise ${base.revision + 1} ${status}`);
+    this.check();
+    const current = this.server.get(base.id);
+    if (!current) throw new SaveError("conflict", "not-found");
+    if (current.revision !== base.revision || current.status === "accepted") {
+      throw new SaveError("conflict", "revision-conflict");
+    }
+    const next = { ...current, revision: current.revision + 1, status, body, updatedAt: stamp() };
+    this.server.set(base.id, next);
+    return next;
+  }
+
+  async submit(base: ServerAnnotation) {
+    this.calls.push("submit");
+    this.check();
+    const current = this.server.get(base.id);
+    if (!current) throw new SaveError("conflict", "not-found");
+    const next = { ...current, status: "submitted" as const, updatedAt: stamp() };
+    this.server.set(base.id, next);
+    return next;
+  }
+
+  async remove(base: ServerAnnotation) {
+    this.calls.push("remove");
+    this.check();
+    this.server.delete(base.id);
+  }
+
+  async fetchMine(slot: SlotInfo) {
+    this.check();
+    return this.mine(slot.taskId) ?? null;
+  }
+
+  async saveLocal(id: string, text: string) {
+    this.local.set(id, text);
+  }
+
+  async deleteLocal(id: string) {
+    this.local.delete(id);
+  }
+}
+
+function draftOf(backend: FakeBackend): LocalDraft | null {
+  const [entry] = [...backend.local];
+  return entry ? decodeDraft(entry[0], entry[1]) : null;
+}
+
+let backend: FakeBackend;
+let session: AnnotationSession;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  backend = new FakeBackend();
+  session = new AnnotationSession(backend, TIMING);
+});
+
+afterEach(() => {
+  session.dispose();
+  vi.useRealTimers();
+});
+
+const state = () => {
+  const found = session.get(KEY);
+  if (!found) throw new Error("no slot");
+  return found;
+};
+
+describe("autosave", () => {
+  it("keeps a change on the device first, then saves it to the server", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    expect(state()).toMatchObject({ dirty: true, local: false, server: null });
+
+    await vi.advanceTimersByTimeAsync(20);
+    expect(state().local).toBe(true);
+    expect(draftOf(backend)).toMatchObject({ base: 0, body: { choice: "lesion" } });
+    expect(backend.server.size).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(backend.calls).toEqual(["create draft"]);
+    expect(state()).toMatchObject({ dirty: false, local: false, value: { choice: "lesion" } });
+    expect(state().server?.revision).toBe(1);
+    expect(backend.local.size).toBe(0);
+
+    // The next change is a new revision of the same annotation.
+    session.change(KEY, { choice: "normal" });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.calls).toEqual(["create draft", "revise 2 draft"]);
+    expect(backend.mine()).toMatchObject({ id: state().id, revision: 2 });
+  });
+
+  it("saves every few seconds while the reader keeps typing", async () => {
+    session.load([info], new Map(), []);
+    for (let i = 0; i < 10; i++) {
+      session.change(KEY, { text: "x".repeat(i + 1) });
+      await vi.advanceTimersByTimeAsync(30);
+    }
+    // 300 ms of typing with a 100 ms save interval: saved along the way, not only at the end.
+    expect(backend.calls.length).toBeGreaterThanOrEqual(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.mine()?.body).toEqual({ text: "x".repeat(10) });
+    expect(state().dirty).toBe(false);
+  });
+
+  it("keeps the device draft while offline and retries with backoff", async () => {
+    session.load([info], new Map(), []);
+    backend.offline = true;
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state()).toMatchObject({ error: "offline", dirty: true, local: true });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(backend.calls).toEqual(["create draft", "create draft"]);
+    backend.offline = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state()).toMatchObject({ error: undefined, dirty: false, local: false });
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("deletes the annotation when the answer is cleared, and starts a new one after", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    const first = state().id;
+    session.change(KEY, undefined);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.server.size).toBe(0);
+    expect(state()).toMatchObject({ server: null, dirty: false });
+    expect(state().id).not.toBe(first);
+    session.change(KEY, { choice: "normal" });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.mine()).toMatchObject({ id: state().id, revision: 1 });
+  });
+});
+
+describe("recovery and conflicts", () => {
+  const server = (revision: number, body: object, status = "draft" as const): ServerAnnotation => ({
+    id: "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77",
+    revision,
+    status,
+    body,
+    updatedAt: stamp(),
+  });
+
+  function draft(base: number, body: unknown, id = server(1, {}).id): LocalDraft {
+    return { id, taskId: info.taskId, target: info.target, base, body, savedAt: stamp() };
+  }
+
+  it("recovers a draft made on the current revision and saves it", async () => {
+    const saved = server(2, { choice: "normal" });
+    backend.server.set(saved.id, saved);
+    backend.local.set(saved.id, encodeDraft(draft(2, { choice: "lesion" })));
+    session.load([info], new Map([[KEY, saved]]), [draft(2, { choice: "lesion" })]);
+    expect(state()).toMatchObject({ recovered: true, dirty: true, value: { choice: "lesion" } });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.calls).toEqual(["revise 3 draft"]);
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("recovers a draft of an annotation the server never got", async () => {
+    const lost = draft(0, { choice: "lesion" }, uuidv7());
+    session.load([info], new Map(), [lost]);
+    expect(state()).toMatchObject({ id: lost.id, recovered: true });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.mine()).toMatchObject({ id: lost.id, body: { choice: "lesion" } });
+  });
+
+  it("drops a draft the server already holds", async () => {
+    const saved = server(2, { choice: "lesion" });
+    backend.local.set(saved.id, "{}");
+    session.load([info], new Map([[KEY, saved]]), [draft(1, { choice: "lesion" })]);
+    expect(state().dirty).toBe(false);
+    expect(state().recovered).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("asks when the server moved on since the draft, and keeps the reader's choice", async () => {
+    const saved = server(3, { choice: "normal" });
+    backend.server.set(saved.id, saved);
+    session.load([info], new Map([[KEY, saved]]), [draft(2, { choice: "lesion" })]);
+    expect(state().conflict).toEqual({ reason: "changed", server: saved });
+    // Nothing is saved while the reader decides, and the field is locked.
+    session.change(KEY, { choice: "other" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(backend.calls).toEqual([]);
+
+    session.resolve(KEY, "mine");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.calls).toEqual(["revise 4 draft"]);
+    expect(backend.mine()).toMatchObject({ revision: 4, body: { choice: "lesion" } });
+  });
+
+  it("takes the server's version when the reader chooses it", async () => {
+    const saved = server(3, { choice: "normal" });
+    backend.local.set(saved.id, "{}");
+    session.load([info], new Map([[KEY, saved]]), [draft(2, { choice: "lesion" })]);
+    session.resolve(KEY, "theirs");
+    expect(state()).toMatchObject({ value: { choice: "normal" }, dirty: false, local: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("an accepted annotation cannot be overwritten", async () => {
+    const accepted = server(2, { choice: "normal" }, "accepted" as never);
+    session.load([info], new Map([[KEY, accepted]]), [draft(2, { choice: "lesion" })]);
+    expect(state().conflict?.reason).toBe("accepted");
+    session.resolve(KEY, "mine");
+    expect(state().value).toEqual({ choice: "normal" });
+    expect(state().conflict).toBeUndefined();
+  });
+
+  it("turns a save that meets another tab's revision into a conflict", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    // Another tab writes revision 2.
+    const theirs = {
+      ...backend.mine(),
+      revision: 2,
+      body: { choice: "normal" },
+    } as ServerAnnotation;
+    backend.server.set(theirs.id, theirs);
+    session.change(KEY, { choice: "other" });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state().conflict).toMatchObject({ reason: "changed", server: { revision: 2 } });
+    expect(state().value).toEqual({ choice: "other" });
+  });
+
+  it("adopts the server's revision when it holds the reader's value already", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    // An earlier attempt got through but its answer was lost.
+    const through = {
+      ...backend.mine(),
+      revision: 2,
+      body: { choice: "other" },
+    } as ServerAnnotation;
+    backend.server.set(through.id, through);
+    session.change(KEY, { choice: "other" });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state().conflict).toBeUndefined();
+    expect(state().dirty).toBe(false);
+    expect(state().server?.revision).toBe(2);
+  });
+
+  it("ignores lists older than its own writes", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    session.change(KEY, { choice: "normal" });
+    await vi.advanceTimersByTimeAsync(200);
+    const stale = { ...(backend.mine() as ServerAnnotation), revision: 1, updatedAt: "2000-01-01" };
+    session.load([info], new Map([[KEY, stale]]), []);
+    expect(state().server?.revision).toBe(2);
+    const newer = {
+      ...(backend.mine() as ServerAnnotation),
+      status: "accepted" as const,
+      updatedAt: stamp(),
+    };
+    session.load([info], new Map([[KEY, newer]]), []);
+    expect(state().server?.status).toBe("accepted");
+  });
+});
+
+describe("submit", () => {
+  it("submits saved drafts and writes unsaved values as submitted", async () => {
+    const other: SlotInfo = { ...info, taskId: "notes", taskRef: "notes@1" };
+    const otherKey = slotKey("notes", info.target.id);
+    session.load([info, other], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    backend.calls = [];
+    // `notes` changes and is submitted before its autosave.
+    session.change(otherKey, { text: "hyperdense" });
+    await session.submit([KEY, otherKey]);
+    expect(backend.calls).toEqual(["submit", "create submitted"]);
+    expect(state().server?.status).toBe("submitted");
+    expect(session.get(otherKey)?.server?.status).toBe("submitted");
+  });
+
+  it("resubmits a rejected annotation as a new revision", async () => {
+    const rejected: ServerAnnotation = {
+      id: uuidv7(),
+      revision: 1,
+      status: "rejected",
+      body: { choice: "lesion" },
+      updatedAt: stamp(),
+    };
+    backend.server.set(rejected.id, rejected);
+    session.load([info], new Map([[KEY, rejected]]), []);
+    await session.submit([KEY]);
+    expect(backend.calls).toEqual(["revise 2 submitted"]);
+  });
+});
+
+it("encodes drafts and compares values structurally", () => {
+  const draft: LocalDraft = {
+    id: uuidv7(),
+    taskId: "notes",
+    target: info.target,
+    base: 0,
+    body: undefined,
+    savedAt: "2026-10-04T10:00:00.000Z",
+  };
+  expect(decodeDraft(draft.id, encodeDraft(draft))).toEqual(draft);
+  expect(decodeDraft(draft.id, "not json")).toBeNull();
+  expect(decodeDraft(draft.id, JSON.stringify({ v: 2 }))).toBeNull();
+  expect(sameValue({ a: [1, 2], b: undefined }, { a: [1, 2] })).toBe(true);
+  expect(sameValue({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
+  expect(sameValue(undefined, null)).toBe(false);
+});

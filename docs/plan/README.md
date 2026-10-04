@@ -75,7 +75,7 @@ Update this table in the same PR as the work.
 | [23](wp-23-cornerstone-stack.md) | Cornerstone core and stack viewers | 12, 20 | done-with-followups |
 | [24](wp-24-volume-viewing.md) | Volume viewing: MPR, crosshairs, hanging protocols | 23 | done-with-followups |
 | [25](wp-25-annotation-backend.md) | Annotation backend | 09, 11 | done-with-followups |
-| [26](wp-26-task-panel.md) | Task panel and annotation workflow | 13b, 20, 25 | todo |
+| [26](wp-26-task-panel.md) | Task panel and annotation workflow | 13b, 20, 25 | done-with-followups |
 | [27](wp-27-geometry.md) | Geometry annotations | 24, 26 | todo |
 | [28](wp-28-labelmap.md) | Labelmap segmentation | 21, 24, 26 | todo |
 | [29](wp-29-processor-api.md) | Processor API I: registration, jobs and leases | 10, 11 | todo |

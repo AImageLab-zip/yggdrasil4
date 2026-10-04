@@ -44,6 +44,11 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * annotations and counts the bodies that use them (WP-16b). Types with no such IDs leave it out.
    */
   readonly references?: References<Body, Config>;
+  /**
+   * Number keys (spec §12): digits 1–9 and 0 pick the type's options. Inputs bind them while
+   * focus is inside the field; a task panel binds them to its active task.
+   */
+  readonly numberKeys?: NumberKeys<Body, Config>;
   /** How several readers' annotations combine, for example `majority-vote`, `median`, `staple`. */
   readonly aggregation: string;
   /** Form control or drawing tool (WP-13b, WP-27, WP-28). */
@@ -60,6 +65,14 @@ export interface References<Body, Config> {
   readonly defined: (config: Config) => readonly string[];
   /** The IDs of the config that `body` names. */
   readonly used: (body: Body) => readonly string[];
+}
+
+/** What the number keys of a type do: option `index` is the key `(index + 1) % 10`. */
+export interface NumberKeys<Body, Config> {
+  /** How many options of `config` the keys reach (at most 10). */
+  readonly count: (config: Config) => number;
+  /** The body after the key of option `index` (0 for the key 1); `undefined` is unanswered. */
+  readonly pick: (config: Config, value: Body | undefined, index: number) => Body | undefined;
 }
 
 /** A JSON Schema `$id` and a validator for it that compiles nothing at runtime. */
