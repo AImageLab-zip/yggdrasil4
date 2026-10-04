@@ -67,7 +67,8 @@
   - `src/uid.ts`: `importUidKey(secret)` (≥32 bytes, the `deid-uid` project secret) and `remapUid(key, uid)`.
   - `src/dates.ts`: whole-day shifts of DA and DT (time and offset kept, year/month precision kept); `randomDateShift()` is 1–3652 days back.
   - `src/receipt.ts`: `dicomReceipt(options, riskFlags)` and `PROFILE_VERSION` (1); `src/tool.ts`: `TOOL` from `package.json`.
-  - `src/dcmjs.d.ts`: types for the part of dcmjs used (dcmjs ships none).
+  - `src/dcmjs.d.ts`: types for the part of dcmjs used (dcmjs ships none), referenced from `dicom.ts` so Deno's checker sees them too.
+  - **Deno** (2.9.7, checked after the merge): `deno check src/index.ts` passes, and `deidentifyPart10` on the same synthetic CT file gives byte-identical output (same SHA-256) under Deno and Node. Deno resolves `dcmjs` and workspace packages from `node_modules`; run it from `packages/deid` with `--allow-read --allow-env`. CI does not run Deno.
   - Tests (65): `conformance.test.ts` (every listed attribute at the top level and inside an unlisted sequence item, under no option, each option and all, plus spot checks against the standard); `property.test.ts` (fast-check: no listed attribute keeps its value unless an enabled option retains or cleans it; private attributes never survive); `uid.test.ts` (known answers from Node's HMAC, determinism, padding); `dates.test.ts`; `dicom.test.ts` (seed CT series: consistent UIDs, identical bytes on re-upload, pixels kept, encapsulated frames kept, date shift returned and reused, descriptor scrubbing, sequences, UN elements of implicit VR files, risk flags, input untouched, errors); `receipt.test.ts`; `catalog.test.ts` (the catalogs offer only implemented options).
 - **`specs/deid/receipt-v1`** (`urn:ygg:schema:deid:receipt:1`, type `DeidReceipt`): `profile { id, version }`, `options`, `tool { name, version }`, optional `standard { name: "DICOM", edition }`, `riskFlags`. 3 valid and 11 invalid fixtures, run by both suites. `specs/README.md` lists it (table and Unreleased changelog).
 - **API:** `Receipt` in `data/routes.py` validates `deidReceipt` against the schema (after the 16 KiB check) on series create and update; failures are 422 `validation` at `/body/deidReceipt`. `contracts.DEID_RECEIPT`. Test `test_series_receipt_validation`.
@@ -88,7 +89,6 @@
 - **WP-18:** add the NIfTI/NRRD and image profiles to this package; build their receipts with the same schema (no `standard`); add modality-based risk flags (ultrasound, secondary capture) next to the two attribute flags.
 - **WP-21:** decrypt the `deid-uid` secret and `importUidKey` it once per project; call `deidentifyPart10` per file with the manifest entry's profile and options and the patient's pseudonym; store the first file's `dateShiftDays` encrypted with the patient and pass it for the patient's later files; send `dicomReceipt(options, union of riskFlags)` as `deidReceipt`. Run it in a worker: dcmjs parsing is synchronous.
 - **WP-22:** show `changes` and `riskFlags` on the review screen.
-- **Deno:** the code uses only WebCrypto, TextDecoder and dcmjs, but no Deno run was made (Deno is not installed here). Check it with the CLI uploader (Phase 2).
 - **Later options:** Retain Safe Private (Table E.3.10-1), Clean Structured Content, Clean Graphics.
 
 **Gotchas**

@@ -1,6 +1,7 @@
 // DICOM de-identification with the PS3.15 Annex E Basic Application Confidentiality Profile and
 // the options a project chose (spec §7). dcmjs only parses and writes; the actions come from
 // Table E.1-1 (src/generated/rules.ts). No DOM APIs: this runs in a Web Worker and in Deno.
+/// <reference path="./dcmjs.d.ts" />
 import { type DicomDataset, type DicomDict, type DicomElement, data } from "dcmjs";
 import { randomDateShift, shiftDA, shiftDT } from "./dates.ts";
 import { DeidError } from "./errors.ts";
