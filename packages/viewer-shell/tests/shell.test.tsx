@@ -1,0 +1,349 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ModalityPlugin, ViewerProps } from "@yggdrasil/plugin-api";
+import type { ModalityDescriptor } from "@yggdrasil/specs";
+import { Button } from "@yggdrasil/ui";
+import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
+import { Component, type ReactNode, useState } from "react";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  COMPACT_QUERY,
+  ShortcutConflictError,
+  SidePanel,
+  ToolbarGroup,
+  useShell,
+  useShortcut,
+  useUndo,
+  ViewerSlot,
+  WorkspaceShell,
+  type WorkspaceShellProps,
+} from "../src/index.ts";
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** A plugin viewer that uses every shell API. */
+function PointViewer({ target, layout }: ViewerProps) {
+  const { stack } = useUndo();
+  const [points, setPoints] = useState(0);
+  useShortcut({
+    id: "test.point",
+    keys: "p",
+    label: "Add a point",
+    group: "Points",
+    run: () => add(),
+  });
+  const add = () => {
+    setPoints((n) => n + 1);
+    stack.push({
+      label: "Add a point",
+      undo: () => setPoints((n) => n - 1),
+      redo: () => setPoints((n) => n + 1),
+    });
+  };
+  return (
+    <>
+      <ToolbarGroup label="Points" data-guide="points-tools">
+        <Button onPress={add}>Point</Button>
+      </ToolbarGroup>
+      <SidePanel title="Point list" data-guide="point-list">
+        <p>{points} points</p>
+      </SidePanel>
+      <p>
+        {layout} viewer of {target.id}: {points} points
+      </p>
+    </>
+  );
+}
+
+function StackViewer({ layout }: ViewerProps) {
+  return <p>{layout} viewer</p>;
+}
+
+function descriptor(layouts: [string, ...string[]]): ModalityDescriptor {
+  return {
+    id: "test.points",
+    version: "1.0.0",
+    name: "Points",
+    category: "volumetric-radiology",
+    coordinateSpaces: ["voxel"],
+    formats: [{ id: "raw", name: "Raw" }],
+    layouts,
+    annotationTypes: [],
+  };
+}
+
+const plugin: ModalityPlugin = {
+  descriptor: descriptor(["mpr", "stack", "mpr-3d"]),
+  viewers: { mpr: PointViewer, stack: StackViewer },
+};
+
+function Shell(props: Partial<WorkspaceShellProps> & { children?: ReactNode }) {
+  return (
+    <WorkspaceShell
+      header={<span>Demo project</span>}
+      worklist={<p>Patients</p>}
+      taskPanel={<p>No tasks.</p>}
+      {...props}
+    >
+      {props.children ?? (
+        <ViewerSlot
+          plugin={plugin}
+          target={{ kind: "series", id: "s1" }}
+          layout="mpr"
+          fallback={<p>No viewer</p>}
+        />
+      )}
+    </WorkspaceShell>
+  );
+}
+
+function renderShell(ui: ReactNode) {
+  return render(<IntlProvider locale="en">{ui}</IntlProvider>);
+}
+
+const zone = (guide: string) => document.querySelector<HTMLElement>(`[data-guide="${guide}"]`);
+
+describe("WorkspaceShell", () => {
+  test("lays out the four zones with guide anchors; the side zones collapse", async () => {
+    renderShell(<Shell />);
+    expect(zone("workspace-top-bar")?.textContent).toContain("Demo project");
+    expect(screen.getByRole("complementary", { name: "Worklist" }).textContent).toBe("Patients");
+    const viewer = screen.getByRole("main", { name: "Viewer" });
+    expect(viewer.getAttribute("data-theme")).toBe("dark");
+    expect(viewer.textContent).toContain("mpr viewer of s1: 0 points");
+    const tasks = screen.getByRole("complementary", { name: "Tasks" });
+    expect(tasks.textContent).toContain("No tasks.");
+    // Plugins fill the toolbar and side panel slots.
+    const toolbar = screen.getByRole("toolbar", { name: "Viewer tools" });
+    expect(within(toolbar).getByRole("group", { name: "Points" })).toBeDefined();
+    expect(within(tasks).getByRole("region", { name: "Point list" })).toBeDefined();
+    for (const guide of ["workspace-viewer", "viewer-toolbar", "guide-button", "undo", "redo"]) {
+      expect(zone(guide), guide).not.toBeNull();
+    }
+    await expectNoAxeViolations();
+
+    const hide = screen.getByRole("button", { name: "Hide the worklist" });
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    await userEvent.click(hide);
+    expect(zone("workspace-worklist")?.hidden).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Show the worklist" }));
+    expect(zone("workspace-worklist")?.hidden).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Hide the task panel" }));
+    expect(zone("workspace-task-panel")?.hidden).toBe(true);
+  });
+
+  test("F hides everything but the viewer and a floating tool palette", async () => {
+    renderShell(<Shell />);
+    await userEvent.keyboard("f");
+    expect(zone("workspace")?.dataset.focusMode).toBe("true");
+    for (const guide of ["workspace-top-bar", "workspace-worklist", "workspace-task-panel"]) {
+      expect(zone(guide)?.hidden, guide).toBe(true);
+    }
+    const palette = zone("tool-palette");
+    expect(palette?.getAttribute("role")).toBe("toolbar");
+    expect(within(palette as HTMLElement).getByRole("button", { name: "Point" })).toBeDefined();
+    expect(zone("viewer-toolbar")).toBeNull();
+    await expectNoAxeViolations();
+
+    await userEvent.click(screen.getByRole("button", { name: "Exit focus mode" }));
+    expect(zone("workspace")?.dataset.focusMode).toBeUndefined();
+    expect(zone("workspace-top-bar")?.hidden).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Focus mode" }));
+    expect(zone("tool-palette")).not.toBeNull();
+    await userEvent.keyboard("f");
+    expect(zone("viewer-toolbar")).not.toBeNull();
+  });
+
+  test("keys typed into a field are not shortcuts", async () => {
+    renderShell(<Shell taskPanel={<input aria-label="Note" />} />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Note" }), "f");
+    expect(zone("workspace")?.dataset.focusMode).toBeUndefined();
+  });
+
+  test("a plugin claiming taken keys fails loudly", () => {
+    class Boundary extends Component<{ children: ReactNode }, { error?: unknown }> {
+      override state: { error?: unknown } = {};
+      static getDerivedStateFromError(error: unknown) {
+        return { error };
+      }
+      override render() {
+        const { error } = this.state;
+        return error ? (
+          <p>{error instanceof ShortcutConflictError && error.message}</p>
+        ) : (
+          this.props.children
+        );
+      }
+    }
+    function Greedy() {
+      useShortcut({ id: "greedy.fill", keys: "F", label: "Fill", group: "Greedy", run: () => {} });
+      return null;
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderShell(
+      <Shell>
+        <Boundary>
+          <Greedy />
+        </Boundary>
+      </Shell>,
+    );
+    spy.mockRestore();
+    expect(
+      screen.getByText("greedy.fill cannot use f: shell.focus-mode already does"),
+    ).toBeDefined();
+  });
+
+  test("? opens a cheat sheet of every registered shortcut", async () => {
+    const { rerender } = renderShell(<Shell />);
+    await userEvent.keyboard("?");
+    const sheet = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const row = (id: string) => sheet.querySelector(`[data-guide="shortcut-${id}"]`);
+    expect(row("shell.focus-mode")?.textContent).toBe("Focus mode on or offF");
+    expect(row("shell.shortcuts")?.textContent).toBe("Show keyboard shortcuts?");
+    expect(row("shell.redo")?.textContent).toBe("RedoCtrl+Shift+Z");
+    expect(row("test.point")?.textContent).toBe("Add a pointP");
+    expect(within(sheet).getByRole("heading", { name: "Points" })).toBeDefined();
+    await expectNoAxeViolations();
+    // Shortcuts typed inside the dialog are ignored; Escape closes it.
+    await userEvent.keyboard("f");
+    expect(zone("workspace")?.dataset.focusMode).toBeUndefined();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The viewer's shortcuts leave with it.
+    rerender(
+      <IntlProvider locale="en">
+        <Shell>
+          <p>Empty</p>
+        </Shell>
+      </IntlProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Guide" }));
+    expect(
+      screen.getByRole("dialog").querySelector('[data-guide="shortcut-test.point"]'),
+    ).toBeNull();
+  });
+
+  test("the Guide button starts the page's guide when there is one", async () => {
+    const onGuide = vi.fn();
+    renderShell(<Shell onGuide={onGuide} />);
+    await userEvent.click(screen.getByRole("button", { name: "Guide" }));
+    expect(onGuide).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("plugins push commands on the undo stack; buttons and keys walk it", async () => {
+    const { rerender } = renderShell(<Shell undoScope="s1" />);
+    const undo = () => zone("undo") as HTMLButtonElement;
+    const redo = () => zone("redo") as HTMLButtonElement;
+    const viewer = screen.getByRole("main");
+    expect(undo().disabled).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Point" }));
+    await userEvent.keyboard("p");
+    expect(viewer.textContent).toContain("2 points");
+    expect(undo().getAttribute("aria-label")).toBe("Undo: Add a point");
+    await userEvent.click(undo());
+    expect(viewer.textContent).toContain("1 points");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    expect(viewer.textContent).toContain("0 points");
+    expect(undo().disabled).toBe(true);
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    expect(viewer.textContent).toContain("1 points");
+    await userEvent.click(redo());
+    expect(viewer.textContent).toContain("2 points");
+    expect(redo().disabled).toBe(true);
+
+    // Another item on screen: nothing left to undo.
+    rerender(
+      <IntlProvider locale="en">
+        <Shell undoScope="s2" />
+      </IntlProvider>,
+    );
+    expect(undo().disabled).toBe(true);
+  });
+
+  test("on phones the viewer fills the screen and panels open as bottom sheets", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === COMPACT_QUERY,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    function Picker() {
+      const { dismissPanels } = useShell();
+      return <Button onPress={dismissPanels}>Open P-0001</Button>;
+    }
+    renderShell(<Shell worklist={<Picker />} />);
+    expect(zone("workspace")?.dataset.layout).toBe("phone");
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getByRole("main").textContent).toContain("mpr viewer");
+    await expectNoAxeViolations();
+
+    await userEvent.click(screen.getByRole("button", { name: "Worklist" }));
+    const worklist = screen.getByRole("dialog", { name: "Worklist" });
+    expect(zone("worklist-sheet")).not.toBeNull();
+    await expectNoAxeViolations();
+    await userEvent.click(within(worklist).getByRole("button", { name: "Open P-0001" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Tasks" }));
+    const tasks = screen.getByRole("dialog", { name: "Tasks" });
+    expect(tasks.textContent).toContain("No tasks.");
+    // The plugin's side panel follows the task panel into the sheet.
+    expect(within(tasks).getByRole("region", { name: "Point list" })).toBeDefined();
+    await act(async () => {
+      await userEvent.keyboard("{Escape}");
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("ViewerSlot", () => {
+  test("uses the manifest's layout and switches between the plugin's viewers", async () => {
+    renderShell(<Shell />);
+    const layouts = screen.getByRole("radiogroup", { name: "Layout" });
+    // mpr-3d has no viewer component, so it is not offered.
+    expect(
+      within(layouts)
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["mpr", "stack"]);
+    expect(within(layouts).getByRole("radio", { name: "mpr" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await userEvent.click(within(layouts).getByRole("radio", { name: "stack" }));
+    expect(screen.getByRole("main").textContent).toContain("stack viewer");
+    expect(document.querySelector('[data-guide="points-tools"]')).toBeNull();
+  });
+
+  test("falls back to the first layout, and to the fallback without viewers", () => {
+    const single: ModalityPlugin = {
+      descriptor: descriptor(["single"]),
+      viewers: { single: StackViewer },
+    };
+    const { rerender } = renderShell(
+      <Shell>
+        <ViewerSlot
+          plugin={single}
+          target={{ kind: "series", id: "s1" }}
+          layout="mpr"
+          fallback="none"
+        />
+      </Shell>,
+    );
+    expect(screen.getByRole("main").textContent).toContain("single viewer");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    rerender(
+      <IntlProvider locale="en">
+        <Shell>
+          <ViewerSlot
+            plugin={{ descriptor: single.descriptor }}
+            target={{ kind: "series", id: "s1" }}
+            fallback={<p>No viewer for this series yet.</p>}
+          />
+        </Shell>
+      </IntlProvider>,
+    );
+    expect(screen.getByRole("main").textContent).toContain("No viewer for this series yet.");
+  });
+});

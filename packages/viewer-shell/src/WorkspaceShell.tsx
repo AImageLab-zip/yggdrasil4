@@ -1,0 +1,355 @@
+/**
+ * The annotation workspace (spec §12): a thin top bar, a collapsible worklist, the viewer on the
+ * dark canvas and a collapsible task panel. `F` hides everything but the viewer and a floating tool
+ * palette; on phones the viewer fills the screen and the panels open as bottom sheets. The shell
+ * never assumes a rendering library: viewers come from modality plugins (`ViewerSlot`).
+ */
+import { Button, cn, Dialog, IconButton, Sheet } from "@yggdrasil/ui";
+import {
+  CircleHelp,
+  Keyboard,
+  ListTree,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Redo2,
+  SquareCheckBig,
+  Undo2,
+} from "lucide-react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { Group, Toolbar } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { CheatSheet } from "./CheatSheet.tsx";
+import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
+import { COMPACT_QUERY, useMediaQuery } from "./media.ts";
+import { ShortcutRegistry } from "./shortcuts.ts";
+import { UndoStack } from "./undo.ts";
+
+const messages = defineMessages({
+  worklist: { id: "viewerShell.worklist", defaultMessage: "Worklist" },
+  tasks: { id: "viewerShell.tasks", defaultMessage: "Tasks" },
+  viewer: { id: "viewerShell.viewer", defaultMessage: "Viewer" },
+  toolbar: { id: "viewerShell.toolbar", defaultMessage: "Viewer tools" },
+  showWorklist: { id: "viewerShell.showWorklist", defaultMessage: "Show the worklist" },
+  hideWorklist: { id: "viewerShell.hideWorklist", defaultMessage: "Hide the worklist" },
+  showTasks: { id: "viewerShell.showTasks", defaultMessage: "Show the task panel" },
+  hideTasks: { id: "viewerShell.hideTasks", defaultMessage: "Hide the task panel" },
+  focusMode: { id: "viewerShell.focusMode", defaultMessage: "Focus mode" },
+  exitFocusMode: { id: "viewerShell.exitFocusMode", defaultMessage: "Exit focus mode" },
+  shortcuts: { id: "viewerShell.shortcuts", defaultMessage: "Keyboard shortcuts" },
+  guide: { id: "viewerShell.guide", defaultMessage: "Guide" },
+  history: { id: "viewerShell.history", defaultMessage: "History" },
+  undo: { id: "viewerShell.undo", defaultMessage: "Undo" },
+  redo: { id: "viewerShell.redo", defaultMessage: "Redo" },
+  workspaceGroup: { id: "viewerShell.group.workspace", defaultMessage: "Workspace" },
+  toggleFocusMode: { id: "viewerShell.toggleFocusMode", defaultMessage: "Focus mode on or off" },
+  showShortcuts: { id: "viewerShell.showShortcuts", defaultMessage: "Show keyboard shortcuts" },
+});
+
+const undoThis = defineMessage<{ label: string }>({
+  id: "viewerShell.undoThis",
+  defaultMessage: "Undo: {label}",
+});
+const redoThis = defineMessage<{ label: string }>({
+  id: "viewerShell.redoThis",
+  defaultMessage: "Redo: {label}",
+});
+
+export interface WorkspaceShellProps {
+  /** The top bar's content: project, patient, progress. */
+  header: ReactNode;
+  /** The worklist zone. */
+  worklist: ReactNode;
+  /** The task panel zone; plugins' side panels follow it. */
+  taskPanel: ReactNode;
+  /** The viewer area, on the dark canvas. */
+  children: ReactNode;
+  /** Starts the page's guide. Without it, the Guide button opens the keyboard shortcuts. */
+  onGuide?: () => void;
+  /** The undo stack is cleared whenever this changes (for example, the item on screen). */
+  undoScope?: string;
+}
+
+/** Undo and redo buttons, the toolbar's first group. */
+function History() {
+  const intl = useIntl();
+  const { stack, state } = useUndo();
+  return (
+    <Group aria-label={intl.formatMessage(messages.history)} className="flex items-center gap-1">
+      <IconButton
+        icon={Undo2}
+        label={
+          state.undoLabel === undefined
+            ? intl.formatMessage(messages.undo)
+            : intl.formatMessage(undoThis, { label: state.undoLabel })
+        }
+        isDisabled={!state.canUndo}
+        onPress={() => stack.undo()}
+        data-guide="undo"
+      />
+      <IconButton
+        icon={Redo2}
+        label={
+          state.redoLabel === undefined
+            ? intl.formatMessage(messages.redo)
+            : intl.formatMessage(redoThis, { label: state.redoLabel })
+        }
+        isDisabled={!state.canRedo}
+        onPress={() => stack.redo()}
+        data-guide="redo"
+      />
+    </Group>
+  );
+}
+
+/** The shell's own shortcuts. */
+function ShellShortcuts({ onCheatSheet }: { onCheatSheet: () => void }) {
+  const intl = useIntl();
+  const { undo, focusMode, setFocusMode } = useShell();
+  const group = intl.formatMessage(messages.workspaceGroup);
+  useShortcut({
+    id: "shell.focus-mode",
+    keys: "f",
+    label: intl.formatMessage(messages.toggleFocusMode),
+    group,
+    run: () => setFocusMode(!focusMode),
+  });
+  useShortcut({
+    id: "shell.shortcuts",
+    keys: "?",
+    label: intl.formatMessage(messages.showShortcuts),
+    group,
+    run: onCheatSheet,
+  });
+  useShortcut({
+    id: "shell.undo",
+    keys: "mod+z",
+    label: intl.formatMessage(messages.undo),
+    group,
+    run: () => undo.undo(),
+  });
+  useShortcut({
+    id: "shell.redo",
+    keys: "mod+shift+z",
+    label: intl.formatMessage(messages.redo),
+    group,
+    run: () => undo.redo(),
+  });
+  return null;
+}
+
+type SheetId = "worklist" | "tasks";
+
+export function WorkspaceShell({
+  header,
+  worklist,
+  taskPanel,
+  children,
+  onGuide,
+  undoScope,
+}: WorkspaceShellProps) {
+  const intl = useIntl();
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const [shortcuts] = useState(() => new ShortcutRegistry());
+  const [undo] = useState(() => new UndoStack());
+  const [focusMode, setFocusMode] = useState(false);
+  const [worklistOpen, setWorklistOpen] = useState(true);
+  const [tasksOpen, setTasksOpen] = useState(true);
+  const [sheet, setSheet] = useState<SheetId | null>(null);
+  const [cheatSheet, setCheatSheet] = useState(false);
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const [sidePanels, setSidePanels] = useState<HTMLElement | null>(null);
+  const worklistId = useId();
+  const tasksId = useId();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcuts.handle(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [shortcuts]);
+
+  // A new scope (another item on screen) clears the stack.
+  useEffect(() => undo.clear(), [undo, undoScope]);
+
+  const value = useMemo<ShellContextValue>(
+    () => ({
+      shortcuts,
+      undo,
+      focusMode,
+      setFocusMode,
+      compact,
+      dismissPanels: () => setSheet(null),
+      toolbar,
+      sidePanels,
+    }),
+    [shortcuts, undo, focusMode, compact, toolbar, sidePanels],
+  );
+
+  const sidePanelSlot = <div ref={setSidePanels} className="flex flex-col" />;
+  const taskZone = (
+    <>
+      <div className="flex flex-col gap-3 p-3">{taskPanel}</div>
+      {sidePanelSlot}
+    </>
+  );
+
+  return (
+    <ShellContext.Provider value={value}>
+      <ShellShortcuts onCheatSheet={() => setCheatSheet(true)} />
+      <div
+        className="flex h-dvh flex-col overflow-hidden bg-canvas text-fg"
+        data-guide="workspace"
+        data-focus-mode={focusMode || undefined}
+        data-layout={compact ? "phone" : "desktop"}
+      >
+        <header
+          hidden={focusMode}
+          className="flex h-11 shrink-0 items-center gap-1 border-b border-line bg-surface px-2"
+          data-guide="workspace-top-bar"
+        >
+          {compact ? (
+            <IconButton
+              icon={ListTree}
+              label={intl.formatMessage(messages.worklist)}
+              onPress={() => setSheet("worklist")}
+              data-guide="open-worklist"
+            />
+          ) : (
+            <IconButton
+              icon={worklistOpen ? PanelLeftClose : PanelLeftOpen}
+              label={intl.formatMessage(
+                worklistOpen ? messages.hideWorklist : messages.showWorklist,
+              )}
+              aria-expanded={worklistOpen}
+              aria-controls={worklistId}
+              onPress={() => setWorklistOpen((open) => !open)}
+              data-guide="toggle-worklist"
+            />
+          )}
+          <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden px-1">
+            {header}
+          </div>
+          <IconButton
+            icon={Maximize2}
+            label={intl.formatMessage(messages.focusMode)}
+            onPress={() => setFocusMode(true)}
+            data-guide="focus-mode"
+          />
+          {!compact && (
+            <IconButton
+              icon={Keyboard}
+              label={intl.formatMessage(messages.shortcuts)}
+              onPress={() => setCheatSheet(true)}
+              data-guide="open-shortcuts"
+            />
+          )}
+          <Button
+            variant="ghost"
+            onPress={onGuide ?? (() => setCheatSheet(true))}
+            data-guide="guide-button"
+          >
+            <CircleHelp aria-hidden />
+            <span className="max-sm:sr-only">
+              <FormattedMessage {...messages.guide} />
+            </span>
+          </Button>
+          {compact ? (
+            <IconButton
+              icon={SquareCheckBig}
+              label={intl.formatMessage(messages.tasks)}
+              onPress={() => setSheet("tasks")}
+              data-guide="open-tasks"
+            />
+          ) : (
+            <IconButton
+              icon={tasksOpen ? PanelRightClose : PanelRightOpen}
+              label={intl.formatMessage(tasksOpen ? messages.hideTasks : messages.showTasks)}
+              aria-expanded={tasksOpen}
+              aria-controls={tasksId}
+              onPress={() => setTasksOpen((open) => !open)}
+              data-guide="toggle-tasks"
+            />
+          )}
+        </header>
+        <div className="flex min-h-0 flex-1">
+          {!compact && (
+            <aside
+              id={worklistId}
+              aria-label={intl.formatMessage(messages.worklist)}
+              hidden={focusMode || !worklistOpen}
+              className="flex w-72 shrink-0 flex-col border-e border-line bg-surface"
+              data-guide="workspace-worklist"
+            >
+              {worklist}
+            </aside>
+          )}
+          <main
+            aria-label={intl.formatMessage(messages.viewer)}
+            data-theme="dark"
+            className="relative flex min-w-0 flex-1 flex-col bg-bark-950"
+            data-guide="workspace-viewer"
+          >
+            <Toolbar
+              ref={setToolbar}
+              aria-label={intl.formatMessage(messages.toolbar)}
+              className={cn(
+                "flex items-center gap-2",
+                focusMode
+                  ? "absolute start-1/2 top-3 z-10 -translate-x-1/2 rounded-panel border border-line bg-surface p-1 shadow-overlay rtl:translate-x-1/2"
+                  : "h-11 shrink-0 overflow-x-auto border-b border-line bg-surface px-2",
+              )}
+              data-guide={focusMode ? "tool-palette" : "viewer-toolbar"}
+            >
+              <History />
+              {focusMode && (
+                <IconButton
+                  icon={Minimize2}
+                  label={intl.formatMessage(messages.exitFocusMode)}
+                  onPress={() => setFocusMode(false)}
+                  className="order-last"
+                  data-guide="exit-focus-mode"
+                />
+              )}
+            </Toolbar>
+            <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
+          </main>
+          {!compact && (
+            <aside
+              id={tasksId}
+              aria-label={intl.formatMessage(messages.tasks)}
+              hidden={focusMode || !tasksOpen}
+              className="flex w-80 shrink-0 flex-col overflow-y-auto border-s border-line bg-surface"
+              data-guide="workspace-task-panel"
+            >
+              {taskZone}
+            </aside>
+          )}
+        </div>
+      </div>
+      {compact && (
+        <>
+          <Sheet
+            isOpen={sheet === "worklist"}
+            onOpenChange={(open) => !open && setSheet(null)}
+            data-guide="worklist-sheet"
+          >
+            <Dialog title={intl.formatMessage(messages.worklist)} className="h-[70dvh]">
+              <div className="flex min-h-0 flex-1 flex-col">{worklist}</div>
+            </Dialog>
+          </Sheet>
+          <Sheet
+            isOpen={sheet === "tasks"}
+            onOpenChange={(open) => !open && setSheet(null)}
+            data-guide="task-sheet"
+          >
+            <Dialog title={intl.formatMessage(messages.tasks)}>{taskZone}</Dialog>
+          </Sheet>
+        </>
+      )}
+      <CheatSheet isOpen={cheatSheet} onOpenChange={setCheatSheet} />
+    </ShellContext.Provider>
+  );
+}

@@ -241,6 +241,12 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Volume geometry:** `specs` defines one volume geometry for DICOM series (instances sorted by ImagePositionPatient projected on the slice normal, LPS axes) and its mapping from NIfTI qform/sform.
 - **Labelmaps** are `nifti+gzip` and aligned to that geometry.
 - The viewer canvas is always the dark `bark-950` surface, whatever the app theme.
+- **Viewer shell** (WP-20, `packages/viewer-shell`, spec §5 and §12): `WorkspaceShell` owns the workspace chrome (top bar, collapsible worklist, the viewer area with its toolbar, collapsible task panel) and depends on no rendering library. Decided:
+  - **Slots are portals.** A plugin's viewer renders `ToolbarGroup` and `SidePanel` from inside itself; they appear in the shell's toolbar (or the floating palette in focus mode) and below the task panel, keeping the plugin's React context. `ViewerSlot` picks the layout: the user's choice, else the manifest entry's `layout`, else the descriptor's first layout the plugin has a viewer for.
+  - **Shortcuts** go through one `ShortcutRegistry` per workspace (`useShortcut`). Keys are canonical (`mod+shift+z`, `?`; `mod` is ⌘ on Apple platforms and Ctrl elsewhere), a taken combination or ID throws `ShortcutConflictError`, and keys typed into text fields or dialogs are not shortcuts. The `?` cheat sheet lists the registry.
+  - **Undo** is one `UndoStack` per workspace (`useUndo`): plugins push `{label, undo, redo}` after making a change; `undoScope` (the open item) clears it.
+  - **Focus mode** (`F`) hides the zones with `hidden`, so they keep their state. **Phones** (below 48rem) get the viewer full screen and the worklist and task panel as bottom `Sheet`s.
+  - The workspace route (`/projects/$projectId/workspace?item=`) is **immersive**: routes with `staticData.immersive` render without the app's header and footer once the keys are unlocked. The worklist is a virtualized `Tree` (`@yggdrasil/ui`) over the decrypted index; its view state lives in the page so the phone sheet keeps it.
 
 ## 12. Processors
 

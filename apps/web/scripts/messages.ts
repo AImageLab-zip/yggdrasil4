@@ -1,6 +1,6 @@
 /**
  * The English catalog (src/i18n/en.json) is extracted from the message descriptors in the source,
- * including the built-in plugins' sources, which render inside the app.
+ * including the viewer shell's and the built-in plugins' sources, which render inside the app.
  *
  *   node scripts/messages.ts extract   rewrite the catalog
  *   node scripts/messages.ts check     fail on missing or unused IDs, or IDs without a namespace
@@ -22,6 +22,7 @@ function extract(): Record<string, string> {
       "formatjs",
       "extract",
       "src/**/*.{ts,tsx}",
+      "../../packages/viewer-shell/src/**/*.{ts,tsx}",
       "../../plugins/*/src/**/*.{ts,tsx}",
       "--ignore",
       "src/**/*.test.{ts,tsx}",

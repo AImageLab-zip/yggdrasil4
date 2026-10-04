@@ -46,6 +46,7 @@ export {
   type SelectItemProps,
   type SelectProps,
 } from "./components/Select.tsx";
+export { Sheet, type SheetProps } from "./components/Sheet.tsx";
 export {
   Cell,
   type CellProps,
@@ -85,4 +86,5 @@ export {
   type ToggleButtonGroupProps,
   type ToggleButtonProps,
 } from "./components/ToggleButtonGroup.tsx";
+export { Tree, TreeItem, type TreeItemProps, type TreeProps } from "./components/Tree.tsx";
 export { LABEL_PALETTE, nextLabelColor } from "./palette.ts";

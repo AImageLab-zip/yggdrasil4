@@ -1,7 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import { Button, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
-import { ChevronDown, KeyRound, Lock, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
+import {
+  ChevronDown,
+  CircleUser,
+  KeyRound,
+  Lock,
+  LogOut,
+  MonitorSmartphone,
+  ShieldCheck,
+} from "lucide-react";
 import type { Key } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
@@ -19,8 +27,11 @@ const messages = defineMessages({
   signOut: { id: "shell.signOut", defaultMessage: "Sign out" },
 });
 
-/** The signed-in app: top bar, content and footer. */
-export function Layout() {
+/**
+ * The signed-in account's menu: devices, passkeys, security, lock and sign-out. `compact` shows an
+ * icon in place of the email address.
+ */
+export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -37,6 +48,62 @@ export function Layout() {
       await navigate({ to: "/sign-in" });
     }
   };
+
+  if (!me) return null;
+  return (
+    <MenuTrigger>
+      <Button variant="ghost" data-guide="account-menu">
+        {compact && <CircleUser aria-hidden />}
+        <span className={compact ? "sr-only" : "max-w-60 truncate"}>{me.email}</span>
+        <ChevronDown aria-hidden />
+      </Button>
+      <Menu
+        placement="bottom end"
+        aria-label={intl.formatMessage(messages.account)}
+        onAction={(key) => void onAction(key)}
+      >
+        {!me.passkeyRequired && (
+          <MenuItem id="devices" data-guide="menu-devices">
+            <MonitorSmartphone aria-hidden />
+            <FormattedMessage {...messages.devices} />
+          </MenuItem>
+        )}
+        <MenuItem id="passkeys" data-guide="menu-passkeys">
+          <KeyRound aria-hidden />
+          <FormattedMessage {...messages.passkeys} />
+        </MenuItem>
+        {!me.passkeyRequired && (
+          <MenuItem id="security" data-guide="menu-security">
+            <ShieldCheck aria-hidden />
+            <FormattedMessage {...messages.security} />
+          </MenuItem>
+        )}
+        {keyStatus?.unlocked && (
+          <MenuItem id="lock" data-guide="menu-lock">
+            <Lock aria-hidden />
+            <FormattedMessage {...messages.lock} />
+          </MenuItem>
+        )}
+        <MenuItem id="sign-out" data-guide="menu-sign-out">
+          <LogOut aria-hidden />
+          <FormattedMessage {...messages.signOut} />
+        </MenuItem>
+      </Menu>
+    </MenuTrigger>
+  );
+}
+
+/**
+ * The signed-in app: top bar, content and footer. Immersive pages (the workspace) bring their own
+ * chrome once the keys are unlocked; until then they get the usual one, around the unlock screen.
+ */
+export function Layout() {
+  const intl = useIntl();
+  const { data: keyStatus } = useQuery(keyStatusQuery);
+  const immersive = useMatches({
+    select: (matches) => matches.some((match) => match.staticData.immersive),
+  });
+  if (immersive && keyStatus?.unlocked) return <Outlet />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-fg">
@@ -55,46 +122,7 @@ export function Layout() {
           <Logo size={24} />
         </Link>
         <div className="flex-1" />
-        {me && (
-          <MenuTrigger>
-            <Button variant="ghost" data-guide="account-menu">
-              <span className="max-w-60 truncate">{me.email}</span>
-              <ChevronDown aria-hidden />
-            </Button>
-            <Menu
-              placement="bottom end"
-              aria-label={intl.formatMessage(messages.account)}
-              onAction={(key) => void onAction(key)}
-            >
-              {!me.passkeyRequired && (
-                <MenuItem id="devices" data-guide="menu-devices">
-                  <MonitorSmartphone aria-hidden />
-                  <FormattedMessage {...messages.devices} />
-                </MenuItem>
-              )}
-              <MenuItem id="passkeys" data-guide="menu-passkeys">
-                <KeyRound aria-hidden />
-                <FormattedMessage {...messages.passkeys} />
-              </MenuItem>
-              {!me.passkeyRequired && (
-                <MenuItem id="security" data-guide="menu-security">
-                  <ShieldCheck aria-hidden />
-                  <FormattedMessage {...messages.security} />
-                </MenuItem>
-              )}
-              {keyStatus?.unlocked && (
-                <MenuItem id="lock" data-guide="menu-lock">
-                  <Lock aria-hidden />
-                  <FormattedMessage {...messages.lock} />
-                </MenuItem>
-              )}
-              <MenuItem id="sign-out" data-guide="menu-sign-out">
-                <LogOut aria-hidden />
-                <FormattedMessage {...messages.signOut} />
-              </MenuItem>
-            </Menu>
-          </MenuTrigger>
-        )}
+        <AccountMenu />
       </header>
       <main id="content" className="flex-1 px-4 py-6">
         <Outlet />

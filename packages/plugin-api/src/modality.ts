@@ -67,7 +67,10 @@ export interface IngestedSeries {
   readonly receipt: unknown;
 }
 
-/** What the viewer shell hands a viewer component (WP-20 adds the slot and shell APIs). */
+/**
+ * What the viewer shell hands a viewer component. Inside it, a viewer reaches the shell through
+ * `@yggdrasil/viewer-shell`: `ToolbarGroup` and `SidePanel` slots, `useShortcut`, `useUndo`.
+ */
 export interface ViewerProps {
   readonly target: Target;
   readonly layout: string;

@@ -1,0 +1,65 @@
+import { createContext, useContext, useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import type { Shortcut, ShortcutRegistry } from "./shortcuts.ts";
+import type { UndoStack, UndoState } from "./undo.ts";
+
+/** What the shell offers the zones and plugins rendered inside it. */
+export interface ShellContextValue {
+  readonly shortcuts: ShortcutRegistry;
+  readonly undo: UndoStack;
+  /** Whether focus mode hides everything but the viewer and the floating tool palette. */
+  readonly focusMode: boolean;
+  readonly setFocusMode: (on: boolean) => void;
+  /** Whether the phone layout is active: the viewer fills the screen, panels open as sheets. */
+  readonly compact: boolean;
+  /** Closes the worklist or task sheet of the phone layout, if one is open. */
+  readonly dismissPanels: () => void;
+  /** Where `ToolbarGroup`s render: the viewer toolbar, or the floating palette in focus mode. */
+  readonly toolbar: HTMLElement | null;
+  /** Where `SidePanel`s render: below the task panel. */
+  readonly sidePanels: HTMLElement | null;
+}
+
+export const ShellContext = createContext<ShellContextValue | null>(null);
+
+/** The surrounding `WorkspaceShell`; throws outside one. */
+export function useShell(): ShellContextValue {
+  const shell = useContext(ShellContext);
+  if (!shell) throw new Error("useShell needs a surrounding WorkspaceShell");
+  return shell;
+}
+
+/**
+ * Registers a shortcut while the calling component is mounted. A conflict throws during the
+ * effect, so a plugin claiming taken keys fails loudly. `run` may change between renders without
+ * re-registering.
+ */
+export function useShortcut(shortcut: Shortcut | null): void {
+  const { shortcuts } = useShell();
+  const run = useEffectEvent((event: KeyboardEvent) => shortcut?.run(event));
+  const { id, keys, label, group } = shortcut ?? {};
+  useEffect(() => {
+    if (id === undefined || keys === undefined || label === undefined || group === undefined) {
+      return;
+    }
+    return shortcuts.register({ id, keys, label, group, run: (event) => run(event) });
+  }, [shortcuts, id, keys, label, group]);
+}
+
+/** The shell's undo stack and its current state. */
+export function useUndo(): { readonly stack: UndoStack; readonly state: UndoState } {
+  const { undo } = useShell();
+  const state = useSyncExternalStore(
+    (listener) => undo.subscribe(listener),
+    () => undo.getState(),
+  );
+  return { stack: undo, state };
+}
+
+/** Every registered shortcut, kept current. */
+export function useShortcutList(): readonly Shortcut[] {
+  const { shortcuts } = useShell();
+  return useSyncExternalStore(
+    (listener) => shortcuts.subscribe(listener),
+    () => shortcuts.list(),
+  );
+}

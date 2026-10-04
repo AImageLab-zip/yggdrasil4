@@ -13,7 +13,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Settings2, Users } from "lucide-react";
+import { ArrowLeft, PanelsTopLeft, Settings2, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   defineMessage,
@@ -52,6 +52,7 @@ const messages = defineMessages({
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
+  workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   members: { id: "project.members", defaultMessage: "Members" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
@@ -388,6 +389,8 @@ export function ProjectPage() {
     );
   }
   const data = project.data;
+  const hasData =
+    data.status === "active" || data.status === "read-only" || data.status === "archived";
   const canSetUp =
     (data.status === "shell" || data.status === "keyed") &&
     !!data.membership?.permissions.includes("manifest.edit");
@@ -416,6 +419,17 @@ export function ProjectPage() {
           >
             <Users aria-hidden />
             <FormattedMessage {...messages.members} />
+          </Link>
+        )}
+        {hasData && (
+          <Link
+            to="/projects/$projectId/workspace"
+            params={{ projectId }}
+            className={`${buttonClasses("primary")} hover:bg-ash-700 focus-visible:focus-ring`}
+            data-guide="project-workspace"
+          >
+            <PanelsTopLeft aria-hidden />
+            <FormattedMessage {...messages.workspace} />
           </Link>
         )}
         {canSetUp && (

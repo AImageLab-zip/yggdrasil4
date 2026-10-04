@@ -258,3 +258,135 @@ test("Chiara's rows are Bologna's only, and her photo decrypts", async ({ page }
   const png = photoPng();
   expect(await readAsset(page, photo, 0, png.length)).toEqual([...png]);
 });
+
+// --- Workspace (WP-20): the viewer shell and the worklist over the decrypted index ---------
+
+/** From the project list to the seed project's workspace, by in-app navigation. */
+async function openWorkspace(page: Page): Promise<void> {
+  await card(page).getByRole("link", { name: SEED_TITLE }).click();
+  await page.locator('[data-guide="project-workspace"]').click();
+  await expect(page.locator('[data-guide="workspace-top-bar"]')).toContainText(SEED_TITLE);
+  await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
+}
+
+const worklistRow = (page: Page, name: string) =>
+  page.locator('[data-guide="worklist-tree"]').getByRole("row", { name: new RegExp(name) });
+
+/** Expands a worklist row with its chevron. */
+async function expand(page: Page, name: string): Promise<void> {
+  await worklistRow(page, name).getByRole("button").click();
+  await expect(worklistRow(page, name)).toHaveAttribute("aria-expanded", "true");
+}
+
+test("Ada browses the seed project in the workspace: worklist, focus mode, cheat sheet", async ({
+  page,
+}) => {
+  await signInSeeded(page, ADA);
+  await openWorkspace(page);
+  const tree = page.locator('[data-guide="worklist-tree"]');
+  await expect(tree.getByRole("row")).toHaveCount(2);
+  await expect(worklistRow(page, "SEED-001")).toContainText("Modena");
+  await expect(worklistRow(page, "SEED-002")).toContainText("Bologna");
+  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("2 patients");
+  await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="workspace-progress"]')).toBeVisible();
+  // The viewer canvas is dark whatever the app theme.
+  await expect(page.locator('[data-guide="workspace-viewer"]')).toHaveAttribute(
+    "data-theme",
+    "dark",
+  );
+  await expectNoViolations(page);
+
+  // Site filter: Ada belongs to no single site.
+  await page.locator('[data-guide="worklist-site"]').getByRole("button").click();
+  await page.getByRole("option", { name: "Bologna" }).click();
+  await expect(tree.getByRole("row")).toHaveCount(1);
+  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("1 of 2 patients");
+  await page.locator('[data-guide="worklist-site"]').getByRole("button").click();
+  await page.getByRole("option", { name: "All sites" }).click();
+  await page.getByRole("searchbox", { name: "Search pseudonyms" }).fill("001");
+  await expect(tree.getByRole("row")).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Search pseudonyms" }).fill("");
+
+  // Open the CT series: patient → study → series.
+  await expand(page, "SEED-001");
+  const study = tree.getByRole("row").nth(1);
+  await study.getByRole("button").click();
+  await worklistRow(page, "Synthetic CT phantom").click();
+  await expect(page).toHaveURL(/\/workspace\?item=/);
+  await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-001");
+  await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
+  await expect(page.locator('[data-guide="workspace-viewer"]')).toContainText(
+    "This version of the app has no viewer for this series.",
+  );
+  await expect(page.locator('[data-guide="undo"]')).toBeDisabled();
+  await expect(page.locator('[data-guide="redo"]')).toBeDisabled();
+  await expectNoViolations(page);
+
+  // Focus mode: F hides everything but the viewer and the floating palette.
+  await page.locator('[data-guide="workspace-viewer"] [role="status"]').click();
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-guide="workspace-top-bar"]')).toBeHidden();
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toBeHidden();
+  await expect(page.locator('[data-guide="workspace-task-panel"]')).toBeHidden();
+  await expect(page.locator('[data-guide="tool-palette"]')).toBeVisible();
+  await expectNoViolations(page);
+  await page.keyboard.press("f");
+  await expect(page.locator('[data-guide="workspace-top-bar"]')).toBeVisible();
+  await expect(page.locator('[data-guide="viewer-toolbar"]')).toBeVisible();
+
+  // The cheat sheet lists every registered shortcut.
+  await page.keyboard.press("?");
+  const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(sheet.locator('[data-guide="shortcut-shell.focus-mode"]')).toContainText("F");
+  await expect(sheet.locator('[data-guide="shortcut-shell.undo"]')).toContainText("Ctrl+Z");
+  await expect(sheet.locator('[data-guide="shortcut-shell.redo"]')).toContainText("Ctrl+Shift+Z");
+  await expectNoViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+
+  // Collapsing the side zones.
+  await page.getByRole("button", { name: "Hide the worklist" }).click();
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toBeHidden();
+  await page.getByRole("button", { name: "Show the worklist" }).click();
+  // The selection survives: the CT series is still selected.
+  await expect(worklistRow(page, "Synthetic CT phantom")).toHaveAttribute("aria-selected", "true");
+});
+
+test("Chiara's worklist is Bologna's only; on a phone the panels are bottom sheets", async ({
+  page,
+}) => {
+  await signInSeeded(page, CHIARA);
+  await openWorkspace(page);
+  const tree = page.locator('[data-guide="worklist-tree"]');
+  await expect(tree.getByRole("row")).toHaveCount(1);
+  await expect(worklistRow(page, "SEED-002")).toBeVisible();
+  await expect(page.locator('[data-guide="worklist-scope"]')).toHaveText("Site: Bologna");
+  await expect(page.locator('[data-guide="worklist-site"]')).toHaveCount(0);
+  await expand(page, "SEED-002");
+  await tree.getByRole("row").nth(1).getByRole("button").click();
+  await expect(worklistRow(page, "Synthetic lesion photo")).toBeVisible();
+  await expect(tree.getByRole("row")).toHaveCount(3);
+  await expectNoViolations(page);
+
+  // Phone: the viewer fills the screen; the worklist and tasks open as bottom sheets.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-layout", "phone");
+  await expect(page.locator('[data-guide="workspace-worklist"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="workspace-viewer"]')).toBeVisible();
+  await expectNoViolations(page);
+  await page.locator('[data-guide="open-worklist"]').click();
+  const worklist = page.getByRole("dialog", { name: "Worklist" });
+  await expect(worklist).toBeVisible();
+  await expectNoViolations(page);
+  await worklist.getByRole("row", { name: /Synthetic lesion photo/ }).click();
+  await expect(worklist).toBeHidden();
+  await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-002");
+  await page.locator('[data-guide="open-tasks"]').click();
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  await expect(tasks.locator('[data-guide="item-summary"]')).toContainText(
+    "Synthetic lesion photo",
+  );
+  await page.keyboard.press("Escape");
+  await expect(tasks).toBeHidden();
+});

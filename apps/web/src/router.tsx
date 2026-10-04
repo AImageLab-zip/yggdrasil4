@@ -87,6 +87,16 @@ const membersRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Members.tsx"), "MembersPage"),
 });
 
+/** The annotation workspace: immersive (no app chrome), with the selected worklist item. */
+const workspaceRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/workspace",
+  staticData: { immersive: true },
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" ? { item: search.item } : {},
+  component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
+});
+
 const projectSetupRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
@@ -120,6 +130,7 @@ const routeTree = rootRoute.addChildren([
       projectsRoute,
       projectRoute,
       membersRoute,
+      workspaceRoute,
       projectSetupRoute,
       securityRoute,
     ]),
@@ -143,5 +154,9 @@ export function createAppRouter(queryClient: QueryClient) {
 declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof createAppRouter>;
+  }
+  interface StaticDataRouteOption {
+    /** The page brings its own chrome: the layout renders only the page (once keys are unlocked). */
+    immersive?: boolean;
   }
 }

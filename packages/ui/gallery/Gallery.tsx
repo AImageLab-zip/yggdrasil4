@@ -26,6 +26,7 @@ import {
   Row,
   Select,
   SelectItem,
+  Sheet,
   Tab,
   TabList,
   Table,
@@ -39,6 +40,8 @@ import {
   ToastRegion,
   ToggleButton,
   ToggleButtonGroup,
+  Tree,
+  TreeItem,
 } from "../src/index.ts";
 
 const toasts = new ToastQueue({ maxVisibleToasts: 3 });
@@ -287,6 +290,37 @@ function Showcase() {
             </Row>
           </TableBody>
         </Table>
+      </Section>
+
+      <Section title="Tree">
+        <Tree
+          aria-label="Worklist"
+          selectionMode="single"
+          defaultExpandedKeys={["p1", "s1"]}
+          className="h-48 w-72 rounded-panel border border-line bg-surface p-1"
+        >
+          <TreeItem id="p1" textValue="P-0001" content="P-0001">
+            <TreeItem id="s1" textValue="Baseline" content="Baseline">
+              <TreeItem id="ct" textValue="CT chest" content="CT chest" />
+              <TreeItem id="mr" textValue="MR T1" content="MR T1" />
+            </TreeItem>
+          </TreeItem>
+          {Array.from({ length: 200 }, (_, i) => {
+            const id = `P-${String(i + 2).padStart(4, "0")}`;
+            return <TreeItem key={id} id={id} textValue={id} content={id} />;
+          })}
+        </Tree>
+      </Section>
+
+      <Section title="Sheet">
+        <DialogTrigger>
+          <Button>Open sheet</Button>
+          <Sheet>
+            <Dialog title="Tasks">
+              <p className="text-sm text-fg-muted">Panels open as bottom sheets on phones.</p>
+            </Dialog>
+          </Sheet>
+        </DialogTrigger>
       </Section>
 
       <Section title="Toast">

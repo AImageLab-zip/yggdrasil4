@@ -27,6 +27,7 @@
     "@yggdrasil/plugin-api": "workspace:*",
     "@yggdrasil/specs": "workspace:*",
     "@yggdrasil/ui": "workspace:*",
+    "@yggdrasil/viewer-shell": "workspace:*",
     "lucide-react": "catalog:",
     "openapi-fetch": "catalog:",
     "react": "catalog:",

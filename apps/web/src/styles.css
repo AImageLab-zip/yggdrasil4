@@ -1,3 +1,4 @@
-/* The design system, plus the utility classes of the built-in plugins, which render in the app. */
+/* The design system, plus the utility classes of the viewer shell and the built-in plugins. */
 @import "@yggdrasil/ui/styles.css";
+@source "../../../packages/viewer-shell/src";
 @source "../../../plugins";
