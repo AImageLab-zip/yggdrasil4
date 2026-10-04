@@ -23,6 +23,7 @@ export function deidentifyJpeg(file: Uint8Array): ImageDeidResult {
   const parts: Uint8Array[] = [file.subarray(0, 2)];
   const changes: FieldChange[] = [];
   let orientation: number | undefined;
+  let size: { width: number; height: number } | undefined;
   let at = 2;
   while (at < file.length) {
     if (file[at] !== 0xff) throw invalid("Expected a JPEG marker");
@@ -62,6 +63,12 @@ export function deidentifyJpeg(file: Uint8Array): ImageDeidResult {
       changes.push({ field: "COM", action: "X" });
     } else {
       parts.push(segment);
+      // Start of frame (SOF0–SOF15 but DHT, JPG and DAC): precision, height, width.
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        const height = ((payload[1] ?? 0) << 8) | (payload[2] ?? 0);
+        const width = ((payload[3] ?? 0) << 8) | (payload[4] ?? 0);
+        if (width > 0 && height > 0) size ??= { width, height };
+      }
       if (marker === SOS) {
         // Entropy-coded data runs to the next marker other than a stuffed 0xFF00 or a restart.
         let next = at;
@@ -82,7 +89,7 @@ export function deidentifyJpeg(file: Uint8Array): ImageDeidResult {
       }
     }
   }
-  return { bytes: concat(parts), riskFlags: ["photo"], changes, orientation };
+  return { bytes: concat(parts), riskFlags: ["photo"], changes, orientation, ...size };
 }
 
 /** The JFIF segment without its thumbnail, which can show the patient too. */

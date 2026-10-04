@@ -1,0 +1,179 @@
+/**
+ * Accept rules (spec §5): which files a modality plugin takes, from their names and first bytes.
+ * The upload page runs them on every file, so this module imports nothing heavy: a DICOM file's
+ * Modality is read by walking the start of its data set, without a DICOM library.
+ */
+import type { AcceptRule, FileProbe } from "@yggdrasil/plugin-api";
+
+export type FileFormat = "dicom" | "nifti" | "nrrd" | "png" | "jpeg";
+
+/** What one plugin ingests. */
+export interface IngestConfig {
+  /** Its descriptor's formats that it reads. */
+  readonly formats: readonly FileFormat[];
+  /** The DICOM Modality values (0008,0060) it takes, upper case. */
+  readonly dicomModalities: readonly string[];
+}
+
+/** Enough of a DICOM file to reach Modality in all but unusual files. */
+const DICOM_HEAD = 16 * 1024;
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const ascii = (bytes: Uint8Array, from: number, length: number) =>
+  String.fromCharCode(...bytes.subarray(from, from + length));
+const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0) =>
+  prefix.every((byte, i) => bytes[at + i] === byte);
+
+export const isDicom = (head: Uint8Array) => ascii(head, 128, 4) === "DICM";
+export const isPng = (head: Uint8Array) => startsWith(head, PNG);
+export const isJpeg = (head: Uint8Array) => startsWith(head, [0xff, 0xd8, 0xff]);
+export const isGzip = (head: Uint8Array) => startsWith(head, [0x1f, 0x8b]);
+/** An NRRD header, attached or detached (`.nhdr`). */
+export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
+
+/** A single-file NIfTI-1 or NIfTI-2 (either byte order), or a gzipped `.nii.gz` by its name. */
+export function isNifti(probe: FileProbe): boolean {
+  const { head } = probe;
+  if (isGzip(head)) return /\.nii\.gz$/i.test(probe.name);
+  if (head.length < 348) return false;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const size = (little: boolean) => view.getInt32(0, little);
+  if ([size(true), size(false)].includes(348)) return ascii(head, 344, 4) === "n+1\0";
+  if ([size(true), size(false)].includes(540)) return ascii(head, 4, 4) === "n+2\0";
+  return false;
+}
+
+/**
+ * A detached NRRD's data file, by name: its header names it, so the ingest worker pairs them and
+ * reports unpaired ones.
+ */
+export const isNrrdData = (name: string) => /\.(?:raw|raw\.gz|raw\.bz2|zraw)$/i.test(name);
+
+/**
+ * The Modality of a DICOM Part 10 file from its first bytes: the value, null when the data set
+ * has none, or undefined when the bytes do not tell (a deflated data set, or one whose elements
+ * before Modality do not fit in them).
+ */
+export function dicomModality(head: Uint8Array): string | null | undefined {
+  if (!isDicom(head)) return undefined;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  // File meta information: explicit VR little endian, group 0002.
+  let at = 132;
+  let syntax = "";
+  while (at + 8 <= head.length && view.getUint16(at, true) === 0x0002) {
+    const element = readElement(view, at, true, true);
+    if (!element || element.length === undefined) return undefined;
+    if (view.getUint16(at + 2, true) === 0x0010) {
+      syntax = ascii(head, element.value, element.length).replace(/[\0 ]+$/, "");
+    }
+    at = element.value + element.length;
+  }
+  if (syntax === "1.2.840.10008.1.2.1.99") return undefined; // Deflated.
+  const explicit = syntax !== "1.2.840.10008.1.2";
+  const little = syntax !== "1.2.840.10008.1.2.2";
+  while (at + 8 <= head.length) {
+    const group = view.getUint16(at, little);
+    const number = view.getUint16(at + 2, little);
+    const tag = group * 0x10000 + number;
+    if (tag > 0x0008_0060) return null;
+    const element = readElement(view, at, explicit, little);
+    if (!element) return undefined;
+    if (element.length === undefined) {
+      const end = skipUndefined(view, element.value, explicit, little);
+      if (end === undefined) return undefined;
+      at = end;
+      continue;
+    }
+    if (element.value + element.length > head.length) return undefined;
+    if (tag === 0x0008_0060) {
+      return ascii(head, element.value, element.length)
+        .replace(/[\0 ]+$/, "")
+        .trim()
+        .toUpperCase();
+    }
+    at = element.value + element.length;
+  }
+  return undefined;
+}
+
+const LONG_VRS = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "UC", "UN", "UR", "UT"]);
+
+/** Where an element's value starts and its length (undefined: undefined length). */
+function readElement(
+  view: DataView,
+  at: number,
+  explicit: boolean,
+  little: boolean,
+): { value: number; length: number | undefined } | undefined {
+  const group = view.getUint16(at, little);
+  // Items and delimiters (FFFE,xxxx) have no VR, whatever the transfer syntax.
+  if (!explicit || group === 0xfffe) {
+    const length = view.getUint32(at + 4, little);
+    return { value: at + 8, length: length === 0xffff_ffff ? undefined : length };
+  }
+  const vr = String.fromCharCode(view.getUint8(at + 4), view.getUint8(at + 5));
+  if (!/^[A-Z]{2}$/.test(vr)) return undefined;
+  if (!LONG_VRS.has(vr)) return { value: at + 8, length: view.getUint16(at + 6, little) };
+  if (at + 12 > view.byteLength) return undefined;
+  const length = view.getUint32(at + 8, little);
+  return { value: at + 12, length: length === 0xffff_ffff ? undefined : length };
+}
+
+/** Skips the items of an undefined-length sequence; returns the offset after its delimiter. */
+function skipUndefined(
+  view: DataView,
+  at: number,
+  explicit: boolean,
+  little: boolean,
+): number | undefined {
+  while (at + 8 <= view.byteLength) {
+    const group = view.getUint16(at, little);
+    const number = view.getUint16(at + 2, little);
+    const element = readElement(view, at, explicit, little);
+    if (!element) return undefined;
+    if (group === 0xfffe && number === 0xe0dd) return element.value; // Sequence delimiter.
+    if (group === 0xfffe && number === 0xe00d) {
+      at = element.value; // Item delimiter.
+      continue;
+    }
+    if (group === 0xfffe && number === 0xe000 && element.length === undefined) {
+      at = element.value; // An undefined-length item: walk its elements.
+      continue;
+    }
+    if (element.length === undefined) {
+      const end = skipUndefined(view, element.value, explicit, little);
+      if (end === undefined) return undefined;
+      at = end;
+      continue;
+    }
+    at = element.value + element.length;
+  }
+  return undefined;
+}
+
+/** The accept rules of a plugin that ingests `config` (one per format). */
+export function acceptRules(config: IngestConfig): AcceptRule[] {
+  const rules: Record<FileFormat, AcceptRule> = {
+    dicom: {
+      format: "dicom",
+      headBytes: DICOM_HEAD,
+      matches: ({ head }) => {
+        const modality = dicomModality(head);
+        // Undecided files go to the first plugin; its ingest checks the parsed Modality.
+        return (
+          isDicom(head) &&
+          (modality === undefined || config.dicomModalities.includes(modality ?? ""))
+        );
+      },
+    },
+    nifti: { format: "nifti", headBytes: 348, matches: isNifti },
+    nrrd: {
+      format: "nrrd",
+      headBytes: 8,
+      matches: (probe) => isNrrd(probe.head) || isNrrdData(probe.name),
+    },
+    png: { format: "png", headBytes: 8, matches: ({ head }) => isPng(head) },
+    jpeg: { format: "jpeg", headBytes: 3, matches: ({ head }) => isJpeg(head) },
+  };
+  return config.formats.map((format) => rules[format]);
+}

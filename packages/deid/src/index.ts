@@ -8,9 +8,12 @@ export {
   type DeidSettings,
   deidentify,
   deidentifyPart10,
+  dicomRiskFlags,
   PROFILE,
+  readPart10,
   ruleFor,
   SUPPORTED_OPTIONS,
+  strings as dicomStrings,
 } from "./dicom.ts";
 export { DeidError, type DeidErrorCode } from "./errors.ts";
 export {

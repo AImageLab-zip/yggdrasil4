@@ -95,7 +95,7 @@ class Patient(EncryptedRow, Base):
     __table_args__ = _row_args("patients", None)
 
     completion: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict)
-    """Completion flags by name (plaintext, spec §4)."""
+    """Completion flags by name (plaintext, spec §4); `docs/architecture.md` §3 defines them."""
 
 
 class Study(EncryptedRow, Base):

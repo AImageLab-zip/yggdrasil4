@@ -22,6 +22,7 @@
     "@yggdrasil/annotation-values": "workspace:*",
     "@yggdrasil/crypto": "workspace:*",
     "@yggdrasil/deid": "workspace:*",
+    "@yggdrasil/ingest": "workspace:*",
     "@yggdrasil/modality-forms": "workspace:*",
     "@yggdrasil/modality-image2d": "workspace:*",
     "@yggdrasil/modality-volume": "workspace:*",

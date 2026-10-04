@@ -11,6 +11,8 @@ import {
   type PlanSeries,
   planFromScan,
   planProblems,
+  planSeries,
+  unconfirmedSeries,
 } from "./plan.ts";
 
 function at<T>(list: readonly T[], index: number): T {
@@ -22,18 +24,26 @@ function at<T>(list: readonly T[], index: number): T {
 const MODENA = "01928c4e-0000-7000-8000-000000000001";
 const BOLOGNA = "01928c4e-0000-7000-8000-000000000002";
 
-function series(key: string, patient: string | null, study: string): PlanSeries {
+function series(
+  key: string,
+  patient: string | null,
+  study: string,
+  riskFlags: string[] = [],
+): PlanSeries {
   const scanned: ScannedSeries = {
     key,
     patient,
     study,
     modality: "ct",
+    entries: ["ct", "mri"],
+    sequence: "t1",
     format: "dicom",
     assets: [[0]],
     bytes: 1,
     label: key,
+    riskFlags,
   };
-  return { key: `ygg.volume@1 ${key}`, plugin: "ygg.volume@1", scanned };
+  return planSeries("ygg.volume@1", scanned);
 }
 
 function indexWith(pseudonym: string, siteId: string, form = {}): ProjectIndex {
@@ -138,5 +148,56 @@ describe("upload plan", () => {
     expect(planProblems([existing], index, BOLOGNA, [age], registry).map((p) => p.code)).toEqual(
       [],
     );
+  });
+
+  it("keeps assignments across rescans and gives new studies the next timepoints", () => {
+    const timepoints = ["baseline", "follow-up"];
+    const first = planFromScan(
+      [series("a", "MRN-1", "S1"), series("b", "MRN-1", "S2", ["photo"])],
+      [],
+      timepoints,
+    );
+    const patient = at(first, 0);
+    expect(patient.studies.map((study) => study.timepoint)).toEqual(["baseline", "follow-up"]);
+    expect(at(at(patient.studies, 0).series, 0)).toMatchObject({
+      modality: "ct",
+      sequence: "t1",
+      excluded: false,
+      confirmed: false,
+    });
+    expect(unconfirmedSeries(first)).toEqual(["ygg.volume@1 b"]);
+
+    const edited = [
+      {
+        ...patient,
+        studies: patient.studies.map((study) => ({
+          ...study,
+          timepoint: study.key === "S1" ? "follow-up" : undefined,
+          series: study.series.map((item) => ({ ...item, modality: "mri", confirmed: true })),
+        })),
+      },
+    ];
+    expect(unconfirmedSeries(edited)).toEqual([]);
+    const rescanned = planFromScan(
+      [
+        series("a", "MRN-1", "S1"),
+        series("b", "MRN-1", "S2", ["photo"]),
+        series("c", "MRN-1", "S3"),
+      ],
+      edited,
+      timepoints,
+    );
+    const studies = at(rescanned, 0).studies;
+    expect(studies.map((study) => study.timepoint)).toEqual(["follow-up", undefined, undefined]);
+    expect(studies.flatMap((study) => study.series.map((item) => item.modality))).toEqual([
+      "mri",
+      "mri",
+      "ct",
+    ]);
+    const excluded = studies.map((study) => ({
+      ...study,
+      series: study.series.map((item) => ({ ...item, confirmed: false, excluded: true })),
+    }));
+    expect(unconfirmedSeries([{ ...at(rescanned, 0), studies: excluded }])).toEqual([]);
   });
 });

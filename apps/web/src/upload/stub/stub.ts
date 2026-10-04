@@ -1,6 +1,8 @@
 /**
  * A stub modality ingest for tests (WP-21): it exercises the ingest seam end to end without
- * parsing a real format. Real ingest is the modality plugins' (WP-22).
+ * parsing a real format. Builds with `VITE_YGG_STUB_INGEST=1` (the E2E web server) put it in
+ * front of the built-in plugins' real ingest (WP-22): stub files go to the stub, others to the
+ * plugin.
  *
  * A stub file is `YGG-STUB 1`, a newline, a JSON header line, then the payload:
  *
@@ -18,6 +20,7 @@ import type {
   IngestPipeline,
   ModalityPlugin,
   ScannedSeries,
+  ScanResult,
 } from "@yggdrasil/plugin-api";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
 
@@ -81,6 +84,7 @@ export function stubRules(formats: readonly string[]): AcceptRule[] {
 /** The stub pipeline, as its worker serves it. */
 export function createStubIngest(): IngestPipeline {
   let files: readonly File[] = [];
+  let paths: readonly string[] = [];
   const headers = new Map<number, { header: StubHeader; payload: number }>();
 
   async function read(index: number) {
@@ -94,8 +98,9 @@ export function createStubIngest(): IngestPipeline {
   }
 
   return {
-    open(opened) {
+    open(opened, openedPaths) {
       files = opened;
+      paths = openedPaths;
       headers.clear();
     },
 
@@ -128,10 +133,12 @@ export function createStubIngest(): IngestPipeline {
           patient: group.header.patient ?? null,
           study: group.header.study,
           modality: group.header.modality,
+          entries: [group.header.modality],
           format: group.header.format,
           assets: byName.map((file) => [file]),
           bytes: group.bytes,
           label: group.header.description ?? group.header.series,
+          riskFlags: [],
         };
       });
       return { series, rejected };
@@ -154,6 +161,13 @@ export function createStubIngest(): IngestPipeline {
       };
     },
 
+    async review(series) {
+      return series.assets.map((asset) => ({
+        files: asset.map((file) => paths[file] ?? ""),
+        changes: [{ field: "stub header", action: "X" as const }],
+      }));
+    },
+
     async prepare(series, index) {
       const file = files[series.assets[index]?.[0] ?? -1];
       const parsed = file && (await read(series.assets[index]?.[0] ?? -1));
@@ -170,12 +184,60 @@ export function createStubIngest(): IngestPipeline {
   };
 }
 
-/** `plugin` with the stub's accept rules and ingest worker instead of its own. */
+/**
+ * `real` with the stub in front: stub files go to the stub, others to `real`. Series keys say
+ * which pipeline found them; a file is rejected only when neither took it.
+ */
+export function withStub(real: IngestPipeline): IngestPipeline {
+  const stub = createStubIngest();
+  const of = (series: ScannedSeries) => {
+    const space = series.key.indexOf(" ");
+    const pipeline = series.key.slice(0, space) === "stub" ? stub : real;
+    return { pipeline, series: { ...series, key: series.key.slice(space + 1) } };
+  };
+  return {
+    async open(opened, openedPaths) {
+      await Promise.all([stub.open(opened, openedPaths), real.open(opened, openedPaths)]);
+    },
+    async scan(entries): Promise<ScanResult> {
+      const [fromStub, fromReal] = await Promise.all([stub.scan(entries), real.scan(entries)]);
+      const prefixed = (prefix: string, result: ScanResult) =>
+        result.series.map((series) => ({ ...series, key: `${prefix} ${series.key}` }));
+      const series = [...prefixed("stub", fromStub), ...prefixed("real", fromReal)];
+      const taken = new Set(series.flatMap((item) => item.assets.flat()));
+      const rejected = new Map<number, string>();
+      for (const { file, code } of [...fromReal.rejected, ...fromStub.rejected]) {
+        if (!taken.has(file) && !rejected.has(file)) rejected.set(file, code);
+      }
+      return { series, rejected: [...rejected].map(([file, code]) => ({ file, code })) };
+    },
+    describe: (series, context) => {
+      const target = of(series);
+      return target.pipeline.describe(target.series, context);
+    },
+    review: (series, context) => {
+      const target = of(series);
+      return target.pipeline.review(target.series, context);
+    },
+    prepare: (series, index, context) => {
+      const target = of(series);
+      return target.pipeline.prepare(target.series, index, context);
+    },
+  };
+}
+
+/** `plugin` taking stub files too, through a worker that serves `withStub` of its ingest. */
 export function withStubIngest(plugin: ModalityPlugin): ModalityPlugin {
   return {
     ...plugin,
-    accept: stubRules(plugin.descriptor.formats.map((format) => format.id)),
+    accept: [
+      ...stubRules(plugin.descriptor.formats.map((format) => format.id)),
+      ...(plugin.accept ?? []),
+    ],
     ingest: () =>
-      new Worker(new URL("./worker.ts", import.meta.url), { type: "module", name: "ygg-stub" }),
+      new Worker(new URL("./worker.ts", import.meta.url), {
+        type: "module",
+        name: `ygg-stub ${plugin.descriptor.id}`,
+      }),
   };
 }

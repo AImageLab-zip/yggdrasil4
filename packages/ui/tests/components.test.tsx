@@ -83,7 +83,11 @@ describe("DropZone", () => {
       folder("study", [file("b.dcm"), folder("series", [file("c.dcm")])]),
       { kind: "text", types: new Set(["text/plain"]), getText: async () => "" },
     ]);
-    expect(files.map((f) => f.name)).toEqual(["a.dcm", "b.dcm", "c.dcm"]);
+    expect(files.map(({ file, path }) => [file.name, path])).toEqual([
+      ["a.dcm", "a.dcm"],
+      ["b.dcm", "study/b.dcm"],
+      ["c.dcm", "study/series/c.dcm"],
+    ]);
   });
 
   test("holds its prompt and pickers and passes data-guide", async () => {

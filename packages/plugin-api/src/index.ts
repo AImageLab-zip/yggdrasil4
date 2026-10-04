@@ -17,6 +17,8 @@ export { ingestClient, serveIngest } from "./ingest.ts";
 export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
 export type {
   AcceptRule,
+  AssetChange,
+  AssetReview,
   DeidCatalog,
   DeidChoice,
   DescribedSeries,

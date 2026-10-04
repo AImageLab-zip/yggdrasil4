@@ -15,12 +15,56 @@ export interface PlanSeries {
   readonly key: string;
   readonly plugin: string;
   readonly scanned: ScannedSeries;
+  /** The manifest entry it is uploaded as, one of `scanned.entries` (spec §11). */
+  readonly modality: string;
+  /** Its sequence, one of the entry's. */
+  readonly sequence?: string;
+  /** Left out of the upload. */
+  readonly excluded: boolean;
+  /** The uploader checked the pixels of a series with risk flags (spec §7 step 4). */
+  readonly confirmed: boolean;
 }
 
 export interface PlanStudy {
   /** The source study key, unique within its patient. */
   readonly key: string;
   readonly series: readonly PlanSeries[];
+  /** A manifest timepoint (`structure.timepoints`). */
+  readonly timepoint?: string;
+}
+
+/** A scanned series as the plan first holds it: the plugin's assignment, nothing confirmed. */
+export function planSeries(plugin: string, scanned: ScannedSeries): PlanSeries {
+  return {
+    key: `${plugin} ${scanned.key}`,
+    plugin,
+    scanned,
+    modality: scanned.modality,
+    ...(scanned.sequence ? { sequence: scanned.sequence } : {}),
+    excluded: false,
+    confirmed: false,
+  };
+}
+
+/** The series of a study that will be uploaded. */
+export function included(study: PlanStudy): PlanSeries[] {
+  return study.series.filter((series) => !series.excluded);
+}
+
+/** Whether a patient has series to upload, rather than a clinical form only. */
+export function hasSeries(patient: PlanPatient): boolean {
+  return patient.studies.some((study) => included(study).length > 0);
+}
+
+/** Series with pixel risk flags that are neither confirmed nor excluded, by plan key. */
+export function unconfirmedSeries(patients: readonly PlanPatient[]): string[] {
+  return patients.flatMap((patient) =>
+    patient.studies.flatMap((study) =>
+      included(study)
+        .filter((series) => series.scanned.riskFlags.length > 0 && !series.confirmed)
+        .map((series) => series.key),
+    ),
+  );
 }
 
 export interface PlanPatient {
@@ -59,11 +103,13 @@ export function isAdded(patient: PlanPatient): boolean {
 
 /**
  * Groups scanned series by source patient, then study. A rescan keeps what the uploader
- * entered for patients it finds again, and every patient they added by hand.
+ * entered for patients, studies and series it finds again, and every patient they added by
+ * hand. A new study gets the patient's next timepoint in manifest order.
  */
 export function planFromScan(
   series: readonly PlanSeries[],
   previous: readonly PlanPatient[] = [],
+  timepoints: readonly string[] = [],
 ): PlanPatient[] {
   const byPatient = new Map<string, Map<string, PlanSeries[]>>();
   for (const item of series) {
@@ -77,13 +123,28 @@ export function planFromScan(
   const found = [...byPatient].map(([sourceId, studies]): PlanPatient => {
     const key = fileKey(sourceId);
     const kept = before.get(key);
+    const keptStudies = new Map(kept?.studies.map((study) => [study.key, study]));
+    const keptSeries = new Map(
+      kept?.studies.flatMap((study) => study.series.map((item) => [item.key, item])),
+    );
     return {
       key,
       sourceId: kept?.sourceId ?? sourceId,
       pseudonym: kept?.pseudonym ?? "",
       form: kept?.form ?? {},
       formEdited: kept?.formEdited ?? false,
-      studies: [...studies].map(([studyKey, items]) => ({ key: studyKey, series: items })),
+      studies: [...studies].map(([studyKey, items], i): PlanStudy => {
+        const keptStudy = keptStudies.get(studyKey);
+        const timepoint = keptStudy ? keptStudy.timepoint : timepoints[i];
+        return {
+          key: studyKey,
+          series: items.map((item) => {
+            const old = keptSeries.get(item.key);
+            return old ? { ...old, scanned: item.scanned } : item;
+          }),
+          ...(timepoint ? { timepoint } : {}),
+        };
+      }),
     };
   });
   return [...found, ...previous.filter(isAdded)];

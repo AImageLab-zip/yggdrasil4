@@ -87,6 +87,7 @@ describe("deidentifyJpeg", () => {
     const kept = concat([SOI, jfif(false), ICC, ADOBE, DQT, SOF, DHT, SCAN1, DHT, SCAN2, EOI]);
     expect(same(result.bytes, kept)).toBe(true);
     expect(result.orientation).toBe(6);
+    expect([result.width, result.height]).toEqual([16, 16]);
     expect(result.riskFlags).toEqual(["photo"]);
     expect(result.changes).toEqual([
       { field: "APP0 JFIF thumbnail", action: "X" },

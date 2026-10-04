@@ -3,7 +3,7 @@ import { ProgressBar } from "@yggdrasil/ui";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
-import type { PlanPatient } from "./plan.ts";
+import { hasSeries, included, type PlanPatient } from "./plan.ts";
 import { TransferError } from "./retry.ts";
 import type { PatientState, SeriesProgress, SeriesState } from "./run.ts";
 
@@ -62,8 +62,13 @@ export function ProgressView({ patients, series, patientStates }: ProgressViewPr
             data-guide="upload-progress-patient"
           >
             <h3 className="font-mono text-sm font-semibold">{patient.pseudonym.trim()}</h3>
+            {hasSeries(patient) && own?.error !== undefined && (
+              <span role="alert" className="text-xs text-error-fg">
+                {uploadError(intl, own.error)}
+              </span>
+            )}
             <ul className="flex flex-col gap-2 ps-3">
-              {patient.studies.length === 0 && (
+              {!hasSeries(patient) && (
                 <li className="flex flex-col gap-1 text-sm" data-guide="upload-progress-form">
                   <span>
                     {intl.formatMessage(messages.patientForm)}:{" "}
@@ -79,7 +84,7 @@ export function ProgressView({ patients, series, patientStates }: ProgressViewPr
                 </li>
               )}
               {patient.studies.flatMap((study) =>
-                study.series.map(({ key, scanned }) => {
+                included(study).map(({ key, scanned }) => {
                   const progress = series.get(key);
                   const state = progress?.state ?? "waiting";
                   return (

@@ -71,7 +71,7 @@ Update this table in the same PR as the work.
 | [19](wp-19-data-access.md) | Data access layer | 11, 14 | done-with-followups |
 | [20](wp-20-viewer-shell.md) | Viewer shell and worklist | 13, 19 | done-with-followups |
 | [21](wp-21-upload-orchestrator.md) | Upload orchestrator | 11, 13b, 19 | done-with-followups |
-| [22](wp-22-modality-ingest.md) | Modality ingest and review screen | 18, 21 | todo |
+| [22](wp-22-modality-ingest.md) | Modality ingest and review screen | 18, 21 | done-with-followups |
 | [23](wp-23-cornerstone-stack.md) | Cornerstone core and stack viewers | 12, 20 | todo |
 | [24](wp-24-volume-viewing.md) | Volume viewing: MPR, crosshairs, hanging protocols | 23 | todo |
 | [25](wp-25-annotation-backend.md) | Annotation backend | 09, 11 | todo |

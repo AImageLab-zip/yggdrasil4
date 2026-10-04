@@ -168,18 +168,42 @@ export async function deidentify(dicom: DicomDict, settings: DeidSettings): Prom
 
   const dataset = new data.DicomDict(await fileMeta(dicom.meta, dict, ctx));
   dataset.dict = sortedDataset(dict);
-  return { dataset, dateShiftDays: shift, riskFlags: riskFlags(dicom.dict), changes: ctx.changes };
+  return {
+    dataset,
+    dateShiftDays: shift,
+    riskFlags: dicomRiskFlags(dicom.dict),
+    changes: ctx.changes,
+  };
 }
 
-/** De-identifies a DICOM Part 10 file. */
+/** De-identifies a DICOM Part 10 file; `dataset` is what `bytes` holds. */
 export async function deidentifyPart10(
   file: ArrayBuffer | Uint8Array,
   settings: DeidSettings,
-): Promise<Omit<DeidResult, "dataset"> & { bytes: ArrayBuffer }> {
-  const buffer = file instanceof Uint8Array ? file.slice().buffer : file;
-  const { dataset, ...result } = await deidentify(data.DicomMessage.readFile(buffer), settings);
+): Promise<DeidResult & { bytes: ArrayBuffer }> {
+  const result = await deidentify(readPart10(file), settings);
   // Keep values that were already too long rather than fail the file.
-  return { ...result, bytes: dataset.write({ allowInvalidVRLength: true }) };
+  return { ...result, bytes: result.dataset.write({ allowInvalidVRLength: true }) };
+}
+
+/**
+ * Parses a DICOM Part 10 file. With `header`, parsing stops at the pixel data, which is then
+ * absent. Invalid files fail with `DeidError("format")`.
+ */
+export function readPart10(file: ArrayBuffer | Uint8Array, header = false): DicomDict {
+  const buffer = file instanceof Uint8Array ? file.slice().buffer : file;
+  try {
+    const dicom = data.DicomMessage.readFile(buffer, {
+      ignoreErrors: false,
+      untilTag: header ? "7FE00010" : null,
+      includeUntilTagValue: false,
+    });
+    // dcmjs leaves a placeholder for the element it stopped at.
+    if (header) delete dicom.dict["7FE00010"];
+    return dicom;
+  } catch (error) {
+    throw new DeidError("format", `Not a readable DICOM Part 10 file: ${String(error)}`);
+  }
 }
 
 function checkedOptions(profile: string, options: readonly string[]): DeidOption[] {
@@ -224,7 +248,11 @@ const RISK_SOP_CLASSES: readonly (readonly [RegExp, string])[] = [
   [/^1\.2\.840\.10008\.5\.1\.4\.1\.1\.77\.1\.4(?:\.1)?$/, "photo"], // VL Photographic
 ];
 
-function riskFlags(dict: DicomDataset): string[] {
+/**
+ * The pixel risk flags of a data set, as {@link deidentify} returns them: they come from attributes
+ * read before de-identification, so an upload can show them before de-identifying anything.
+ */
+export function dicomRiskFlags(dict: DicomDataset): string[] {
   const flags = new Set<string>(
     RISK_ATTRIBUTES.filter(([tag]) =>
       strings(dict[tag]).some((value) => value.trim().toUpperCase() === "YES"),
@@ -263,7 +291,7 @@ function vrOf(element: DicomElement, rule: AnnexERule): string {
 }
 
 /** The text values of an element, decoding UN bytes; person names as their component groups. */
-function strings(element: DicomElement | undefined): string[] {
+export function strings(element: DicomElement | undefined): string[] {
   if (!element) return [];
   const values = element.Value ?? [];
   if (element.vr === "UN" || BINARY_VRS.has(element.vr)) {

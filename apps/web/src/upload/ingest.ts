@@ -5,6 +5,7 @@
  */
 import {
   type AcceptRule,
+  type AssetReview,
   type DescribedSeries,
   type IngestContext,
   type IngestPipeline,
@@ -15,7 +16,11 @@ import {
 } from "@yggdrasil/plugin-api";
 import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import type { ManifestModality } from "@yggdrasil/specs";
-import type { PlanSeries } from "./plan.ts";
+import type { DroppedFile } from "@yggdrasil/ui";
+import { type PlanSeries, planSeries } from "./plan.ts";
+
+/** A file to upload, with its path from the picked or dropped folder (or its bare name). */
+export type UploadFile = DroppedFile;
 
 /** Leading bytes read from each file for the accept rules, at most. */
 const MAX_HEAD = 64 * 1024;
@@ -45,8 +50,10 @@ class Pool {
     });
   }
 
-  open(files: readonly File[]): Promise<unknown> {
-    return Promise.all(this.workers.map(({ pipeline }) => pipeline.open(files)));
+  open(files: readonly UploadFile[]): Promise<unknown> {
+    const handles = files.map(({ file }) => file);
+    const paths = files.map(({ path }) => path);
+    return Promise.all(this.workers.map(({ pipeline }) => pipeline.open(handles, paths)));
   }
 
   /** Runs `call` on the least busy worker. */
@@ -114,14 +121,14 @@ export class IngestHost {
   }
 
   /** Routes the files and scans them, replacing the workers of an earlier scan. */
-  async scan(files: readonly File[]): Promise<HostScan> {
+  async scan(files: readonly UploadFile[]): Promise<HostScan> {
     this.dispose();
-    const routed = new Map<string, File[]>();
+    const routed = new Map<string, UploadFile[]>();
     const unrecognized: File[] = [];
-    for (const file of files) {
-      const ref = await this.route(file);
-      if (ref === undefined) unrecognized.push(file);
-      else routed.set(ref, [...(routed.get(ref) ?? []), file]);
+    for (const upload of files) {
+      const ref = await this.route(upload.file);
+      if (ref === undefined) unrecognized.push(upload.file);
+      else routed.set(ref, [...(routed.get(ref) ?? []), upload]);
     }
     const series: PlanSeries[] = [];
     const rejected: HostScan["rejected"] = [];
@@ -134,11 +141,11 @@ export class IngestHost {
       const entries = this.entries.filter((entry) => entry.plugin === ref);
       const result = await pool.run((pipeline) => pipeline.scan(entries));
       for (const scanned of result.series) {
-        series.push({ key: `${ref} ${scanned.key}`, plugin: ref, scanned });
+        series.push(planSeries(ref, scanned));
       }
       for (const { file, code } of result.rejected) {
         const rejectedFile = own[file];
-        if (rejectedFile) rejected.push({ file: rejectedFile, code });
+        if (rejectedFile) rejected.push({ file: rejectedFile.file, code });
       }
     }
     return { series, unrecognized, rejected };
@@ -152,6 +159,10 @@ export class IngestHost {
 
   describe(series: PlanSeries, context: IngestContext): Promise<DescribedSeries> {
     return this.pool(series).run((pipeline) => pipeline.describe(series.scanned, context));
+  }
+
+  review(series: PlanSeries, context: IngestContext): Promise<AssetReview[]> {
+    return this.pool(series).run((pipeline) => pipeline.review(series.scanned, context));
   }
 
   prepare(series: PlanSeries, index: number, context: IngestContext): Promise<PreparedAsset> {

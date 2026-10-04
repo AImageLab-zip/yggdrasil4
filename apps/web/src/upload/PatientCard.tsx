@@ -2,7 +2,7 @@
  * One patient of an upload plan: the real ID (kept on this device), the pseudonym the site
  * assigns, the series found in the files, and the clinical form.
  */
-import type { FormField, ManifestModality } from "@yggdrasil/specs";
+import type { FormField, ManifestModality, Structure } from "@yggdrasil/specs";
 import { Badge, Button, TextField } from "@yggdrasil/ui";
 import { Trash2 } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -16,6 +16,7 @@ import {
   type PlanPatient,
   type PlanProblemCode,
 } from "./plan.ts";
+import { StudyAssignment } from "./StudyAssignment.tsx";
 
 const messages = defineMessages({
   realId: { id: "upload.patient.realId", defaultMessage: "Real patient ID" },
@@ -45,10 +46,6 @@ const fromFilesMessage = defineMessage<{ id: string }>({
   id: "upload.patient.fromFiles",
   defaultMessage: "Real patient ID from the files: {id}",
 });
-const seriesMessage = defineMessage<{ label: string; modality: string; count: number }>({
-  id: "upload.patient.series",
-  defaultMessage: "{label} · {modality} · {count, plural, one {# file} other {# files}}",
-});
 
 const pseudonymErrors: Partial<Record<PlanProblemCode, keyof typeof messages>> = {
   "pseudonym-missing": "missing",
@@ -60,6 +57,7 @@ export interface PatientCardProps {
   readonly patient: PlanPatient;
   readonly index: ProjectIndex;
   readonly entries: ReadonlyMap<string, ManifestModality>;
+  readonly structure: Structure | undefined;
   readonly form: readonly FormField[];
   /** Problems of this patient to show (after an upload attempt). */
   readonly problems: readonly PlanProblemCode[];
@@ -72,6 +70,7 @@ export function PatientCard({
   patient,
   index,
   entries,
+  structure,
   form,
   problems,
   onChange,
@@ -80,11 +79,7 @@ export function PatientCard({
   const intl = useIntl();
   const existing = existingPatient(index, patient.pseudonym);
   const pseudonymError = problems.map((code) => pseudonymErrors[code]).find(Boolean);
-  const series = patient.studies.flatMap((study) => study.series);
   const fromFiles = !isAdded(patient);
-  // The page passes the opened manifest: names it could not decrypt show the entry's ID.
-  const name = (entry: ManifestModality | undefined, fallback: string) =>
-    typeof entry?.name === "string" ? entry.name : fallback;
 
   return (
     <section
@@ -134,18 +129,24 @@ export function PatientCard({
           </Button>
         )}
       </div>
-      {series.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm" data-guide="upload-patient-series">
-          {series.map(({ key, scanned }) => (
-            <li key={key}>
-              {intl.formatMessage(seriesMessage, {
-                label: scanned.label,
-                modality: name(entries.get(scanned.modality), scanned.modality),
-                count: scanned.assets.length,
-              })}
-            </li>
+      {patient.studies.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          {patient.studies.map((study, i) => (
+            <StudyAssignment
+              key={study.key}
+              study={study}
+              n={i + 1}
+              entries={entries}
+              structure={structure}
+              onChange={(update) =>
+                onChange((current) => ({
+                  ...current,
+                  studies: current.studies.map((s) => (s.key === study.key ? update(s) : s)),
+                }))
+              }
+            />
           ))}
-        </ul>
+        </div>
       ) : (
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.formsOnly} />

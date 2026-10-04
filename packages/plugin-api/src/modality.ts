@@ -68,12 +68,18 @@ export interface AcceptRule {
  * `prepare` an asset again after an interruption.
  */
 export type IngestPipeline = {
-  /** The files of this upload; later calls refer to them by index. */
-  open(files: readonly File[]): void | Promise<void>;
+  /**
+   * The files of this upload; later calls refer to them by index. `paths` holds each file's
+   * path relative to the folder the user picked or dropped (`folder/sub/name.ext`), or its bare
+   * name: plugins may group files by folder. Paths stay on the device like the files.
+   */
+  open(files: readonly File[], paths: readonly string[]): void | Promise<void>;
   /** Parses and groups the opened files into series of the given manifest entries. */
   scan(entries: readonly ManifestModality[]): Promise<ScanResult>;
   /** The de-identified study and series metadata and the receipt of one scanned series. */
   describe(series: ScannedSeries, context: IngestContext): Promise<DescribedSeries>;
+  /** What de-identifying each asset of a scanned series removes, for the review screen. */
+  review(series: ScannedSeries, context: IngestContext): Promise<AssetReview[]>;
   /** De-identifies asset `index` of a scanned series; its buffer is transferred. */
   prepare(series: ScannedSeries, index: number, context: IngestContext): Promise<PreparedAsset>;
 };
@@ -95,9 +101,11 @@ export interface ScannedSeries {
   readonly patient: string | null;
   /** Groups the patient's series into studies. Never uploaded. */
   readonly study: string;
-  /** The manifest modality entry it belongs to. */
+  /** The manifest modality entry it belongs to: the plugin's best guess among `entries`. */
   readonly modality: string;
-  /** The entry's sequence it was matched to, if the entry declares sequences. */
+  /** The entries it may belong to (their formats and profiles fit); the uploader picks one. */
+  readonly entries: readonly string[];
+  /** The sequence of `modality` it was matched to, if the entry declares sequences. */
   readonly sequence?: string;
   /** The format ID of its assets. */
   readonly format: string;
@@ -107,6 +115,11 @@ export interface ScannedSeries {
   readonly bytes: number;
   /** A short label for the uploader (for example the series description). Never uploaded. */
   readonly label: string;
+  /**
+   * Risks left in the pixels, as the receipt lists them (`specs/deid/receipt-v1`), found before
+   * de-identification: the uploader confirms or excludes a flagged series (spec §7 step 4).
+   */
+  readonly riskFlags: readonly string[];
 }
 
 /** What de-identifying a series needs from the orchestrator. */
@@ -128,6 +141,20 @@ export interface DescribedSeries {
   readonly meta: SeriesMeta;
   /** The de-identification receipt (`specs/deid/receipt-v1`). */
   readonly receipt: DeidReceipt;
+}
+
+/** One asset of a reviewed series (spec §7 step 5). */
+export interface AssetReview {
+  /** The paths of the asset's files, as `open` received them. Never uploaded. */
+  readonly files: readonly string[];
+  /** What de-identification removed (X), emptied (Z), replaced (D, U) or cleaned (C). */
+  readonly changes: readonly AssetChange[];
+}
+
+export interface AssetChange {
+  /** The format's name for the field (a DICOM keyword, a NIfTI field, a PNG chunk), never its value. */
+  readonly field: string;
+  readonly action: "X" | "Z" | "D" | "C" | "U";
 }
 
 export interface PreparedAsset {

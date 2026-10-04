@@ -1,0 +1,197 @@
+/**
+ * One study of an upload plan (spec §11): its timepoint, and each series' manifest entry and
+ * sequence, with a warning when a required series is missing.
+ */
+import type { ManifestModality, Name, Structure } from "@yggdrasil/specs";
+import { Badge, Select, SelectItem } from "@yggdrasil/ui";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { included, type PlanSeries, type PlanStudy } from "./plan.ts";
+import { missingSeries } from "./structure.ts";
+
+const messages = defineMessages({
+  timepoint: { id: "upload.study.timepoint", defaultMessage: "Timepoint" },
+  noTimepoint: { id: "upload.study.noTimepoint", defaultMessage: "None" },
+  modality: { id: "upload.study.modality", defaultMessage: "Modality" },
+  sequence: { id: "upload.study.sequence", defaultMessage: "Sequence" },
+  noSequence: { id: "upload.study.noSequence", defaultMessage: "None" },
+  flagged: { id: "upload.study.flagged", defaultMessage: "Check the pixels" },
+  excluded: { id: "upload.study.excluded", defaultMessage: "Left out" },
+});
+
+const studyMessage = defineMessage<{ n: number }>({
+  id: "upload.study.title",
+  defaultMessage: "Study {n}",
+});
+const seriesMessage = defineMessage<{ label: string; modality: string; count: number }>({
+  id: "upload.patient.series",
+  defaultMessage: "{label} · {modality} · {count, plural, one {# file} other {# files}}",
+});
+const missingMessage = defineMessage<{ series: string }>({
+  id: "upload.study.missing",
+  defaultMessage: "Missing required series: {series}.",
+});
+
+/** A manifest name as text: encrypted names the page could not open show `fallback`. */
+export function nameOf(name: Name | undefined, fallback: string): string {
+  return typeof name === "string" ? name : fallback;
+}
+
+/** How a series is uploaded: its entry's name and, if any, its sequence's. */
+export function assignmentName(
+  entries: ReadonlyMap<string, ManifestModality>,
+  modality: string,
+  sequence?: string,
+): string {
+  const entry = entries.get(modality);
+  const entryName = nameOf(entry?.name, modality);
+  if (!sequence) return entryName;
+  const sequenceName = nameOf(entry?.sequences?.find(({ id }) => id === sequence)?.name, sequence);
+  return `${entryName} ${sequenceName}`;
+}
+
+/** The required series a study lacks, as a warning; null when it lacks none. */
+export function MissingSeries({
+  structure,
+  study,
+  entries,
+}: {
+  readonly structure: Structure | undefined;
+  readonly study: PlanStudy;
+  readonly entries: ReadonlyMap<string, ManifestModality>;
+}) {
+  const intl = useIntl();
+  const missing = missingSeries(structure, { timepoint: study.timepoint, series: included(study) });
+  if (missing.length === 0) return null;
+  const series = missing
+    .map((rule) => assignmentName(entries, rule.modality, rule.sequence))
+    .join(", ");
+  return (
+    <p className="text-sm text-warn-fg" data-guide="upload-missing">
+      {intl.formatMessage(missingMessage, { series })}
+    </p>
+  );
+}
+
+export interface StudyAssignmentProps {
+  readonly study: PlanStudy;
+  /** The study's position in its patient, from 1. */
+  readonly n: number;
+  readonly entries: ReadonlyMap<string, ManifestModality>;
+  readonly structure: Structure | undefined;
+  readonly onChange: (update: (study: PlanStudy) => PlanStudy) => void;
+}
+
+export function StudyAssignment({ study, n, entries, structure, onChange }: StudyAssignmentProps) {
+  const intl = useIntl();
+  const timepoints = structure?.timepoints ?? [];
+  const setSeries = (key: string, update: (series: PlanSeries) => PlanSeries) =>
+    onChange((current) => ({
+      ...current,
+      series: current.series.map((item) => (item.key === key ? update(item) : item)),
+    }));
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-control border border-line p-3"
+      data-guide="upload-study"
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <h3 className="me-auto text-sm font-medium">{intl.formatMessage(studyMessage, { n })}</h3>
+        {timepoints.length > 0 && (
+          <Select
+            className="min-w-40"
+            label={intl.formatMessage(messages.timepoint)}
+            selectedKey={study.timepoint ?? ""}
+            onSelectionChange={(key) =>
+              onChange((current) => {
+                const { timepoint: _, ...rest } = current;
+                return key ? { ...rest, timepoint: String(key) } : rest;
+              })
+            }
+            data-guide="upload-timepoint"
+          >
+            <SelectItem id="">{intl.formatMessage(messages.noTimepoint)}</SelectItem>
+            {timepoints.map((timepoint) => (
+              <SelectItem key={timepoint.id} id={timepoint.id}>
+                {nameOf(timepoint.name, timepoint.id)}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+      </div>
+      <ul className="flex flex-col gap-2">
+        {study.series.map((series) => {
+          const entry = entries.get(series.modality);
+          const sequences = entry?.sequences ?? [];
+          return (
+            <li
+              key={series.key}
+              className="flex flex-wrap items-end gap-3 text-sm"
+              data-guide="upload-patient-series"
+            >
+              <span className="min-w-48 flex-1 self-center">
+                {intl.formatMessage(seriesMessage, {
+                  label: series.scanned.label,
+                  modality: assignmentName(entries, series.modality, series.sequence),
+                  count: series.scanned.assets.length,
+                })}
+                {series.scanned.riskFlags.length > 0 && !series.excluded && (
+                  <Badge tone="warn" className="ms-2">
+                    <FormattedMessage {...messages.flagged} />
+                  </Badge>
+                )}
+                {series.excluded && (
+                  <Badge className="ms-2">
+                    <FormattedMessage {...messages.excluded} />
+                  </Badge>
+                )}
+              </span>
+              {series.scanned.entries.length > 1 && (
+                <Select
+                  className="min-w-40"
+                  label={intl.formatMessage(messages.modality)}
+                  selectedKey={series.modality}
+                  onSelectionChange={(key) =>
+                    setSeries(series.key, (current) => {
+                      const { sequence: _, ...rest } = current;
+                      return { ...rest, modality: String(key) };
+                    })
+                  }
+                  data-guide="upload-series-modality"
+                >
+                  {series.scanned.entries.map((id) => (
+                    <SelectItem key={id} id={id}>
+                      {nameOf(entries.get(id)?.name, id)}
+                    </SelectItem>
+                  ))}
+                </Select>
+              )}
+              {sequences.length > 0 && (
+                <Select
+                  className="min-w-32"
+                  label={intl.formatMessage(messages.sequence)}
+                  selectedKey={series.sequence ?? ""}
+                  onSelectionChange={(key) =>
+                    setSeries(series.key, (current) => {
+                      const { sequence: _, ...rest } = current;
+                      return key ? { ...rest, sequence: String(key) } : rest;
+                    })
+                  }
+                  data-guide="upload-series-sequence"
+                >
+                  <SelectItem id="">{intl.formatMessage(messages.noSequence)}</SelectItem>
+                  {sequences.map((sequence) => (
+                    <SelectItem key={sequence.id} id={sequence.id}>
+                      {nameOf(sequence.name, sequence.id)}
+                    </SelectItem>
+                  ))}
+                </Select>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <MissingSeries structure={structure} study={study} entries={entries} />
+    </div>
+  );
+}

@@ -6,9 +6,18 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { Button, buttonClasses, DropZone, Select, SelectItem } from "@yggdrasil/ui";
-import { ArrowLeft, Download, FilePlus2, FolderOpen, PanelsTopLeft, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  ListChecks,
+  PanelsTopLeft,
+  Upload,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -19,7 +28,7 @@ import { errorMessage } from "../errors.ts";
 import { registry } from "../plugins.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
-import { type HostScan, IngestHost } from "../upload/ingest.ts";
+import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
 import { downloadMapping, type Mapping, MappingError, parseMapping } from "../upload/mapping.ts";
 import { PatientCard } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
@@ -27,13 +36,23 @@ import {
   addedPatient,
   applyMapping,
   effectiveForm,
+  hasSeries,
+  included,
   mergeMapping,
   type PlanPatient,
   planFromScan,
   planProblems,
+  unconfirmedSeries,
 } from "../upload/plan.ts";
+import { ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
 import { isAbort } from "../upload/retry.ts";
-import { type PatientState, runUpload, type SeriesProgress, UploadRun } from "../upload/run.ts";
+import {
+  type PatientState,
+  patientIdOf,
+  runUpload,
+  type SeriesProgress,
+  UploadRun,
+} from "../upload/run.ts";
 import { manifestQuery } from "../wizard/setup.ts";
 import { openedManifestQuery } from "../wizard/text.ts";
 
@@ -84,10 +103,27 @@ const messages = defineMessages({
     id: "upload.noPatients",
     defaultMessage: "Add files, or a patient without files, to start.",
   },
+  review: { id: "upload.review", defaultMessage: "Review" },
+  reviewTitle: { id: "upload.reviewTitle", defaultMessage: "Review de-identification" },
+  reviewIntro: {
+    id: "upload.reviewIntro",
+    defaultMessage:
+      "This is what de-identification removes from each file before encryption. It cannot see the pixels: check every flagged series yourself.",
+  },
+  backToEdit: { id: "upload.backToEdit", defaultMessage: "Back" },
   upload: { id: "upload.upload", defaultMessage: "Upload" },
   fixProblems: {
     id: "upload.fixProblems",
     defaultMessage: "Fix the marked fields before uploading.",
+  },
+  reviewRunning: {
+    id: "upload.reviewRunning",
+    defaultMessage: "Wait until every series is reviewed.",
+  },
+  reviewProblems: {
+    id: "upload.reviewProblems",
+    defaultMessage:
+      "Confirm or leave out every flagged series, and leave out series that cannot be de-identified.",
   },
   noSecret: {
     id: "upload.noSecret",
@@ -136,7 +172,11 @@ const mappingLoadedMessage = defineMessage<{ count: number }>({
   defaultMessage: "Mapping file read: {count, plural, one {# patient} other {# patients}}.",
 });
 
-type Phase = "edit" | "running" | "stopped" | "done";
+type Phase = "edit" | "review" | "running" | "stopped" | "done";
+
+/** A picked file with its path from the picked folder, or its bare name. */
+const picked = (list: FileList | null): UploadFile[] =>
+  [...(list ?? [])].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
 
 function names(files: readonly File[]): string {
   const shown = files.slice(0, 5).map((file) => file.webkitRelativePath || file.name);
@@ -260,10 +300,15 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     [manifest],
   );
   const form = manifest.structure?.clinicalForm ?? [];
+  const structure = manifest.structure;
+  const timepoints = useMemo(
+    () => (manifest.structure?.timepoints ?? []).map(({ id }) => id),
+    [manifest],
+  );
   const host = useMemo(() => new IngestHost(registry, manifest.modalities), [manifest]);
   useEffect(() => () => host.dispose(), [host]);
 
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<UploadFile[]>([]);
   const [scan, setScan] = useState<HostScan | undefined>();
   const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | undefined>();
@@ -276,6 +321,8 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     ReadonlyMap<string, { state: PatientState; error?: unknown }>
   >(new Map());
   const [failed, setFailed] = useState(0);
+  const [reviews, setReviews] = useState<ReadonlyMap<string, SeriesReview>>(new Map());
+  const secret = useRef<Uint8Array | undefined>(undefined);
   const run = useRef(new UploadRun());
   const controller = useRef<AbortController | undefined>(undefined);
 
@@ -288,7 +335,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   }, [phase]);
   useEffect(() => () => controller.current?.abort(), []);
 
-  async function addFiles(added: readonly File[]) {
+  async function addFiles(added: readonly UploadFile[]) {
     if (added.length === 0) return;
     const all = [...files, ...added];
     setFiles(all);
@@ -297,7 +344,9 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     try {
       const result = await host.scan(all);
       setScan(result);
-      setPatients((previous) => applyMapping(planFromScan(result.series, previous), mapping));
+      setPatients((previous) =>
+        applyMapping(planFromScan(result.series, previous, timepoints), mapping),
+      );
     } catch (error) {
       setNotice({ text: errorMessage(intl, error), alert: true });
     } finally {
@@ -309,7 +358,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     host.dispose();
     setFiles([]);
     setScan(undefined);
-    setPatients((previous) => planFromScan([], previous));
+    setPatients((previous) => planFromScan([], previous, timepoints));
   }
 
   async function importMapping(list: FileList | null) {
@@ -336,24 +385,72 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const problemsOf = (key: string) =>
     showProblems ? problems.filter((p) => p.patient === key).map((p) => p.code) : [];
 
-  async function start() {
+  /** The project's `deid-uid` secret; an admin's first upload creates it. */
+  async function loadSecret(): Promise<Uint8Array | undefined> {
+    const canCreate = !!membership?.permissions.includes("manifest.edit");
+    try {
+      const loaded = canCreate
+        ? await ensureDeidSecret(queryClient, project.id)
+        : await deidSecret(queryClient, project.id);
+      if (!loaded) setNotice({ text: intl.formatMessage(messages.noSecret), alert: true });
+      return loaded ?? undefined;
+    } catch (error) {
+      setNotice({ text: errorMessage(intl, error), alert: true });
+      return undefined;
+    }
+  }
+
+  /** De-identifies every series in its ingest workers to show what is removed (spec §7). */
+  async function review() {
     setShowProblems(true);
     if (!siteId || problems.length > 0) return;
     setNotice(undefined);
-    const canCreate = !!membership?.permissions.includes("manifest.edit");
-    let secret: Uint8Array | null;
-    try {
-      secret = canCreate
-        ? await ensureDeidSecret(queryClient, project.id)
-        : await deidSecret(queryClient, project.id);
-    } catch (error) {
-      setNotice({ text: errorMessage(intl, error), alert: true });
-      return;
-    }
-    if (!secret) {
-      setNotice({ text: intl.formatMessage(messages.noSecret), alert: true });
-      return;
-    }
+    const loaded = await loadSecret();
+    if (!loaded) return;
+    secret.current = loaded;
+    setShowProblems(false);
+    setPhase("review");
+    const uidKey = await importUidKey(loaded);
+    const all = patients.flatMap((patient) =>
+      patient.studies.flatMap((study) => study.series.map((series) => ({ patient, series }))),
+    );
+    setReviews(new Map(all.map(({ series }) => [series.key, { state: "running" }])));
+    const set = (key: string, value: SeriesReview) =>
+      setReviews((previous) => new Map(previous).set(key, value));
+    await Promise.all(
+      all.map(async ({ patient, series }) => {
+        try {
+          const entry = entries.get(series.modality);
+          if (!entry) throw new Error(`no modality entry ${series.modality}`);
+          const id = patientIdOf(patient, run.current, index);
+          const assets = await host.review(series, {
+            entry,
+            uidKey: loaded,
+            dateShiftDays: await patientDateShift(uidKey, id),
+            pseudonym: patient.pseudonym.trim(),
+          });
+          set(series.key, { state: "done", assets });
+        } catch (error) {
+          set(series.key, { state: "failed", error });
+        }
+      }),
+    );
+  }
+
+  const toUpload = patients.flatMap((patient) => patient.studies.flatMap(included));
+  const reviewProblems =
+    unconfirmedSeries(patients).length > 0 ||
+    toUpload.some(({ key }) => reviews.get(key)?.state === "failed");
+  const reviewRunning = toUpload.some(({ key }) => reviews.get(key)?.state !== "done");
+
+  async function start() {
+    setShowProblems(true);
+    if (!siteId || problems.length > 0) return;
+    if (phase === "review" && (reviewProblems || reviewRunning)) return;
+    setNotice(undefined);
+    const loaded = secret.current ?? (await loadSecret());
+    if (!loaded) return;
+    secret.current = loaded;
     const abort = new AbortController();
     controller.current = abort;
     setPhase("running");
@@ -367,9 +464,10 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           projectId: project.id,
           siteId,
           entries,
+          structure,
           index,
           host,
-          uidSecret: secret,
+          uidSecret: loaded,
           refreshKeys: async () => {
             await queryClient.fetchQuery({ ...projectKeysQuery(project.id), staleTime: 0 });
           },
@@ -398,6 +496,8 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   function reset() {
     host.dispose();
     run.current = new UploadRun();
+    secret.current = undefined;
+    setReviews(new Map());
     setFiles([]);
     setScan(undefined);
     setPatients([]);
@@ -410,6 +510,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const fileCount = files.length;
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
+  const reviewing = phase === "review";
 
   return (
     <div className="flex flex-col gap-6">
@@ -461,19 +562,13 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
                 <FormattedMessage {...messages.drop} />
               </p>
               <div className="flex flex-wrap justify-center gap-2">
-                <FileTrigger
-                  allowsMultiple
-                  onSelect={(list) => void addFiles(list ? [...list] : [])}
-                >
+                <FileTrigger allowsMultiple onSelect={(list) => void addFiles(picked(list))}>
                   <Button data-guide="upload-choose-files">
                     <FilePlus2 aria-hidden />
                     <FormattedMessage {...messages.chooseFiles} />
                   </Button>
                 </FileTrigger>
-                <FileTrigger
-                  acceptDirectory
-                  onSelect={(list) => void addFiles(list ? [...list] : [])}
-                >
+                <FileTrigger acceptDirectory onSelect={(list) => void addFiles(picked(list))}>
                   <Button data-guide="upload-choose-folder">
                     <FolderOpen aria-hidden />
                     <FormattedMessage {...messages.chooseFolder} />
@@ -497,7 +592,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
                 {intl.formatMessage(summaryMessage, {
                   files: fileCount,
                   series: seriesCount,
-                  patients: patients.filter((patient) => patient.studies.length > 0).length,
+                  patients: patients.filter(hasSeries).length,
                 })}
               </p>
               {scan.unrecognized.length > 0 && (
@@ -572,6 +667,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
                 patient={patient}
                 index={index}
                 entries={entries}
+                structure={structure}
                 form={form}
                 problems={problemsOf(patient.key)}
                 onChange={(update) =>
@@ -592,6 +688,25 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
               <FormattedMessage {...messages.addPatient} />
             </Button>
           </>
+        ) : reviewing ? (
+          <>
+            <h3 className="text-base font-semibold">
+              <FormattedMessage {...messages.reviewTitle} />
+            </h3>
+            <p className="text-sm">
+              <FormattedMessage {...messages.reviewIntro} />
+            </p>
+            <ReviewView
+              patients={patients}
+              reviews={reviews}
+              entries={entries}
+              structure={structure}
+              showProblems={showProblems}
+              onChange={(key, update) =>
+                setPatients((previous) => previous.map((p) => (p.key === key ? update(p) : p)))
+              }
+            />
+          </>
         ) : (
           <ProgressView patients={patients} series={series} patientStates={patientStates} />
         )}
@@ -601,13 +716,24 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
         {editing && (
           <Button
             variant="primary"
-            onPress={() => void start()}
+            onPress={() => void review()}
             isDisabled={scanning || patients.length === 0}
-            data-guide="upload-start"
+            data-guide="upload-review"
           >
-            <Upload aria-hidden />
-            <FormattedMessage {...messages.upload} />
+            <ListChecks aria-hidden />
+            <FormattedMessage {...messages.review} />
           </Button>
+        )}
+        {reviewing && (
+          <>
+            <Button onPress={() => setPhase("edit")} data-guide="upload-back">
+              <FormattedMessage {...messages.backToEdit} />
+            </Button>
+            <Button variant="primary" onPress={() => void start()} data-guide="upload-start">
+              <Upload aria-hidden />
+              <FormattedMessage {...messages.upload} />
+            </Button>
+          </>
         )}
         {phase === "running" && (
           <Button onPress={() => controller.current?.abort()} data-guide="upload-cancel">
@@ -638,6 +764,12 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
         <p role="status" className="text-sm" data-guide="upload-status" data-phase={phase}>
           {editing && showProblems && problems.length > 0 && (
             <FormattedMessage {...messages.fixProblems} />
+          )}
+          {reviewing && showProblems && reviewRunning && !reviewProblems && (
+            <FormattedMessage {...messages.reviewRunning} />
+          )}
+          {reviewing && showProblems && reviewProblems && (
+            <FormattedMessage {...messages.reviewProblems} />
           )}
           {phase === "running" && <FormattedMessage {...messages.leave} />}
           {phase === "stopped" &&

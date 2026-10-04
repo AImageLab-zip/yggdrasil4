@@ -1,6 +1,10 @@
+import { createIngest } from "@yggdrasil/ingest";
+import { IMAGE2D_INGEST } from "@yggdrasil/modality-image2d/ingest";
+import type { ScannedSeries } from "@yggdrasil/plugin-api";
+import { photoPng } from "@yggdrasil/scripts/synthetic";
 import type { ManifestModality } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import { createStubIngest, stubFile, stubHeader, stubRules } from "./stub.ts";
+import { createStubIngest, stubFile, stubHeader, stubRules, withStub } from "./stub.ts";
 
 const ct: ManifestModality = {
   id: "ct",
@@ -23,7 +27,10 @@ describe("stub ingest", () => {
       new File(["not a stub"], "y.txt"),
     ];
     const ingest = createStubIngest();
-    await ingest.open(files);
+    await ingest.open(
+      files,
+      files.map((f) => f.name),
+    );
     const { series, rejected } = await ingest.scan([ct]);
     expect(rejected).toEqual([
       { file: 3, code: "unknown-modality" },
@@ -59,5 +66,29 @@ describe("stub ingest", () => {
     expect(dicom?.matches(probe)).toBe(false);
     expect(png?.matches(probe)).toBe(true);
     expect(stubHeader(new TextEncoder().encode("YGG-STUB 1\n{bad"))).toBeNull();
+  });
+
+  it("puts the stub in front of a plugin's real ingest", async () => {
+    const photo: ManifestModality = { id: "photo", plugin: "ygg.image2d@1", formats: ["png"] };
+    const files = [
+      new File([photoPng(4, 4) as Uint8Array<ArrayBuffer>], "real.png"),
+      file("s.stub", { format: "png", modality: "photo", study: "S", series: "A" }, [9]),
+      new File(["neither"], "z.txt"),
+    ];
+    const ingest = withStub(createIngest(IMAGE2D_INGEST));
+    await ingest.open(
+      files,
+      files.map((f) => f.name),
+    );
+    const { series, rejected } = await ingest.scan([photo]);
+    expect(series.map((s) => [s.key.split(" ")[0], s.assets])).toEqual([
+      ["stub", [[1]]],
+      ["real", [[0]]],
+    ]);
+    expect(rejected).toEqual([{ file: 2, code: "format" }]);
+    const context = { entry: photo, uidKey: new Uint8Array(32), dateShiftDays: -1, pseudonym: "P" };
+    const [stubbed, real] = series as [ScannedSeries, ScannedSeries];
+    expect([...new Uint8Array((await ingest.prepare(stubbed, 0, context)).bytes)]).toEqual([9]);
+    expect((await ingest.prepare(real, 0, context)).meta.format).toBe("png");
   });
 });

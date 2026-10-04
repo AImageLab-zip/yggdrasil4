@@ -25,7 +25,15 @@ declare module "dcmjs" {
   export const data: {
     DicomDict: typeof DicomDict;
     DicomMessage: {
-      readFile(buffer: ArrayBuffer, options?: { ignoreErrors?: boolean }): DicomDict;
+      /** `untilTag` stops before that element (eight uppercase hex digits). */
+      readFile(
+        buffer: ArrayBuffer,
+        options?: {
+          ignoreErrors?: boolean;
+          untilTag?: string | null;
+          includeUntilTagValue?: boolean;
+        },
+      ): DicomDict;
     };
   };
 

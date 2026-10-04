@@ -122,8 +122,8 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(patientCard(page, 0)).toContainText("CT · 3 files");
   await expect(patientCard(page, 0)).toContainText("Clinical photo · 1 file");
 
-  // An upload attempt without pseudonyms marks them.
-  await page.locator('[data-guide="upload-start"]').click();
+  // A review attempt without pseudonyms marks them.
+  await page.locator('[data-guide="upload-review"]').click();
   await expect(page.locator('[data-guide="upload-status"]')).toHaveText(
     "Fix the marked fields before uploading.",
   );
@@ -181,7 +181,15 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
     },
   );
 
+  // The review lists what each series loses; stub series carry no pixel risk flags.
   const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-review"]').click();
+  await expect(status).toHaveAttribute("data-phase", "review");
+  const reviewed = page.locator('[data-guide="upload-review-series"]');
+  await expect(reviewed).toHaveCount(3);
+  for (const card of await reviewed.all()) await expect(card).toHaveAttribute("data-state", "done");
+  await expect(reviewed.first()).toContainText("Removed (1 field): stub header");
+  await expectNoViolations(page);
   await page.locator('[data-guide="upload-start"]').click();
   await expect(status).toHaveAttribute("data-phase", "running");
   await expect(status).toHaveAttribute("data-phase", "stopped", { timeout: 60_000 });
@@ -266,6 +274,8 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   const studyMetas = studies.map((s) => open(s.id, s.encMeta.enc));
   // Study dates moved back by each patient's date shift.
   for (const { date } of studyMetas) expect(date < "2024-03-01").toBe(true);
+  // Each patient's first study took the manifest's first timepoint.
+  expect(studyMetas.map((meta) => meta.timepoint)).toEqual(["baseline", "baseline"]);
   const seriesRows = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
   expect(seriesRows.map((s) => [s.modality, s.assetCount]).sort()).toEqual([
     ["ct", 1],

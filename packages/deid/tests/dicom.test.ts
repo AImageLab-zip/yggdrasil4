@@ -6,6 +6,8 @@ import {
   type DeidSettings,
   deidentify,
   deidentifyPart10,
+  dicomRiskFlags,
+  readPart10,
   remapUid,
   SUPPORTED_OPTIONS,
 } from "../src/index.ts";
@@ -14,6 +16,26 @@ import { dicomDict, part10, uidKey } from "./helpers.ts";
 const basic: DeidSettings = { profile: "ps3.15-basic", options: [], uidKey };
 const read = (bytes: ArrayBuffer) => data.DicomMessage.readFile(bytes);
 const first = (dict: DicomDataset, tag: string) => dict[tag]?.Value?.[0];
+
+describe("readPart10", () => {
+  const ct = ctSeries("SEED-001", { slices: 1 });
+
+  it("stops before the pixel data when asked for the header", () => {
+    const file = ct.files[0] as Uint8Array;
+    const header = readPart10(file, true);
+    expect(first(header.dict, "0020000E")).toBe(ct.seriesUid);
+    expect(header.dict["7FE00010"]).toBeUndefined();
+    expect(readPart10(file).dict["7FE00010"]).toBeDefined();
+    // Read before de-identification: Patient Identity Removed is not a pixel risk.
+    expect(dicomRiskFlags(header.dict)).toEqual([]);
+  });
+
+  it("refuses other files with a format error", () => {
+    expect(() => readPart10(new TextEncoder().encode("not DICOM"))).toThrow(
+      expect.objectContaining({ code: "format" }),
+    );
+  });
+});
 
 describe("deidentifyPart10", () => {
   const ct = ctSeries("SEED-001", { slices: 3 });

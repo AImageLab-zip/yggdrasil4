@@ -92,6 +92,12 @@ export function newUid(): string {
 }
 
 const CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2";
+/** SOP classes by the Modality {@link ctSeries} can write. */
+const SOP_CLASSES = {
+  CT: CT_IMAGE_STORAGE,
+  MR: "1.2.840.10008.5.1.4.1.1.4",
+  DX: "1.2.840.10008.5.1.4.1.1.1.1",
+} as const;
 const EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1";
 const IMPLEMENTATION_UID = "2.25.193318504424374216395307035117405330537";
 
@@ -120,6 +126,18 @@ export interface CtSeriesOptions {
   readonly value?: CtValue;
   /** Compresses the pixel data; explicit VR little endian otherwise. */
   readonly encoding?: PixelEncoding;
+  /** Modality and its SOP class (CT); the pixels stay the CT phantom's. */
+  readonly modality?: keyof typeof SOP_CLASSES;
+  /** Series Description ("Synthetic phantom"). */
+  readonly description?: string;
+  /** Patient ID; the pseudonym otherwise (the Patient's Name is always the pseudonym). */
+  readonly patientId?: string;
+  /** Puts the series in this study (a new one otherwise). */
+  readonly studyUid?: string;
+  /** Study Date, `YYYYMMDD`. */
+  readonly studyDate?: string;
+  /** Burned In Annotation: YES. */
+  readonly burnedIn?: boolean;
 }
 
 /**
@@ -129,9 +147,10 @@ export interface CtSeriesOptions {
  * ((x − (size − 1) / 2) · 4, (y − (size − 1) / 2) · 4, (s − slices / 2) · 5) mm.
  */
 export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSeries {
-  const { size = 64, slices = 16, encoding } = options;
+  const { size = 64, slices = 16, encoding, modality = "CT" } = options;
   const value = options.value ?? ((x, y, slice) => ctValue(x, y, slice, size, slices));
-  const studyUid = newUid();
+  const sopClass = SOP_CLASSES[modality];
+  const studyUid = options.studyUid ?? newUid();
   const seriesUid = newUid();
   const frameUid = newUid();
   const spacing = 4;
@@ -150,19 +169,20 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
     }
     const meta = encodeElements([
       { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
-      text(0x0002_0002, "UI", CT_IMAGE_STORAGE),
+      text(0x0002_0002, "UI", sopClass),
       text(0x0002_0003, "UI", instanceUid),
       text(0x0002_0010, "UI", encoding?.transferSyntax ?? EXPLICIT_VR_LITTLE_ENDIAN),
       text(0x0002_0012, "UI", IMPLEMENTATION_UID),
     ]);
     const origin = -((size - 1) * spacing) / 2;
     const dataset = encodeElements([
-      text(0x0008_0016, "UI", CT_IMAGE_STORAGE),
+      text(0x0008_0016, "UI", sopClass),
       text(0x0008_0018, "UI", instanceUid),
-      text(0x0008_0060, "CS", "CT"),
-      text(0x0008_103e, "LO", "Synthetic phantom"),
+      ...(options.studyDate ? [text(0x0008_0020, "DA", options.studyDate)] : []),
+      text(0x0008_0060, "CS", modality),
+      text(0x0008_103e, "LO", options.description ?? "Synthetic phantom"),
       text(0x0010_0010, "PN", pseudonym),
-      text(0x0010_0020, "LO", pseudonym),
+      text(0x0010_0020, "LO", options.patientId ?? pseudonym),
       text(0x0012_0062, "CS", "YES"),
       text(0x0018_0050, "DS", String(thickness)),
       text(0x0020_000d, "UI", studyUid),
@@ -178,6 +198,7 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       uint16(0x0028_0010, size),
       uint16(0x0028_0011, size),
       text(0x0028_0030, "DS", `${spacing}\\${spacing}`),
+      ...(options.burnedIn ? [text(0x0028_0301, "CS", "YES")] : []),
       uint16(0x0028_0100, 16),
       uint16(0x0028_0101, 12),
       uint16(0x0028_0102, 11),

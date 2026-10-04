@@ -86,6 +86,7 @@ describe("deidentifyPng", () => {
     expect(leaks(result.bytes)).toBe(false);
     expect(same(result.bytes, concat([signature, ihdr, gama, phys, idat, iend]))).toBe(true);
     expect(result.orientation).toBe(3);
+    expect([result.width, result.height]).toEqual([16, 12]);
     expect(result.riskFlags).toEqual(["photo"]);
     expect(result.changes).toEqual([
       { field: "tEXt Author", action: "X" },

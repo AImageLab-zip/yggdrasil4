@@ -23,6 +23,9 @@ export interface ImageDeidResult extends FileDeidResult {
    * pixels are stored as captured.
    */
   readonly orientation?: number;
+  /** The image's size in pixels, from its header (PNG IHDR, JPEG start of frame). */
+  readonly width?: number;
+  readonly height?: number;
 }
 
 /** Extensions kept on random names, longest first; a detached NRRD header becomes `.nrrd`. */

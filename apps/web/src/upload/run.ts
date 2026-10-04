@@ -10,14 +10,28 @@
 import { uuidv7 } from "@yggdrasil/crypto";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { IngestContext } from "@yggdrasil/plugin-api";
-import type { ManifestModality, PatientMeta, SeriesMeta, StudyMeta } from "@yggdrasil/specs";
+import type {
+  ManifestModality,
+  PatientMeta,
+  SeriesMeta,
+  Structure,
+  StudyMeta,
+} from "@yggdrasil/specs";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { type UploadSource, uploadAssets } from "./client.ts";
 import type { IngestHost } from "./ingest.ts";
-import { existingPatient, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
+import {
+  existingPatient,
+  hasSeries,
+  included,
+  type PlanPatient,
+  type PlanSeries,
+  type PlanStudy,
+} from "./plan.ts";
 import { isAbort, withRetry } from "./retry.ts";
 import { sealAssetSource, sealMeta } from "./sealing.ts";
+import { completionFlags, type StudyShape } from "./structure.ts";
 
 /** Series uploaded at once. */
 const SERIES_AT_ONCE = 2;
@@ -48,6 +62,8 @@ export interface RunDeps {
   readonly siteId: string;
   /** Manifest modality entries by ID. */
   readonly entries: ReadonlyMap<string, ManifestModality>;
+  /** The manifest's structure: required series decide patients' completion flags. */
+  readonly structure?: Structure;
   /** The decrypted index: existing patients by pseudonym, and their studies' ordinals. */
   readonly index: ProjectIndex;
   readonly host: IngestHost;
@@ -77,6 +93,8 @@ export class UploadRun {
   readonly parts = new Map<string, Set<number>>();
   /** Series whose assets are all complete. */
   readonly finished = new Set<string>();
+  /** Completion flags written, by patient row ID. */
+  readonly completion = new Map<string, Record<string, boolean>>();
 
   id(key: string): string {
     let id = this.ids.get(key);
@@ -90,6 +108,11 @@ export class UploadRun {
 
 function isSlug(error: unknown, ...slugs: string[]): error is ApiError {
   return error instanceof ApiError && slugs.includes(error.slug);
+}
+
+/** The row ID a plan patient has or will have: the existing patient's, or one assigned once. */
+export function patientIdOf(patient: PlanPatient, run: UploadRun, index: ProjectIndex): string {
+  return existingPatient(index, patient.pseudonym)?.id ?? run.id(`patient:${patient.key}`);
 }
 
 /** Drops members whose value is `undefined`, which `entity-meta-v1` documents may not hold. */
@@ -131,7 +154,7 @@ export async function runUpload(
   async function writePatient(patient: PlanPatient): Promise<{ id: string; context: number }> {
     const key = `patient:${patient.key}`;
     const existing = existingPatient(index, patient.pseudonym);
-    const id = existing?.id ?? run.id(key);
+    const id = patientIdOf(patient, run, index);
     if (!run.written.has(key)) {
       events.onPatient?.(patient.key, "writing");
       const form = defined(patient.form) as PatientMeta["form"];
@@ -182,7 +205,7 @@ export async function runUpload(
   function ordinalOf(patient: PlanPatient, study: PlanStudy, patientId: string): number {
     let last = 0;
     for (const known of index.studiesOf(patientId)) last = Math.max(last, known.ordinal);
-    return last + 1 + patient.studies.indexOf(study);
+    return last + 1 + patient.studies.filter((s) => included(s).length > 0).indexOf(study);
   }
 
   function studyOnce(
@@ -241,8 +264,8 @@ export async function runUpload(
       return;
     }
     report("preparing");
-    const entry = deps.entries.get(scanned.modality);
-    if (!entry) throw new Error(`no modality entry ${scanned.modality}`);
+    const entry = deps.entries.get(series.modality);
+    if (!entry) throw new Error(`no modality entry ${series.modality}`);
     const owner = await patientOnce(patient);
     const context: IngestContext = {
       entry,
@@ -254,11 +277,12 @@ export async function runUpload(
     const studyId = await studyOnce(patient, study, owner.id, async () => ({
       kind: "study",
       ...described.study,
+      timepoint: study.timepoint,
     }));
     const seriesKey = `series:${series.key}`;
     const seriesId = run.id(seriesKey);
     if (!run.written.has(seriesKey)) {
-      const meta: SeriesMeta = defined({ ...described.meta, sequence: scanned.sequence });
+      const meta: SeriesMeta = defined({ ...described.meta, sequence: series.sequence });
       await write(async () =>
         unwrap(
           await api.POST("/v1/projects/{project_id}/series", {
@@ -266,7 +290,7 @@ export async function runUpload(
             body: {
               id: seriesId,
               studyId,
-              modality: scanned.modality,
+              modality: series.modality,
               plugin: series.plugin,
               encMeta: await sealMeta(projectId, seriesId, meta),
               deidReceipt: { ...described.receipt },
@@ -356,7 +380,7 @@ export async function runUpload(
 
   const tasks: (() => Promise<void>)[] = [];
   for (const patient of plan) {
-    if (patient.studies.length === 0) {
+    if (!hasSeries(patient)) {
       tasks.push(async () => {
         try {
           await patientOnce(patient);
@@ -368,7 +392,7 @@ export async function runUpload(
       });
     }
     for (const study of patient.studies) {
-      for (const series of study.series) {
+      for (const series of included(study)) {
         events.onSeries?.(series.key, {
           state: run.finished.has(series.key) ? "done" : "waiting",
           assets: series.scanned.assets.length,
@@ -405,5 +429,50 @@ export async function runUpload(
       }
     }),
   );
+
+  // --- Completion flags -------------------------------------------------------------------
+
+  /** Recomputes a patient's flags once all its series are uploaded (spec §4, §11). */
+  async function writeCompletion(patient: PlanPatient): Promise<void> {
+    const id = patientIdOf(patient, run, index);
+    const shapes: StudyShape[] = [
+      ...index.studiesOf(id).map((study) => ({
+        timepoint: study.meta.timepoint,
+        series: index
+          .seriesOf(study.id)
+          .map(({ modality, meta }) => ({ modality, sequence: meta.sequence })),
+      })),
+      ...patient.studies
+        .filter((study) => included(study).length > 0)
+        .map((study) => ({ timepoint: study.timepoint, series: included(study) })),
+    ];
+    const current = run.completion.get(id) ?? index.patients.get(id)?.completion ?? {};
+    const flags = completionFlags(deps.structure, current, shapes);
+    if (!flags || JSON.stringify(flags) === JSON.stringify(current)) return;
+    await withRetry(
+      async () =>
+        unwrap(
+          await api.PATCH("/v1/projects/{project_id}/patients/{patient_id}", {
+            params: { path: { project_id: projectId, patient_id: id } },
+            body: { completion: flags },
+            signal,
+          }),
+        ),
+      { signal },
+    );
+    run.completion.set(id, flags);
+  }
+
+  for (const patient of plan) {
+    const series = patient.studies.flatMap(included);
+    if (series.length === 0 || !series.every(({ key }) => run.finished.has(key))) continue;
+    try {
+      await writeCompletion(patient);
+    } catch (error) {
+      if (isAbort(error) || signal.aborted) throw error;
+      failed++;
+      events.onPatient?.(patient.key, "failed", error);
+    }
+  }
   return { failed };
 }

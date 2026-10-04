@@ -40,6 +40,8 @@ export function deidentifyPng(file: Uint8Array): ImageDeidResult {
   const parts: Uint8Array[] = [SIGNATURE];
   const changes: FieldChange[] = [];
   let orientation: number | undefined;
+  let width: number | undefined;
+  let height: number | undefined;
   let at = SIGNATURE.length;
   for (;;) {
     if (at + 12 > file.length) throw invalid("The PNG is truncated");
@@ -49,6 +51,10 @@ export function deidentifyPng(file: Uint8Array): ImageDeidResult {
     if (!/^[A-Za-z]{4}$/.test(type)) throw invalid("Invalid PNG chunk type");
     if (KEPT.has(type)) {
       parts.push(file.subarray(at, end));
+      if (type === "IHDR" && end - at >= 20) {
+        width = view.getUint32(at + 8);
+        height = view.getUint32(at + 12);
+      }
     } else if (/^[A-Z]/.test(type)) {
       throw invalid(`Unknown critical PNG chunk ${type}`);
     } else {
@@ -62,7 +68,13 @@ export function deidentifyPng(file: Uint8Array): ImageDeidResult {
     if (type === "IEND") break;
   }
   if (at < file.length) changes.push({ field: "trailing data", action: "X" });
-  return { bytes: concat(parts), riskFlags: ["photo"], changes, orientation };
+  return {
+    bytes: concat(parts),
+    riskFlags: ["photo"],
+    changes,
+    orientation,
+    ...(width && height ? { width, height } : {}),
+  };
 }
 
 /** The keyword of a text chunk, such as ` Author` or ` XML:com.adobe.xmp`. */
