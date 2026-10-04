@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
     "./testing": "./tests/harness.tsx"
   },
   "scripts": {

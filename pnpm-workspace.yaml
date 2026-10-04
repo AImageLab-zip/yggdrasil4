@@ -25,6 +25,7 @@ catalog:
   "@hpke/core": 1.9.0
   "@hpke/dhkem-x25519": 1.8.0
   "@playwright/test": 1.63.0
+  "@noble/hashes": 2.4.0
   "@scure/bip39": 2.4.0
   "@simplewebauthn/browser": 14.0.0
   "@tailwindcss/vite": 4.3.3

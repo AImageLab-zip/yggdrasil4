@@ -17,6 +17,7 @@ export {
   Modal,
   type ModalProps,
 } from "./components/Dialog.tsx";
+export { DropZone, type DropZoneProps, droppedFiles } from "./components/DropZone.tsx";
 export { Kbd, type KbdProps } from "./components/Kbd.tsx";
 export {
   Lockup,

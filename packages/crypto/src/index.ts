@@ -4,10 +4,13 @@ export {
   CHUNK_SIZE,
   chunkSpan,
   chunksForRange,
+  containerDigest,
   decryptAsset,
   decryptChunk,
   encryptAsset,
+  encryptChunk,
   HEADER_BYTES,
+  newAssetHeader,
   parseAssetHeader,
   TAG_BYTES,
 } from "./asset.ts";

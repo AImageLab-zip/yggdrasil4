@@ -11,9 +11,9 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
-import { RpcError } from "../crypto/rpc.ts";
 import type { KeyCandidate, Rotation, SignedByMe } from "../crypto/service.ts";
 import { allPages, invitationsQuery, projectKeysQuery, projectsQuery } from "./data.ts";
 

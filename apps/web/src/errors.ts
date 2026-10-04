@@ -1,6 +1,6 @@
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { defineMessage, defineMessages, type IntlShape } from "react-intl";
 import { ApiError } from "./api/client.ts";
-import { RpcError } from "./crypto/rpc.ts";
 
 const messages = defineMessages({
   otpInvalid: {

@@ -1,16 +1,20 @@
 /**
  * Project data in the crypto worker (architecture §4.7, §5): the `enc_meta` of patient, study,
- * series and asset rows, and the chunks of asset containers. The service resolves each object's
+ * series and asset rows, and the chunks of asset containers, read and written. The service resolves each object's
  * key (`ObjectKeyOf`) from the project's epoch keys; these functions decrypt and check what the
  * page fetched and return only plaintext.
  */
 import {
   type AssetHeader,
   chunkSpan,
+  containerDigest,
   decryptChunk,
+  encryptChunk,
   type KeyMode,
+  newAssetHeader,
   openSmallObject,
   parseAssetHeader,
+  TAG_BYTES,
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { type EntityMeta, validate } from "@yggdrasil/specs";
@@ -143,6 +147,65 @@ export function decryptChunks(
   for (const part of parts) {
     out.set(part, offset);
     offset += part.length;
+  }
+  return out;
+}
+
+/** What an upload declares of a new asset before sending it (`POST …/assets`). */
+export interface SealedAsset {
+  /** The container's 37 header bytes, kept for the whole upload (`encryptChunks`). */
+  readonly header: Uint8Array;
+  /** Container bytes. */
+  readonly size: number;
+  /** SHA-256 of the container. */
+  readonly sha256: Uint8Array;
+}
+
+/**
+ * A new container for the plaintext of asset `assetId` under `epoch`: its header, size and
+ * SHA-256. The ciphertext is hashed one chunk at a time and not kept.
+ */
+export async function sealAsset(
+  key: Uint8Array,
+  assetId: string,
+  epoch: number,
+  plaintext: Uint8Array,
+): Promise<SealedAsset> {
+  const header = await newAssetHeader("derived", epoch, plaintext.length);
+  return {
+    header: header.bytes,
+    size: header.containerLength,
+    sha256: containerDigest(key, assetId, header, plaintext),
+  };
+}
+
+/**
+ * The sealed chunks from `first` whose plaintext `plaintext` holds exactly: the container's
+ * bytes from the start of chunk `first`. Sealing under the same header gives the same bytes.
+ */
+export function encryptChunks(
+  key: Uint8Array,
+  assetId: string,
+  header: AssetHeader,
+  first: number,
+  plaintext: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  const sealed: Uint8Array[] = [];
+  let length = 0;
+  for (let index = first, offset = 0; offset < plaintext.length || index === first; index++) {
+    const span = chunkSpan(header, index);
+    const end = offset + span.end - span.start - TAG_BYTES;
+    if (end > plaintext.length) throw new Ygg1Error("invalid-argument", "a chunk is cut short");
+    const chunk = encryptChunk(key, assetId, header, index, plaintext.subarray(offset, end));
+    sealed.push(chunk);
+    length += chunk.length;
+    offset = end;
+  }
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of sealed) {
+    out.set(chunk, offset);
+    offset += chunk.length;
   }
   return out;
 }

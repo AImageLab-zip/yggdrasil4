@@ -1,9 +1,16 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
 import { ready, uuidv7 } from "@yggdrasil/crypto";
+import {
+  type Endpoint,
+  expose,
+  type Remote,
+  RpcError,
+  transfer,
+  wrap,
+} from "@yggdrasil/plugin-api/rpc";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { getDeviceKey } from "./deviceKeys.ts";
-import { type Endpoint, expose, type Remote, RpcError, transfer, wrap } from "./rpc.ts";
 import { createKeyService, type KeyService, type StoredBundle } from "./service.ts";
 
 // The service runs behind the RPC layer over a MessageChannel, as it does in the worker.

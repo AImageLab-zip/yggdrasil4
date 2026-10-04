@@ -1,0 +1,119 @@
+/** The upload's progress: each patient, and each of its series with its state and progress. */
+import { ProgressBar } from "@yggdrasil/ui";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { ApiError } from "../api/client.ts";
+import { errorMessage } from "../errors.ts";
+import type { PlanPatient } from "./plan.ts";
+import { TransferError } from "./retry.ts";
+import type { PatientState, SeriesProgress, SeriesState } from "./run.ts";
+
+const states = defineMessages<SeriesState | PatientState>({
+  waiting: { id: "upload.state.waiting", defaultMessage: "Waiting" },
+  preparing: { id: "upload.state.preparing", defaultMessage: "De-identifying" },
+  uploading: { id: "upload.state.uploading", defaultMessage: "Encrypting and uploading" },
+  writing: { id: "upload.state.writing", defaultMessage: "Saving" },
+  done: { id: "upload.state.done", defaultMessage: "Done" },
+  failed: { id: "upload.state.failed", defaultMessage: "Failed" },
+});
+
+const messages = defineMessages({
+  quota: {
+    id: "upload.error.quota",
+    defaultMessage: "The project's storage quota is full.",
+  },
+  patientForm: { id: "upload.patientForm", defaultMessage: "Patient and clinical form" },
+});
+
+const storageMessage = defineMessage<{ status: number }>({
+  id: "upload.error.storage",
+  defaultMessage: "The storage refused the upload (HTTP {status}).",
+});
+const assetsMessage = defineMessage<{ complete: number; assets: number }>({
+  id: "upload.assets",
+  defaultMessage: "{complete} of {assets, plural, one {# file} other {# files}}",
+});
+
+export function uploadError(intl: IntlShape, error: unknown): string {
+  if (error instanceof ApiError && error.slug === "quota-exceeded") {
+    return intl.formatMessage(messages.quota);
+  }
+  if (error instanceof TransferError) {
+    return intl.formatMessage(storageMessage, { status: error.status });
+  }
+  return errorMessage(intl, error);
+}
+
+export interface ProgressViewProps {
+  readonly patients: readonly PlanPatient[];
+  readonly series: ReadonlyMap<string, SeriesProgress>;
+  readonly patientStates: ReadonlyMap<string, { state: PatientState; error?: unknown }>;
+}
+
+export function ProgressView({ patients, series, patientStates }: ProgressViewProps) {
+  const intl = useIntl();
+  return (
+    <ol className="flex flex-col gap-4" data-guide="upload-progress">
+      {patients.map((patient) => {
+        const own = patientStates.get(patient.key);
+        return (
+          <li
+            key={patient.key}
+            className="flex flex-col gap-2"
+            data-guide="upload-progress-patient"
+          >
+            <h3 className="font-mono text-sm font-semibold">{patient.pseudonym.trim()}</h3>
+            <ul className="flex flex-col gap-2 ps-3">
+              {patient.studies.length === 0 && (
+                <li className="flex flex-col gap-1 text-sm" data-guide="upload-progress-form">
+                  <span>
+                    {intl.formatMessage(messages.patientForm)}:{" "}
+                    <span data-state={own?.state ?? "waiting"}>
+                      {intl.formatMessage(states[own?.state ?? "waiting"])}
+                    </span>
+                  </span>
+                  {own?.error !== undefined && (
+                    <span role="alert" className="text-xs text-error-fg">
+                      {uploadError(intl, own.error)}
+                    </span>
+                  )}
+                </li>
+              )}
+              {patient.studies.flatMap((study) =>
+                study.series.map(({ key, scanned }) => {
+                  const progress = series.get(key);
+                  const state = progress?.state ?? "waiting";
+                  return (
+                    <li
+                      key={key}
+                      className="flex flex-col gap-1"
+                      data-guide="upload-progress-series"
+                      data-state={state}
+                    >
+                      <ProgressBar
+                        label={scanned.label}
+                        value={Math.round((progress?.fraction ?? 0) * 100)}
+                        valueLabel={`${intl.formatMessage(states[state])} · ${intl.formatMessage(
+                          assetsMessage,
+                          {
+                            complete: progress?.complete ?? 0,
+                            assets: progress?.assets ?? scanned.assets.length,
+                          },
+                        )}`}
+                        showValue
+                      />
+                      {progress?.error !== undefined && (
+                        <span role="alert" className="text-xs text-error-fg">
+                          {uploadError(intl, progress.error)}
+                        </span>
+                      )}
+                    </li>
+                  );
+                }),
+              )}
+            </ul>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

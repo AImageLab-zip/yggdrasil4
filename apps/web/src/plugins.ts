@@ -11,9 +11,15 @@ import { forms } from "@yggdrasil/modality-forms";
 import { image2d } from "@yggdrasil/modality-image2d";
 import { volume } from "@yggdrasil/modality-volume";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
+import { withStubIngest } from "./upload/stub/stub.ts";
+
+// The E2E suite uploads stub files through the ingest seam (WP-21) until real ingest (WP-22).
+const stub = import.meta.env.VITE_YGG_STUB_INGEST === "1";
 
 export const registry = new PluginRegistry();
-for (const modality of [volume, image2d, forms]) registry.registerModality(modality);
+for (const modality of [volume, image2d, forms]) {
+  registry.registerModality(stub && modality !== forms ? withStubIngest(modality) : modality);
+}
 for (const type of [
   ...classificationTypes,
   ...valueTypes,

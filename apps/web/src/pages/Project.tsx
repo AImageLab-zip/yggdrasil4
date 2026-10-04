@@ -13,7 +13,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, PanelsTopLeft, Settings2, Users } from "lucide-react";
+import { ArrowLeft, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   defineMessage,
@@ -53,6 +53,7 @@ const messages = defineMessages({
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
+  upload: { id: "project.upload", defaultMessage: "Upload data" },
   members: { id: "project.members", defaultMessage: "Members" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
@@ -432,6 +433,19 @@ export function ProjectPage() {
             <FormattedMessage {...messages.workspace} />
           </Link>
         )}
+        {data.status === "active" &&
+          data.manifestVersion !== null &&
+          data.membership?.permissions.includes("data.upload") && (
+            <Link
+              to="/projects/$projectId/upload"
+              params={{ projectId }}
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="project-upload"
+            >
+              <Upload aria-hidden />
+              <FormattedMessage {...messages.upload} />
+            </Link>
+          )}
         {canSetUp && (
           <Link
             to="/projects/$projectId/setup"

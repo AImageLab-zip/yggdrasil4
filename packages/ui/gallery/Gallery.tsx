@@ -11,6 +11,7 @@ import {
   Column,
   Dialog,
   DialogTrigger,
+  DropZone,
   IconButton,
   Kbd,
   Lockup,
@@ -131,6 +132,13 @@ function Showcase() {
         <Button variant="primary" isDisabled>
           Disabled
         </Button>
+      </Section>
+
+      <Section title="DropZone">
+        <DropZone onFiles={() => {}} aria-label="Files to upload" className="w-full">
+          <p>Drop files or folders here.</p>
+          <Button>Choose files</Button>
+        </DropZone>
       </Section>
 
       <Section title="IconButton">

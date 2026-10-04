@@ -7,6 +7,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { type AuditEvent, auditQuery, projectKeysQuery } from "../projects/data.ts";
+import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
 import { deleteDraft } from "./draft.ts";
 import { sealManifestText } from "./text.ts";
@@ -73,7 +74,8 @@ export async function keyProject(queryClient: QueryClient, projectId: string): P
 
 /**
  * Publishes `draft` (exact JSON text) with a `manifest` record over its UTF-8 bytes. With
- * `encryptText`, its names and guidelines are first encrypted under the current epoch.
+ * `encryptText`, its names and guidelines are first encrypted under the current epoch. Creates
+ * the project's `deid-uid` secret first if it has none.
  */
 export async function publish(
   queryClient: QueryClient,
@@ -83,7 +85,9 @@ export async function publish(
   encryptText: boolean,
 ): Promise<void> {
   // The worker needs the current epoch's key, which a cached read from before keying lacks.
-  if (encryptText) await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  // Uploads de-identify with it; creating it now means it exists before any data.
+  await ensureDeidSecret(queryClient, projectId);
   const manifest = encryptText ? await sealManifestText(projectId, draft) : draft;
   const bytes = new TextEncoder().encode(manifest);
   const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));

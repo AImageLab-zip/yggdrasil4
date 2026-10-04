@@ -1,0 +1,248 @@
+/**
+ * The upload client (architecture §8): slot → PUT or parts → complete, for any encrypted asset.
+ * The upload orchestrator and labelmap saving (WP-28) both use it.
+ *
+ * Sources produce container bytes on demand (`read`), so a transfer holds one part at a time
+ * and a retry produces the same bytes again. Transient failures are retried with backoff;
+ * expired URLs and objects the server refused are asked for again under the same asset ID, so
+ * an interrupted upload resumes without duplicates.
+ */
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { TransferError, withRetry } from "./retry.ts";
+
+/** One asset to upload. */
+export interface UploadSource {
+  /** The slot request: ID, series, container size and SHA-256, chunk size and `enc_meta`. */
+  readonly slot: Schemas["AssetIn"];
+  /** Container bytes `[start, end)`; the same bytes on every call. */
+  read(start: number, end: number): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+export interface UploadOptions {
+  readonly signal?: AbortSignal;
+  /** PUTs (whole objects or parts) in flight at once. */
+  readonly concurrency?: number;
+  /** Container bytes of an asset stored so far, after each PUT. */
+  readonly onProgress?: (id: string, sent: number) => void;
+  /**
+   * Parts already stored, by asset ID. Filled in as parts land; pass the same map to a later
+   * call to skip them after an interruption.
+   */
+  readonly parts?: Map<string, Set<number>>;
+}
+
+type Slot = Schemas["Slots"]["slots"][number];
+type Upload = Slot["upload"];
+
+const MAX_BATCH = 1000;
+/** Rounds of re-uploading an asset whose stored object the server refused at completion. */
+const MAX_ROUNDS = 3;
+
+/** Bounds the number of operations running at once. */
+class Limit {
+  private running = 0;
+  private readonly queue: (() => void)[] = [];
+
+  constructor(private readonly size: number) {}
+
+  async run<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.running >= this.size) await new Promise<void>((go) => this.queue.push(go));
+    this.running++;
+    try {
+      return await operation();
+    } finally {
+      this.running--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
+/** The asset IDs a 422 refused as already complete (a completion whose answer was lost). */
+function alreadyUploaded(error: unknown, batch: readonly UploadSource[]): Set<string> {
+  const ids = new Set<string>();
+  if (!(error instanceof ApiError) || error.status !== 422) return ids;
+  for (const problem of error.errors) {
+    const match = /^\/body\/assets\/(\d+)\/id$/.exec(problem.pointer);
+    const source = match ? batch[Number(match[1])] : undefined;
+    if (problem.code === "already-uploaded" && source) ids.add(source.slot.id);
+  }
+  return ids;
+}
+
+/**
+ * Asks for slots, in batches. Returns the upload of each source still pending; sources the
+ * server already holds complete are left out.
+ */
+async function requestSlots(
+  projectId: string,
+  sources: readonly UploadSource[],
+  signal?: AbortSignal,
+): Promise<Map<string, Upload>> {
+  const uploads = new Map<string, Upload>();
+  for (let start = 0; start < sources.length; start += MAX_BATCH) {
+    let batch = sources.slice(start, start + MAX_BATCH);
+    while (batch.length > 0) {
+      try {
+        const slots = await withRetry(
+          async () =>
+            unwrap(
+              await api.POST("/v1/projects/{project_id}/assets", {
+                params: { path: { project_id: projectId } },
+                body: { assets: batch.map((source) => source.slot) },
+                signal,
+              }),
+            ),
+          { signal },
+        );
+        for (const slot of slots.slots) uploads.set(slot.id, slot.upload);
+        break;
+      } catch (error) {
+        const done = alreadyUploaded(error, batch);
+        if (done.size === 0) throw error;
+        batch = batch.filter((source) => !done.has(source.slot.id));
+      }
+    }
+  }
+  return uploads;
+}
+
+async function put(url: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
+  const response = await fetch(url, { method: "PUT", body, signal });
+  if (!response.ok) {
+    throw new TransferError(response.status, `storage answered ${response.status}`);
+  }
+}
+
+/**
+ * Completes an asset; `false` when the server refused the stored object (and dropped it) or
+ * found parts missing, unless this was the `last` try, which throws instead.
+ */
+async function complete(
+  projectId: string,
+  id: string,
+  last: boolean,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    await withRetry(
+      async () =>
+        unwrap(
+          await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
+            params: { path: { project_id: projectId, asset_id: id } },
+            signal,
+          }),
+        ),
+      { signal },
+    );
+    return true;
+  } catch (error) {
+    const redo =
+      error instanceof ApiError &&
+      (error.slug === "size-mismatch" || error.slug === "upload-incomplete");
+    if (redo && !last) return false;
+    throw error;
+  }
+}
+
+/** The URL to PUT to; `renew` asks for fresh URLs. Undefined when the asset is complete. */
+type UrlOf = (renew: boolean) => Promise<string | undefined>;
+
+/**
+ * Uploads `sources` and completes each. Resolves once every asset is complete on the server;
+ * rejects with the first failure that retries could not overcome (an `ApiError` such as
+ * `quota-exceeded` or `stale-epoch`, a `TransferError`, or the signal's abort).
+ */
+export async function uploadAssets(
+  projectId: string,
+  sources: readonly UploadSource[],
+  { signal, concurrency = 4, onProgress, parts = new Map() }: UploadOptions = {},
+): Promise<void> {
+  const limit = new Limit(concurrency);
+  const byId = new Map(sources.map((source) => [source.slot.id, source]));
+
+  /** PUTs one range of a source; a 403 (an expired URL) gets fresh URLs once per attempt. */
+  function send(source: UploadSource, urlOf: UrlOf, start: number, end: number) {
+    return limit.run(() =>
+      withRetry(
+        async () => {
+          const body = await source.read(start, end);
+          for (const renew of [false, true]) {
+            const url = await urlOf(renew);
+            if (url === undefined) return false;
+            try {
+              await put(url, body, signal);
+              return true;
+            } catch (error) {
+              if (renew || !(error instanceof TransferError && error.status === 403)) throw error;
+            }
+          }
+          return false;
+        },
+        { signal },
+      ),
+    );
+  }
+
+  async function transfer(source: UploadSource, first: Upload): Promise<void> {
+    const { id, size } = source.slot;
+    let upload: Upload | undefined = first;
+    const urlOf =
+      (pick: (upload: Upload) => string | undefined): UrlOf =>
+      async (renew) => {
+        if (renew) upload = (await requestSlots(projectId, [source], signal)).get(id);
+        return upload ? pick(upload) : undefined;
+      };
+
+    if (first.method === "put") {
+      await send(
+        source,
+        urlOf((u) => (u.method === "put" ? u.url : undefined)),
+        0,
+        size,
+      );
+      onProgress?.(id, size);
+      return;
+    }
+    const done = parts.get(id) ?? new Set<number>();
+    parts.set(id, done);
+    const { partSize } = first;
+    const bytesOf = (number: number) => Math.min(partSize, size - (number - 1) * partSize);
+    let sent = 0;
+    for (const number of done) sent += bytesOf(number);
+    if (sent > 0) onProgress?.(id, sent);
+    await Promise.all(
+      first.parts
+        .filter((part) => !done.has(part.number))
+        .map(async ({ number }) => {
+          const start = (number - 1) * partSize;
+          const pick = (u: Upload) =>
+            u.method === "multipart" ? u.parts.find((p) => p.number === number)?.url : undefined;
+          if (!(await send(source, urlOf(pick), start, start + bytesOf(number)))) return;
+          done.add(number);
+          sent += bytesOf(number);
+          onProgress?.(id, sent);
+        }),
+    );
+  }
+
+  let pending = [...sources];
+  for (let round = 1; pending.length > 0; round++) {
+    const uploads = await requestSlots(projectId, pending, signal);
+    for (const source of pending) {
+      if (!uploads.has(source.slot.id)) onProgress?.(source.slot.id, source.slot.size);
+    }
+    const refused: UploadSource[] = [];
+    await Promise.all(
+      [...uploads].map(async ([id, upload]) => {
+        const source = byId.get(id);
+        if (!source) return;
+        await transfer(source, upload);
+        const completed = await complete(projectId, id, round >= MAX_ROUNDS, signal);
+        // Refused: the server dropped the object, or a new multipart upload lost earlier parts.
+        parts.delete(id);
+        if (!completed) refused.push(source);
+      }),
+    );
+    pending = refused;
+  }
+}

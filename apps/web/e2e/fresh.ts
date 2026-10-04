@@ -5,13 +5,15 @@
  * genesis record, epoch 1 and a `deid-uid` secret, all from Node with `@yggdrasil/crypto` as a
  * browser would; `createShell` stops at the shell, for the setup wizard. The admin's identity
  * has a recovery code, so a browser signs in as the same admin with `unlockWithRecoveryCode`.
- * `Account` sets up keys for someone who never opens a browser.
+ * `Account` sets up keys for someone who never opens a browser. `createActive` goes on to admit a
+ * second admin (which makes the project active), add sites and publish a manifest, for uploads.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   createKeyBundle,
   createProjectEpoch,
   deriveObjectKey,
+  type EpochKey,
   epochSecret,
   generateIdentity,
   generateRecoveryCode,
@@ -82,6 +84,8 @@ export class FreshProject {
   readonly admin: Account;
   /** Hex of the `deid-uid` secret, encrypted under epoch 1. */
   secret = "";
+  /** The key of epoch 1. */
+  epoch: EpochKey | undefined;
   private state: LogState | undefined;
 
   private constructor(id: string, title: string, admin: Account) {
@@ -94,6 +98,41 @@ export class FreshProject {
     const project = await FreshProject.createShell(label);
     await project.key();
     return project;
+  }
+
+  /**
+   * An active project: a second admin admitted with a wrap of epoch 1, the given sites, and
+   * `manifest` (exact JSON text) published as version 1. Returns site IDs by name too.
+   */
+  static async createActive(
+    label: string,
+    manifest: string,
+    siteNames: readonly string[],
+  ): Promise<{ project: FreshProject; sites: Map<string, string> }> {
+    const project = await FreshProject.create(label);
+    await project.admit(await Account.create(uniqueEmail(`${label}-admin2`)), "admin");
+    const { api } = project.admin.session;
+    const sites = new Map<string, string>();
+    for (const name of siteNames) {
+      const site = ok(
+        await api.POST("/v1/projects/{project_id}/sites", {
+          params: project.params,
+          body: { name },
+        }),
+        `creating site ${name}`,
+      );
+      sites.set(name, site.id);
+    }
+    await project.replay();
+    const sha256 = createHash("sha256").update(manifest, "utf8").digest();
+    ok(
+      await api.POST("/v1/projects/{project_id}/manifests", {
+        params: project.params,
+        body: { manifest, record: project.sign({ type: "manifest", version: 1, sha256 }) },
+      }),
+      "publishing the manifest",
+    );
+    return { project, sites };
   }
 
   /** A project shell whose admin has keys, as a superadmin creates it: no log, no epoch. */
@@ -159,6 +198,7 @@ export class FreshProject {
     );
     await this.replay();
     const epoch = createProjectEpoch();
+    this.epoch = epoch;
     ok(
       await api.POST("/v1/projects/{project_id}/epochs", {
         params: this.params,
@@ -189,6 +229,48 @@ export class FreshProject {
       "setting the project secret",
     );
     this.secret = secret.toString("hex");
+  }
+
+  /** Invites `member` and admits them with their keys and a wrap of epoch 1. */
+  async admit(member: Account, role: string): Promise<void> {
+    if (!this.epoch) throw new Error("the project is not keyed");
+    await this.replay();
+    const { api } = this.admin.session;
+    const invited = ok(
+      await api.POST("/v1/projects/{project_id}/invitations", {
+        params: this.params,
+        body: {
+          record: this.sign({
+            type: "invitation",
+            invitationId: uuidv7(),
+            email: member.email,
+            role,
+          }),
+        },
+      }),
+      `inviting ${member.email}`,
+    );
+    await this.replay();
+    const { x25519, ed25519 } = member.identity;
+    ok(
+      await api.POST("/v1/projects/{project_id}/members/{user_id}/key", {
+        params: { path: { project_id: this.id, user_id: member.userId } },
+        body: {
+          record: this.sign({
+            type: "member-key",
+            userId: member.userId,
+            invitationId: invited.invitationId ?? null,
+            x25519: x25519.publicKey,
+            ed25519: ed25519.publicKey,
+          }),
+          wrap: {
+            epoch: 1,
+            key: toBase64(await wrapEpochKeyFor(this.id, this.epoch, x25519.publicKey)),
+          },
+        },
+      }),
+      `admitting ${member.email}`,
+    );
   }
 
   /** Invites `email` with a signed invitation, as the admin's app does. */

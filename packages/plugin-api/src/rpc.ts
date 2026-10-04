@@ -1,5 +1,6 @@
 /**
- * A small typed RPC over `postMessage`, between the page and the crypto worker.
+ * A small typed RPC over `postMessage`, between the page and its workers: the crypto worker
+ * (`apps/web/src/crypto/`) and modality plugins' ingest workers (`IngestPipeline`).
  *
  * The worker `expose`s an object of functions; the page `wrap`s the worker into an object with
  * the same functions, each returning a promise. Arguments and results travel by structured

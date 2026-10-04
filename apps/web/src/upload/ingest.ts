@@ -1,0 +1,166 @@
+/**
+ * The host side of modality ingest (spec §5): files go to the plugin whose accept rules match
+ * their first bytes, and each plugin's ingest runs in a small pool of its workers. Workers get
+ * the upload's files once (`open`) and are terminated when the upload is done with them.
+ */
+import {
+  type AcceptRule,
+  type DescribedSeries,
+  type IngestContext,
+  type IngestPipeline,
+  ingestClient,
+  type ModalityPlugin,
+  type PluginRegistry,
+  type PreparedAsset,
+} from "@yggdrasil/plugin-api";
+import type { Remote } from "@yggdrasil/plugin-api/rpc";
+import type { ManifestModality } from "@yggdrasil/specs";
+import type { PlanSeries } from "./plan.ts";
+
+/** Leading bytes read from each file for the accept rules, at most. */
+const MAX_HEAD = 64 * 1024;
+
+export interface HostScan {
+  readonly series: PlanSeries[];
+  /** Files no plugin of the project's manifest accepts. */
+  readonly unrecognized: File[];
+  /** Files a plugin accepted but could not ingest, with its code. */
+  readonly rejected: { readonly file: File; readonly code: string }[];
+}
+
+interface PoolWorker {
+  readonly worker: Worker;
+  readonly pipeline: Remote<IngestPipeline>;
+  busy: number;
+}
+
+/** The workers of one plugin, all holding the files routed to it. */
+class Pool {
+  private readonly workers: PoolWorker[];
+
+  constructor(plugin: ModalityPlugin & { ingest: () => Worker }, size: number) {
+    this.workers = Array.from({ length: size }, () => {
+      const worker = plugin.ingest();
+      return { worker, pipeline: ingestClient(worker), busy: 0 };
+    });
+  }
+
+  open(files: readonly File[]): Promise<unknown> {
+    return Promise.all(this.workers.map(({ pipeline }) => pipeline.open(files)));
+  }
+
+  /** Runs `call` on the least busy worker. */
+  async run<T>(call: (pipeline: Remote<IngestPipeline>) => Promise<T>): Promise<T> {
+    const target = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a));
+    target.busy++;
+    try {
+      return await call(target.pipeline);
+    } finally {
+      target.busy--;
+    }
+  }
+
+  terminate(): void {
+    for (const { worker } of this.workers) worker.terminate();
+  }
+}
+
+/** Workers per plugin: leave a core to the page and one to the crypto worker. */
+function defaultPoolSize(): number {
+  return Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 2));
+}
+
+function rulesFor(plugin: ModalityPlugin, entries: readonly ManifestModality[]): AcceptRule[] {
+  return (plugin.accept ?? []).filter((rule) =>
+    entries.some((entry) => !entry.formats || entry.formats.includes(rule.format)),
+  );
+}
+
+export class IngestHost {
+  private readonly pools = new Map<string, Pool>();
+  private readonly plugins: { ref: string; plugin: ModalityPlugin; rules: AcceptRule[] }[];
+
+  constructor(
+    registry: PluginRegistry,
+    private readonly entries: readonly ManifestModality[],
+    private readonly poolSize = defaultPoolSize(),
+  ) {
+    const refs = [...new Set(entries.map((entry) => entry.plugin))];
+    this.plugins = refs.flatMap((ref) => {
+      const plugin = registry.modality(ref);
+      if (!plugin?.ingest) return [];
+      const rules = rulesFor(
+        plugin,
+        entries.filter((entry) => entry.plugin === ref),
+      );
+      return rules.length > 0 ? [{ ref, plugin, rules }] : [];
+    });
+  }
+
+  /** Whether any modality of the manifest can ingest files in this app. */
+  get acceptsFiles(): boolean {
+    return this.plugins.length > 0;
+  }
+
+  /** The plugin, of those the manifest uses, whose accept rules match the file. */
+  private async route(file: File): Promise<string | undefined> {
+    const wanted = Math.min(
+      MAX_HEAD,
+      Math.max(0, ...this.plugins.flatMap(({ rules }) => rules.map((rule) => rule.headBytes))),
+    );
+    const head = new Uint8Array(await file.slice(0, wanted).arrayBuffer());
+    const probe = { name: file.name, size: file.size, head };
+    return this.plugins.find(({ rules }) => rules.some((rule) => rule.matches(probe)))?.ref;
+  }
+
+  /** Routes the files and scans them, replacing the workers of an earlier scan. */
+  async scan(files: readonly File[]): Promise<HostScan> {
+    this.dispose();
+    const routed = new Map<string, File[]>();
+    const unrecognized: File[] = [];
+    for (const file of files) {
+      const ref = await this.route(file);
+      if (ref === undefined) unrecognized.push(file);
+      else routed.set(ref, [...(routed.get(ref) ?? []), file]);
+    }
+    const series: PlanSeries[] = [];
+    const rejected: HostScan["rejected"] = [];
+    for (const { ref, plugin } of this.plugins) {
+      const own = routed.get(ref);
+      if (!own || !plugin.ingest) continue;
+      const pool = new Pool({ ...plugin, ingest: plugin.ingest }, this.poolSize);
+      this.pools.set(ref, pool);
+      await pool.open(own);
+      const entries = this.entries.filter((entry) => entry.plugin === ref);
+      const result = await pool.run((pipeline) => pipeline.scan(entries));
+      for (const scanned of result.series) {
+        series.push({ key: `${ref} ${scanned.key}`, plugin: ref, scanned });
+      }
+      for (const { file, code } of result.rejected) {
+        const rejectedFile = own[file];
+        if (rejectedFile) rejected.push({ file: rejectedFile, code });
+      }
+    }
+    return { series, unrecognized, rejected };
+  }
+
+  private pool(series: PlanSeries): Pool {
+    const pool = this.pools.get(series.plugin);
+    if (!pool) throw new Error(`no ingest workers for ${series.plugin}`);
+    return pool;
+  }
+
+  describe(series: PlanSeries, context: IngestContext): Promise<DescribedSeries> {
+    return this.pool(series).run((pipeline) => pipeline.describe(series.scanned, context));
+  }
+
+  prepare(series: PlanSeries, index: number, context: IngestContext): Promise<PreparedAsset> {
+    return this.pool(series).run((pipeline) => pipeline.prepare(series.scanned, index, context));
+  }
+
+  /** Terminates every worker. */
+  dispose(): void {
+    for (const pool of this.pools.values()) pool.terminate();
+    this.pools.clear();
+  }
+}

@@ -63,22 +63,25 @@ import {
   wrapEpochKeyFor,
   Ygg1Error,
 } from "@yggdrasil/crypto";
+import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
 import {
   assetHeader,
   decryptChunks,
   type EncryptedRow,
+  encryptChunks,
   type ObjectKeyRef,
   type OpenedRow,
   openRows,
   type RowKind,
+  type SealedAsset,
+  sealAsset,
 } from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
 import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
-import { RpcError, transfer } from "./rpc.ts";
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
-export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind } from "./data.ts";
+export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind, SealedAsset } from "./data.ts";
 export type { LogAlert } from "./trust.ts";
 
 export interface BundleSlot {
@@ -877,6 +880,49 @@ export function createKeyService() {
       try {
         const plaintext = decryptChunks(key, asset.id, parsed, first, sealed);
         return transfer(plaintext, [plaintext.buffer]);
+      } finally {
+        key.fill(0);
+      }
+    },
+
+    /**
+     * A new asset of the project under the current epoch (derived key): its container header,
+     * size and SHA-256, for the upload slot. `plaintext` comes back, transferred; the page asks
+     * for ranges of the container with `encryptChunks`.
+     */
+    async sealAsset(
+      projectId: string,
+      assetId: string,
+      plaintext: Uint8Array<ArrayBuffer>,
+    ): Promise<SealedAsset & { epoch: number; plaintext: Uint8Array<ArrayBuffer> }> {
+      const project = requireProject(projectId);
+      const { epoch } = project.trust.state;
+      const key = await objectKey(projectId, project, { id: assetId, epoch, keyMode: "derived" });
+      try {
+        const sealed = await sealAsset(key, assetId, epoch, plaintext);
+        return transfer({ ...sealed, epoch, plaintext }, [plaintext.buffer]);
+      } finally {
+        key.fill(0);
+      }
+    },
+
+    /**
+     * Sealed chunks of an asset from chunk `first`, under the header `sealAsset` made: `plaintext`
+     * is exactly their plaintext. The result's buffer is transferred.
+     */
+    async encryptChunks(
+      projectId: string,
+      asset: ObjectKeyRef,
+      header: Uint8Array,
+      first: number,
+      plaintext: Uint8Array,
+    ): Promise<Uint8Array<ArrayBuffer>> {
+      const project = requireProject(projectId);
+      const parsed = await assetHeader(asset, header);
+      const key = await objectKey(projectId, project, asset);
+      try {
+        const sealed = encryptChunks(key, asset.id, parsed, first, plaintext);
+        return transfer(sealed, [sealed.buffer]);
       } finally {
         key.fill(0);
       }

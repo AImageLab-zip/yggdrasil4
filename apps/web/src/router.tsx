@@ -97,6 +97,13 @@ const workspaceRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
 });
 
+/** Uploading data to a project (spec §7). */
+const uploadRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/upload",
+  component: lazyRouteComponent(() => import("./pages/Upload.tsx"), "UploadPage"),
+});
+
 const projectSetupRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
@@ -131,6 +138,7 @@ const routeTree = rootRoute.addChildren([
       projectRoute,
       membersRoute,
       workspaceRoute,
+      uploadRoute,
       projectSetupRoute,
       securityRoute,
     ]),

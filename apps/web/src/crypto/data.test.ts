@@ -1,5 +1,6 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
+import { createHash } from "node:crypto";
 import {
   createProjectEpoch,
   deriveObjectKey,
@@ -13,9 +14,9 @@ import {
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
-import type { Remote } from "./rpc.ts";
 import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
 import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
 
@@ -200,6 +201,66 @@ describe("asset chunks", () => {
         ),
       ),
     ).toBe("authentication-failed");
+  });
+});
+
+describe("asset uploads", () => {
+  const CHUNK = 65536;
+
+  it("seals a container whose ranges re-encrypt to the declared bytes", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const plaintext = new Uint8Array(2 * CHUNK + 1000).map((_, i) => (i * 7) % 251);
+    const id = uuidv7();
+    const sealed = await keys.sealAsset(projectId, id, plaintext.slice());
+    expect(sealed.epoch).toBe(1);
+    expect(sealed.size).toBe(37 + plaintext.length + 3 * 16);
+    expect(Buffer.from(sealed.plaintext).equals(Buffer.from(plaintext))).toBe(true);
+
+    const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "derived" };
+    const runs = [
+      await keys.encryptChunks(projectId, ref, sealed.header, 0, plaintext.slice(0, CHUNK)),
+      await keys.encryptChunks(projectId, ref, sealed.header, 1, plaintext.slice(CHUNK)),
+    ];
+    const container = new Uint8Array(Buffer.concat([sealed.header, ...runs]));
+    expect(container.length).toBe(sealed.size);
+    expect(createHash("sha256").update(container).digest()).toEqual(Buffer.from(sealed.sha256));
+    // What the uploader sends is what readers decrypt.
+    const opened = await keys.decryptChunks(projectId, ref, sealed.header, 0, container.slice(37));
+    expect(Buffer.from(opened).equals(Buffer.from(plaintext))).toBe(true);
+  });
+
+  it("seals an empty asset and refuses runs that do not end on a chunk", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const id = uuidv7();
+    const empty = await keys.sealAsset(projectId, id, new Uint8Array(0));
+    expect(empty.size).toBe(37 + 16);
+    const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "derived" };
+    expect(
+      (await keys.encryptChunks(projectId, ref, empty.header, 0, new Uint8Array(0))).length,
+    ).toBe(16);
+    const other = uuidv7();
+    const sealed = await keys.sealAsset(projectId, other, new Uint8Array(CHUNK + 5));
+    const otherRef: ObjectKeyRef = { id: other, epoch: 1, keyMode: "derived" };
+    const code = async (promise: Promise<unknown>) => (await rejection(promise)).code;
+    expect(
+      await code(
+        keys.encryptChunks(projectId, otherRef, sealed.header, 0, new Uint8Array(CHUNK + 1)),
+      ),
+    ).toBe("invalid-argument");
+    // The header's epoch must be the row's.
+    expect(
+      await code(
+        keys.encryptChunks(
+          projectId,
+          { ...otherRef, epoch: 2 },
+          sealed.header,
+          0,
+          new Uint8Array(5),
+        ),
+      ),
+    ).toBe("malformed");
   });
 });
 

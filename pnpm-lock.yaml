@@ -200,6 +200,9 @@ catalogs:
     '@hpke/dhkem-x25519':
       specifier: 1.8.0
       version: 1.8.0
+    '@noble/hashes':
+      specifier: 2.4.0
+      version: 2.4.0
     '@playwright/test':
       specifier: 1.63.0
       version: 1.63.0
@@ -352,6 +355,9 @@ importers:
       '@yggdrasil/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
+      '@yggdrasil/deid':
+        specifier: workspace:*
+        version: link:../../packages/deid
       '@yggdrasil/modality-forms':
         specifier: workspace:*
         version: link:../../plugins/modality-forms
@@ -482,6 +488,9 @@ importers:
       '@hpke/dhkem-x25519':
         specifier: 'catalog:'
         version: 1.8.0
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@scure/bip39':
         specifier: 'catalog:'
         version: 2.4.0

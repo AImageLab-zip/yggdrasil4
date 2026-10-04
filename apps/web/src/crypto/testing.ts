@@ -13,8 +13,8 @@ import {
   signRecord,
   uuidv7,
 } from "@yggdrasil/crypto";
+import { type Endpoint, expose, type Remote, RpcError, wrap } from "@yggdrasil/plugin-api/rpc";
 import { afterEach, expect } from "vitest";
-import { type Endpoint, expose, type Remote, RpcError, wrap } from "./rpc.ts";
 import {
   createKeyService,
   type KeyService,

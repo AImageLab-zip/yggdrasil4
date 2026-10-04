@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { Button, TextField } from "@yggdrasil/ui";
 import { KeyRound, MonitorSmartphone } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -13,7 +14,6 @@ import {
   trustThisDevice,
 } from "../crypto/keys.ts";
 import { evaluatePasskey } from "../crypto/passkeys.ts";
-import { RpcError } from "../crypto/rpc.ts";
 import type { UnlockMethod } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
 

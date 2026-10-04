@@ -14,8 +14,8 @@ import {
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
-import { RpcError } from "./rpc.ts";
 import { member, ProjectLog, person, rejection, reload, sync } from "./testing.ts";
 import { trustStore } from "./trust.ts";
 

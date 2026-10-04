@@ -10,6 +10,8 @@ import {
   Column,
   Dialog,
   DialogTrigger,
+  DropZone,
+  droppedFiles,
   IconButton,
   Kbd,
   Lockup,
@@ -56,6 +58,43 @@ describe("Button", () => {
     await userEvent.click(save);
     expect(onPress).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Disabled" })).toHaveProperty("disabled", true);
+    await expectNoAxeViolations();
+  });
+});
+
+describe("DropZone", () => {
+  test("walks dropped folders to their files", async () => {
+    const file = (name: string) => ({
+      kind: "file" as const,
+      type: "",
+      name,
+      getFile: async () => new File(["x"], name),
+      getText: async () => "x",
+    });
+    const folder = (name: string, entries: unknown[]) => ({
+      kind: "directory" as const,
+      name,
+      async *getEntries() {
+        for (const entry of entries) yield entry as never;
+      },
+    });
+    const files = await droppedFiles([
+      file("a.dcm"),
+      folder("study", [file("b.dcm"), folder("series", [file("c.dcm")])]),
+      { kind: "text", types: new Set(["text/plain"]), getText: async () => "" },
+    ]);
+    expect(files.map((f) => f.name)).toEqual(["a.dcm", "b.dcm", "c.dcm"]);
+  });
+
+  test("holds its prompt and pickers and passes data-guide", async () => {
+    const { container } = render(
+      <DropZone onFiles={() => {}} aria-label="Files" data-guide="upload-drop">
+        <p>Drop files here</p>
+        <Button>Choose files</Button>
+      </DropZone>,
+    );
+    expect(container.querySelector('[data-guide="upload-drop"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
     await expectNoAxeViolations();
   });
 });

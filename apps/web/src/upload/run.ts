@@ -1,0 +1,409 @@
+/**
+ * The upload orchestrator (spec §7 step 7): writes each plan patient, then de-identifies,
+ * encrypts and uploads its series, two series at a time.
+ *
+ * Every row gets its client UUIDv7 once (`UploadRun`), so creating it again after an
+ * interruption returns the same row. Assets go in batches; a batch keeps its sealed sources in
+ * memory until it is complete, so resuming sends the same bytes under the same IDs and skips
+ * parts already stored. Plaintext never outlives its batch.
+ */
+import { uuidv7 } from "@yggdrasil/crypto";
+import { importUidKey, patientDateShift } from "@yggdrasil/deid";
+import type { IngestContext } from "@yggdrasil/plugin-api";
+import type { ManifestModality, PatientMeta, SeriesMeta, StudyMeta } from "@yggdrasil/specs";
+import { ApiError, api, unwrap } from "../api/client.ts";
+import type { ProjectIndex } from "../data/projectIndex.ts";
+import { type UploadSource, uploadAssets } from "./client.ts";
+import type { IngestHost } from "./ingest.ts";
+import { existingPatient, type PlanPatient, type PlanSeries, type PlanStudy } from "./plan.ts";
+import { isAbort, withRetry } from "./retry.ts";
+import { sealAssetSource, sealMeta } from "./sealing.ts";
+
+/** Series uploaded at once. */
+const SERIES_AT_ONCE = 2;
+/** A batch of assets: at most this many, and stops growing past this many plaintext bytes. */
+const BATCH_ASSETS = 32;
+const BATCH_BYTES = 64 * 1024 * 1024;
+
+export type SeriesState = "waiting" | "preparing" | "uploading" | "done" | "failed";
+
+export interface SeriesProgress {
+  readonly state: SeriesState;
+  readonly assets: number;
+  readonly complete: number;
+  /** Progress from 0 to 1, counting the bytes stored of assets in flight. */
+  readonly fraction: number;
+  readonly error?: unknown;
+}
+
+export type PatientState = "waiting" | "writing" | "done" | "failed";
+
+export interface RunEvents {
+  readonly onSeries?: (key: string, progress: SeriesProgress) => void;
+  readonly onPatient?: (key: string, state: PatientState, error?: unknown) => void;
+}
+
+export interface RunDeps {
+  readonly projectId: string;
+  readonly siteId: string;
+  /** Manifest modality entries by ID. */
+  readonly entries: ReadonlyMap<string, ManifestModality>;
+  /** The decrypted index: existing patients by pseudonym, and their studies' ordinals. */
+  readonly index: ProjectIndex;
+  readonly host: IngestHost;
+  /** The project's `deid-uid` secret. */
+  readonly uidSecret: Uint8Array;
+  /** Re-reads the project's log and wrap after the server answered `stale-epoch`. */
+  readonly refreshKeys: () => Promise<void>;
+}
+
+/** A batch in flight: its asset indices and their sealed sources. */
+interface Batch {
+  readonly indices: readonly number[];
+  readonly sources: readonly UploadSource[];
+}
+
+/** What an upload has written so far; keep it to resume. */
+export class UploadRun {
+  /** Row IDs by plan key, assigned once. */
+  private readonly ids = new Map<string, string>();
+  /** Plan keys of rows written (and of patients whose form was rewritten). */
+  readonly written = new Set<string>();
+  /** Complete assets, as `<series key>#<index>`. */
+  readonly complete = new Set<string>();
+  /** The batch in flight of each series. */
+  readonly batches = new Map<string, Batch>();
+  /** Multipart parts stored, by asset ID (`UploadOptions.parts`). */
+  readonly parts = new Map<string, Set<number>>();
+  /** Series whose assets are all complete. */
+  readonly finished = new Set<string>();
+
+  id(key: string): string {
+    let id = this.ids.get(key);
+    if (!id) {
+      id = uuidv7();
+      this.ids.set(key, id);
+    }
+    return id;
+  }
+}
+
+function isSlug(error: unknown, ...slugs: string[]): error is ApiError {
+  return error instanceof ApiError && slugs.includes(error.slug);
+}
+
+/** Drops members whose value is `undefined`, which `entity-meta-v1` documents may not hold. */
+function defined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
+/**
+ * Runs the plan. Resolves when every patient and series is done; a series or patient that
+ * fails is reported through `events` and the others go on. Rejects only on abort.
+ */
+export async function runUpload(
+  plan: readonly PlanPatient[],
+  run: UploadRun,
+  deps: RunDeps,
+  events: RunEvents,
+  signal: AbortSignal,
+): Promise<{ failed: number }> {
+  const { projectId, siteId, index, host } = deps;
+  const uidKey = await importUidKey(deps.uidSecret);
+  const path = { params: { path: { project_id: projectId } }, signal };
+  let failed = 0;
+
+  /** Runs a write; after `stale-epoch`, re-reads the keys and runs it again (it re-seals). */
+  async function write(operation: () => Promise<unknown>): Promise<void> {
+    try {
+      await withRetry(operation, { signal });
+    } catch (error) {
+      if (!isSlug(error, "stale-epoch")) throw error;
+      await deps.refreshKeys();
+      await withRetry(operation, { signal });
+    }
+  }
+
+  // --- Patients ---------------------------------------------------------------------------
+
+  const patientWrites = new Map<string, Promise<{ id: string; context: number }>>();
+
+  async function writePatient(patient: PlanPatient): Promise<{ id: string; context: number }> {
+    const key = `patient:${patient.key}`;
+    const existing = existingPatient(index, patient.pseudonym);
+    const id = existing?.id ?? run.id(key);
+    if (!run.written.has(key)) {
+      events.onPatient?.(patient.key, "writing");
+      const form = defined(patient.form) as PatientMeta["form"];
+      if (!existing) {
+        await write(async () => {
+          const meta: PatientMeta = { kind: "patient", pseudonym: patient.pseudonym.trim(), form };
+          return unwrap(
+            await api.POST("/v1/projects/{project_id}/patients", {
+              ...path,
+              body: { id, siteId, encMeta: await sealMeta(projectId, id, defined(meta)) },
+            }),
+          );
+        });
+      } else if (patient.formEdited) {
+        await write(async () => {
+          const meta: PatientMeta = { ...existing.meta, form };
+          return unwrap(
+            await api.PATCH("/v1/projects/{project_id}/patients/{patient_id}", {
+              params: { path: { project_id: projectId, patient_id: id } },
+              body: { encMeta: await sealMeta(projectId, id, defined(meta)) },
+              signal,
+            }),
+          );
+        });
+      }
+      run.written.add(key);
+    }
+    events.onPatient?.(patient.key, "done");
+    return { id, context: await patientDateShift(uidKey, id) };
+  }
+
+  function patientOnce(patient: PlanPatient) {
+    let promise = patientWrites.get(patient.key);
+    if (!promise) {
+      promise = writePatient(patient);
+      // A failed write is tried again by the next series that needs it.
+      promise.catch(() => patientWrites.delete(patient.key));
+      patientWrites.set(patient.key, promise);
+    }
+    return promise;
+  }
+
+  // --- Studies ----------------------------------------------------------------------------
+
+  const studyWrites = new Map<string, Promise<string>>();
+
+  /** Ordinals continue after the patient's existing studies, in plan order. */
+  function ordinalOf(patient: PlanPatient, study: PlanStudy, patientId: string): number {
+    let last = 0;
+    for (const known of index.studiesOf(patientId)) last = Math.max(last, known.ordinal);
+    return last + 1 + patient.studies.indexOf(study);
+  }
+
+  function studyOnce(
+    patient: PlanPatient,
+    study: PlanStudy,
+    patientId: string,
+    meta: () => Promise<StudyMeta>,
+  ): Promise<string> {
+    const key = `study:${patient.key}/${study.key}`;
+    let promise = studyWrites.get(key);
+    if (!promise) {
+      promise = (async () => {
+        const id = run.id(key);
+        if (run.written.has(key)) return id;
+        const studyMeta = defined(await meta());
+        await write(async () =>
+          unwrap(
+            await api.POST("/v1/projects/{project_id}/studies", {
+              ...path,
+              body: {
+                id,
+                patientId,
+                ordinal: ordinalOf(patient, study, patientId),
+                encMeta: await sealMeta(projectId, id, studyMeta),
+              },
+            }),
+          ),
+        );
+        run.written.add(key);
+        return id;
+      })();
+      promise.catch(() => studyWrites.delete(key));
+      studyWrites.set(key, promise);
+    }
+    return promise;
+  }
+
+  // --- Series -----------------------------------------------------------------------------
+
+  async function uploadSeries(patient: PlanPatient, study: PlanStudy, series: PlanSeries) {
+    const { scanned } = series;
+    const total = scanned.assets.length;
+    const assetKey = (i: number) => `${series.key}#${i}`;
+    const completeCount = () =>
+      scanned.assets.filter((_, i) => run.complete.has(assetKey(i))).length;
+    const report = (state: SeriesState, fraction?: number, error?: unknown) =>
+      events.onSeries?.(series.key, {
+        state,
+        assets: total,
+        complete: completeCount(),
+        fraction: fraction ?? (total === 0 ? 1 : completeCount() / total),
+        error,
+      });
+    if (run.finished.has(series.key)) {
+      report("done");
+      return;
+    }
+    report("preparing");
+    const entry = deps.entries.get(scanned.modality);
+    if (!entry) throw new Error(`no modality entry ${scanned.modality}`);
+    const owner = await patientOnce(patient);
+    const context: IngestContext = {
+      entry,
+      uidKey: deps.uidSecret,
+      dateShiftDays: owner.context,
+      pseudonym: patient.pseudonym.trim(),
+    };
+    const described = await host.describe(series, context);
+    const studyId = await studyOnce(patient, study, owner.id, async () => ({
+      kind: "study",
+      ...described.study,
+    }));
+    const seriesKey = `series:${series.key}`;
+    const seriesId = run.id(seriesKey);
+    if (!run.written.has(seriesKey)) {
+      const meta: SeriesMeta = defined({ ...described.meta, sequence: scanned.sequence });
+      await write(async () =>
+        unwrap(
+          await api.POST("/v1/projects/{project_id}/series", {
+            ...path,
+            body: {
+              id: seriesId,
+              studyId,
+              modality: scanned.modality,
+              plugin: series.plugin,
+              encMeta: await sealMeta(projectId, seriesId, meta),
+              deidReceipt: { ...described.receipt },
+            },
+          }),
+        ),
+      );
+      run.written.add(seriesKey);
+    }
+
+    report("uploading");
+    const next = () => scanned.assets.findIndex((_, i) => !run.complete.has(assetKey(i)));
+    let resealed = 0;
+    while (next() !== -1) {
+      let batch = run.batches.get(series.key);
+      if (!batch) {
+        const indices: number[] = [];
+        const sources: UploadSource[] = [];
+        let bytes = 0;
+        for (let i = next(); i < total && indices.length < BATCH_ASSETS; i++) {
+          if (run.complete.has(assetKey(i))) continue;
+          if (bytes >= BATCH_BYTES) break;
+          const prepared = await host.prepare(series, i, context);
+          signal.throwIfAborted();
+          bytes += prepared.bytes.byteLength;
+          sources.push(
+            await sealAssetSource(
+              projectId,
+              seriesId,
+              new Uint8Array(prepared.bytes),
+              prepared.meta,
+            ),
+          );
+          indices.push(i);
+        }
+        batch = { indices, sources };
+        run.batches.set(series.key, batch);
+      }
+      const sent = new Map<string, number>();
+      const sizes = new Map(batch.sources.map((source) => [source.slot.id, source.slot.size]));
+      try {
+        await uploadAssets(projectId, batch.sources, {
+          signal,
+          parts: run.parts,
+          onProgress: (id, bytes) => {
+            sent.set(id, bytes);
+            let partial = 0;
+            for (const [asset, done] of sent) partial += done / (sizes.get(asset) ?? 1);
+            report("uploading", total === 0 ? 1 : (completeCount() + partial) / total);
+          },
+        });
+      } catch (error) {
+        if (!isSlug(error, "stale-epoch") || ++resealed > 2) throw error;
+        // Sealed under an epoch that rotated: drop the batch and seal it again, new IDs and all.
+        await deps.refreshKeys();
+        await Promise.all(batch.sources.map((source) => dropPending(source.slot.id)));
+        run.batches.delete(series.key);
+        continue;
+      }
+      for (const i of batch.indices) run.complete.add(assetKey(i));
+      run.batches.delete(series.key);
+      report("uploading");
+    }
+    run.finished.add(series.key);
+    report("done");
+  }
+
+  /** Tombstones an asset left pending by a dropped batch, if the server recorded it. */
+  async function dropPending(id: string): Promise<void> {
+    try {
+      await withRetry(
+        async () =>
+          unwrap(
+            await api.DELETE("/v1/projects/{project_id}/assets/{asset_id}", {
+              params: { path: { project_id: projectId, asset_id: id } },
+              signal,
+            }),
+          ),
+        { signal },
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+    }
+  }
+
+  // --- Scheduling -------------------------------------------------------------------------
+
+  const tasks: (() => Promise<void>)[] = [];
+  for (const patient of plan) {
+    if (patient.studies.length === 0) {
+      tasks.push(async () => {
+        try {
+          await patientOnce(patient);
+        } catch (error) {
+          if (isAbort(error)) throw error;
+          failed++;
+          events.onPatient?.(patient.key, "failed", error);
+        }
+      });
+    }
+    for (const study of patient.studies) {
+      for (const series of study.series) {
+        events.onSeries?.(series.key, {
+          state: run.finished.has(series.key) ? "done" : "waiting",
+          assets: series.scanned.assets.length,
+          complete: series.scanned.assets.filter((_, i) => run.complete.has(`${series.key}#${i}`))
+            .length,
+          fraction: 0,
+        });
+        tasks.push(async () => {
+          try {
+            await uploadSeries(patient, study, series);
+          } catch (error) {
+            if (isAbort(error) || signal.aborted) throw error;
+            failed++;
+            const { assets } = series.scanned;
+            const complete = assets.filter((_, i) => run.complete.has(`${series.key}#${i}`)).length;
+            events.onSeries?.(series.key, {
+              state: "failed",
+              assets: assets.length,
+              complete,
+              fraction: assets.length === 0 ? 0 : complete / assets.length,
+              error,
+            });
+          }
+        });
+      }
+    }
+  }
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: SERIES_AT_ONCE }, async () => {
+      while (next < tasks.length) {
+        const task = tasks[next++];
+        await task?.();
+      }
+    }),
+  );
+  return { failed };
+}

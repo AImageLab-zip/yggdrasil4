@@ -1,14 +1,17 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
   CHUNK_SIZE,
   chunkSpan,
   chunksForRange,
+  containerDigest,
   decryptAsset,
   decryptChunk,
   deriveObjectKey,
   encryptAsset,
+  encryptChunk,
   isUuidv7,
+  newAssetHeader,
   openKey,
   openSmallObject,
   parseAssetHeader,
@@ -188,6 +191,59 @@ describe("asset API", () => {
         decryptChunk(key, assetId, header, 0, container.subarray(37, 37 + CHUNK_SIZE + 16)),
       ),
     ).toBe("no error");
+  });
+});
+
+describe("chunk by chunk", () => {
+  test("chunks sealed one at a time make the container that decrypts", async () => {
+    for (const length of [0, 1, CHUNK_SIZE, 2 * CHUNK_SIZE + 7]) {
+      const key = randomObjectKey();
+      const assetId = uuidv7();
+      const plaintext = new Uint8Array(randomBytes(length));
+      const header = await newAssetHeader("derived", 3, length);
+      expect(header.epoch).toBe(3);
+      const parts = [header.bytes];
+      for (let index = 0; index < header.chunkCount; index++) {
+        const start = index * CHUNK_SIZE;
+        const end = Math.min(length, start + CHUNK_SIZE);
+        const sealed = encryptChunk(key, assetId, header, index, plaintext.subarray(start, end));
+        // Sealing again under the same header gives the same bytes: ranges can be redone.
+        expect(encryptChunk(key, assetId, header, index, plaintext.subarray(start, end))).toEqual(
+          sealed,
+        );
+        const span = chunkSpan(header, index);
+        expect(sealed.length).toBe(span.end - span.start);
+        parts.push(sealed);
+      }
+      const container = Buffer.concat(parts);
+      expect(container.length).toBe(header.containerLength);
+      expect(await decryptAsset(key, assetId, container)).toEqual(plaintext);
+      expect(containerDigest(key, assetId, header, plaintext)).toEqual(
+        new Uint8Array(createHash("sha256").update(container).digest()),
+      );
+    }
+  });
+
+  test("new headers get fresh nonce prefixes", async () => {
+    const a = await newAssetHeader("derived", 1, 10);
+    const b = await newAssetHeader("derived", 1, 10);
+    expect(a.noncePrefix).not.toEqual(b.noncePrefix);
+  });
+
+  test("wrong lengths and indices are refused", async () => {
+    const key = randomObjectKey();
+    const assetId = uuidv7();
+    const header = await newAssetHeader("sealed", 1, CHUNK_SIZE + 1);
+    expect(await code(() => encryptChunk(key, assetId, header, 0, new Uint8Array(1)))).toBe(
+      "invalid-argument",
+    );
+    expect(await code(() => encryptChunk(key, assetId, header, 2, new Uint8Array(1)))).toBe(
+      "invalid-argument",
+    );
+    expect(await code(() => containerDigest(key, assetId, header, new Uint8Array(3)))).toBe(
+      "invalid-argument",
+    );
+    expect(await code(() => newAssetHeader("derived", 0, 1))).toBe("invalid-argument");
   });
 });
 

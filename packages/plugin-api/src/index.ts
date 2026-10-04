@@ -13,15 +13,20 @@ export type {
   TextLookup,
 } from "./annotation-type.ts";
 export { specsSchema } from "./annotation-type.ts";
+export { ingestClient, serveIngest } from "./ingest.ts";
 export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
 export type {
   AcceptRule,
   DeidCatalog,
   DeidChoice,
+  DescribedSeries,
   FileProbe,
-  IngestedSeries,
+  IngestContext,
   IngestPipeline,
   ModalityPlugin,
+  PreparedAsset,
+  ScannedSeries,
+  ScanResult,
   ViewerProps,
 } from "./modality.ts";
 export { geometryProblems, type PayloadResult, validatePayload } from "./payload.ts";

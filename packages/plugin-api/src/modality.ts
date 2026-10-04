@@ -1,4 +1,12 @@
-import type { ManifestModality, ModalityDescriptor, Target } from "@yggdrasil/specs";
+import type {
+  AssetMeta,
+  DeidReceipt,
+  ManifestModality,
+  ModalityDescriptor,
+  SeriesMeta,
+  StudyMeta,
+  Target,
+} from "@yggdrasil/specs";
 import type { ComponentType } from "react";
 
 /**
@@ -12,7 +20,7 @@ export interface ModalityPlugin {
   readonly deid?: DeidCatalog;
   /** File signatures and structures the plugin recognizes (WP-22). */
   readonly accept?: readonly AcceptRule[];
-  /** Starts the plugin's ingest worker, which serves an `IngestPipeline` (WP-21, WP-22). */
+  /** Starts one ingest worker serving an `IngestPipeline` (`serveIngest`); the host pools them. */
   readonly ingest?: () => Worker;
   /** Viewer components by layout ID from `descriptor.layouts` (WP-20, WP-23). */
   readonly viewers?: Readonly<Record<string, ComponentType<ViewerProps>>>;
@@ -48,23 +56,84 @@ export interface AcceptRule {
 }
 
 /**
- * What an ingest worker does with the files of one upload (spec §5): parse, validate, de-identify
- * with the entry's profile and normalize, keeping plaintext in memory. WP-21 defines how it talks
- * to the upload orchestrator; this is the plugin-facing half.
+ * What an ingest worker serves the upload orchestrator (spec §5, §7): parse and group the files
+ * of one upload, then de-identify them series by series with the entry's profile, keeping
+ * plaintext in memory. The worker calls `serveIngest(pipeline)`; the host may start several
+ * workers of one plugin (a pool) and `open`s the same files in each, so calls name files by
+ * their index in that list.
+ *
+ * De-identification comes after the uploader assigned each source patient a pseudonym, because
+ * it writes the pseudonym and the patient's date shift (`docs/architecture.md` §3) into the data.
+ * Every call must be deterministic for the same files and context: the orchestrator may
+ * `prepare` an asset again after an interruption.
  */
-export interface IngestPipeline {
-  ingest(files: readonly File[], entry: ManifestModality): AsyncIterable<IngestedSeries>;
+export type IngestPipeline = {
+  /** The files of this upload; later calls refer to them by index. */
+  open(files: readonly File[]): void | Promise<void>;
+  /** Parses and groups the opened files into series of the given manifest entries. */
+  scan(entries: readonly ManifestModality[]): Promise<ScanResult>;
+  /** The de-identified study and series metadata and the receipt of one scanned series. */
+  describe(series: ScannedSeries, context: IngestContext): Promise<DescribedSeries>;
+  /** De-identifies asset `index` of a scanned series; its buffer is transferred. */
+  prepare(series: ScannedSeries, index: number, context: IngestContext): Promise<PreparedAsset>;
+};
+
+export interface ScanResult {
+  readonly series: readonly ScannedSeries[];
+  /** Files the plugin accepted by their first bytes but cannot ingest, with a short code. */
+  readonly rejected: readonly { readonly file: number; readonly code: string }[];
 }
 
-export interface IngestedSeries {
-  /** The format ID of the series' assets. */
-  readonly format: string;
-  /** The sequence ID the series was matched to, if the entry declares sequences. */
+/**
+ * A series found in the files. Its patient and study keys are source identifiers (a DICOM
+ * Patient ID, a Study Instance UID): they may identify the patient, so they stay on the device.
+ */
+export interface ScannedSeries {
+  /** Unique within the upload. */
+  readonly key: string;
+  /** The source patient ID; null when the files name no patient. Never uploaded. */
+  readonly patient: string | null;
+  /** Groups the patient's series into studies. Never uploaded. */
+  readonly study: string;
+  /** The manifest modality entry it belongs to. */
+  readonly modality: string;
+  /** The entry's sequence it was matched to, if the entry declares sequences. */
   readonly sequence?: string;
-  /** One plaintext buffer per asset (`docs/architecture.md` §11 sets the granularity). */
-  readonly assets: readonly ArrayBuffer[];
-  /** The de-identification receipt (`specs/deid/receipt-v1`, WP-17). */
-  readonly receipt: unknown;
+  /** The format ID of its assets. */
+  readonly format: string;
+  /** The files of each asset, by index into the opened files (`docs/architecture.md` §11). */
+  readonly assets: readonly (readonly number[])[];
+  /** Plaintext bytes of the files, for progress estimates. */
+  readonly bytes: number;
+  /** A short label for the uploader (for example the series description). Never uploaded. */
+  readonly label: string;
+}
+
+/** What de-identifying a series needs from the orchestrator. */
+export interface IngestContext {
+  /** The series' manifest entry: its de-identification profile and options. */
+  readonly entry: ManifestModality;
+  /** The project's `deid-uid` secret (UID mapping and date shifts). */
+  readonly uidKey: Uint8Array;
+  /** The patient's date shift in days, added to every date (negative: into the past). */
+  readonly dateShiftDays: number;
+  /** The pseudonym the uploader assigned to the series' patient. */
+  readonly pseudonym: string;
+}
+
+export interface DescribedSeries {
+  /** De-identified study fields, for the study row's metadata. */
+  readonly study: Pick<StudyMeta, "date" | "description" | "label">;
+  /** The series row's metadata; the orchestrator sets `sequence` from the assignment. */
+  readonly meta: SeriesMeta;
+  /** The de-identification receipt (`specs/deid/receipt-v1`). */
+  readonly receipt: DeidReceipt;
+}
+
+export interface PreparedAsset {
+  /** The de-identified plaintext of the asset. */
+  readonly bytes: ArrayBuffer;
+  readonly meta: AssetMeta;
 }
 
 /**

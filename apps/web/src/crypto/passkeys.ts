@@ -9,9 +9,9 @@ import {
   startRegistration,
 } from "@simplewebauthn/browser";
 import { PRF_INPUT } from "@yggdrasil/crypto";
+import { transfer } from "@yggdrasil/plugin-api/rpc";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { keyWorker } from "./keys.ts";
-import { transfer } from "./rpc.ts";
 
 /** The PRF evaluation every unlocking ceremony asks for. */
 export const prfExtension = { prf: { eval: { first: PRF_INPUT } } };

@@ -1,0 +1,112 @@
+/**
+ * Encrypting what an upload writes, in the crypto worker (architecture §4.2, §4.7): `enc_meta`
+ * documents (`entity-meta-v1`) and asset containers. An asset's container is never held whole:
+ * the worker hashes it once for the slot, then the upload client asks for ranges, which the
+ * worker seals again from the plaintext under the same header.
+ */
+import {
+  type AssetHeader,
+  CHUNK_SIZE,
+  chunkSpan,
+  HEADER_BYTES,
+  parseAssetHeader,
+  TAG_BYTES,
+  uuidv7,
+} from "@yggdrasil/crypto";
+import { transfer } from "@yggdrasil/plugin-api/rpc";
+import { type AssetMeta, type EntityMeta, validate } from "@yggdrasil/specs";
+import { ApiError, type Schemas } from "../api/client.ts";
+import { keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { UploadSource } from "./client.ts";
+
+const ENTITY_META = "urn:ygg:schema:data:entity-meta:1";
+
+/** Thrown when two sealing steps of one object landed in different epochs (a rotation). */
+function staleEpoch(): ApiError {
+  return new ApiError(new Response(null, { status: 409 }), {
+    type: "urn:ygg:problem:stale-epoch",
+    title: "The project's key epoch changed during the upload.",
+  });
+}
+
+/** Validates `meta` against `entity-meta-v1` and seals it as the `enc_meta` of row `id`. */
+export async function sealMeta(
+  projectId: string,
+  id: string,
+  meta: EntityMeta,
+): Promise<Schemas["EncMeta"]> {
+  const checked = validate(ENTITY_META, meta);
+  if (!checked.ok) throw new Error(`invalid entity-meta: ${JSON.stringify(checked.errors)}`);
+  const { epoch, sealed } = await keyWorker().sealSmall(
+    projectId,
+    { type: "entity-meta", objectId: id },
+    new TextEncoder().encode(JSON.stringify(meta)),
+  );
+  return { enc: toBase64(sealed), epoch, keyMode: "derived" };
+}
+
+/** Seals the chunks from `first` whose plaintext is `plaintext` (`encryptChunks`). */
+export type ChunkSealer = (first: number, plaintext: Uint8Array) => Promise<Uint8Array>;
+
+/**
+ * Container bytes `[start, end)` of an asset: its header, then the chunks covering the range,
+ * sealed again from `plaintext` (the whole asset) with `seal`.
+ */
+export function containerReader(
+  header: AssetHeader,
+  plaintext: Uint8Array,
+  seal: ChunkSealer,
+): (start: number, end: number) => Promise<Uint8Array<ArrayBuffer>> {
+  const sealedChunk = header.chunkSize + TAG_BYTES;
+  return async (start, end) => {
+    const out = new Uint8Array(end - start);
+    if (start < HEADER_BYTES) out.set(header.bytes.subarray(start, Math.min(end, HEADER_BYTES)));
+    if (end <= HEADER_BYTES) return out;
+    const from = Math.max(start, HEADER_BYTES);
+    const first = Math.floor((from - HEADER_BYTES) / sealedChunk);
+    const last = Math.floor((end - 1 - HEADER_BYTES) / sealedChunk);
+    const run = await seal(
+      first,
+      plaintext.slice(
+        first * header.chunkSize,
+        Math.min(plaintext.length, (last + 1) * header.chunkSize),
+      ),
+    );
+    const runStart = chunkSpan(header, first).start;
+    out.set(run.subarray(from - runStart, end - runStart), from - start);
+    return out;
+  };
+}
+
+/**
+ * Seals a new asset of series `seriesId` (a fresh UUIDv7) under the current epoch, for
+ * `uploadAssets`. `plaintext` is moved to the worker and back; the source keeps it to produce
+ * the container's ranges until the upload is done.
+ */
+export async function sealAssetSource(
+  projectId: string,
+  seriesId: string,
+  plaintext: Uint8Array<ArrayBuffer>,
+  meta: AssetMeta,
+): Promise<UploadSource> {
+  const id = uuidv7();
+  const worker = keyWorker();
+  const sealed = await worker.sealAsset(projectId, id, transfer(plaintext, [plaintext.buffer]));
+  const encMeta = await sealMeta(projectId, id, meta);
+  if (encMeta.epoch !== sealed.epoch) throw staleEpoch();
+  const header = await parseAssetHeader(sealed.header);
+  const ref = { id, epoch: sealed.epoch, keyMode: "derived" as const };
+  return {
+    slot: {
+      id,
+      seriesId,
+      size: sealed.size,
+      sha256: toBase64(sealed.sha256),
+      chunkSize: CHUNK_SIZE,
+      encMeta,
+    },
+    read: containerReader(header, sealed.plaintext, (first, chunks) =>
+      worker.encryptChunks(projectId, ref, header.bytes, first, chunks),
+    ),
+  };
+}

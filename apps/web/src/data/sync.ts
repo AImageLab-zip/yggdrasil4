@@ -4,9 +4,9 @@
  * trusted device the index is kept sealed in the worker's index cache between visits.
  */
 import { queryOptions } from "@tanstack/react-query";
+import { transfer } from "@yggdrasil/plugin-api/rpc";
 import { api, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
-import { transfer } from "../crypto/rpc.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { type IndexedKind, type ListedRow, ProjectIndex } from "./projectIndex.ts";
 

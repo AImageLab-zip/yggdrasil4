@@ -1,0 +1,299 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { expect, type Page, type Request, test } from "@playwright/test";
+import {
+  decryptAsset,
+  deriveObjectKey,
+  epochSecret,
+  openSmallObject,
+  ready,
+} from "@yggdrasil/crypto";
+import { validate } from "@yggdrasil/specs";
+import { fromBase64 } from "../../../scripts/seed/client.ts";
+import { type StubHeader, stubFile } from "../src/upload/stub/stub.ts";
+import { expectNoViolations } from "./axe.ts";
+import { FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+
+// Uploads go through the stub ingest (src/upload/stub/, enabled in this suite's web server) into
+// a fresh project, so the seed project's counts stay as other specs expect them.
+
+const MANIFEST = readFileSync(
+  new URL("../../../scripts/seed/manifest.json", import.meta.url),
+  "utf8",
+);
+const MARKER = "PLAINTEXT-MARKER";
+
+/** A payload of `size` bytes that repeats a marker no request may carry. */
+function payload(size: number, label: string): Uint8Array {
+  const unit = new TextEncoder().encode(`${MARKER}:${label};`);
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i += unit.length) bytes.set(unit.subarray(0, size - i), i);
+  return bytes;
+}
+
+interface StubSpec {
+  readonly name: string;
+  readonly header: StubHeader;
+  readonly payload: Uint8Array;
+}
+
+// Like DICOM's Study Date, every file of a study carries the study's date.
+const ct = (patient: string, study: string, series: string) => ({
+  format: "dicom",
+  modality: "ct",
+  patient,
+  study,
+  series,
+  date: "2024-03-01",
+});
+
+const LARGE = 12 * 1024 * 1024 + 4321;
+const STUBS: StubSpec[] = [
+  {
+    name: "mrn1-ct-1.stub",
+    header: { ...ct("MRN-1", "S1", "CT-A"), description: "Chest CT" },
+    payload: payload(2000, "ct-1"),
+  },
+  { name: "mrn1-ct-2.stub", header: ct("MRN-1", "S1", "CT-A"), payload: payload(LARGE, "ct-2") },
+  { name: "mrn1-ct-3.stub", header: ct("MRN-1", "S1", "CT-A"), payload: payload(70_000, "ct-3") },
+  {
+    name: "mrn1-photo.stub",
+    header: { ...ct("MRN-1", "S1", "PH"), format: "png", modality: "photo" },
+    payload: payload(5000, "photo"),
+  },
+  { name: "mrn2-ct.stub", header: ct("MRN-2", "S9", "CT-B"), payload: payload(3000, "mrn2") },
+];
+
+function patientCard(page: Page, index: number) {
+  return page.locator('[data-guide="upload-patient"]').nth(index);
+}
+
+async function choose(page: Page, guide: string, paths: string[]): Promise<void> {
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator(`[data-guide="${guide}"]`).click();
+  await (await chooser).setFiles(paths);
+}
+
+/** The part number of a presigned multipart PUT, or null for a whole-object PUT. */
+function partOf(request: Request): string | null {
+  return new URL(request.url()).searchParams.get("partNumber");
+}
+
+const isStoragePut = (request: Request) =>
+  request.method() === "PUT" && new URL(request.url()).pathname.includes("/a/");
+
+test("uploads stub files through the ingest seam, resumes, and keeps real IDs local", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { project } = await FreshProject.createActive("upload", MANIFEST, ["Modena"]);
+
+  const paths = STUBS.map(({ name, header, payload: bytes }) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, stubFile(header, bytes));
+    return path;
+  });
+  const notes = testInfo.outputPath("notes.txt");
+  writeFileSync(notes, "not a stub file");
+  const mappingIn = testInfo.outputPath("mapping-in.csv");
+  writeFileSync(mappingIn, "real_id,pseudonym\r\nMRN-1,E2E-001\r\nMRN-9,E2E-009\r\n");
+
+  // Every request the page makes, for the assertions on what leaves the browser.
+  const sent: { url: string; method: string; body: Buffer | null }[] = [];
+  page.on("request", (request) =>
+    sent.push({ url: request.url(), method: request.method(), body: request.postDataBuffer() }),
+  );
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  await expect(page.getByRole("heading", { name: "Upload data" })).toBeVisible();
+  // The project has one site: it is chosen.
+  await expect(page.locator('[data-guide="upload-site"]')).toContainText("Modena");
+
+  // Files: grouped into patients and series by the ingest workers; the text file is not taken.
+  await choose(page, "upload-choose-files", [...paths, notes]);
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+    "6 files: 3 series of 2 patients.",
+  );
+  await expect(page.locator('[data-guide="upload-unrecognized"]')).toContainText("notes.txt");
+  await expect(patientCard(page, 0)).toContainText("Real patient ID from the files: MRN-1");
+  await expect(patientCard(page, 0)).toContainText("CT · 3 files");
+  await expect(patientCard(page, 0)).toContainText("Clinical photo · 1 file");
+
+  // An upload attempt without pseudonyms marks them.
+  await page.locator('[data-guide="upload-start"]').click();
+  await expect(page.locator('[data-guide="upload-status"]')).toHaveText(
+    "Fix the marked fields before uploading.",
+  );
+  await expect(patientCard(page, 1).getByText("Enter a pseudonym.")).toBeVisible();
+
+  // The mapping file fills MRN-1's pseudonym; MRN-2's is typed; a forms-only patient is added.
+  await choose(page, "upload-import-mapping", [mappingIn]);
+  await expect(page.locator('[data-guide="upload-notice"]')).toHaveText(
+    "Mapping file read: 2 patients.",
+  );
+  await expect(patientCard(page, 0).getByRole("textbox", { name: "Pseudonym" })).toHaveValue(
+    "E2E-001",
+  );
+  await patientCard(page, 1).getByRole("textbox", { name: "Pseudonym" }).fill("E2E-002");
+  await patientCard(page, 1).getByRole("textbox", { name: "Age" }).fill("61");
+  await page.locator('[data-guide="upload-add-patient"]').click();
+  const added = patientCard(page, 2);
+  await added.getByRole("textbox", { name: "Real patient ID" }).fill("MRN-3");
+  await added.getByRole("textbox", { name: "Pseudonym" }).fill("E2E-003");
+  await added.getByRole("textbox", { name: "Age" }).fill("70");
+  await added.getByText("Female", { exact: true }).click();
+  await expect(added).toContainText("New patient");
+  await expectNoViolations(page);
+
+  // Interruptions: the first whole-object PUT fails once (retried at once), and part 3 of the
+  // large asset fails until the first run gives up on its series.
+  let firstPut = true;
+  let partThree: "fail" | "hold" | "pass" = "fail";
+  let releaseHeld: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    releaseHeld = resolve;
+  });
+  let partThreeArrived: () => void = () => {};
+  const partThreeHeld = new Promise<void>((resolve) => {
+    partThreeArrived = resolve;
+  });
+  await page.route(
+    (url) => url.pathname.includes("/a/"),
+    async (route) => {
+      const request = route.request();
+      if (!isStoragePut(request)) return route.continue();
+      const part = partOf(request);
+      if (part === null && firstPut) {
+        firstPut = false;
+        return route.abort("failed");
+      }
+      if (part === "3" && partThree === "fail") return route.abort("failed");
+      if (part === "3" && partThree === "hold") {
+        partThreeArrived();
+        await held;
+        // The page cancelled the request meanwhile.
+        return route.continue().catch(() => {});
+      }
+      return route.continue();
+    },
+  );
+
+  const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-start"]').click();
+  await expect(status).toHaveAttribute("data-phase", "running");
+  await expect(status).toHaveAttribute("data-phase", "stopped", { timeout: 60_000 });
+  await expect(status).toHaveText("Some items failed. Resume to try them again.");
+  const series = page.locator('[data-guide="upload-progress-series"]');
+  await expect(series.filter({ hasText: "Chest CT" })).toHaveAttribute("data-state", "failed");
+  await expect(series.filter({ hasText: "CT-B" })).toHaveAttribute("data-state", "done");
+  await expect(series.filter({ hasText: "PH" })).toHaveAttribute("data-state", "done");
+  await expectNoViolations(page);
+
+  // Resume, then cancel while part 3 is in flight: the upload stops cleanly.
+  partThree = "hold";
+  await page.locator('[data-guide="upload-resume"]').click();
+  await partThreeHeld;
+  await page.locator('[data-guide="upload-cancel"]').click();
+  await expect(status).toHaveText("Upload stopped. Resume to continue where it stopped.");
+  releaseHeld();
+
+  // Resume again: only part 3 is sent; the rest was stored before.
+  partThree = "pass";
+  await page.locator('[data-guide="upload-resume"]').click();
+  await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
+  await expect(series.filter({ hasText: "Chest CT" })).toHaveAttribute("data-state", "done");
+  await expect(page.locator('[data-guide="upload-progress-form"]')).toContainText("Done");
+  const puts = sent.filter((r) => r.method === "PUT" && new URL(r.url).pathname.includes("/a/"));
+  const partPuts = (n: string) =>
+    puts.filter((r) => new URL(r.url).searchParams.get("partNumber") === n);
+  expect(partPuts("1")).toHaveLength(1);
+  expect(partPuts("2")).toHaveLength(1);
+  await expectNoViolations(page);
+
+  // The mapping file holds the imported line and this upload's patients; it is saved locally.
+  const download = page.waitForEvent("download");
+  await page.locator('[data-guide="upload-download-mapping"]').click();
+  const mappingOut = readFileSync(await (await download).path(), "utf8");
+  expect(mappingOut).toBe(
+    "real_id,pseudonym\r\nMRN-1,E2E-001\r\nMRN-2,E2E-002\r\nMRN-3,E2E-003\r\nMRN-9,E2E-009\r\n",
+  );
+
+  // Nothing identifying or plaintext left the browser: no real ID or mapping line, no stub
+  // header, no payload byte pattern, and no pseudonym or description outside ciphertext.
+  const forbidden = ["MRN-", "real_id", "YGG-STUB", MARKER, "E2E-00", "Chest CT"];
+  const bodyBytes = puts.reduce((total, r) => total + (r.body?.length ?? 0), 0);
+  expect(bodyBytes).toBeGreaterThan(LARGE);
+  for (const request of sent) {
+    for (const text of forbidden) {
+      expect(request.url).not.toContain(text);
+      expect(request.body?.includes(Buffer.from(text)) ?? false, `${text} in ${request.url}`).toBe(
+        false,
+      );
+    }
+  }
+
+  // On the server: three patients, three series with receipts, five complete assets and no
+  // duplicates or leftovers; the large asset decrypts to its payload.
+  await ready();
+  if (!project.epoch) throw new Error("no epoch key");
+  const secret = await epochSecret(project.id, project.epoch);
+  const { api } = project.admin.session;
+  const params = { params: { path: { project_id: project.id } } };
+  const open = (id: string, enc: string) => {
+    const meta = JSON.parse(
+      new TextDecoder().decode(
+        openSmallObject(deriveObjectKey(secret, id), fromBase64(enc), {
+          type: "entity-meta",
+          objectId: id,
+        }),
+      ),
+    );
+    expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
+    return meta;
+  };
+  const patients = (await api.GET("/v1/projects/{project_id}/patients", params)).data?.items ?? [];
+  const metas = patients.map((p) => open(p.id, p.encMeta.enc));
+  expect(metas.map((m) => m.pseudonym).sort()).toEqual(["E2E-001", "E2E-002", "E2E-003"]);
+  expect(metas.find((m) => m.pseudonym === "E2E-003")?.form).toEqual({
+    age: { value: 70 },
+    sex: { choice: "female" },
+  });
+  const studies = (await api.GET("/v1/projects/{project_id}/studies", params)).data?.items ?? [];
+  expect(studies).toHaveLength(2);
+  const studyMetas = studies.map((s) => open(s.id, s.encMeta.enc));
+  // Study dates moved back by each patient's date shift.
+  for (const { date } of studyMetas) expect(date < "2024-03-01").toBe(true);
+  const seriesRows = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
+  expect(seriesRows.map((s) => [s.modality, s.assetCount]).sort()).toEqual([
+    ["ct", 1],
+    ["ct", 3],
+    ["photo", 1],
+  ]);
+  for (const row of seriesRows) {
+    expect(validate("urn:ygg:schema:deid:receipt:1", row.deidReceipt).ok).toBe(true);
+  }
+  const assets = (await api.GET("/v1/projects/{project_id}/assets", params)).data?.items ?? [];
+  expect(assets).toHaveLength(5);
+  expect(assets.every((a) => a.state === "complete" && !a.deletedAt)).toBe(true);
+  const large = assets.find((a) => a.size > LARGE);
+  if (!large) throw new Error("no multipart asset");
+  const urls = await api.POST("/v1/projects/{project_id}/assets/downloads", {
+    ...params,
+    body: { ids: [large.id] },
+  });
+  const url = urls.data?.downloads[0]?.url;
+  if (!url) throw new Error("no download URL");
+  const container = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const plaintext = await decryptAsset(deriveObjectKey(secret, large.id), large.id, container);
+  expect(Buffer.from(plaintext).equals(Buffer.from(STUBS[1]?.payload ?? []))).toBe(true);
+
+  // The workspace's index has the new patients.
+  await page.locator('[data-guide="upload-workspace"]').click();
+  const tree = page.locator('[data-guide="worklist-tree"]');
+  for (const pseudonym of ["E2E-001", "E2E-002", "E2E-003"]) {
+    await expect(tree.getByText(pseudonym)).toBeVisible();
+  }
+});

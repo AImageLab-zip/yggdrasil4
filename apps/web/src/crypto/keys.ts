@@ -3,8 +3,8 @@
  * `/v1/me/keys`, the worker's lock status as a query, and locking across tabs.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { type Remote, wrap } from "@yggdrasil/plugin-api/rpc";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
-import { type Remote, wrap } from "./rpc.ts";
 import type { BundleSlot, KeyService, KeyStatus, StoredBundle } from "./service.ts";
 
 export type { BundleSlot, KeyStatus, StoredBundle } from "./service.ts";

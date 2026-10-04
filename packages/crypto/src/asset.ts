@@ -1,3 +1,4 @@
+import { sha256 as sha256Stream } from "@noble/hashes/sha2.js";
 import {
   ascii,
   concat,
@@ -211,6 +212,22 @@ export function buildHeader(
   );
 }
 
+/** A checked header for a new asset. */
+function newHeader(
+  keyMode: KeyMode,
+  epoch: number,
+  plaintextLength: number,
+  noncePrefix: Uint8Array,
+): Promise<AssetHeader> {
+  requireLength(noncePrefix, NONCE_PREFIX_BYTES, "nonce prefix");
+  if (!isUint(epoch, MAX_EPOCH) || epoch < 1) throw invalidArgument("epoch out of range");
+  if (!(keyMode in KEY_MODE_CODES)) throw invalidArgument("unknown key mode");
+  if (!isUint(plaintextLength, MAX_PLAINTEXT_LENGTH)) {
+    throw invalidArgument("plaintext length out of range");
+  }
+  return headerFrom(buildHeader(keyMode, epoch, plaintextLength, noncePrefix));
+}
+
 /** `encryptAsset` with a caller-chosen nonce prefix. For test vectors only: never reuse a prefix. */
 export async function* encryptAssetWithPrefix(
   params: AssetParams,
@@ -219,15 +236,8 @@ export async function* encryptAssetWithPrefix(
 ): AsyncGenerator<Uint8Array, void, undefined> {
   const { key, epoch, keyMode, plaintextLength } = params;
   requireLength(key, KEY_BYTES, "key");
-  requireLength(noncePrefix, NONCE_PREFIX_BYTES, "nonce prefix");
   const assetId = uuidToBytes(params.assetId);
-  if (!isUint(epoch, MAX_EPOCH) || epoch < 1) throw invalidArgument("epoch out of range");
-  if (!(keyMode in KEY_MODE_CODES)) throw invalidArgument("unknown key mode");
-  if (!isUint(plaintextLength, MAX_PLAINTEXT_LENGTH)) {
-    throw invalidArgument("plaintext length out of range");
-  }
-
-  const header = await headerFrom(buildHeader(keyMode, epoch, plaintextLength, noncePrefix));
+  const header = await newHeader(keyMode, epoch, plaintextLength, noncePrefix);
   yield header.bytes;
 
   const last = header.chunkCount - 1;
@@ -265,4 +275,57 @@ export function encryptAsset(
   source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
 ): AsyncGenerator<Uint8Array, void, undefined> {
   return encryptAssetWithPrefix(params, source, lib().randombytes_buf(NONCE_PREFIX_BYTES));
+}
+
+/**
+ * The header of a new asset with a random nonce prefix, for encrypting it chunk by chunk
+ * (`encryptChunk`). Keep the header for the asset's whole upload: sealing a chunk again under it
+ * gives the same bytes, so any range of the container can be produced again.
+ */
+export function newAssetHeader(
+  keyMode: KeyMode,
+  epoch: number,
+  plaintextLength: number,
+): Promise<AssetHeader> {
+  return newHeader(keyMode, epoch, plaintextLength, lib().randombytes_buf(NONCE_PREFIX_BYTES));
+}
+
+/**
+ * Seals chunk `index` of an asset (§3.5). `plaintext` is exactly that chunk's plaintext; the
+ * result is the container's bytes at `chunkSpan(header, index)`.
+ */
+export function encryptChunk(
+  key: Uint8Array,
+  assetId: string,
+  header: AssetHeader,
+  index: number,
+  plaintext: Uint8Array,
+): Uint8Array {
+  requireLength(key, KEY_BYTES, "key");
+  const id = uuidToBytes(assetId);
+  if (!isUint(index, header.chunkCount - 1)) throw invalidArgument("chunk index out of range");
+  if (plaintext.length !== chunkPlaintextLength(header, index)) {
+    throw invalidArgument("wrong chunk plaintext length");
+  }
+  return sealChunk(key, id, header, index, index === header.chunkCount - 1, plaintext);
+}
+
+/**
+ * SHA-256 of the container that `plaintext` (the asset's whole plaintext) encrypts to under
+ * `header`, computed one sealed chunk at a time: an upload declares it before sending any byte.
+ */
+export function containerDigest(
+  key: Uint8Array,
+  assetId: string,
+  header: AssetHeader,
+  plaintext: Uint8Array,
+): Uint8Array {
+  if (plaintext.length !== header.plaintextLength) throw invalidArgument("wrong plaintext length");
+  const digest = sha256Stream.create().update(header.bytes);
+  for (let index = 0; index < header.chunkCount; index++) {
+    const start = index * header.chunkSize;
+    const chunk = plaintext.subarray(start, start + chunkPlaintextLength(header, index));
+    digest.update(encryptChunk(key, assetId, header, index, chunk));
+  }
+  return digest.digest();
 }

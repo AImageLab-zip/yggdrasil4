@@ -47,7 +47,12 @@ export default defineConfig({
     {
       name: "web",
       command: "pnpm exec vite",
-      env: { YGG_WEB_PORT: String(WEB_PORT), YGG_API_URL: `http://127.0.0.1:${API_PORT}` },
+      env: {
+        YGG_WEB_PORT: String(WEB_PORT),
+        YGG_API_URL: `http://127.0.0.1:${API_PORT}`,
+        // Modality plugins ingest stub files (src/upload/stub/) for the upload tests.
+        VITE_YGG_STUB_INGEST: "1",
+      },
       url: `http://127.0.0.1:${WEB_PORT}`,
       reuseExistingServer: !process.env.CI,
     },
