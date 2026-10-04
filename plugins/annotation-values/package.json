@@ -13,10 +13,24 @@
   },
   "dependencies": {
     "@yggdrasil/plugin-api": "workspace:*",
-    "@yggdrasil/specs": "workspace:*"
+    "@yggdrasil/specs": "workspace:*",
+    "@yggdrasil/ui": "workspace:*",
+    "react-intl": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   },
   "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

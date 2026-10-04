@@ -5,7 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./tests/harness.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -18,9 +19,14 @@
     "react": "catalog:"
   },
   "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-intl": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

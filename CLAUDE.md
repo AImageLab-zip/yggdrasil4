@@ -70,7 +70,7 @@ Dev services listen on 127.0.0.1:
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
-- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json`, and `pnpm test` fails on missing, unused or stale IDs. UI voice is short, literal and technical.
+- **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included), and `pnpm test` fails on missing, unused or stale IDs. UI voice is short, literal and technical.
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.

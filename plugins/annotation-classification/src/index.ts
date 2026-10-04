@@ -9,6 +9,13 @@ import type {
   ClassificationSingleBody,
   ClassificationSingleConfig,
 } from "@yggdrasil/specs";
+import { MultipleChoiceEditor, OrdinalScaleEditor, SingleChoiceEditor } from "./editors.tsx";
+import {
+  MultipleChoiceInput,
+  OrdinalScaleInput,
+  SingleChoiceInput,
+  YesNoInput,
+} from "./inputs.tsx";
 
 // Classifications answer about a whole target: any level, no selector geometry.
 const levels = ["patient", "study", "series", "asset", "region"] as const;
@@ -32,6 +39,8 @@ export const singleChoice: AnnotationTypePlugin<
   validate: (body, config) => unknown(config.options, body.choice, "/choice", "unknown-option"),
   conditionValue: (body) => body.choice,
   aggregation: "majority-vote",
+  input: SingleChoiceInput,
+  configEditor: SingleChoiceEditor,
 };
 
 /** `ygg.classification.multi@1`: any subset of the options, within the config's bounds. */
@@ -59,9 +68,11 @@ export const multipleChoice: AnnotationTypePlugin<
   },
   conditionValue: (body) => body.choices,
   aggregation: "majority-vote",
+  input: MultipleChoiceInput,
+  configEditor: MultipleChoiceEditor,
 };
 
-/** `ygg.classification.boolean@1`: yes or no. */
+/** `ygg.classification.boolean@1`: yes or no. It has nothing to configure, so no config editor. */
 export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, ClassificationBooleanConfig> = {
   id: "ygg.classification.boolean",
   version: "1.0.0",
@@ -72,6 +83,7 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
   selector,
   conditionValue: (body) => body.value,
   aggregation: "majority-vote",
+  input: YesNoInput,
 };
 
 /** `ygg.classification.ordinal@1`: one level of an ordered scale (Likert, BI-RADS, PI-RADS). */
@@ -89,6 +101,9 @@ export const ordinalScale: AnnotationTypePlugin<
   validate: (body, config) => unknown(config.scale, body.level, "/level", "unknown-level"),
   conditionValue: (body) => body.level,
   aggregation: "median",
+  input: OrdinalScaleInput,
+  configEditor: OrdinalScaleEditor,
 };
 
 export const classificationTypes = [singleChoice, multipleChoice, yesNo, ordinalScale] as const;
+export { OptionsEditor, type OptionsEditorProps } from "./OptionsEditor.tsx";

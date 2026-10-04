@@ -1,5 +1,6 @@
 import {
   type DocumentSchemaId,
+  type Name,
   type SchemaTypes,
   type Selector,
   type Task,
@@ -77,18 +78,39 @@ export interface PayloadProblem {
   readonly detail?: string;
 }
 
+/**
+ * Display text for a manifest `Name` or `Text` (`specs/README.md`): the plaintext, the decrypted
+ * text of an `EncryptedText`, or a placeholder while it cannot be decrypted. The host supplies it.
+ */
+export type TextLookup = (text: Name) => string;
+
+/**
+ * Props of a type's form control. `undefined` is unanswered: a control reports it when its
+ * value is cleared rather than producing a body its schema rejects (an empty text or selection).
+ */
 export interface InputProps<Body, Config> {
   readonly config: Config;
   readonly value: Body | undefined;
   readonly onChange: (value: Body | undefined) => void;
+  /** The field's name, already resolved for display. */
   readonly label: string;
   readonly required: boolean;
   readonly disabled?: boolean;
+  /** Why the value is invalid or missing, already localized by the host; shown with the field. */
+  readonly errorMessage?: string;
+  /** Resolves option and level names from the config. */
+  readonly text: TextLookup;
 }
 
+/**
+ * Props of a type's task-config editor. It reports every edit, including configs that are not
+ * yet valid; the host validates them against the type's config schema. Names it edits become
+ * plaintext strings; an encrypted name it leaves alone stays as it was.
+ */
 export interface ConfigEditorProps<Config> {
   readonly value: Config;
   readonly onChange: (value: Config) => void;
+  readonly text: TextLookup;
 }
 
 /** A saved annotation as an overlay shows it. */

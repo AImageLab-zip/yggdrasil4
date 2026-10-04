@@ -1,0 +1,206 @@
+import type { InputProps } from "@yggdrasil/plugin-api";
+import type {
+  ClassificationBooleanBody,
+  ClassificationBooleanConfig,
+  ClassificationMultiBody,
+  ClassificationMultiConfig,
+  ClassificationOrdinalBody,
+  ClassificationOrdinalConfig,
+  ClassificationSingleBody,
+  ClassificationSingleConfig,
+} from "@yggdrasil/specs";
+import {
+  Checkbox,
+  CheckboxGroup,
+  Kbd,
+  Radio,
+  RadioGroup,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
+import type { Selection } from "react-aria-components";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { NumberKeys, numberKey } from "./NumberKeys.tsx";
+
+const messages = defineMessages({
+  yes: { id: "classification.yes", defaultMessage: "Yes" },
+  no: { id: "classification.no", defaultMessage: "No" },
+});
+
+const boundMessages = {
+  between: defineMessage<{ min: number; max: number }>({
+    id: "classification.selectBetween",
+    defaultMessage: "Select {min, number}–{max, number}.",
+  }),
+  exactly: defineMessage<{ count: number }>({
+    id: "classification.selectExactly",
+    defaultMessage: "Select {count, number}.",
+  }),
+  atLeast: defineMessage<{ min: number }>({
+    id: "classification.selectAtLeast",
+    defaultMessage: "Select at least {min, number}.",
+  }),
+  atMost: defineMessage<{ max: number }>({
+    id: "classification.selectAtMost",
+    defaultMessage: "Select up to {max, number}.",
+  }),
+};
+
+/** Props every group shares: the field's state and the host's error message. */
+function fieldProps<B, C>({ label, required, disabled, errorMessage }: InputProps<B, C>) {
+  return { label, isRequired: required, isDisabled: disabled, errorMessage };
+}
+
+/** React Aria fields show the host's error and leave validation to it. */
+function validation<B, C>({ errorMessage }: InputProps<B, C>) {
+  return { isInvalid: errorMessage !== undefined, validationBehavior: "aria" as const };
+}
+
+/** An option's name with its number key, which screen readers skip (the cheat sheet lists it). */
+function OptionText({ name, index }: { name: string; index: number }) {
+  const key = numberKey(index);
+  return (
+    <>
+      <span className="flex-1">{name}</span>
+      {key && (
+        <Kbd aria-hidden className="ms-2">
+          {key}
+        </Kbd>
+      )}
+    </>
+  );
+}
+
+/** The single key of a toggle group's selection, or `undefined` when it is empty. */
+const selected = (keys: Selection) => (keys === "all" ? undefined : [...keys][0]?.toString());
+
+/** Single choice: a radio list. */
+export function SingleChoiceInput(
+  props: InputProps<ClassificationSingleBody, ClassificationSingleConfig>,
+) {
+  const { config, value, onChange, disabled, text } = props;
+  const pick = (index: number) => {
+    const option = config.options[index];
+    if (option) onChange({ choice: option.id });
+  };
+  return (
+    <NumberKeys count={config.options.length} onPick={pick} disabled={disabled}>
+      <RadioGroup
+        {...fieldProps(props)}
+        {...validation(props)}
+        value={value?.choice ?? null}
+        onChange={(choice) => onChange({ choice })}
+      >
+        {config.options.map((option, index) => (
+          <Radio key={option.id} value={option.id} className="flex">
+            <OptionText name={text(option.name)} index={index} />
+          </Radio>
+        ))}
+      </RadioGroup>
+    </NumberKeys>
+  );
+}
+
+/** Multiple choice: a checkbox list; an empty selection is unanswered. */
+export function MultipleChoiceInput(
+  props: InputProps<ClassificationMultiBody, ClassificationMultiConfig>,
+) {
+  const { config, value, onChange, disabled, text } = props;
+  const intl = useIntl();
+  const chosen = value?.choices ?? [];
+  // Bodies list choices in option order, whatever order they were picked in.
+  const change = (ids: readonly string[]) => {
+    const choices = config.options.filter((o) => ids.includes(o.id)).map((o) => o.id);
+    onChange(choices.length > 0 ? { choices } : undefined);
+  };
+  const toggle = (index: number) => {
+    const id = config.options[index]?.id;
+    if (id) change(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]);
+  };
+  return (
+    <NumberKeys count={config.options.length} onPick={toggle} disabled={disabled}>
+      <CheckboxGroup
+        {...fieldProps(props)}
+        {...validation(props)}
+        description={bounds(intl, config.minSelected ?? 0, config.maxSelected)}
+        value={chosen}
+        onChange={change}
+      >
+        {config.options.map((option, index) => (
+          <Checkbox key={option.id} value={option.id} className="flex">
+            <OptionText name={text(option.name)} index={index} />
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
+    </NumberKeys>
+  );
+}
+
+function bounds(intl: IntlShape, min: number, max: number | undefined): string | undefined {
+  if (min > 0 && max !== undefined) {
+    return min === max
+      ? intl.formatMessage(boundMessages.exactly, { count: min })
+      : intl.formatMessage(boundMessages.between, { min, max });
+  }
+  if (min > 0) return intl.formatMessage(boundMessages.atLeast, { min });
+  if (max !== undefined) return intl.formatMessage(boundMessages.atMost, { max });
+  return undefined;
+}
+
+/** Yes or no: two toggle buttons; 1 is yes, 2 is no. */
+export function YesNoInput(
+  props: InputProps<ClassificationBooleanBody, ClassificationBooleanConfig>,
+) {
+  const { value, onChange, disabled } = props;
+  const intl = useIntl();
+  return (
+    <NumberKeys count={2} onPick={(index) => onChange({ value: index === 0 })} disabled={disabled}>
+      <ToggleButtonGroup
+        {...fieldProps(props)}
+        selectionMode="single"
+        selectedKeys={value === undefined ? [] : [value.value ? "yes" : "no"]}
+        onSelectionChange={(keys) => {
+          const key = selected(keys);
+          onChange(key === undefined ? undefined : { value: key === "yes" });
+        }}
+      >
+        <ToggleButton id="yes" className="min-w-16">
+          {intl.formatMessage(messages.yes)}
+        </ToggleButton>
+        <ToggleButton id="no" className="min-w-16">
+          {intl.formatMessage(messages.no)}
+        </ToggleButton>
+      </ToggleButtonGroup>
+    </NumberKeys>
+  );
+}
+
+/** Ordinal scale: a row of toggle buttons from the lowest level to the highest. */
+export function OrdinalScaleInput(
+  props: InputProps<ClassificationOrdinalBody, ClassificationOrdinalConfig>,
+) {
+  const { config, value, onChange, disabled, text } = props;
+  const pick = (index: number) => {
+    const level = config.scale[index];
+    if (level) onChange({ level: level.id });
+  };
+  return (
+    <NumberKeys count={config.scale.length} onPick={pick} disabled={disabled}>
+      <ToggleButtonGroup
+        {...fieldProps(props)}
+        selectionMode="single"
+        selectedKeys={value ? [value.level] : []}
+        onSelectionChange={(keys) => {
+          const level = selected(keys);
+          onChange(level === undefined ? undefined : { level });
+        }}
+      >
+        {config.scale.map((level) => (
+          <ToggleButton key={level.id} id={level.id} className="grow">
+            {text(level.name)}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+    </NumberKeys>
+  );
+}

@@ -1,20 +1,14 @@
 import {
   FieldError,
   Input,
-  Label,
   TextField as RACTextField,
   type TextFieldProps as RACTextFieldProps,
   Text,
   type ValidationResult,
 } from "react-aria-components";
 import { type GuideProps, withClassName } from "../cn.ts";
-import {
-  descriptionClasses,
-  errorClasses,
-  fieldClasses,
-  inputClasses,
-  labelClasses,
-} from "./fields.ts";
+import { FieldLabel } from "./FieldLabel.tsx";
+import { descriptionClasses, errorClasses, fieldClasses, inputClasses } from "./fields.ts";
 
 export interface TextFieldProps extends Omit<RACTextFieldProps, "children">, GuideProps {
   label: string;
@@ -36,7 +30,7 @@ export function TextField({
 }: TextFieldProps) {
   return (
     <RACTextField {...props} className={withClassName(className, fieldClasses)}>
-      <Label className={labelClasses}>{label}</Label>
+      <FieldLabel label={label} required={props.isRequired} />
       <Input
         placeholder={placeholder}
         className={mono ? `${inputClasses} font-mono` : inputClasses}

@@ -1,0 +1,124 @@
+import type { PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";
+import type { EncryptedText } from "@yggdrasil/specs";
+import { cn } from "@yggdrasil/ui";
+import { useMemo } from "react";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
+import { type Field, type FieldContext, resolveFields } from "./check.ts";
+
+const messages = defineMessages({
+  encrypted: { id: "fields.encrypted", defaultMessage: "Encrypted" },
+  required: { id: "fields.required", defaultMessage: "Required." },
+  invalid: { id: "fields.invalid", defaultMessage: "Invalid value." },
+  unknownOption: { id: "fields.unknownOption", defaultMessage: "Not one of the options." },
+  tooFew: { id: "fields.tooFew", defaultMessage: "Select more options." },
+  tooMany: { id: "fields.tooMany", defaultMessage: "Select fewer options." },
+  belowMinimum: { id: "fields.belowMinimum", defaultMessage: "Below the minimum." },
+  aboveMaximum: { id: "fields.aboveMaximum", defaultMessage: "Above the maximum." },
+  notInteger: { id: "fields.notInteger", defaultMessage: "Enter a whole number." },
+  tooLong: { id: "fields.tooLong", defaultMessage: "Too long." },
+});
+
+const unavailable = defineMessage<{ name: string }>({
+  id: "fields.unavailable",
+  defaultMessage: "{name}: this field type or its settings are not usable here.",
+});
+
+/** Messages for the problem codes of the built-in types; other codes read as invalid. */
+const problemMessages: Record<string, keyof typeof messages> = {
+  required: "required",
+  "unknown-option": "unknownOption",
+  "unknown-level": "unknownOption",
+  "too-few": "tooFew",
+  "too-many": "tooMany",
+  "below-minimum": "belowMinimum",
+  "above-maximum": "aboveMaximum",
+  "not-integer": "notInteger",
+  "too-long": "tooLong",
+};
+
+export interface FieldRendererProps {
+  /** Tasks or clinical form fields, in display order. */
+  fields: readonly Field[];
+  /** Bodies by field ID, on the current target; a missing entry is unanswered. */
+  values: Readonly<Record<string, unknown>>;
+  /** A field's new body, or `undefined` when it was cleared. */
+  onChange: (id: string, value: unknown) => void;
+  registry: PluginRegistry;
+  /** Show-if over a wider set of items (a task panel); by default the fields themselves. */
+  context?: FieldContext;
+  /**
+   * Decrypts an `EncryptedText` name the caller has already decrypted (the manifest's texts),
+   * or `undefined` while it cannot; such names show a placeholder.
+   */
+  decrypt?: (text: EncryptedText) => string | undefined;
+  /** Sets the controls' density; by default it is inherited. */
+  density?: "compact" | "comfortable";
+  /** Also flag required fields that are still unanswered, as after a submit attempt. */
+  showMissing?: boolean;
+  disabled?: boolean;
+  className?: string;
+}
+
+/**
+ * Renders fields with their type's input (spec §6, §11): hidden fields are left out, shown
+ * required ones are marked, and invalid values show why. `resolveFields` gives a host the same
+ * verdicts, to decide whether the fields can be submitted.
+ */
+export function FieldRenderer({
+  fields,
+  values,
+  onChange,
+  registry,
+  context,
+  decrypt,
+  density,
+  showMissing = false,
+  disabled,
+  className,
+}: FieldRendererProps) {
+  const intl = useIntl();
+  const text = useMemo<TextLookup>(() => {
+    const placeholder = intl.formatMessage(messages.encrypted);
+    return (name) => (typeof name === "string" ? name : (decrypt?.(name) ?? placeholder));
+  }, [intl, decrypt]);
+  const resolved = resolveFields(fields, values, registry, context);
+
+  return (
+    <div
+      data-density={density}
+      className={cn("flex flex-col", density === "comfortable" ? "gap-5" : "gap-3", className)}
+    >
+      {resolved.map(({ field, type, config, visible, required, problem }) => {
+        if (!visible) return null;
+        const label = text(field.name);
+        const Input = type?.input;
+        if (!Input || problem?.code === "config") {
+          return (
+            <p key={field.id} data-guide={`field-${field.id}`} className="text-sm text-fg-muted">
+              {intl.formatMessage(unavailable, { name: label })}
+            </p>
+          );
+        }
+        const shown = problem && (problem.code !== "required" || showMissing);
+        return (
+          <div key={field.id} data-guide={`field-${field.id}`}>
+            <Input
+              config={config}
+              value={values[field.id]}
+              onChange={(value) => onChange(field.id, value)}
+              label={label}
+              required={required}
+              disabled={disabled}
+              errorMessage={shown ? problemMessage(intl, problem.code) : undefined}
+              text={text}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function problemMessage(intl: IntlShape, code: string): string {
+  return intl.formatMessage(messages[problemMessages[code] ?? "invalid"]);
+}

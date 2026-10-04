@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  CheckboxGroup,
   Dialog,
   DialogTrigger,
   IconButton,
@@ -16,16 +17,22 @@ import {
   MenuItem,
   MenuTrigger,
   Modal,
+  NumberField,
   ProgressBar,
+  Radio,
+  RadioGroup,
   Select,
   SelectItem,
   Tab,
   TabList,
   TabPanel,
   Tabs,
+  TextArea,
   TextField,
   ToastQueue,
   ToastRegion,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "../src/index.ts";
 
 const toasts = new ToastQueue({ maxVisibleToasts: 3 });
@@ -147,6 +154,46 @@ function Showcase() {
         <Checkbox>Allow proposals</Checkbox>
         <Checkbox isIndeterminate>All sites</Checkbox>
         <Checkbox isDisabled>Disabled</Checkbox>
+      </Section>
+
+      <Section title="Choice fields">
+        <RadioGroup label="Diagnosis" isRequired defaultValue="nevus" className="w-48">
+          <Radio value="melanoma">Melanoma</Radio>
+          <Radio value="nevus">Nevus</Radio>
+          <Radio value="other">Other</Radio>
+        </RadioGroup>
+        <CheckboxGroup label="Symptoms" description="Any that apply." className="w-48">
+          <Checkbox value="cough">Cough</Checkbox>
+          <Checkbox value="fever">Fever</Checkbox>
+        </CheckboxGroup>
+        <ToggleButtonGroup label="Image quality" selectionMode="single" defaultSelectedKeys={["3"]}>
+          {["Non-diagnostic", "Poor", "Adequate", "Good", "Excellent"].map((name, i) => (
+            <ToggleButton key={name} id={String(i + 1)}>
+              {name}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <ToggleButtonGroup
+          label="Calcified"
+          selectionMode="single"
+          isRequired
+          errorMessage="Answer this question."
+        >
+          <ToggleButton id="yes">Yes</ToggleButton>
+          <ToggleButton id="no">No</ToggleButton>
+        </ToggleButtonGroup>
+      </Section>
+
+      <Section title="Value fields">
+        <NumberField label="Diameter" unit="mm" minValue={0} defaultValue={12.5} className="w-48" />
+        <NumberField
+          label="Age"
+          description="Whole years."
+          isInvalid
+          errorMessage="Too high."
+          className="w-48"
+        />
+        <TextArea label="Findings" placeholder="Describe the lesion" className="w-72" />
       </Section>
 
       <Section title="Select">

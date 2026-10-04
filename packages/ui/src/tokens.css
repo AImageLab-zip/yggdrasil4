@@ -4,7 +4,8 @@
  * Every colour is declared once with light-dark(): the light value first, the dark value second.
  * The theme follows `prefers-color-scheme` unless an ancestor sets `data-theme="light|dark"`,
  * which works on any subtree (the viewer forces dark this way).
- * Density is compact unless an ancestor sets `data-density="comfortable"`.
+ * Density is compact unless an ancestor sets `data-density="comfortable"`; `data-density="compact"`
+ * restores it inside a comfortable subtree.
  *
  * The tokens are declared again on every `[data-theme]` element: production builds polyfill
  * light-dark() with variables that resolve where a token is declared, not where it is used.
@@ -105,6 +106,11 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
+}
+
+[data-density="compact"] {
+  --ygg-control-height: 1.75rem;
+  --ygg-control-padding: 0.5rem;
 }
 
 [data-density="comfortable"] {

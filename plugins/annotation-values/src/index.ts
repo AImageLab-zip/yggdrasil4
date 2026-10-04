@@ -5,6 +5,8 @@ import type {
   ValueTextBody,
   ValueTextConfig,
 } from "@yggdrasil/specs";
+import { NumberEditor, TextEditor } from "./editors.tsx";
+import { NumberInput, TextInput } from "./inputs.tsx";
 
 // Values answer about a whole target: any level, no selector geometry.
 const levels = ["patient", "study", "series", "asset", "region"] as const;
@@ -34,6 +36,8 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
   },
   conditionValue: (body) => body.value,
   aggregation: "median",
+  input: NumberInput,
+  configEditor: NumberEditor,
 };
 
 /** `ygg.value.text@1`: free text, up to the task's length. */
@@ -52,6 +56,8 @@ export const textValue: AnnotationTypePlugin<ValueTextBody, ValueTextConfig> = {
       : [],
   conditionValue: (body) => body.text,
   aggregation: "none",
+  input: TextInput,
+  configEditor: TextEditor,
 };
 
 export const valueTypes = [numberValue, textValue] as const;

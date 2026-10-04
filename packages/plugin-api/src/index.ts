@@ -10,6 +10,7 @@ export type {
   SchemaCheck,
   SelectorRule,
   TaskLevel,
+  TextLookup,
 } from "./annotation-type.ts";
 export { specsSchema } from "./annotation-type.ts";
 export type {

@@ -8,6 +8,7 @@ export {
   type IconButtonProps,
 } from "./components/Button.tsx";
 export { Checkbox, type CheckboxProps } from "./components/Checkbox.tsx";
+export { CheckboxGroup, type CheckboxGroupProps } from "./components/CheckboxGroup.tsx";
 export {
   Dialog,
   type DialogProps,
@@ -30,7 +31,14 @@ export {
   type MenuProps,
   MenuTrigger,
 } from "./components/Menu.tsx";
+export { NumberField, type NumberFieldProps } from "./components/NumberField.tsx";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar.tsx";
+export {
+  Radio,
+  RadioGroup,
+  type RadioGroupProps,
+  type RadioProps,
+} from "./components/RadioGroup.tsx";
 export {
   Select,
   SelectItem,
@@ -47,6 +55,7 @@ export {
   Tabs,
   type TabsProps,
 } from "./components/Tabs.tsx";
+export { TextArea, type TextAreaProps } from "./components/TextArea.tsx";
 export { TextField, type TextFieldProps } from "./components/TextField.tsx";
 export {
   type ToastContent,
@@ -55,3 +64,9 @@ export {
   type ToastRegionProps,
   type ToastTone,
 } from "./components/Toast.tsx";
+export {
+  ToggleButton,
+  ToggleButtonGroup,
+  type ToggleButtonGroupProps,
+  type ToggleButtonProps,
+} from "./components/ToggleButtonGroup.tsx";

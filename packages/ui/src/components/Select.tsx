@@ -4,7 +4,6 @@ import {
   Button,
   composeRenderProps,
   FieldError,
-  Label,
   ListBox,
   ListBoxItem,
   type ListBoxItemProps,
@@ -17,13 +16,8 @@ import {
 } from "react-aria-components";
 import { cn, type GuideProps, withClassName } from "../cn.ts";
 import { buttonClasses } from "./Button.tsx";
-import {
-  descriptionClasses,
-  errorClasses,
-  fieldClasses,
-  labelClasses,
-  overlayClasses,
-} from "./fields.ts";
+import { FieldLabel } from "./FieldLabel.tsx";
+import { descriptionClasses, errorClasses, fieldClasses, overlayClasses } from "./fields.ts";
 
 export interface SelectProps<T extends object>
   extends Omit<RACSelectProps<T>, "children">,
@@ -46,7 +40,7 @@ export function Select<T extends object>({
 }: SelectProps<T>) {
   return (
     <RACSelect {...props} className={withClassName(className, fieldClasses)}>
-      <Label className={labelClasses}>{label}</Label>
+      <FieldLabel label={label} required={props.isRequired} />
       <Button
         className={cn(
           buttonClasses("secondary"),

@@ -110,12 +110,15 @@ export async function setUpKeys(
   await expect(wordList).toHaveCount(24);
   const words = await wordList.allTextContents();
   await page.getByRole("button", { name: "I have written it down" }).click();
-  const labelList = page.locator("label", { hasText: /^Word \d+$/ });
+  // Required labels end with a marker that is hidden from the accessible name.
+  const labelList = page.locator("label", { hasText: /^Word \d+\*?$/ });
   await expect(labelList).toHaveCount(3);
   const labels = await labelList.allTextContents();
   for (const label of labels) {
-    const position = Number(label.replace("Word ", ""));
-    await page.getByLabel(label, { exact: true }).fill(words[position - 1] ?? "");
+    const position = Number(/\d+/.exec(label)?.[0]);
+    await page
+      .getByRole("textbox", { name: `Word ${position}`, exact: true })
+      .fill(words[position - 1] ?? "");
   }
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
