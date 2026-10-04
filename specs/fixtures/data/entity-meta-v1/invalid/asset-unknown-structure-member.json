@@ -1,0 +1,8 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "patientName": "Doe^John"
+  }
+}

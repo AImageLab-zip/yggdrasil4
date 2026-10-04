@@ -68,7 +68,7 @@ Update this table in the same PR as the work.
 | [16b](wp-16b-manifest-edits.md) | Manifest edits after publishing | 16, 19, 25 | todo |
 | [17](wp-17-deid-dicom.md) | De-identification I: DICOM Annex E | 01 | done-with-followups |
 | [18](wp-18-deid-other.md) | De-identification II: other formats and risk flags | 17 | done-with-followups |
-| [19](wp-19-data-access.md) | Data access layer | 11, 14 | todo |
+| [19](wp-19-data-access.md) | Data access layer | 11, 14 | done-with-followups |
 | [20](wp-20-viewer-shell.md) | Viewer shell and worklist | 13, 19 | todo |
 | [21](wp-21-upload-orchestrator.md) | Upload orchestrator | 11, 13b, 19 | todo |
 | [22](wp-22-modality-ingest.md) | Modality ingest and review screen | 18, 21 | todo |

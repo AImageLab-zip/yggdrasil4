@@ -1,0 +1,260 @@
+/**
+ * The decrypted project index (architecture §5): every patient, study and series row the caller
+ * may see, with its plaintext columns and decrypted `entity-meta-v1`, normalized for local search
+ * and for walking the hierarchy. It lives in page memory only (and, on a trusted device, sealed in
+ * the worker's index cache); `sync.ts` fills it from the API.
+ *
+ * Assets are not indexed: viewers list a series' assets when they open it (`seriesAssetsQuery`).
+ */
+import type { PatientMeta, SeriesMeta, StudyMeta } from "@yggdrasil/specs";
+import type { Schemas } from "../api/client.ts";
+import type { OpenedRow } from "../crypto/service.ts";
+
+export type IndexedKind = "patient" | "study" | "series";
+
+interface Entry {
+  readonly id: string;
+  readonly siteId: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface PatientEntry extends Entry {
+  readonly completion: Readonly<Record<string, boolean>>;
+  readonly meta: PatientMeta;
+}
+
+export interface StudyEntry extends Entry {
+  readonly patientId: string;
+  readonly ordinal: number;
+  readonly meta: StudyMeta;
+}
+
+export interface SeriesEntry extends Entry {
+  readonly studyId: string;
+  readonly modality: string;
+  readonly plugin: string;
+  readonly assetCount: number;
+  readonly totalBytes: number;
+  readonly deidReceipt: Schemas["SeriesOut"]["deidReceipt"];
+  readonly meta: SeriesMeta;
+}
+
+/** A row whose metadata did not decrypt or validate (`OpenedRow` error codes). */
+export interface UnreadableRow {
+  readonly kind: IndexedKind;
+  readonly id: string;
+  readonly updatedAt: string;
+  readonly error: string;
+}
+
+export type ListedRow = Schemas["PatientOut"] | Schemas["StudyOut"] | Schemas["SeriesOut"];
+
+/** Whether a clinical form value (a body of the field's type, absent when unanswered) matches. */
+export type FormFilter = (value: Readonly<Record<string, unknown>> | undefined) => boolean;
+
+export interface PatientQuery {
+  /** Case-insensitive substring of the pseudonym. */
+  readonly text?: string;
+  readonly siteId?: string;
+  /** Filters on clinical form fields, by field ID; all must match. */
+  readonly form?: Readonly<Record<string, FormFilter>>;
+}
+
+/** Margin of re-syncs: a late commit can carry an older `updatedAt` (architecture §5). */
+const RESYNC_MARGIN_MS = 60_000;
+const SNAPSHOT_VERSION = 1;
+
+interface Snapshot {
+  readonly version: number;
+  readonly newest: Partial<Record<IndexedKind, string>>;
+  readonly patients: PatientEntry[];
+  readonly studies: StudyEntry[];
+  readonly series: SeriesEntry[];
+  readonly unreadable: UnreadableRow[];
+}
+
+function childrenOf(map: Map<string, Set<string>>, parent: string): Set<string> {
+  let children = map.get(parent);
+  if (!children) {
+    children = new Set();
+    map.set(parent, children);
+  }
+  return children;
+}
+
+export class ProjectIndex {
+  readonly patients = new Map<string, PatientEntry>();
+  readonly studies = new Map<string, StudyEntry>();
+  readonly series = new Map<string, SeriesEntry>();
+  /** Rows that could not be read, by ID; they stay out of the maps above. */
+  readonly unreadable = new Map<string, UnreadableRow>();
+  private readonly studiesByPatient = new Map<string, Set<string>>();
+  private readonly seriesByStudy = new Map<string, Set<string>>();
+  /** The newest `updatedAt` seen per kind (ISO strings sort by time). */
+  private readonly newest: Partial<Record<IndexedKind, string>> = {};
+
+  /** Where the next sync of `kind` lists from: a minute before the newest row seen. */
+  since(kind: IndexedKind): string | undefined {
+    const newest = this.newest[kind];
+    return newest && new Date(Date.parse(newest) - RESYNC_MARGIN_MS).toISOString();
+  }
+
+  /** Whether the index already holds this version of the row (rows re-listed by the margin). */
+  holds(kind: IndexedKind, row: ListedRow): boolean {
+    const known = this.entry(kind, row.id) ?? this.unreadable.get(row.id);
+    return known?.updatedAt === row.updatedAt && !row.deletedAt;
+  }
+
+  /**
+   * Applies listed rows of one kind and their decrypted metadata (same order and IDs as `rows`,
+   * tombstones excluded). Tombstones remove their row.
+   */
+  apply(kind: IndexedKind, rows: readonly ListedRow[], opened: readonly OpenedRow[]): void {
+    const metas = new Map(opened.map((row) => [row.id, row]));
+    for (const row of rows) {
+      if (!this.newest[kind] || row.updatedAt > (this.newest[kind] ?? "")) {
+        this.newest[kind] = row.updatedAt;
+      }
+      this.remove(kind, row.id);
+      if (row.deletedAt) continue;
+      const result = metas.get(row.id);
+      if (!result) continue;
+      if ("error" in result) {
+        this.unreadable.set(row.id, {
+          kind,
+          id: row.id,
+          updatedAt: row.updatedAt,
+          error: result.error,
+        });
+        continue;
+      }
+      const base = {
+        id: row.id,
+        siteId: row.siteId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+      // `openRows` checked that each document's kind is the requested one.
+      if (kind === "patient" && "completion" in row && result.meta.kind === "patient") {
+        this.patients.set(row.id, { ...base, completion: row.completion, meta: result.meta });
+      } else if (kind === "study" && "patientId" in row && result.meta.kind === "study") {
+        this.studies.set(row.id, {
+          ...base,
+          patientId: row.patientId,
+          ordinal: row.ordinal,
+          meta: result.meta,
+        });
+        childrenOf(this.studiesByPatient, row.patientId).add(row.id);
+      } else if (kind === "series" && "studyId" in row && result.meta.kind === "series") {
+        this.series.set(row.id, {
+          ...base,
+          studyId: row.studyId,
+          modality: row.modality,
+          plugin: row.plugin,
+          assetCount: row.assetCount,
+          totalBytes: row.totalBytes,
+          deidReceipt: row.deidReceipt,
+          meta: result.meta,
+        });
+        childrenOf(this.seriesByStudy, row.studyId).add(row.id);
+      }
+    }
+  }
+
+  private entry(kind: IndexedKind, id: string): Entry | undefined {
+    if (kind === "patient") return this.patients.get(id);
+    if (kind === "study") return this.studies.get(id);
+    return this.series.get(id);
+  }
+
+  private remove(kind: IndexedKind, id: string): void {
+    this.unreadable.delete(id);
+    if (kind === "patient") {
+      this.patients.delete(id);
+    } else if (kind === "study") {
+      const study = this.studies.get(id);
+      if (study) this.studiesByPatient.get(study.patientId)?.delete(id);
+      this.studies.delete(id);
+    } else {
+      const series = this.series.get(id);
+      if (series) this.seriesByStudy.get(series.studyId)?.delete(id);
+      this.series.delete(id);
+    }
+  }
+
+  /** A patient's studies, by ordinal. */
+  studiesOf(patientId: string): StudyEntry[] {
+    const ids = [...(this.studiesByPatient.get(patientId) ?? [])];
+    return ids
+      .flatMap((id) => this.studies.get(id) ?? [])
+      .sort((a, b) => a.ordinal - b.ordinal || (a.id < b.id ? -1 : 1));
+  }
+
+  /** A study's series, oldest first. */
+  seriesOf(studyId: string): SeriesEntry[] {
+    const ids = [...(this.seriesByStudy.get(studyId) ?? [])].sort();
+    return ids.flatMap((id) => this.series.get(id) ?? []);
+  }
+
+  /** Patients matching every part of `query`, by pseudonym. */
+  searchPatients(query: PatientQuery = {}): PatientEntry[] {
+    const text = query.text?.trim().toLocaleLowerCase();
+    const filters = Object.entries(query.form ?? {});
+    const found: PatientEntry[] = [];
+    for (const patient of this.patients.values()) {
+      if (query.siteId && patient.siteId !== query.siteId) continue;
+      if (text && !patient.meta.pseudonym.toLocaleLowerCase().includes(text)) continue;
+      if (!filters.every(([field, matches]) => matches(patient.meta.form?.[field]))) continue;
+      found.push(patient);
+    }
+    return found.sort((a, b) => a.meta.pseudonym.localeCompare(b.meta.pseudonym));
+  }
+
+  /** An independent copy: a sync builds the next index without touching the one on screen. */
+  clone(): ProjectIndex {
+    return ProjectIndex.fromSnapshot(this.snapshot());
+  }
+
+  /** The index as UTF-8 JSON, for the index cache. */
+  serialize(): Uint8Array<ArrayBuffer> {
+    return new TextEncoder().encode(JSON.stringify(this.snapshot()));
+  }
+
+  /** An index from `serialize`; null when the bytes are not a snapshot of this version. */
+  static deserialize(bytes: Uint8Array): ProjectIndex | null {
+    try {
+      const snapshot = JSON.parse(new TextDecoder().decode(bytes)) as Snapshot;
+      return snapshot.version === SNAPSHOT_VERSION ? ProjectIndex.fromSnapshot(snapshot) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      version: SNAPSHOT_VERSION,
+      newest: { ...this.newest },
+      patients: [...this.patients.values()],
+      studies: [...this.studies.values()],
+      series: [...this.series.values()],
+      unreadable: [...this.unreadable.values()],
+    };
+  }
+
+  private static fromSnapshot(snapshot: Snapshot): ProjectIndex {
+    const index = new ProjectIndex();
+    Object.assign(index.newest, snapshot.newest);
+    for (const patient of snapshot.patients) index.patients.set(patient.id, patient);
+    for (const study of snapshot.studies) {
+      index.studies.set(study.id, study);
+      childrenOf(index.studiesByPatient, study.patientId).add(study.id);
+    }
+    for (const series of snapshot.series) {
+      index.series.set(series.id, series);
+      childrenOf(index.seriesByStudy, series.studyId).add(series.id);
+    }
+    for (const row of snapshot.unreadable) index.unreadable.set(row.id, row);
+    return index;
+  }
+}

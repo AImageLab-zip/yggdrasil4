@@ -29,7 +29,7 @@ export default defineConfig({
   webServer: [
     {
       name: "api",
-      command: `apps/web/e2e/api.sh ${API_PORT}`,
+      command: `apps/web/e2e/api.sh ${API_PORT} ${WEB_URL}`,
       cwd: root,
       env: apiEnv,
       url: `http://127.0.0.1:${API_PORT}/v1/health`,

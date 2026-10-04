@@ -19,6 +19,9 @@
  * under the draft-store key (§10.2, `drafts.ts`). The worker also owns the wrap policy: a
  * member key is wrapped without asking only for a pending invitation whose keys this client has
  * never seen; every other key needs the admin's confirmation of the safety code.
+ *
+ * Data (`data.ts`): rows' `enc_meta` and asset chunks the page fetched are decrypted here, and the
+ * page's decrypted index is kept sealed under the device key on trusted devices (§10.3).
  */
 import {
   addSlot,
@@ -40,7 +43,9 @@ import {
   type LogRecord,
   type LogState,
   openEpochChain,
+  openKey,
   openSmallObject,
+  openUnderDeviceKey,
   type RecordBody,
   recordHash,
   replayLog,
@@ -51,17 +56,29 @@ import {
   type SmallObjectContext,
   safetyCode,
   sealSmallObject,
+  sealUnderDeviceKey,
   signRecord,
   trustStoreKey,
   unlockBundle,
   wrapEpochKeyFor,
   Ygg1Error,
 } from "@yggdrasil/crypto";
+import {
+  assetHeader,
+  decryptChunks,
+  type EncryptedRow,
+  type ObjectKeyRef,
+  type OpenedRow,
+  openRows,
+  type RowKind,
+} from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
-import { RpcError } from "./rpc.ts";
+import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
+import { RpcError, transfer } from "./rpc.ts";
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
+export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind } from "./data.ts";
 export type { LogAlert } from "./trust.ts";
 
 export interface BundleSlot {
@@ -405,6 +422,21 @@ export function createKeyService() {
     return secret;
   }
 
+  /** The key of a project object: derived from its epoch's secret, or opened from its seal. */
+  async function objectKey(projectId: string, project: ProjectKeys, ref: ObjectKeyRef) {
+    if (ref.keyMode === "derived") {
+      return deriveObjectKey(await secretOf(projectId, project, ref.epoch), ref.id);
+    }
+    const epochKey = project.keys.get(ref.epoch);
+    if (!epochKey) throw keyError("no-epoch-key", `no key of epoch ${ref.epoch} was opened`);
+    if (!ref.sealedKey) throw new Ygg1Error("malformed", "a sealed object without its sealed key");
+    return openKey(epochKey.privateKey, ref.sealedKey, {
+      purpose: "object-key",
+      subjectId: ref.id,
+      epoch: ref.epoch,
+    });
+  }
+
   /** Remembers every member key of `state` as seen (§14.3). */
   async function noteSeenKeys(store: TrustStore, state: LogState): Promise<void> {
     const seen = new Map(await store.seenKeys());
@@ -741,6 +773,7 @@ export function createKeyService() {
     /** Deletes this browser's device key for `userId`. */
     async forgetDevice(userId: string): Promise<void> {
       await deleteDeviceKey(userId);
+      await deleteIndexEntries(userId);
     },
 
     /**
@@ -811,6 +844,82 @@ export function createKeyService() {
       } finally {
         key.fill(0);
       }
+    },
+
+    /**
+     * Decrypts the `enc_meta` of rows of one kind (`entity-meta-v1`). A row that fails to open
+     * or validate comes back with its error and never fails the others.
+     */
+    async openRows(
+      projectId: string,
+      kind: RowKind,
+      rows: readonly EncryptedRow[],
+    ): Promise<OpenedRow[]> {
+      const project = requireProject(projectId);
+      return openRows(kind, rows, (ref) => objectKey(projectId, project, ref));
+    },
+
+    /**
+     * The plaintext of consecutive chunks of an asset from chunk `first`: `header` is the
+     * container's first 37 bytes and `sealed` a Range read from the start of chunk `first`
+     * holding whole chunks. Every chunk is authenticated; the result's buffer is transferred.
+     */
+    async decryptChunks(
+      projectId: string,
+      asset: ObjectKeyRef,
+      header: Uint8Array,
+      first: number,
+      sealed: Uint8Array,
+    ): Promise<Uint8Array<ArrayBuffer>> {
+      const project = requireProject(projectId);
+      const parsed = await assetHeader(asset, header);
+      const key = await objectKey(projectId, project, asset);
+      try {
+        const plaintext = decryptChunks(key, asset.id, parsed, first, sealed);
+        return transfer(plaintext, [plaintext.buffer]);
+      } finally {
+        key.fill(0);
+      }
+    },
+
+    /**
+     * Keeps the page's decrypted index of a project on this device, sealed under the device key
+     * (specs/ygg1 §10.3). Returns false, and stores nothing, on an untrusted device.
+     */
+    async saveIndex(projectId: string, index: Uint8Array): Promise<boolean> {
+      const { userId } = requireUnlocked();
+      requireProject(projectId);
+      const device = await getDeviceKey(userId);
+      if (!device) return false;
+      const context = { type: "index-cache", objectId: projectId };
+      await putIndexEntry(userId, projectId, await sealUnderDeviceKey(device.key, index, context));
+      return true;
+    },
+
+    /** The index `saveIndex` kept, or null; an entry that no longer opens is deleted. */
+    async loadIndex(projectId: string): Promise<Uint8Array<ArrayBuffer> | null> {
+      const { userId } = requireUnlocked();
+      requireProject(projectId);
+      const [device, sealed] = await Promise.all([
+        getDeviceKey(userId),
+        getIndexEntry(userId, projectId),
+      ]);
+      if (!sealed) return null;
+      try {
+        if (!device) throw new Ygg1Error("authentication-failed", "no device key");
+        const context = { type: "index-cache", objectId: projectId };
+        const index = await openUnderDeviceKey(device.key, sealed, context);
+        return transfer(index, [index.buffer]);
+      } catch (error) {
+        if (!(error instanceof Ygg1Error)) throw error;
+        await deleteIndexEntries(userId, projectId);
+        return null;
+      }
+    },
+
+    /** Deletes the kept index of a project (the project went away, or its index is reset). */
+    async dropIndex(projectId: string): Promise<void> {
+      await deleteIndexEntries(requireUnlocked().userId, projectId);
     },
 
     /** The safety code of the unlocked identity and another person's public keys (§15). */

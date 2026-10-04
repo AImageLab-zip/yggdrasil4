@@ -1,0 +1,10 @@
+{
+  "kind": "asset",
+  "format": "jpeg",
+  "mediaType": "image/jpeg",
+  "image": {
+    "width": 4032,
+    "height": 3024,
+    "orientation": 6
+  }
+}

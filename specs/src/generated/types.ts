@@ -85,6 +85,10 @@ export type Scalar = string | number | boolean;
  * Show-if condition over the values of other tasks (or of other clinical form fields). See specs/README.md for the semantics.
  */
 export type Condition = ConditionEq | ConditionIn | ConditionAnd | ConditionOr | ConditionNot;
+/**
+ * Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.
+ */
+export type EntityMeta = PatientMeta | StudyMeta | SeriesMeta | AssetMeta;
 export type InputObject = EntityObject | AssetObject | AnnotationObject;
 /**
  * How to obtain an input object's key.
@@ -366,6 +370,115 @@ export interface SignedRecord {
    * User ID of the signing admin.
    */
   signer: Uuid;
+}
+export interface PatientMeta {
+  kind: "patient";
+  pseudonym: string;
+  /**
+   * Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.
+   */
+  form?: {
+    [k: string]:
+      | {
+          [k: string]: unknown | undefined;
+        }
+      | undefined;
+  };
+}
+export interface StudyMeta {
+  kind: "study";
+  /**
+   * ID of a manifest timepoint (`structure.timepoints`), when the project defines them.
+   */
+  timepoint?: LocalId;
+  /**
+   * The study date, moved by the patient's date shift.
+   */
+  date?: string;
+  label?: string;
+  description?: string;
+}
+export interface SeriesMeta {
+  kind: "series";
+  /**
+   * ID of a sequence of the series' modality entry (manifest `sequences`).
+   */
+  sequence?: LocalId;
+  description?: string;
+  /**
+   * Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.
+   */
+  header?: {
+    [k: string]: string | number | (string | number)[] | undefined;
+  };
+  /**
+   * The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.
+   */
+  geometry?: VolumeGeometry;
+}
+/**
+ * Asset metadata is immutable: it shares the content's key.
+ */
+export interface AssetMeta {
+  kind: "asset";
+  /**
+   * A format ID of the series' modality descriptor, for example `dicom` or `nifti`.
+   */
+  format: LocalId;
+  /**
+   * Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.
+   */
+  mediaType: string;
+  dicom?: DicomAssetStructure;
+  image?: ImageAssetStructure;
+}
+/**
+ * What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).
+ */
+export interface DicomAssetStructure {
+  /**
+   * The remapped SOP Instance UID.
+   */
+  sopInstanceUid?: string;
+  instanceNumber?: number;
+  /**
+   * Number of Frames; 1 when absent.
+   */
+  frames?: number;
+  rows?: number;
+  columns?: number;
+  /**
+   * Image Position (Patient), in millimetres.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  imagePositionPatient?: [number, number, number];
+  /**
+   * Image Orientation (Patient): the row and column direction cosines.
+   *
+   * @minItems 6
+   * @maxItems 6
+   */
+  imageOrientationPatient?: [number, number, number, number, number, number];
+  /**
+   * Pixel Spacing: row spacing, then column spacing, in millimetres.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  pixelSpacing?: [number, number];
+}
+/**
+ * Structure of a PNG or JPEG image.
+ */
+export interface ImageAssetStructure {
+  width?: number;
+  height?: number;
+  /**
+   * The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.
+   */
+  orientation?: number;
 }
 /**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.

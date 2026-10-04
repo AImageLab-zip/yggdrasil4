@@ -1,5 +1,8 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { randomDateShift, shiftDA, shiftDT } from "../src/dates.ts";
+import { patientDateShift, randomDateShift, shiftDA, shiftDT } from "../src/dates.ts";
+import { importUidKey } from "../src/uid.ts";
+import { SECRET, uidKey } from "./helpers.ts";
 
 describe("shiftDA", () => {
   it("moves dates by whole days across months, years and leap days", () => {
@@ -42,5 +45,27 @@ describe("randomDateShift", () => {
       const shift = randomDateShift();
       expect(Number.isInteger(shift) && shift <= -1 && shift >= -3652).toBe(true);
     }
+  });
+});
+
+describe("patientDateShift", () => {
+  const patient = "01928c4e-7d1a-7c3b-9f2e-1a2b3c4d5e6f";
+
+  it("is the HMAC of the patient ID, between 1 and 3652 days back", async () => {
+    const mac = createHmac("sha256", SECRET).update(`date-shift:${patient}`, "utf8").digest();
+    const shift = await patientDateShift(uidKey, patient);
+    expect(shift).toBe(-((mac.readUInt32BE(0) % 3652) + 1));
+    expect(shift).toBeLessThanOrEqual(-1);
+    expect(shift).toBeGreaterThanOrEqual(-3652);
+  });
+
+  it("is the same for every uploader and differs between patients", async () => {
+    const again = await importUidKey(new Uint8Array(SECRET));
+    expect(await patientDateShift(again, patient)).toBe(await patientDateShift(uidKey, patient));
+    const shifts = new Set<number>();
+    for (let n = 0; n < 20; n++) {
+      shifts.add(await patientDateShift(again, `01928c4e-7d1a-7c3b-9f2e-1a2b3c4d5e${n + 10}`));
+    }
+    expect(shifts.size).toBeGreaterThan(15);
   });
 });

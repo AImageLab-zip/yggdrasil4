@@ -1,0 +1,8 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "imagePositionPatient": [0, 0]
+  }
+}

@@ -10,6 +10,19 @@ export function randomDateShift(): number {
   return -((random % 3652) + 1);
 }
 
+/**
+ * The date shift of a patient, between 1 and 3652 days into the past: derived from the
+ * HMAC-SHA256 of `date-shift:` and the patient's row ID under the `deid-uid` key
+ * (`importUidKey`), so every uploader of the project shifts the patient's dates alike and
+ * the shift is stored nowhere. UIDs hold only digits and dots, so the message never collides with
+ * a remapped UID.
+ */
+export async function patientDateShift(key: CryptoKey, patientId: string): Promise<number> {
+  const message = new TextEncoder().encode(`date-shift:${patientId}`);
+  const mac = new DataView(await crypto.subtle.sign("HMAC", key, message));
+  return -((mac.getUint32(0) % 3652) + 1);
+}
+
 function shifted(year: number, month: number, day: number, days: number): string | undefined {
   const date = new Date(Date.UTC(year, month - 1, day));
   // Date.UTC rolls invalid dates over (20230230 → 20230302) and maps years 0–99 to 1900–1999.

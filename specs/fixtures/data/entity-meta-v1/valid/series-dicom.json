@@ -1,0 +1,17 @@
+{
+  "kind": "series",
+  "sequence": "t1",
+  "description": "Axial 1 mm",
+  "header": {
+    "Modality": "CT",
+    "SliceThickness": 1.0,
+    "KVP": 120,
+    "ConvolutionKernel": ["B30f", "STANDARD"]
+  },
+  "geometry": {
+    "dimensions": [512, 512, 300],
+    "spacing": [0.7, 0.7, 1.0],
+    "origin": [-180.0, -180.0, -400.0],
+    "direction": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  }
+}

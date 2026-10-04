@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@yggdrasil/crypto": "workspace:*",
+    "@yggdrasil/specs": "workspace:*",
     "openapi-fetch": "catalog:"
   },
   "devDependencies": {

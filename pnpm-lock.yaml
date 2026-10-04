@@ -910,6 +910,9 @@ importers:
       '@yggdrasil/crypto':
         specifier: workspace:*
         version: link:../packages/crypto
+      '@yggdrasil/specs':
+        specifier: workspace:*
+        version: link:../specs
       openapi-fetch:
         specifier: 'catalog:'
         version: 0.17.0

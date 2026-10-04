@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:data:entity-meta:1",
+  "title": "EntityMeta",
+  "description": "Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.",
+  "oneOf": [
+    { "$ref": "#/$defs/patient" },
+    { "$ref": "#/$defs/study" },
+    { "$ref": "#/$defs/series" },
+    { "$ref": "#/$defs/asset" }
+  ],
+  "$defs": {
+    "patient": {
+      "title": "PatientMeta",
+      "type": "object",
+      "required": ["kind", "pseudonym"],
+      "properties": {
+        "kind": { "const": "patient" },
+        "pseudonym": {
+          "description": "The code the site assigned. Patient identity never enters the platform.",
+          "$ref": "#/$defs/line"
+        },
+        "form": {
+          "description": "Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.",
+          "type": "object",
+          "maxProperties": 1000,
+          "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+          "additionalProperties": { "type": "object" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "study": {
+      "title": "StudyMeta",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "study" },
+        "timepoint": {
+          "description": "ID of a manifest timepoint (`structure.timepoints`), when the project defines them.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "date": {
+          "description": "The study date, moved by the patient's date shift.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"
+        },
+        "label": {
+          "description": "A short label such as `baseline` or `follow-up 2`.",
+          "$ref": "#/$defs/line"
+        },
+        "description": { "$ref": "#/$defs/description" }
+      },
+      "additionalProperties": false
+    },
+    "series": {
+      "title": "SeriesMeta",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "series" },
+        "sequence": {
+          "description": "ID of a sequence of the series' modality entry (manifest `sequences`).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "description": { "$ref": "#/$defs/description" },
+        "header": {
+          "description": "Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.",
+          "type": "object",
+          "maxProperties": 256,
+          "propertyNames": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)" },
+          "additionalProperties": {
+            "anyOf": [
+              { "$ref": "#/$defs/headerValue" },
+              {
+                "type": "array",
+                "maxItems": 64,
+                "items": { "$ref": "#/$defs/headerValue" }
+              }
+            ]
+          }
+        },
+        "geometry": {
+          "description": "The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.",
+          "$ref": "urn:ygg:schema:geometry:volume:1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "asset": {
+      "title": "AssetMeta",
+      "description": "Asset metadata is immutable: it shares the content's key.",
+      "type": "object",
+      "required": ["kind", "format", "mediaType"],
+      "properties": {
+        "kind": { "const": "asset" },
+        "format": {
+          "description": "A format ID of the series' modality descriptor, for example `dicom` or `nifti`.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+        },
+        "mediaType": {
+          "description": "Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.",
+          "type": "string",
+          "maxLength": 127,
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"
+        },
+        "dicom": { "$ref": "#/$defs/dicomStructure" },
+        "image": { "$ref": "#/$defs/imageStructure" }
+      },
+      "additionalProperties": false
+    },
+    "dicomStructure": {
+      "title": "DicomAssetStructure",
+      "description": "What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).",
+      "type": "object",
+      "properties": {
+        "sopInstanceUid": {
+          "description": "The remapped SOP Instance UID.",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"
+        },
+        "instanceNumber": { "type": "integer" },
+        "frames": {
+          "description": "Number of Frames; 1 when absent.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": { "type": "integer", "minimum": 1 },
+        "columns": { "type": "integer", "minimum": 1 },
+        "imagePositionPatient": {
+          "description": "Image Position (Patient), in millimetres.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "imageOrientationPatient": {
+          "description": "Image Orientation (Patient): the row and column direction cosines.",
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": { "type": "number", "minimum": -1, "maximum": 1 }
+        },
+        "pixelSpacing": {
+          "description": "Pixel Spacing: row spacing, then column spacing, in millimetres.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "imageStructure": {
+      "title": "ImageAssetStructure",
+      "description": "Structure of a PNG or JPEG image.",
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "orientation": {
+          "description": "The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "headerValue": { "type": ["string", "number"], "maxLength": 1024 },
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"
+    },
+    "description": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  }
+}

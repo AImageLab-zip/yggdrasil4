@@ -27,7 +27,23 @@
     }
   ],
   "structure": {
-    "timepoints": [{ "id": "baseline", "name": "Baseline" }]
+    "timepoints": [{ "id": "baseline", "name": "Baseline" }],
+    "clinicalForm": [
+      {
+        "id": "sex",
+        "name": "Sex",
+        "type": "ygg.classification.single@1",
+        "config": {
+          "options": [{ "id": "female", "name": "Female" }, { "id": "male", "name": "Male" }]
+        }
+      },
+      {
+        "id": "age",
+        "name": "Age",
+        "type": "ygg.value.number@1",
+        "config": { "unit": "a", "minimum": 0, "maximum": 120, "integer": true }
+      }
+    ]
   },
   "tasks": [
     {

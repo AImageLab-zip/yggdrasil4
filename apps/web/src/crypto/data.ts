@@ -1,0 +1,148 @@
+/**
+ * Project data in the crypto worker (architecture §4.7, §5): the `enc_meta` of patient, study,
+ * series and asset rows, and the chunks of asset containers. The service resolves each object's
+ * key (`ObjectKeyOf`) from the project's epoch keys; these functions decrypt and check what the
+ * page fetched and return only plaintext.
+ */
+import {
+  type AssetHeader,
+  chunkSpan,
+  decryptChunk,
+  type KeyMode,
+  openSmallObject,
+  parseAssetHeader,
+  Ygg1Error,
+} from "@yggdrasil/crypto";
+import { type EntityMeta, validate } from "@yggdrasil/specs";
+
+export type RowKind = EntityMeta["kind"];
+
+/** What identifies an object's key: a row's ID with the epoch and key mode of its `enc_meta`. */
+export interface ObjectKeyRef {
+  readonly id: string;
+  readonly epoch: number;
+  readonly keyMode: KeyMode;
+  /** The object key sealed to the epoch public key; exactly for `sealed` objects. */
+  readonly sealedKey?: Uint8Array | null;
+}
+
+/** The object key of `ref`; the caller wipes it. */
+export type ObjectKeyOf = (ref: ObjectKeyRef) => Promise<Uint8Array>;
+
+/** A row's `enc_meta` as the API lists it (bytes in base64). */
+export interface EncryptedRow {
+  readonly id: string;
+  readonly encMeta: {
+    readonly enc: string;
+    readonly epoch: number;
+    readonly keyMode: KeyMode;
+    readonly sealedKey?: string | null;
+  };
+}
+
+/**
+ * A row's decrypted metadata, or why it could not be read: a YGG1 code (`authentication-failed`,
+ * `malformed`), `no-epoch-key`, or `invalid-meta` when the plaintext is not an `entity-meta-v1`
+ * document of the row's kind.
+ */
+export type OpenedRow =
+  | { readonly id: string; readonly meta: EntityMeta }
+  | { readonly id: string; readonly error: string };
+
+const ENTITY_META = "urn:ygg:schema:data:entity-meta:1";
+
+function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof Ygg1Error) return error.code;
+  if (error instanceof Error && "code" in error && typeof error.code === "string")
+    return error.code;
+  throw error;
+}
+
+/** Decrypts and validates the metadata of rows of one kind; a bad row never fails the others. */
+export async function openRows(
+  kind: RowKind,
+  rows: readonly EncryptedRow[],
+  keyOf: ObjectKeyOf,
+): Promise<OpenedRow[]> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const opened: OpenedRow[] = [];
+  for (const { id, encMeta } of rows) {
+    let key: Uint8Array | undefined;
+    try {
+      const { epoch, keyMode, sealedKey } = encMeta;
+      key = await keyOf({
+        id,
+        epoch,
+        keyMode,
+        sealedKey: sealedKey ? fromBase64(sealedKey) : null,
+      });
+      const plaintext = openSmallObject(key, fromBase64(encMeta.enc), {
+        type: "entity-meta",
+        objectId: id,
+      });
+      let document: unknown;
+      try {
+        document = JSON.parse(decoder.decode(plaintext));
+      } catch {
+        opened.push({ id, error: "invalid-meta" });
+        continue;
+      }
+      const result = validate(ENTITY_META, document);
+      if (!result.ok || result.value.kind !== kind) opened.push({ id, error: "invalid-meta" });
+      else opened.push({ id, meta: result.value });
+    } catch (error) {
+      opened.push({ id, error: errorCode(error) });
+    } finally {
+      key?.fill(0);
+    }
+  }
+  return opened;
+}
+
+/** The header of an asset container, checked against the epoch and key mode of its row. */
+export async function assetHeader(asset: ObjectKeyRef, bytes: Uint8Array): Promise<AssetHeader> {
+  const header = await parseAssetHeader(bytes);
+  if (header.epoch !== asset.epoch || header.keyMode !== asset.keyMode) {
+    throw new Ygg1Error("malformed", "the container's header does not match its row");
+  }
+  return header;
+}
+
+/**
+ * The plaintext of consecutive chunks from `first`, whose sealed bytes `sealed` holds exactly
+ * (a Range read from the start of chunk `first`). Every chunk is authenticated, the last one
+ * with its final-chunk flag.
+ */
+export function decryptChunks(
+  key: Uint8Array,
+  assetId: string,
+  header: AssetHeader,
+  first: number,
+  sealed: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for (let index = first, offset = 0; offset < sealed.length; index++) {
+    const span = chunkSpan(header, index);
+    const end = offset + span.end - span.start;
+    if (end > sealed.length) throw new Ygg1Error("malformed", "a chunk is cut short");
+    const plain = decryptChunk(key, assetId, header, index, sealed.subarray(offset, end));
+    parts.push(plain);
+    length += plain.length;
+    offset = end;
+  }
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}

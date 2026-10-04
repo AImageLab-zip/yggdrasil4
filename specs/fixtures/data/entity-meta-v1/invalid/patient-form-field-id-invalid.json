@@ -1,0 +1,9 @@
+{
+  "kind": "patient",
+  "pseudonym": "P1",
+  "form": {
+    "has space": {
+      "value": 1
+    }
+  }
+}

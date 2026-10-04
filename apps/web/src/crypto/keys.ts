@@ -138,11 +138,23 @@ export function mayAutoUnlock(): boolean {
 const channel =
   typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("ygg-keys");
 
+const lockListeners = new Set<() => void>();
+
+/**
+ * Runs `listener` whenever this tab locks, for plaintext kept outside TanStack Query (the asset
+ * loaders' caches). Returns the unsubscribe function.
+ */
+export function onLock(listener: () => void): () => void {
+  lockListeners.add(listener);
+  return () => lockListeners.delete(listener);
+}
+
 async function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
   if (reason === "manual") autoUnlock = false;
   // A worker that was never started holds nothing.
   if (worker) await worker.lock();
   queryClient.removeQueries({ queryKey: KEYED });
+  for (const listener of lockListeners) listener();
   setKeyStatus(queryClient, { unlocked: false });
 }
 

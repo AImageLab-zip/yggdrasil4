@@ -24,6 +24,7 @@ export {
   type UnlockedBundle,
   unlockBundle,
 } from "./bundle.ts";
+export { openUnderDeviceKey, sealUnderDeviceKey } from "./device.ts";
 export {
   type ChainEntry,
   createProjectEpoch,

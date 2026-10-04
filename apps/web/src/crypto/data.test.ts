@@ -1,0 +1,340 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import {
+  createProjectEpoch,
+  deriveObjectKey,
+  type EpochKey,
+  encryptAsset,
+  epochSecret,
+  randomObjectKey,
+  ready,
+  sealKey,
+  sealSmallObject,
+  uuidv7,
+  wrapEpochKeyFor,
+} from "@yggdrasil/crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
+import type { Remote } from "./rpc.ts";
+import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
+import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
+
+// Rows and asset chunks decrypted in the worker, the index cache, and the index's speed.
+
+beforeAll(ready);
+
+const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+
+interface Keyed {
+  readonly keys: Remote<KeyService>;
+  readonly projectId: string;
+  readonly epoch: EpochKey;
+  readonly secret: Uint8Array;
+}
+
+/** A member's worker holding epoch 1 of a new project. */
+async function keyedProject(trustDevice = true): Promise<Keyed> {
+  const keys = worker();
+  await keys.startSetup(uuidv7());
+  const bundle = await keys.finishSetup({ trustDevice, recovery: true });
+  const log = await ProjectLog.create(person());
+  await log.admit(bundle);
+  const epoch = createProjectEpoch();
+  await log.publishEpoch(epoch);
+  await sync(keys, log);
+  const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
+  await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
+  return { keys, projectId: log.projectId, epoch, secret: await epochSecret(log.projectId, epoch) };
+}
+
+function row(project: Keyed, meta: unknown, id = uuidv7()): EncryptedRow {
+  const plaintext = new TextEncoder().encode(JSON.stringify(meta));
+  const enc = sealSmallObject(deriveObjectKey(project.secret, id), plaintext, {
+    type: "entity-meta",
+    objectId: id,
+  });
+  return { id, encMeta: { enc: toBase64(enc), epoch: 1, keyMode: "derived" } };
+}
+
+describe("rows", () => {
+  it("opens derived and sealed metadata and reports bad rows one by one", async () => {
+    const project = await keyedProject();
+    const patient = { kind: "patient", pseudonym: "P-1", form: { age: { value: 54 } } };
+    const good = row(project, patient);
+
+    // A processor's row: a random key sealed to the epoch public key.
+    const sealedId = uuidv7();
+    const key = randomObjectKey();
+    const sealedKey = await sealKey(project.epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: sealedId,
+      epoch: 1,
+    });
+    const enc = sealSmallObject(key, new TextEncoder().encode(JSON.stringify(patient)), {
+      type: "entity-meta",
+      objectId: sealedId,
+    });
+    const sealed: EncryptedRow = {
+      id: sealedId,
+      encMeta: { enc: toBase64(enc), epoch: 1, keyMode: "sealed", sealedKey: toBase64(sealedKey) },
+    };
+
+    const study = row(project, { kind: "study", label: "baseline" });
+    const invalid = row(project, { kind: "patient" });
+    const notJson = (() => {
+      const id = uuidv7();
+      const bytes = sealSmallObject(deriveObjectKey(project.secret, id), new Uint8Array([0xff]), {
+        type: "entity-meta",
+        objectId: id,
+      });
+      return { id, encMeta: { enc: toBase64(bytes), epoch: 1, keyMode: "derived" as const } };
+    })();
+    // The server moves a row's metadata onto another row: the object ID no longer matches.
+    const moved = { ...good, id: uuidv7() };
+    const future = { ...row(project, patient), encMeta: { ...good.encMeta, epoch: 2 } };
+
+    const opened = await project.keys.openRows(project.projectId, "patient", [
+      good,
+      sealed,
+      study,
+      invalid,
+      notJson,
+      moved,
+      future,
+    ]);
+    expect(opened).toEqual([
+      { id: good.id, meta: patient },
+      { id: sealedId, meta: patient },
+      { id: study.id, error: "invalid-meta" },
+      { id: invalid.id, error: "invalid-meta" },
+      { id: notJson.id, error: "invalid-meta" },
+      { id: moved.id, error: "authentication-failed" },
+      { id: future.id, error: "no-epoch-key" },
+    ]);
+  });
+
+  it("needs a verified project", async () => {
+    const { keys } = await member();
+    expect((await rejection(keys.openRows(uuidv7(), "patient", []))).code).toBe("log-unverified");
+  });
+});
+
+describe("asset chunks", () => {
+  const CHUNK = 65536;
+  const plaintext = new Uint8Array(2 * CHUNK + 1000).map((_, i) => (i * 31) % 251);
+
+  async function container(project: Keyed) {
+    const id = uuidv7();
+    const params = {
+      key: deriveObjectKey(project.secret, id),
+      assetId: id,
+      epoch: 1,
+      keyMode: "derived" as const,
+      plaintextLength: plaintext.length,
+    };
+    const parts: Uint8Array[] = [];
+    for await (const part of encryptAsset(params, [plaintext])) parts.push(part);
+    const bytes = new Uint8Array(Buffer.concat(parts));
+    const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "derived" };
+    const span = (i: number) => 37 + i * (CHUNK + 16);
+    return { bytes, ref, header: bytes.slice(0, 37), span };
+  }
+
+  it("decrypts one chunk or a run, including the short final chunk", async () => {
+    const project = await keyedProject();
+    const { bytes, ref, header, span } = await container(project);
+    const one = await project.keys.decryptChunks(
+      project.projectId,
+      ref,
+      header,
+      1,
+      bytes.slice(span(1), span(2)),
+    );
+    expect(Buffer.from(one).equals(Buffer.from(plaintext.subarray(CHUNK, 2 * CHUNK)))).toBe(true);
+    const run = await project.keys.decryptChunks(
+      project.projectId,
+      ref,
+      header,
+      1,
+      bytes.slice(span(1)),
+    );
+    expect(Buffer.from(run).equals(Buffer.from(plaintext.subarray(CHUNK)))).toBe(true);
+  });
+
+  it("refuses cut, swapped and mismatched chunks", async () => {
+    const project = await keyedProject();
+    const { bytes, ref, header, span } = await container(project);
+    const code = async (promise: Promise<unknown>) => (await rejection(promise)).code;
+    const { projectId, keys } = project;
+    // A run that stops inside a chunk, or runs past the last one.
+    expect(
+      await code(keys.decryptChunks(projectId, ref, header, 0, bytes.slice(span(0), span(1) - 1))),
+    ).toBe("malformed");
+    const extra = new Uint8Array([...bytes.slice(span(2)), 0]);
+    expect(await code(keys.decryptChunks(projectId, ref, header, 2, extra))).toBe("malformed");
+    // Chunk 0 presented as chunk 1 (same length).
+    expect(
+      await code(keys.decryptChunks(projectId, ref, header, 1, bytes.slice(span(0), span(1)))),
+    ).toBe("authentication-failed");
+    // The row and the header disagree on the epoch.
+    expect(
+      await code(
+        keys.decryptChunks(
+          projectId,
+          { ...ref, epoch: 2 },
+          header,
+          0,
+          bytes.slice(span(0), span(1)),
+        ),
+      ),
+    ).toBe("malformed");
+    // Another asset's ID.
+    expect(
+      await code(
+        keys.decryptChunks(
+          projectId,
+          { ...ref, id: uuidv7() },
+          header,
+          0,
+          bytes.slice(span(0), span(1)),
+        ),
+      ),
+    ).toBe("authentication-failed");
+  });
+});
+
+describe("index cache", () => {
+  const index = new TextEncoder().encode('{"version":1}');
+
+  it("keeps the index sealed on a trusted device only", async () => {
+    const trusted = await keyedProject();
+    expect(await trusted.keys.saveIndex(trusted.projectId, index.slice())).toBe(true);
+    expect(await trusted.keys.loadIndex(trusted.projectId)).toEqual(index);
+    await trusted.keys.dropIndex(trusted.projectId);
+    expect(await trusted.keys.loadIndex(trusted.projectId)).toBeNull();
+
+    const untrusted = await keyedProject(false);
+    expect(await untrusted.keys.saveIndex(untrusted.projectId, index.slice())).toBe(false);
+    expect(await untrusted.keys.loadIndex(untrusted.projectId)).toBeNull();
+  });
+
+  it("stores ciphertext and forgets it with the device", async () => {
+    const project = await keyedProject();
+    await project.keys.saveIndex(project.projectId, index.slice());
+    const raw = await new Promise<{ sealed: Uint8Array }[]>((resolve, reject) => {
+      const open = indexedDB.open("ygg-index");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const all = open.result.transaction("entries").objectStore("entries").getAll();
+        all.onsuccess = () => resolve(all.result);
+        all.onerror = () => reject(all.error);
+      };
+    });
+    for (const entry of raw) {
+      expect(Buffer.from(entry.sealed).includes(Buffer.from("version"))).toBe(false);
+    }
+    const { userId } = (await project.keys.status()) as { userId: string };
+    await project.keys.forgetDevice(userId);
+    expect(await project.keys.loadIndex(project.projectId)).toBeNull();
+  });
+});
+
+describe("index performance", () => {
+  /** Synthetic rows as the API lists them, with metadata sealed for the project. */
+  function listed(project: Keyed, kind: RowKind, count: number, parents: string[]) {
+    const now = new Date().toISOString();
+    const rows: ListedRow[] = [];
+    const encrypted: EncryptedRow[] = [];
+    for (let n = 0; n < count; n++) {
+      const meta =
+        kind === "patient"
+          ? {
+              kind,
+              pseudonym: `P-${n}`,
+              form: { age: { value: n % 90 }, sex: { choice: n % 2 ? "F" : "M" } },
+            }
+          : kind === "study"
+            ? { kind, timepoint: "baseline", date: "2020-01-15", label: "baseline" }
+            : { kind, description: "Axial 1 mm", header: { Modality: "CT", SliceThickness: 1 } };
+      const sealed = row(project, meta);
+      encrypted.push(sealed);
+      const base = {
+        id: sealed.id,
+        siteId: uuidv7(),
+        encMeta: sealed.encMeta,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      };
+      const parent = parents[n % Math.max(1, parents.length)] ?? "";
+      rows.push(
+        kind === "patient"
+          ? { ...base, completion: {} }
+          : kind === "study"
+            ? { ...base, patientId: parent, ordinal: 0 }
+            : {
+                ...base,
+                studyId: parent,
+                modality: "ct",
+                plugin: "ygg.volume@1",
+                assetCount: 300,
+                totalBytes: 1,
+                deidReceipt: null,
+              },
+      );
+    }
+    return { rows, encrypted };
+  }
+
+  it("decrypts and indexes 100k rows in under 5 s", async () => {
+    const project = await keyedProject();
+    const patients = listed(project, "patient", 20_000, []);
+    const studies = listed(
+      project,
+      "study",
+      30_000,
+      patients.rows.map((r) => r.id),
+    );
+    const series = listed(
+      project,
+      "series",
+      50_000,
+      studies.rows.map((r) => r.id),
+    );
+
+    const started = performance.now();
+    const index = new ProjectIndex();
+    for (const [kind, { rows, encrypted }] of [
+      ["patient", patients],
+      ["study", studies],
+      ["series", series],
+    ] as const) {
+      // As `syncIndex` does: pages of 1000 rows, one worker call each.
+      for (let at = 0; at < rows.length; at += 1000) {
+        const opened = await project.keys.openRows(
+          project.projectId,
+          kind,
+          encrypted.slice(at, at + 1000),
+        );
+        index.apply(kind, rows.slice(at, at + 1000), opened);
+      }
+    }
+    const elapsed = performance.now() - started;
+    const found = index.searchPatients({ text: "p-1999", form: { sex: (v) => v?.choice === "F" } });
+    console.info(`indexed 100k rows in ${elapsed.toFixed(0)} ms`);
+
+    expect(index.patients.size + index.studies.size + index.series.size).toBe(100_000);
+    expect(index.unreadable.size).toBe(0);
+    // Substring "p-1999", and odd numbers are "F".
+    expect(found.map((p) => p.meta.pseudonym)).toEqual([
+      "P-1999",
+      "P-19991",
+      "P-19993",
+      "P-19995",
+      "P-19997",
+      "P-19999",
+    ]);
+    expect(index.studiesOf(patients.rows[0]?.id ?? "")).toHaveLength(2);
+    expect(elapsed).toBeLessThan(5000);
+  }, 120_000);
+});

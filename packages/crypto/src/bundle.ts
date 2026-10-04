@@ -1,6 +1,12 @@
 import { generateMnemonic, mnemonicToEntropy } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
-import { ascii, concat, hkdf, requireLength, u8 } from "./bytes.ts";
+import { ascii, concat, hkdf, requireLength } from "./bytes.ts";
+import {
+  checkDeviceKey,
+  DEVICE_SEAL_OVERHEAD,
+  openUnderDeviceKey,
+  sealUnderDeviceKey,
+} from "./device.ts";
 import { authenticationFailed, invalidArgument, malformed } from "./errors.ts";
 import {
   type Identity,
@@ -11,7 +17,7 @@ import {
   samePublicKeys,
 } from "./identity.ts";
 import { KEY_BYTES } from "./keys.ts";
-import { aadFor, openSmallObject, SMALL_NONCE_BYTES, sealSmallObjectWithNonce } from "./small.ts";
+import { openSmallObject, SMALL_NONCE_BYTES, sealSmallObjectWithNonce } from "./small.ts";
 import { lib } from "./sodium.ts";
 import { uuidToBytes, uuidv7 } from "./uuid.ts";
 
@@ -57,9 +63,6 @@ export interface UnlockedBundle {
 /** The first WebAuthn PRF input (`prf.eval.first`) for passkey slots. */
 export const PRF_INPUT = ascii("YGG1 passkey-prf");
 
-const DEVICE_SLOT_VERSION = 1;
-const IV_BYTES = 12;
-const DEVICE_SLOT_BYTES = 1 + IV_BYTES + KEY_BYTES + 16;
 const RECOVERY_WORDS = 24;
 
 /** A new 24-word recovery code (BIP39, English). */
@@ -107,13 +110,6 @@ function slotContext(kind: SlotKind, slotId: string) {
   return { type: `key-slot-${kind}`, objectId: slotId };
 }
 
-function checkDeviceKey(key: CryptoKey): void {
-  const algorithm = key?.algorithm as Partial<AesKeyAlgorithm> | undefined;
-  if (algorithm?.name !== "AES-GCM" || algorithm.length !== 256 || key.extractable) {
-    throw invalidArgument("device keys are non-extractable AES-GCM-256 keys");
-  }
-}
-
 /**
  * Wraps the bundle key in a slot. `nonce` (24 bytes, or the 12-byte IV of a device slot) is for
  * test vectors only.
@@ -127,16 +123,8 @@ export async function wrapSlot(
   requireLength(bundleKey, KEY_BYTES, "bundle key");
   const context = slotContext(secret.kind, slotId);
   if (secret.kind === "device") {
-    checkDeviceKey(secret.key);
-    const iv = nonce ?? lib().randombytes_buf(IV_BYTES);
-    requireLength(iv, IV_BYTES, "IV");
-    const params = { name: "AES-GCM", iv: iv.slice(), additionalData: aadFor(context) };
-    const sealed = await crypto.subtle.encrypt(params, secret.key, bundleKey.slice());
-    return {
-      kind: "device",
-      id: slotId,
-      wrapped: concat(u8(DEVICE_SLOT_VERSION), iv, new Uint8Array(sealed)),
-    };
+    const wrapped = await sealUnderDeviceKey(secret.key, bundleKey, context, nonce);
+    return { kind: "device", id: slotId, wrapped };
   }
   const key = await slotKey(secret, slotId);
   const wrapped = sealSmallObjectWithNonce(
@@ -154,22 +142,9 @@ async function openSlot(slot: KeySlot, secret: SlotSecret): Promise<Uint8Array> 
   let bundleKey: Uint8Array;
   if (secret.kind === "device") {
     checkDeviceKey(secret.key);
-    const { wrapped } = slot;
-    if (wrapped.length !== DEVICE_SLOT_BYTES || wrapped[0] !== DEVICE_SLOT_VERSION) {
+    if (slot.wrapped.length !== DEVICE_SEAL_OVERHEAD + KEY_BYTES)
       throw malformed("bad device slot");
-    }
-    const params = {
-      name: "AES-GCM",
-      iv: wrapped.slice(1, 1 + IV_BYTES),
-      additionalData: aadFor(context),
-    };
-    try {
-      bundleKey = new Uint8Array(
-        await crypto.subtle.decrypt(params, secret.key, wrapped.slice(1 + IV_BYTES)),
-      );
-    } catch {
-      throw authenticationFailed("device slot failed authentication");
-    }
+    bundleKey = await openUnderDeviceKey(secret.key, slot.wrapped, context);
   } else {
     bundleKey = openSmallObject(await slotKey(secret, slot.id), slot.wrapped, context);
   }

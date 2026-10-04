@@ -15,6 +15,7 @@
  * only while the project has no patients. The script starts its own API (port 8190) and job
  * worker against the development database and stops them when it ends.
  */
+
 import { type ChildProcess, execFileSync, type SpawnOptions, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
@@ -40,6 +41,14 @@ import {
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import {
+  type AssetMeta,
+  type EntityMeta,
+  type PatientMeta,
+  type SeriesMeta,
+  type StudyMeta,
+  validate,
+} from "@yggdrasil/specs";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "./seed/client.ts";
 import { ctSeries, niftiVolume, photoPng } from "./seed/synthetic.ts";
 
@@ -428,7 +437,9 @@ class Uploader {
     return { path: { project_id: this.project.id } };
   }
 
-  meta(id: string, value: unknown): Schemas["EncMeta"] {
+  meta(id: string, value: EntityMeta): Schemas["EncMeta"] {
+    const checked = validate("urn:ygg:schema:data:entity-meta:1", value);
+    if (!checked.ok) throw new Error(`invalid entity-meta: ${JSON.stringify(checked.errors)}`);
     const plaintext = new TextEncoder().encode(JSON.stringify(value));
     const enc = sealSmallObject(deriveObjectKey(this.secret, id), plaintext, {
       type: "entity-meta",
@@ -437,7 +448,7 @@ class Uploader {
     return { enc: toBase64(enc), epoch: this.epoch, keyMode: "derived" };
   }
 
-  async patient(siteId: string, value: unknown): Promise<string> {
+  async patient(siteId: string, value: PatientMeta): Promise<string> {
     const id = uuidv7();
     const { api } = this.member.session;
     const body = { id, siteId, encMeta: this.meta(id, value) };
@@ -448,7 +459,7 @@ class Uploader {
     return id;
   }
 
-  async study(patientId: string, ordinal: number, value: unknown): Promise<string> {
+  async study(patientId: string, ordinal: number, value: StudyMeta): Promise<string> {
     const id = uuidv7();
     const { api } = this.member.session;
     const body = { id, patientId, ordinal, encMeta: this.meta(id, value) };
@@ -456,7 +467,12 @@ class Uploader {
     return id;
   }
 
-  async series(studyId: string, modality: string, plugin: string, value: unknown): Promise<string> {
+  async series(
+    studyId: string,
+    modality: string,
+    plugin: string,
+    value: SeriesMeta,
+  ): Promise<string> {
     const id = uuidv7();
     const { api } = this.member.session;
     const body = {
@@ -478,7 +494,7 @@ class Uploader {
   }
 
   /** Encrypts each file as a YGG1 container, uploads it and completes it. */
-  async assets(seriesId: string, files: { bytes: Uint8Array; meta: unknown }[]): Promise<void> {
+  async assets(seriesId: string, files: { bytes: Uint8Array; meta: AssetMeta }[]): Promise<void> {
     const { api } = this.member.session;
     const prepared = await Promise.all(
       files.map(async ({ bytes, meta }) => {
@@ -548,34 +564,106 @@ async function seedData(
   const modena = siteIds.get("Modena") ?? "";
   const bologna = siteIds.get("Bologna") ?? "";
 
+  // Metadata follows specs/data/entity-meta-v1; the clinical form is the manifest's.
   const asAda = new Uploader(ada, project, key.epoch, secret);
-  const first = await asAda.patient(modena, { pseudonym: "SEED-001", sex: "F", age: 54 });
-  const baseline = await asAda.study(first, 0, { label: "baseline", date: "2020-01-15" });
+  const first = await asAda.patient(modena, {
+    kind: "patient",
+    pseudonym: "SEED-001",
+    form: { sex: { choice: "female" }, age: { value: 54 } },
+  });
+  const baseline = await asAda.study(first, 0, {
+    kind: "study",
+    timepoint: "baseline",
+    date: "2020-01-15",
+    label: "baseline",
+  });
   const ct = ctSeries("SEED-001");
+  // ctSeries's geometry: 64×64 pixels of 4 mm, 16 slices 5 mm apart, centred on the origin.
+  const ctOrigin = -(63 * 4) / 2;
   const ctId = await asAda.series(baseline, "ct", "ygg.volume@1", {
+    kind: "series",
     description: "Synthetic CT phantom",
-    seriesInstanceUid: ct.seriesUid,
+    header: { Modality: "CT", SliceThickness: 5 },
+    geometry: {
+      dimensions: [64, 64, 16],
+      spacing: [4, 4, 5],
+      origin: [ctOrigin, ctOrigin, -40],
+      direction: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    },
   });
   await asAda.assets(
     ctId,
     ct.files.map((bytes, index) => ({
       bytes,
-      meta: { mimeType: "application/dicom", instanceNumber: index + 1 },
+      meta: {
+        kind: "asset",
+        format: "dicom",
+        mediaType: "application/dicom",
+        dicom: {
+          instanceNumber: index + 1,
+          rows: 64,
+          columns: 64,
+          imagePositionPatient: [ctOrigin, ctOrigin, (index - 8) * 5],
+          imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+          pixelSpacing: [4, 4],
+        },
+      },
     })),
   );
+  // niftiVolume's RAS sform (4 mm, centred) in LPS.
   const mrId = await asAda.series(baseline, "mri", "ygg.volume@1", {
+    kind: "series",
     description: "Synthetic MR volume",
+    geometry: {
+      dimensions: [48, 48, 24],
+      spacing: [4, 4, 4],
+      origin: [94, 94, -46],
+      direction: [
+        [-1, 0, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+      ],
+    },
   });
-  await asAda.assets(mrId, [{ bytes: niftiVolume(), meta: { mimeType: "application/x-nifti" } }]);
+  await asAda.assets(mrId, [
+    {
+      bytes: niftiVolume(),
+      meta: { kind: "asset", format: "nifti", mediaType: "application/x-nifti" },
+    },
+  ]);
   log("patient SEED-001: CT (DICOM) and MR (NIfTI)");
 
   const asChiara = new Uploader(chiara, project, key.epoch, secret);
-  const second = await asChiara.patient(bologna, { pseudonym: "SEED-002", sex: "M", age: 61 });
-  const visit = await asChiara.study(second, 0, { label: "baseline", date: "2021-03-02" });
+  const second = await asChiara.patient(bologna, {
+    kind: "patient",
+    pseudonym: "SEED-002",
+    form: { sex: { choice: "male" }, age: { value: 61 } },
+  });
+  const visit = await asChiara.study(second, 0, {
+    kind: "study",
+    timepoint: "baseline",
+    date: "2021-03-02",
+    label: "baseline",
+  });
   const photoId = await asChiara.series(visit, "photo", "ygg.image2d@1", {
+    kind: "series",
     description: "Synthetic lesion photo",
   });
-  await asChiara.assets(photoId, [{ bytes: photoPng(), meta: { mimeType: "image/png" } }]);
+  await asChiara.assets(photoId, [
+    {
+      bytes: photoPng(),
+      meta: {
+        kind: "asset",
+        format: "png",
+        mediaType: "image/png",
+        image: { width: 256, height: 192 },
+      },
+    },
+  ]);
   log("patient SEED-002: photo (PNG), uploaded by the annotator");
 }
 

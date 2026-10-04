@@ -21,7 +21,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | HPKE | RFC 9180, §6 | `@hpke/*` (TS), pyca `cryptography` (Python) |
 | `HKDF` | HKDF-SHA256 (RFC 5869) with a 32-byte output; an empty salt means the RFC default | WebCrypto (TS), pyca `cryptography` (Python) |
 | `SIG` | Ed25519 (RFC 8032, pure), libsodium's strict verification | libsodium (TS), PyNaCl (Python) |
-| AES-GCM | AES-256-GCM with a 12-byte IV and a 16-byte tag, for device slots only (§11.3) | WebCrypto |
+| AES-GCM | AES-256-GCM with a 12-byte IV and a 16-byte tag, for device slots (§11.2) and the index cache (§10.3) | WebCrypto |
 | BIP39 | BIP-0039 English word list, 24 words for 256 bits of entropy, for recovery codes (§11.3) | `@scure/bip39` |
 
 Nothing else is used. Random bytes come from the platform CSPRNG (`randombytes_buf`, `crypto.getRandomValues`, `os.urandom`).
@@ -136,6 +136,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `key-slot-device` | the AAD of a device slot, which uses AES-GCM rather than the AEAD (§11.2) | the slot ID |
 | `trust-store` | a client's local trust state, under the trust-store key (§10.1) | the project ID for a project's log state, the user ID for state across projects |
 | `draft-store` | a client's local draft, under the draft-store key (§10.2) | the ID of what the draft is for (a project's manifest draft: the project ID) |
+| `index-cache` | the AAD of a client's cached project index, which uses AES-GCM under the device key (§10.3) | the project ID |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
 
@@ -240,6 +241,16 @@ entry = smallObject(key = DK, plaintext = draft, type = "draft-store", objectId,
 ```
 
 As with §10.1, the plaintext format is the client's own and never leaves the device, and a new identity starts without drafts.
+
+### 10.3 Index cache
+
+A client on a **trusted device** (one with a `device` slot, §11.2) MAY keep a project's decrypted index (the plaintext of its rows' `enc_meta`) on the device, sealed under the device key:
+
+```
+entry = u8(1) ‖ iv ‖ AES-GCM(deviceKey, iv, A, index)
+```
+
+`iv` is 12 random bytes per write and `A` is the small-object AAD of §4 with type `index-cache`, object ID the project ID and revision 0. A reader MUST reject an entry shorter than 29 bytes or of another version (`malformed`) and treat a failed open as `authentication-failed`. The plaintext format is the client's own. A device without a device slot keeps no index, and removing the device slot deletes the entries with the key.
 
 ## 11. Key bundles
 

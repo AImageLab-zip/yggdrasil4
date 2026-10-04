@@ -1,0 +1,9 @@
+{
+  "kind": "series",
+  "geometry": {
+    "dimensions": [512, 512],
+    "spacing": [1, 1, 1],
+    "origin": [0, 0, 0],
+    "direction": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  }
+}

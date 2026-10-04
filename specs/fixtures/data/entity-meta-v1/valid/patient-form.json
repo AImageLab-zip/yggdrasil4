@@ -1,0 +1,18 @@
+{
+  "kind": "patient",
+  "pseudonym": "BO-0042",
+  "form": {
+    "sex": {
+      "choice": "F"
+    },
+    "age": {
+      "value": 54
+    },
+    "smoker": {
+      "value": false
+    },
+    "notes": {
+      "text": "Ex-smoker since 2015"
+    }
+  }
+}

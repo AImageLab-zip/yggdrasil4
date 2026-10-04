@@ -1,0 +1,7 @@
+{
+  "kind": "patient",
+  "pseudonym": "P1",
+  "form": {
+    "age": 54
+  }
+}

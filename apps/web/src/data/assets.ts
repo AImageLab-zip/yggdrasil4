@@ -1,0 +1,352 @@
+/**
+ * Reading encrypted assets (architecture §4.3, §4.7, §8). The page asks the API for presigned GETs
+ * in batches and renews them before they expire, reads containers with HTTP Range requests (a
+ * fixed number at a time), and has the crypto worker decrypt whole chunks, whose plaintext comes
+ * back in transferred ArrayBuffers. Decrypted chunks stay in a bounded LRU cache in page memory,
+ * cleared when the keys lock. Plaintext never goes into a Blob, a File or an object URL.
+ *
+ * Chunk geometry comes from the row (`size`, `chunkSize`); the container header, fetched once per
+ * asset, is the authority: the worker refuses chunks that do not match it.
+ */
+import { queryOptions } from "@tanstack/react-query";
+import type { AssetMeta } from "@yggdrasil/specs";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
+import type { ObjectKeyRef } from "../crypto/service.ts";
+import { projectKeysQuery } from "../projects/data.ts";
+
+export type AssetRow = Schemas["AssetOut"];
+
+/** What reading an asset needs from its row. */
+export type AssetSource = Pick<AssetRow, "id" | "size" | "chunkSize" | "encMeta">;
+
+const HEADER_BYTES = 37;
+const TAG_BYTES = 16;
+/** The API's batch limit for download URLs. */
+const MAX_DOWNLOADS = 1000;
+
+export interface AssetGeometry {
+  readonly chunkSize: number;
+  readonly chunkCount: number;
+  readonly plaintextLength: number;
+}
+
+/** Chunk count and plaintext length of a container of `size` bytes (specs/ygg1 §3). */
+export function assetGeometry({ size, chunkSize }: Pick<AssetRow, "size" | "chunkSize">) {
+  const sealed = size - HEADER_BYTES;
+  const chunkCount = Math.max(1, Math.ceil(sealed / (chunkSize + TAG_BYTES)));
+  const plaintextLength = sealed - chunkCount * TAG_BYTES;
+  if (sealed < TAG_BYTES || plaintextLength > chunkCount * chunkSize) {
+    throw new Error(`no container has ${size} bytes`);
+  }
+  return { chunkSize, chunkCount, plaintextLength } satisfies AssetGeometry;
+}
+
+/** Container bytes `[start, end)` of chunk `index`. */
+export function chunkRange(geometry: AssetGeometry, index: number) {
+  const { chunkSize, chunkCount, plaintextLength } = geometry;
+  const start = HEADER_BYTES + index * (chunkSize + TAG_BYTES);
+  const plain = index < chunkCount - 1 ? chunkSize : plaintextLength - index * chunkSize;
+  return { start, end: start + plain + TAG_BYTES };
+}
+
+function keyRef(asset: AssetSource): ObjectKeyRef {
+  const { epoch, keyMode, sealedKey } = asset.encMeta;
+  return { id: asset.id, epoch, keyMode, sealedKey: sealedKey ? base64Bytes(sealedKey) : null };
+}
+
+function base64Bytes(text: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+export interface LoaderOptions {
+  /** Bytes of decrypted chunks kept in memory (default 256 MiB). */
+  readonly cacheBytes?: number;
+  /** Range requests in flight at once (default 6). */
+  readonly concurrency?: number;
+  /** Chunks fetched by one Range request at most (default 64, 4 MiB). */
+  readonly runChunks?: number;
+  /** URLs are renewed this long before they expire (default 30 s). */
+  readonly renewBeforeMs?: number;
+}
+
+interface Presigned {
+  readonly url: string;
+  readonly expiresAt: number;
+}
+
+export class AssetLoader {
+  readonly projectId: string;
+  private readonly cacheBytes: number;
+  private readonly concurrency: number;
+  private readonly runChunks: number;
+  private readonly renewBeforeMs: number;
+  private readonly urls = new Map<string, Presigned>();
+  private readonly wanted = new Map<string, PromiseWithResolvers<Presigned>>();
+  private readonly headers = new Map<string, Promise<Uint8Array>>();
+  private readonly chunks = new Map<string, Uint8Array>();
+  private readonly inflight = new Map<string, Promise<Uint8Array>>();
+  private readonly waiting: (() => void)[] = [];
+  private cached = 0;
+  private active = 0;
+  /** Increases on `clear`, so chunks decrypted before a lock are not kept after it. */
+  private generation = 0;
+
+  constructor(projectId: string, options: LoaderOptions = {}) {
+    this.projectId = projectId;
+    this.cacheBytes = options.cacheBytes ?? 256 * 1024 * 1024;
+    this.concurrency = options.concurrency ?? 6;
+    this.runChunks = options.runChunks ?? 64;
+    this.renewBeforeMs = options.renewBeforeMs ?? 30_000;
+  }
+
+  /** Plaintext bytes `[start, end)` of an asset, fetching and decrypting only missing chunks. */
+  async read(asset: AssetSource, start = 0, end?: number): Promise<Uint8Array<ArrayBuffer>> {
+    const geometry = assetGeometry(asset);
+    const stop = end ?? geometry.plaintextLength;
+    if (start < 0 || stop > geometry.plaintextLength || stop < start) {
+      throw new RangeError(`[${start}, ${stop}) is outside the plaintext`);
+    }
+    const out = new Uint8Array(stop - start);
+    if (stop === start) return out;
+    const first = Math.floor(start / geometry.chunkSize);
+    const last = Math.floor((stop - 1) / geometry.chunkSize);
+    const pending: Promise<Uint8Array>[] = [];
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length > 0) pending.push(...this.fetchRun(asset, geometry, run));
+      run = [];
+    };
+    for (let index = first; index <= last; index++) {
+      const key = `${asset.id}:${index}`;
+      const known = this.recall(key) ?? this.inflight.get(key);
+      if (known) {
+        flush();
+        pending.push(Promise.resolve(known));
+      } else {
+        run.push(index);
+        if (run.length === this.runChunks) flush();
+      }
+    }
+    flush();
+    const plain = await Promise.all(pending);
+    for (const [offset, chunk] of plain.entries()) {
+      const chunkStart = (first + offset) * geometry.chunkSize;
+      const from = Math.max(start, chunkStart);
+      const to = Math.min(stop, chunkStart + chunk.length);
+      out.set(chunk.subarray(from - chunkStart, to - chunkStart), from - start);
+    }
+    return out;
+  }
+
+  /** Drops every decrypted chunk (the keys locked) and the URLs. */
+  clear(): void {
+    this.generation++;
+    this.chunks.clear();
+    this.cached = 0;
+    this.urls.clear();
+    this.headers.clear();
+  }
+
+  /** Fetches and decrypts consecutive chunks with one Range request; one promise per chunk. */
+  private fetchRun(asset: AssetSource, geometry: AssetGeometry, indices: number[]) {
+    const first = indices[0] ?? 0;
+    const start = chunkRange(geometry, first).start;
+    const end = chunkRange(geometry, first + indices.length - 1).end;
+    const generation = this.generation;
+    const decrypted = (async () => {
+      const [header, sealed] = await Promise.all([
+        this.header(asset),
+        this.fetchRange(asset, start, end),
+      ]);
+      const plain = await keyWorker().decryptChunks(
+        this.projectId,
+        keyRef(asset),
+        header,
+        first,
+        sealed,
+      );
+      return indices.map((index, n) => {
+        const chunk = plain.slice(n * geometry.chunkSize, (n + 1) * geometry.chunkSize);
+        if (generation === this.generation) this.remember(`${asset.id}:${index}`, chunk);
+        return chunk;
+      });
+    })();
+    return indices.map((index, n) => {
+      const key = `${asset.id}:${index}`;
+      const chunk = decrypted.then((chunks) => chunks[n] ?? new Uint8Array());
+      this.inflight.set(key, chunk);
+      void chunk.then(
+        () => this.inflight.delete(key),
+        () => this.inflight.delete(key),
+      );
+      return chunk;
+    });
+  }
+
+  private header(asset: AssetSource): Promise<Uint8Array> {
+    let header = this.headers.get(asset.id);
+    if (!header) {
+      header = this.fetchRange(asset, 0, HEADER_BYTES);
+      this.headers.set(asset.id, header);
+      header.catch(() => this.headers.delete(asset.id));
+    }
+    return header;
+  }
+
+  /** Container bytes `[start, end)` by one Range request; an expired URL is renewed once. */
+  private async fetchRange(asset: AssetSource, start: number, end: number): Promise<Uint8Array> {
+    await this.slot();
+    try {
+      for (let attempt = 0; ; attempt++) {
+        const { url } = await this.url(asset.id);
+        const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+        if (response.status === 403 && attempt === 0) {
+          this.urls.delete(asset.id);
+          continue;
+        }
+        if (response.status !== 206) throw new Error(`range request answered ${response.status}`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length !== end - start) throw new Error("short range response");
+        return bytes;
+      }
+    } finally {
+      this.release();
+    }
+  }
+
+  private async slot(): Promise<void> {
+    if (this.active < this.concurrency) {
+      this.active++;
+      return;
+    }
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.active--;
+  }
+
+  /** A presigned GET for the asset; requests made in the same task share one API call. */
+  private url(assetId: string): Promise<Presigned> {
+    const known = this.urls.get(assetId);
+    if (known && known.expiresAt - Date.now() > this.renewBeforeMs) return Promise.resolve(known);
+    let wanted = this.wanted.get(assetId);
+    if (!wanted) {
+      wanted = Promise.withResolvers();
+      if (this.wanted.size === 0) setTimeout(() => void this.requestUrls(), 0);
+      this.wanted.set(assetId, wanted);
+    }
+    return wanted.promise;
+  }
+
+  private async requestUrls(): Promise<void> {
+    const batch = [...this.wanted].slice(0, MAX_DOWNLOADS);
+    for (const [id] of batch) this.wanted.delete(id);
+    if (this.wanted.size > 0) setTimeout(() => void this.requestUrls(), 0);
+    try {
+      const { expiresAt, downloads } = unwrap(
+        await api.POST("/v1/projects/{project_id}/assets/downloads", {
+          params: { path: { project_id: this.projectId } },
+          body: { ids: batch.map(([id]) => id) },
+        }),
+      );
+      const expires = Date.parse(expiresAt);
+      const urls = new Map(downloads.map(({ id, url }) => [id, { url, expiresAt: expires }]));
+      for (const [id, wanted] of batch) {
+        const presigned = urls.get(id);
+        if (presigned) {
+          this.urls.set(id, presigned);
+          wanted.resolve(presigned);
+        } else {
+          wanted.reject(new Error(`no download URL for asset ${id}`));
+        }
+      }
+    } catch (error) {
+      for (const [, wanted] of batch) wanted.reject(error);
+    }
+  }
+
+  private recall(key: string): Uint8Array | undefined {
+    const chunk = this.chunks.get(key);
+    if (chunk) {
+      this.chunks.delete(key);
+      this.chunks.set(key, chunk);
+    }
+    return chunk;
+  }
+
+  private remember(key: string, chunk: Uint8Array): void {
+    const previous = this.chunks.get(key);
+    if (previous) this.cached -= previous.length;
+    this.chunks.delete(key);
+    this.chunks.set(key, chunk);
+    this.cached += chunk.length;
+    for (const [oldest, bytes] of this.chunks) {
+      if (this.cached <= this.cacheBytes) break;
+      this.chunks.delete(oldest);
+      this.cached -= bytes.length;
+    }
+  }
+}
+
+const loaders = new Map<string, AssetLoader>();
+
+onLock(() => {
+  for (const loader of loaders.values()) loader.clear();
+  loaders.clear();
+});
+
+/** The asset loader of a project (one per project and tab). */
+export function assetLoader(projectId: string): AssetLoader {
+  let loader = loaders.get(projectId);
+  if (!loader) {
+    loader = new AssetLoader(projectId);
+    loaders.set(projectId, loader);
+  }
+  return loader;
+}
+
+export interface SeriesAsset {
+  readonly row: AssetRow;
+  readonly meta: AssetMeta;
+}
+
+export interface SeriesAssets {
+  readonly assets: readonly SeriesAsset[];
+  /** Complete assets whose metadata did not decrypt or validate, with the error code. */
+  readonly unreadable: readonly { readonly row: AssetRow; readonly error: string }[];
+}
+
+/** A series' complete assets with their decrypted metadata. */
+export const seriesAssetsQuery = (projectId: string, seriesId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "series", seriesId, "assets"],
+    queryFn: async ({ client }): Promise<SeriesAssets> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const rows: AssetRow[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = unwrap(
+          await api.GET("/v1/projects/{project_id}/assets", {
+            params: { path: { project_id: projectId }, query: { seriesId, cursor, limit: 1000 } },
+          }),
+        );
+        rows.push(...page.items.filter((row) => row.state === "complete"));
+        cursor = page.next ?? undefined;
+      } while (cursor);
+      const opened = rows.length > 0 ? await keyWorker().openRows(projectId, "asset", rows) : [];
+      const assets: SeriesAsset[] = [];
+      const unreadable: { row: AssetRow; error: string }[] = [];
+      for (const [n, result] of opened.entries()) {
+        const row = rows[n];
+        if (!row) continue;
+        if ("error" in result) unreadable.push({ row, error: result.error });
+        else if (result.meta.kind === "asset") assets.push({ row, meta: result.meta });
+      }
+      return { assets, unreadable };
+    },
+    staleTime: 60_000,
+  });
