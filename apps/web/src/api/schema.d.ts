@@ -414,6 +414,137 @@ export interface paths {
         patch: operations["projects_update_project"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Annotations
+         * @description The annotations the caller may see at their current revision, in `(updatedAt, id)`
+         *     order, optionally of one target, patient, series or task.
+         */
+        get: operations["annotations_list_annotations"];
+        put?: never;
+        /**
+         * Create Annotation
+         * @description Create an annotation with its first revision; a retry returns it (200).
+         */
+        post: operations["annotations_create_annotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Next
+         * @description The next target the caller should annotate, in queue order.
+         */
+        get: operations["annotations_get_next"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Progress
+         * @description Progress of every task of the current manifest within the caller's site scope.
+         */
+        get: operations["annotations_get_progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/{annotation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Annotation */
+        get: operations["annotations_get_annotation"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Annotation
+         * @description Tombstone an annotation that is not accepted, with the region annotations on it.
+         */
+        delete: operations["annotations_delete_annotation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/{annotation_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Revisions
+         * @description Every revision, oldest first.
+         */
+        get: operations["annotations_list_revisions"];
+        put?: never;
+        /**
+         * Revise Annotation
+         * @description Append a revision; old revisions never change. Only the author revises, and not once
+         *     the annotation is accepted.
+         */
+        post: operations["annotations_revise_annotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/annotations/{annotation_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Status
+         * @description Submit a draft (its author), or accept or reject an annotation (reviewers and admins).
+         */
+        post: operations["annotations_set_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/assets": {
         parameters: {
             query?: never;
@@ -423,13 +554,16 @@ export interface paths {
         };
         /**
          * List Assets
-         * @description The assets the caller may see (of one series with `seriesId`), pending ones included.
+         * @description The source assets the caller may see (of one series with `seriesId`), pending ones
+         *     included. Derived assets are reached through the annotations that reference them.
          */
         get: operations["data_list_assets"];
         put?: never;
         /**
          * Request Slots
          * @description Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).
+         *
+         *     Source assets need `data.upload`, derived ones `annotations.write`.
          */
         post: operations["data_request_slots"];
         delete?: never;
@@ -471,7 +605,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Asset
-         * @description Tombstone an asset. Its object stays in storage until the purge.
+         * @description Tombstone an asset, with the annotations of a source asset. Its object stays in storage
+         *     until the purge.
          */
         delete: operations["data_delete_asset"];
         options?: never;
@@ -788,7 +923,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Patient
-         * @description Tombstone a patient with its studies, series and assets.
+         * @description Tombstone a patient with its studies, series, assets and annotations.
          */
         delete: operations["data_delete_patient"];
         options?: never;
@@ -894,7 +1029,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Series
-         * @description Tombstone a series with its assets.
+         * @description Tombstone a series with its assets and annotations.
          */
         delete: operations["data_delete_series"];
         options?: never;
@@ -979,7 +1114,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Study
-         * @description Tombstone a study with its series and assets.
+         * @description Tombstone a study with its series, assets and annotations.
          */
         delete: operations["data_delete_study"];
         options?: never;
@@ -1038,6 +1173,119 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             wrap: components["schemas"]["EpochKeyWrap"];
         };
+        /** AnnotationIn */
+        AnnotationIn: {
+            /**
+             * Assets
+             * @description Derived assets the body references, filed under the target's series.
+             */
+            assets?: string[];
+            /**
+             * Id
+             * Format: uuid
+             * @description Generated by the client: the payload is bound to it.
+             */
+            id: string;
+            /** @description Revision 1's payload. */
+            payload: components["schemas"]["Payload"];
+            provenance?: components["schemas"]["ProvenanceIn"];
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "submitted";
+            target: components["schemas"]["Target"];
+            /**
+             * Task
+             * @description `task@manifestVersion`.
+             */
+            task: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * AnnotationOut
+         * @description An annotation at its current revision. `id`, `task`, `type`, `target`, `provenance`,
+         *     `status`, `revision`, `created` and `modified` form its envelope
+         *     (`urn:ygg:schema:annotation:envelope:1`).
+         */
+        AnnotationOut: {
+            /** Assetid */
+            assetId: string | null;
+            /** Assets */
+            assets: string[];
+            /**
+             * Created
+             * Format: date-time
+             * @description When revision 1 was written.
+             */
+            created: string;
+            /**
+             * Deletedat
+             * @description Set on tombstones, which only lists with `updatedSince` return.
+             */
+            deletedAt: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Modified
+             * Format: date-time
+             * @description When this revision was written.
+             */
+            modified: string;
+            /**
+             * Patientid
+             * Format: uuid
+             * @description The patient the target belongs to (or is).
+             */
+            patientId: string;
+            payload: components["schemas"]["Payload"];
+            provenance: components["schemas"]["Provenance"];
+            /** @description The latest acceptance or rejection of the current revision. */
+            review: components["schemas"]["Review"] | null;
+            /** Revision */
+            revision: number;
+            /** Seriesid */
+            seriesId: string | null;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            /** @description The current status. */
+            status: components["schemas"]["AnnotationStatus"];
+            /** Studyid */
+            studyId: string | null;
+            target: components["schemas"]["Target"];
+            /**
+             * Task
+             * @description `task@manifestVersion`.
+             */
+            task: string;
+            /** Type */
+            type: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** AnnotationPage */
+        AnnotationPage: {
+            /** Items */
+            items: components["schemas"]["AnnotationOut"][];
+            /** Next */
+            next: string | null;
+        };
+        /**
+         * AnnotationStatus
+         * @enum {string}
+         */
+        AnnotationStatus: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
         /** AssetIn */
         AssetIn: {
             /**
@@ -1053,6 +1301,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * @description `source` (the default) for uploaded data; `derived` for data an annotation body will
+             *     reference, filed under its target series.
+             */
+            role?: components["schemas"]["AssetRole"];
             /**
              * Seriesid
              * Format: uuid
@@ -1089,6 +1342,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            role: components["schemas"]["AssetRole"];
             /**
              * Seriesid
              * Format: uuid
@@ -1117,6 +1371,11 @@ export interface components {
             /** Next */
             next: string | null;
         };
+        /**
+         * AssetRole
+         * @enum {string}
+         */
+        AssetRole: "source" | "derived";
         /**
          * AssetState
          * @enum {string}
@@ -1630,6 +1889,11 @@ export interface components {
          * @enum {string}
          */
         MembershipState: "invited" | "awaiting_key" | "active" | "removed";
+        /**
+         * Method
+         * @enum {string}
+         */
+        Method: "manual" | "semi-automatic" | "automatic";
         /** MultipartUpload */
         MultipartUpload: {
             /**
@@ -1663,6 +1927,36 @@ export interface components {
             role: string;
             /** Siteid */
             siteId: string | null;
+        };
+        /** Next */
+        Next: {
+            /** @description Null when nothing in the caller's scope needs them. */
+            item: components["schemas"]["NextItem"] | null;
+        };
+        /** NextItem */
+        NextItem: {
+            /**
+             * After
+             * @description Pass as `after` to get the item following this one.
+             */
+            after: string;
+            /** Assetid */
+            assetId: string | null;
+            /**
+             * Patientid
+             * Format: uuid
+             */
+            patientId: string;
+            /** Seriesid */
+            seriesId: string | null;
+            /** Studyid */
+            studyId: string | null;
+            target: components["schemas"]["Target"];
+            /**
+             * Tasks
+             * @description The required tasks that lack the caller's annotation of this target, in manifest order.
+             */
+            tasks: string[];
         };
         /**
          * OtpPurpose
@@ -1836,6 +2130,25 @@ export interface components {
             encMeta?: components["schemas"]["EncMeta"] | null;
         };
         /**
+         * Payload
+         * @description An annotation revision's payload: a YGG1 small object of type `annotation-payload`, bound
+         *     to the annotation ID and the revision number (specs/ygg1 §4), holding the body and selector
+         *     (`urn:ygg:schema:annotation:payload:1`).
+         */
+        Payload: {
+            /** Enc */
+            enc: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * @description `derived` for members; `sealed` for processors, with `sealedKey`.
+             * @default derived
+             */
+            keyMode: components["schemas"]["KeyMode"];
+            /** Sealedkey */
+            sealedKey?: string | null;
+        };
+        /**
          * PendingMembership
          * @description A project the caller was invited to and cannot open yet.
          */
@@ -1900,6 +2213,28 @@ export interface components {
              */
             type: string;
         };
+        /** ProcessorActor */
+        ProcessorActor: {
+            /**
+             * Id
+             * @description The processor's ID in the manifest.
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "processor";
+            /** Version */
+            version: string;
+        };
+        /** Progress */
+        Progress: {
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /** Tasks */
+            tasks: components["schemas"]["TaskProgress"][];
+        };
         /** ProjectAdmin */
         ProjectAdmin: {
             /** Email */
@@ -1948,6 +2283,40 @@ export interface components {
          * @enum {string}
          */
         ProjectStatus: "shell" | "keyed" | "active" | "read-only" | "archived" | "suspended";
+        /**
+         * Provenance
+         * @description The envelope's `provenance`; absent members are left out.
+         */
+        Provenance: {
+            /** Actor */
+            actor: components["schemas"]["UserActor"] | components["schemas"]["ProcessorActor"];
+            /** Derivedfrom */
+            derivedFrom?: string[] | null;
+            /**
+             * Job
+             * @description The job that produced the revision (processors).
+             */
+            job?: string | null;
+            method: components["schemas"]["Method"];
+            /**
+             * Parametershash
+             * @description Lowercase hex SHA-256 of the job's parameters (processors).
+             */
+            parametersHash?: string | null;
+        };
+        /**
+         * ProvenanceIn
+         * @description How the author made this revision. The actor is the signed-in user.
+         */
+        ProvenanceIn: {
+            /**
+             * Derivedfrom
+             * @description Annotations this one was derived from, for example an edited proposal.
+             */
+            derivedFrom?: string[];
+            /** @default manual */
+            method: components["schemas"]["Method"];
+        };
         /** PublicKeys */
         PublicKeys: {
             /** Ed25519 */
@@ -2034,6 +2403,68 @@ export interface components {
             /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
             rotation?: components["schemas"]["Rotation"] | null;
         };
+        /** Review */
+        Review: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            reason: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Reviewerid
+             * Format: uuid
+             */
+            reviewerId: string;
+        };
+        /** RevisionIn */
+        RevisionIn: {
+            /** Assets */
+            assets?: string[];
+            payload: components["schemas"]["Payload"];
+            provenance?: components["schemas"]["ProvenanceIn"];
+            /**
+             * Revision
+             * @description The number of the new revision: the current one plus one.
+             */
+            revision: number;
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "submitted";
+            /**
+             * Task
+             * @description The same task, possibly under a newer manifest version.
+             */
+            task: string;
+        };
+        /**
+         * RevisionOut
+         * @description One revision of an annotation: what changes between revisions, and its payload.
+         */
+        RevisionOut: {
+            /** Assets */
+            assets: string[];
+            /**
+             * Modified
+             * Format: date-time
+             * @description When this revision was written.
+             */
+            modified: string;
+            payload: components["schemas"]["Payload"];
+            provenance: components["schemas"]["Provenance"];
+            /** Revision */
+            revision: number;
+            /** @description The status it was written with. */
+            status: components["schemas"]["AnnotationStatus"];
+            /**
+             * Task
+             * @description `task@manifestVersion`.
+             */
+            task: string;
+        };
         /**
          * Rotation
          * @description A new epoch: its signed record, the chain entry and a wrap per recipient.
@@ -2079,12 +2510,12 @@ export interface components {
             id: string;
             /**
              * Modality
-             * @description The manifest's modality entry ID.
+             * @description An entry ID of the current manifest's modalities.
              */
             modality: string;
             /**
              * Plugin
-             * @description The modality plugin and its major version.
+             * @description That entry's plugin and major version.
              */
             plugin: string;
             /**
@@ -2270,6 +2701,49 @@ export interface components {
             /** Slots */
             slots: components["schemas"]["ygg_api__data__assets__Slot"][];
         };
+        /** StatusCounts */
+        StatusCounts: {
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /**
+             * Draft
+             * @default 0
+             */
+            draft: number;
+            /**
+             * Proposal
+             * @default 0
+             */
+            proposal: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Submitted
+             * @default 0
+             */
+            submitted: number;
+        };
+        /** StatusIn */
+        StatusIn: {
+            /** @description Why, for accepting or rejecting; a small object of type `audit-reason`. */
+            reason?: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Revision
+             * @description The revision the caller acts on, which must still be the current one.
+             */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "submitted" | "accepted" | "rejected";
+        };
         /** StoredKeys */
         StoredKeys: {
             /**
@@ -2358,6 +2832,51 @@ export interface components {
             ordinal?: number | null;
         };
         /**
+         * Target
+         * @description What an annotation is about (`target` in specs/common).
+         */
+        Target: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["TargetKind"];
+        };
+        /**
+         * TargetKind
+         * @enum {string}
+         */
+        TargetKind: "patient" | "study" | "series" | "asset" | "annotation";
+        /** TaskProgress */
+        TaskProgress: {
+            /** @description Live annotations of the task. */
+            byStatus: components["schemas"]["StatusCounts"];
+            /**
+             * Completed
+             * @description Targets with at least `readers` submitted or accepted annotations.
+             */
+            completed: number;
+            /** Level */
+            level: string;
+            /** @description The caller's live annotations of the task. */
+            mine: components["schemas"]["StatusCounts"];
+            /** Readers */
+            readers: number;
+            /** Required */
+            required: boolean;
+            /**
+             * Targets
+             * @description Live targets at the task's level (and modality entry); null at the region level.
+             */
+            targets: number | null;
+            /**
+             * Task
+             * @description The task's ID in the current manifest.
+             */
+            task: string;
+        };
+        /**
          * UpdateProject
          * @description Members present are changed; `protocol` or `notes` set to null are removed.
          */
@@ -2368,6 +2887,19 @@ export interface components {
             summary?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** UserActor */
+        UserActor: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "user";
         };
         /** Wrap */
         Wrap: {
@@ -3314,6 +3846,409 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_list_annotations: {
+        parameters: {
+            query?: {
+                targetId?: string | null;
+                patientId?: string | null;
+                seriesId?: string | null;
+                /** @description A task ID. */
+                task?: string | null;
+                /** @description Rows changed at or after this time, tombstones included. */
+                updatedSince?: string | null;
+                /** @description `next` of the previous page, to continue from it. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_create_annotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationIn"];
+            };
+        };
+        responses: {
+            /** @description Already created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_next: {
+        parameters: {
+            query?: {
+                /** @description `after` of the current item, to skip it. */
+                after?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Next"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_get_annotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_delete_annotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_list_revisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_revise_annotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionIn"];
+            };
+        };
+        responses: {
+            /** @description Already added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    annotations_set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
                 };
             };
             /** @description Client error */

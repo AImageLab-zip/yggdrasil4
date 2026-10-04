@@ -1,0 +1,323 @@
+"""Progress counts per task and status, and the annotator's "next item" queue (spec §12).
+
+Both read the current manifest and only plaintext columns, within the caller's site scope.
+
+**The queue** walks targets in one order: patient (by ID, which is creation order), study
+ordinal and ID, series ID, asset ID, a patient before its studies and a study before its series.
+The next item is the first target of a required task that lacks the caller's annotation of that
+task and still needs readers (fewer live annotations by users than the task's `readers`). Tasks
+with a show-if condition are left out: their conditions read encrypted answers, so only clients
+know whether they apply. Region-level tasks are left out too: they annotate what a reader draws.
+"""
+
+import base64
+import binascii
+import uuid
+from collections.abc import Mapping
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query
+from sqlalchemy import Integer, Select, and_, exists, func, literal, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.types import Uuid
+
+from ygg_api.annotations import tasks
+from ygg_api.annotations.models import Annotation, AnnotationStatus, TargetKind
+from ygg_api.annotations.service import Scope, Target, in_scope
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import Project
+from ygg_api.schema import ApiModel
+
+NIL = uuid.UUID(int=0)
+DONE = (AnnotationStatus.SUBMITTED, AnnotationStatus.ACCEPTED)
+"""Statuses that count towards a task's completion."""
+QUEUE_LEVELS = ("patient", "study", "series", "asset")
+
+
+class StatusCounts(ApiModel):
+    draft: int = 0
+    submitted: int = 0
+    accepted: int = 0
+    rejected: int = 0
+    proposal: int = 0
+
+
+class TaskProgress(ApiModel):
+    task: str
+    """The task's ID in the current manifest."""
+    level: str
+    required: bool
+    readers: int
+    targets: int | None
+    """Live targets at the task's level (and modality entry); null at the region level."""
+    completed: int
+    """Targets with at least `readers` submitted or accepted annotations."""
+    by_status: StatusCounts
+    """Live annotations of the task."""
+    mine: StatusCounts
+    """The caller's live annotations of the task."""
+
+
+class Progress(ApiModel):
+    manifest_version: int | None
+    tasks: list[TaskProgress]
+
+
+class NextItem(ApiModel):
+    target: Target
+    patient_id: uuid.UUID
+    study_id: uuid.UUID | None
+    series_id: uuid.UUID | None
+    asset_id: uuid.UUID | None
+    tasks: list[str]
+    """The required tasks that lack the caller's annotation of this target, in manifest order."""
+    after: str
+    """Pass as `after` to get the item following this one."""
+
+
+class Next(ApiModel):
+    item: NextItem | None
+    """Null when nothing in the caller's scope needs them."""
+
+
+# --- Targets of a level -----------------------------------------------------------------------
+
+
+def _key(
+    patient: Any, ordinal: Any = None, study: Any = None, series: Any = None, asset: Any = None
+) -> list[Any]:
+    """Queue-order columns; the levels a target lacks sort first."""
+    nil = literal(NIL, Uuid)
+    return [
+        patient.label("patient"),
+        (ordinal if ordinal is not None else literal(-1, Integer)).label("ordinal"),
+        (study if study is not None else nil).label("study"),
+        (series if series is not None else nil).label("series"),
+        (asset if asset is not None else nil).label("asset"),
+    ]
+
+
+def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | None:
+    """Live targets of a task at ``level`` in the scope: `target` and the queue-order columns."""
+    match level:
+        case "patient":
+            return in_scope(select(Patient.id.label("target"), *_key(Patient.id)), Patient, scope)
+        case "study":
+            return in_scope(
+                select(Study.id.label("target"), *_key(Study.patient_id, Study.ordinal, Study.id)),
+                Study,
+                scope,
+            )
+        case "series":
+            return in_scope(
+                select(
+                    Series.id.label("target"),
+                    *_key(Study.patient_id, Study.ordinal, Study.id, Series.id),
+                )
+                .join(Study, Study.id == Series.study_id)
+                .where(Series.modality == modality),
+                Series,
+                scope,
+            )
+        case "asset":
+            return in_scope(
+                select(
+                    Asset.id.label("target"),
+                    *_key(Study.patient_id, Study.ordinal, Study.id, Series.id, Asset.id),
+                )
+                .join(Series, Series.id == Asset.series_id)
+                .join(Study, Study.id == Series.study_id)
+                .where(
+                    Series.modality == modality,
+                    Series.deleted_at.is_(None),
+                    Asset.role == AssetRole.SOURCE,
+                    Asset.state == AssetState.COMPLETE,
+                ),
+                Asset,
+                scope,
+            )
+    return None
+
+
+# --- Progress ---------------------------------------------------------------------------------
+
+
+def _counts(rows: Mapping[str, int]) -> StatusCounts:
+    return StatusCounts.model_validate(rows)
+
+
+async def progress(
+    db: AsyncSession, project: Project, site: uuid.UUID | None, user_id: uuid.UUID | None
+) -> Progress:
+    """Per task of the current manifest: targets, completed targets and annotations by status,
+    within ``site`` (or every site), and those of ``user_id``."""
+    scope = Scope(project, site)
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    live = in_scope(select(Annotation.task_id, Annotation.status, func.count()), Annotation, scope)
+    by_status: dict[str, dict[str, int]] = {}
+    for task_id, status, count in await db.execute(
+        live.group_by(Annotation.task_id, Annotation.status)
+    ):
+        by_status.setdefault(task_id, {})[status.value] = count
+    mine: dict[str, dict[str, int]] = {}
+    if user_id is not None:
+        for task_id, status, count in await db.execute(
+            live.where(Annotation.author_user_id == user_id).group_by(
+                Annotation.task_id, Annotation.status
+            )
+        ):
+            mine.setdefault(task_id, {})[status.value] = count
+
+    result: list[TaskProgress] = []
+    for task in tasks.tasks_of(document).values():
+        readers = int(task.get("readers", 1))
+        targets = targets_of(task["level"], task.get("modality"), scope)
+        target_count: int | None = None
+        if targets is not None:
+            target_count = int(
+                await db.scalar(select(func.count()).select_from(targets.subquery())) or 0
+            )
+        done = (
+            in_scope(select(Annotation.target_id), Annotation, scope)
+            .where(Annotation.task_id == task["id"], Annotation.status.in_(DONE))
+            .group_by(Annotation.target_id)
+            .having(func.count() >= readers)
+        )
+        completed = int(await db.scalar(select(func.count()).select_from(done.subquery())) or 0)
+        result.append(
+            TaskProgress(
+                task=task["id"],
+                level=task["level"],
+                required=bool(task.get("required", False)),
+                readers=readers,
+                targets=target_count,
+                completed=completed,
+                by_status=_counts(by_status.get(task["id"], {})),
+                mine=_counts(mine.get(task["id"], {})),
+            )
+        )
+    return Progress(manifest_version=project.manifest_version, tasks=result)
+
+
+# --- Queue ------------------------------------------------------------------------------------
+
+
+def _encode_after(key: tuple[Any, ...]) -> str:
+    patient, ordinal, study, series, asset = key
+    raw = f"{patient}|{ordinal}|{study}|{series}|{asset}".encode()
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def _decode_after(after: str) -> tuple[Any, ...]:
+    try:
+        patient, ordinal, study, series, asset = (
+            base64.urlsafe_b64decode(after.encode("ascii")).decode().split("|")
+        )
+        return (
+            uuid.UUID(patient),
+            int(ordinal),
+            uuid.UUID(study),
+            uuid.UUID(series),
+            uuid.UUID(asset),
+        )
+    except ValueError, UnicodeError, binascii.Error:
+        raise ProblemError(422, "invalid-cursor", "Pass `after` from a previous item.") from None
+
+
+_KINDS = {
+    "patient": TargetKind.PATIENT,
+    "study": TargetKind.STUDY,
+    "series": TargetKind.SERIES,
+    "asset": TargetKind.ASSET,
+}
+
+
+async def next_item(
+    db: AsyncSession,
+    project: Project,
+    site: uuid.UUID | None,
+    user_id: uuid.UUID,
+    after: tuple[Any, ...] | None = None,
+) -> NextItem | None:
+    scope = Scope(project, site)
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    best: tuple[tuple[Any, ...], str, uuid.UUID] | None = None
+    pending: list[tuple[tuple[Any, ...], str]] = []
+    for task in tasks.tasks_of(document).values():
+        if not task.get("required") or "showIf" in task or task["level"] not in QUEUE_LEVELS:
+            continue
+        targets = targets_of(task["level"], task.get("modality"), scope)
+        if targets is None:
+            continue
+        candidates = targets.subquery()
+        key = [candidates.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
+        on_target = and_(
+            Annotation.task_id == task["id"],
+            Annotation.target_id == candidates.c.target,
+            Annotation.deleted_at.is_(None),
+        )
+        readers = (
+            select(func.count())
+            .where(on_target, Annotation.author_user_id.is_not(None))
+            .scalar_subquery()
+        )
+        query = select(candidates.c.target, *key).where(
+            ~exists().where(on_target, Annotation.author_user_id == user_id),
+            readers < int(task.get("readers", 1)),
+        )
+        if after is not None:
+            query = query.where(tuple_(*key) > tuple_(*after))
+        found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
+        if found is None:
+            continue
+        target_id, *order = found
+        found_key = tuple(order)
+        pending.append((found_key, task["id"]))
+        if best is None or found_key < best[0]:
+            best = (found_key, task["level"], target_id)
+    if best is None:
+        return None
+    first, level, target_id = best
+    patient, _, study, series, asset = first
+    return NextItem(
+        target=Target(kind=_KINDS[level], id=target_id),
+        patient_id=patient,
+        study_id=None if study == NIL else study,
+        series_id=None if series == NIL else series,
+        asset_id=None if asset == NIL else asset,
+        tasks=[task_id for found_key, task_id in pending if found_key == first],
+        after=_encode_after(first),
+    )
+
+
+router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])
+
+
+@router.get("/progress")
+async def get_progress(
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)],
+    auth: CurrentAuth,
+    db: Session,
+) -> Progress:
+    """Progress of every task of the current manifest within the caller's site scope."""
+    return await progress(db, access.project, access.site_scope, auth.user.id)
+
+
+@router.get("/next")
+async def get_next(
+    access: Annotated[ProjectAccess, allowed(Permission.ANNOTATIONS_WRITE)],
+    auth: CurrentAuth,
+    db: Session,
+    after: Annotated[
+        str | None,
+        Query(description="`after` of the current item, to skip it.", max_length=512),
+    ] = None,
+) -> Next:
+    """The next target the caller should annotate, in queue order."""
+    key = _decode_after(after) if after is not None else None
+    item = await next_item(db, access.project, access.site_scope, auth.user.id, key)
+    return Next(item=item)

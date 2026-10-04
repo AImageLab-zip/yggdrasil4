@@ -72,6 +72,12 @@ class AuditAction(StrEnum):
     SERIES_DELETE = "series.delete"
     ASSET_UPLOAD = "asset.upload"
     ASSET_DELETE = "asset.delete"
+    ANNOTATION_CREATE = "annotation.create"
+    ANNOTATION_REVISE = "annotation.revise"
+    ANNOTATION_SUBMIT = "annotation.submit"
+    ANNOTATION_ACCEPT = "annotation.accept"
+    ANNOTATION_REJECT = "annotation.reject"
+    ANNOTATION_DELETE = "annotation.delete"
     USER_IDENTITY_RESET = "user.identity-reset"
 
 

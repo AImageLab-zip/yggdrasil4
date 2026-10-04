@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from signing import b64
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_manifests import REPOSITORY, publication
 from test_members import Keyring, Member
 from test_projects import problem_type
 
@@ -26,6 +27,8 @@ from ygg_api.storage import Storage
 from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
 
 MIB = 2**20
+SEED = (REPOSITORY / "scripts/seed/manifest.json").read_text(encoding="utf-8")
+"""The seed's manifest: modality entries `ct`, `mri` (`ygg.volume@1`) and `photo`."""
 RECEIPT = {
     "profile": {"id": "ps3.15-basic", "version": 1},
     "options": ["retain-patient-chars"],
@@ -103,6 +106,8 @@ async def data(new_project: NewProject, sign_in: SignIn) -> Data:
         created = await ring.admin.post(f"{ring.url}/sites", json={"name": name})
         assert created.status_code == 201, created.text
         sites.append(created.json()["id"])
+    published = await ring.admin.post(f"{ring.url}/manifests", json=publication(ring.setup, SEED))
+    assert published.status_code == 201, published.text
     return Data(ring, sites, second)
 
 

@@ -15,6 +15,12 @@ The API never sees an asset's bytes. An upload is:
 
 Downloads are presigned GET URLs with a short lifetime; they serve HTTP Range requests, so
 viewers fetch only the chunks they need (specs/ygg1 §3).
+
+**Roles.** `source` assets are uploaded data (`data.upload`); `derived` ones hold dense
+annotation data such as labelmaps (`annotations.write`, architecture §8). Derived assets are
+filed under the series of the annotation that will reference them, and are left out of that
+series' `assetCount`, `totalBytes` and asset lists: clients reach them through the annotation.
+They share the upload, completion, quota, download and deletion paths.
 """
 
 import uuid
@@ -28,9 +34,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations import service as annotations
+from ygg_api.annotations.models import Annotation
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
-from ygg_api.data.models import Asset, AssetState, Series
-from ygg_api.data.routes import Reader, Writer
+from ygg_api.data.models import Asset, AssetRole, AssetState, Series
+from ygg_api.data.routes import Reader
 from ygg_api.data.rows import (
     Cursor,
     EncMeta,
@@ -44,6 +52,7 @@ from ygg_api.data.rows import (
 )
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.projects.authz import Permission, ProjectAccess, require
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
@@ -57,6 +66,11 @@ if TYPE_CHECKING:
 MAX_PARTS = 10_000
 """S3's limit on the parts of one multipart upload."""
 MAX_BATCH = 1000
+ROLE_PERMISSIONS = {
+    AssetRole.SOURCE: Permission.DATA_UPLOAD,
+    AssetRole.DERIVED: Permission.ANNOTATIONS_WRITE,
+}
+"""What writing an asset of each role takes."""
 
 
 def object_key(project_id: uuid.UUID, asset_id: uuid.UUID) -> str:
@@ -87,6 +101,9 @@ class AssetIn(ApiModel):
     chunk_size: Literal[65536] = 65536
     enc_meta: EncMeta
     """MIME type and original structure."""
+    role: AssetRole = Field(default_factory=lambda: AssetRole.SOURCE)
+    """`source` (the default) for uploaded data; `derived` for data an annotation body will
+    reference, filed under its target series."""
 
 
 class SlotRequest(ApiModel):
@@ -129,6 +146,7 @@ class AssetOut(RowOut):
     sha256: Base64Bytes
     chunk_size: int
     state: AssetState
+    role: AssetRole
 
     @classmethod
     def of(cls, row: Asset) -> AssetOut:
@@ -139,6 +157,7 @@ class AssetOut(RowOut):
             sha256=row.sha256,
             chunk_size=row.chunk_size,
             state=row.state,
+            role=row.role,
         )
 
 
@@ -249,6 +268,9 @@ async def _finish_upload(storage: Storage, row: Asset) -> str | None:
 
 
 async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
+    """Count a complete asset in (or out of) its series, unless it is derived."""
+    if row.role is not AssetRole.SOURCE:
+        return
     await db.execute(
         update(Series)
         .where(Series.id == row.series_id)
@@ -260,6 +282,18 @@ async def _count_in_series(db: AsyncSession, row: Asset, sign: int) -> None:
     )
 
 
+async def _writing(
+    db: AsyncSession, auth: CurrentAuth, project_id: uuid.UUID, asset_id: uuid.UUID
+) -> tuple[ProjectAccess, Asset]:
+    """The project row locked and a live asset the caller may write, given its role."""
+    access = await require(db, auth.user, Permission.DATA_READ, project_id, lock=True)
+    if not access.permissions & set(ROLE_PERMISSIONS.values()):
+        raise ProblemError(403, "forbidden", "Your role does not allow writing assets.")
+    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    access.demand(ROLE_PERMISSIONS[row.role])
+    return access, row
+
+
 router = APIRouter(prefix="/projects/{project_id}/assets", tags=["data"])
 
 
@@ -269,12 +303,19 @@ router = APIRouter(prefix="/projects/{project_id}/assets", tags=["data"])
 @router.post("", status_code=201)
 async def request_slots(
     body: SlotRequest,
-    access: Writer,
+    project_id: uuid.UUID,
+    auth: CurrentAuth,
     db: Session,
     storage: AppStorage,
     settings: AppSettings,
 ) -> Slots:
-    """Reserve assets and get the URLs to upload them (or fresh URLs for pending ones)."""
+    """Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).
+
+    Source assets need `data.upload`, derived ones `annotations.write`."""
+    first, *others = sorted({asset.role for asset in body.assets})
+    access = await require(db, auth.user, ROLE_PERMISSIONS[first], project_id, lock=True)
+    for role in others:
+        access.demand(ROLE_PERMISSIONS[role])
     project = access.project
     max_size = settings.upload_part_size_bytes * MAX_PARTS
     seen: set[uuid.UUID] = set()
@@ -313,6 +354,7 @@ async def request_slots(
             series_id=asset.series_id,
             size=asset.size,
             sha256=asset.sha256,
+            role=asset.role,
         )
         if found is not None:
             if found.state is AssetState.COMPLETE:
@@ -329,6 +371,7 @@ async def request_slots(
             sha256=asset.sha256,
             chunk_size=asset.chunk_size,
             state=AssetState.PENDING,
+            role=asset.role,
         )
         asset.enc_meta.store(row, project)
         db.add(row)
@@ -351,13 +394,13 @@ async def request_slots(
 @router.post("/{asset_id}/complete")
 async def complete_asset(
     asset_id: uuid.UUID,
-    access: Writer,
+    project_id: uuid.UUID,
     auth: CurrentAuth,
     db: Session,
     storage: AppStorage,
 ) -> AssetOut:
     """Confirm an upload: the object must hold exactly the declared bytes."""
-    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    access, row = await _writing(db, auth, project_id, asset_id)
     if row.state is AssetState.COMPLETE:
         return AssetOut.of(row)
     if (problem := await _finish_upload(storage, row)) is not None:
@@ -393,8 +436,9 @@ async def list_assets(
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> AssetPage:
-    """The assets the caller may see (of one series with `seriesId`), pending ones included."""
-    query = scoped(Asset, access)
+    """The source assets the caller may see (of one series with `seriesId`), pending ones
+    included. Derived assets are reached through the annotations that reference them."""
+    query = scoped(Asset, access).where(Asset.role == AssetRole.SOURCE)
     if series_id is not None:
         query = query.where(Asset.series_id == series_id)
     rows, next_ = await page(db, query, Asset, updated_since, cursor, limit)
@@ -446,13 +490,15 @@ async def get_asset(asset_id: uuid.UUID, access: Reader, db: Session) -> AssetOu
 
 @router.delete("/{asset_id}", status_code=204)
 async def delete_asset(
-    asset_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
+    asset_id: uuid.UUID, project_id: uuid.UUID, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone an asset. Its object stays in storage until the purge."""
-    row = await get_visible(db, Asset, access, asset_id, what="asset")
+    """Tombstone an asset, with the annotations of a source asset. Its object stays in storage
+    until the purge."""
+    _, row = await _writing(db, auth, project_id, asset_id)
     if row.state is AssetState.COMPLETE:
         await _count_in_series(db, row, -1)
     row.deleted_at = datetime.now(UTC)
+    await annotations.tombstone(db, Annotation.asset_id == row.id)
     await audit.append(
         db,
         audit.AuditAction.ASSET_DELETE,

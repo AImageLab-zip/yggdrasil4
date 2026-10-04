@@ -12,7 +12,7 @@ Admins keep editing a published manifest safely: every change is a new signed ve
 ## Inputs from earlier WPs
 
 - Each published manifest has `manifestVersion` one higher than the previous; `GET …/manifests` and `GET …/manifests/{version}` return exact bytes (WP-09).
-- WP-25 implements `manifests.orphan_problems`: the server refuses a version that removes a task, option or level that annotations use. Label IDs inside labelmap and geometry bodies are encrypted, so only clients can count them.
+- WP-25 implements `manifests.orphan_problems`: the server refuses a version that removes a task with live annotations, or changes its type, level, modality or `regionOf` (code `orphan`, pointer `/manifest/tasks` or the changed member). Option, level and label IDs live inside encrypted bodies, so only clients can count them: the client check below covers options and levels as well as labels (WP-25 handoff).
 - WP-19 decrypts rows and small objects in the worker; WP-25 lists annotations by task.
 
 ## Scope
@@ -20,7 +20,7 @@ Admins keep editing a published manifest safely: every change is a new signed ve
 - **Edit mode** of the wizard steps on a published manifest, producing the next version.
 - **Diff view** between the published version and the draft (added, removed and changed tasks, options, labels and modality entries).
 - **Server orphan errors** shown against the step and field they concern.
-- **Client-side label orphan check:** for each label the draft removes, decrypt the bodies of the affected tasks' annotations in the worker, count the uses, and block the removal while any remain, showing the count.
+- **Client-side label, option and level orphan check:** for each label, option or level the draft removes, decrypt the bodies of the affected tasks' annotations in the worker, count the uses, and block the removal while any remain, showing the count.
 
 ## Out of scope
 

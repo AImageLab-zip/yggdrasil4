@@ -9,7 +9,8 @@ hash covers the text's UTF-8 bytes (specs/ygg1 §13.3). The server checks, in or
 4. the rules beyond JSON Schema in specs/README.md: unique IDs, references, show-if scope and
    cycles, plugin IDs against the built-in descriptors, bounds and the version increment.
    Encrypted text must use an epoch the project has reached.
-5. ``orphan_problems`` (WP-25: removed tasks, options, levels or labels still in use);
+5. ``orphan_problems``: tasks that annotations use are neither removed nor redefined (the
+   options, levels and labels inside encrypted bodies are the clients' to check);
 6. the record names this version and the SHA-256 of these bytes.
 
 Any refusal rolls back the whole transaction, the log append included.
@@ -25,10 +26,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, contracts
+from ygg_api.annotations import tasks
+from ygg_api.annotations.models import Annotation
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
@@ -354,11 +357,50 @@ def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[In
 async def orphan_problems(
     db: AsyncSession, project: Project, previous: Json | None, document: Json
 ) -> list[InvalidParam]:
-    """Removals that annotations still use, between ``previous`` and ``document``.
+    """Rule 6 as far as the server can see: a task that live annotations use may not be removed,
+    nor change its type, level, modality entry or `regionOf`, between ``previous`` and
+    ``document``.
 
-    Nothing references manifest IDs yet; WP-25 fills this in with the annotation tables.
+    Options, levels and labels are used inside annotation bodies, which are encrypted: clients
+    check those before publishing (WP-16b).
     """
-    return []
+    if previous is None:
+        return []
+    before = tasks.tasks_of(previous)
+    after = {task["id"]: (index, task) for index, task in enumerate(document["tasks"])}
+    changed = [
+        task_id
+        for task_id, task in before.items()
+        if task_id not in after or not tasks.same_identity(task, after[task_id][1])
+    ]
+    if not changed:
+        return []
+    used: dict[str, int] = {
+        task_id: count
+        for task_id, count in await db.execute(
+            select(Annotation.task_id, func.count())
+            .where(
+                Annotation.project_id == project.id,
+                Annotation.task_id.in_(changed),
+                Annotation.deleted_at.is_(None),
+            )
+            .group_by(Annotation.task_id)
+        )
+    }
+    problems: list[InvalidParam] = []
+    for task_id in changed:
+        if not (count := used.get(task_id)):
+            continue
+        uses = f"{count} annotation{'s' if count > 1 else ''} use task {task_id!r}"
+        if task_id not in after:
+            problems.append(_problem(["tasks"], f"{uses}; it cannot be removed.", "orphan"))
+            continue
+        index, task = after[task_id]
+        for key in tasks.IDENTITY:
+            if task.get(key) != before[task_id].get(key):
+                path: list[str | int] = ["tasks", index, key] if key in task else ["tasks", index]
+                problems.append(_problem(path, f"{uses}; its {key} cannot change.", "orphan"))
+    return problems
 
 
 # --- Routes -----------------------------------------------------------------------------------

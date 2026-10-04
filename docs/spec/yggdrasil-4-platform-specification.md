@@ -139,8 +139,8 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Patient | ID, site ID, created date, completion flags | Pseudonym code, demographics, clinical form values |
 | Study | ID, patient ID, site ID, ordinal | Shifted date, label (baseline, follow-up), description |
 | Series | ID, study ID, site ID, modality entry and plugin ID, asset count, total bytes, de-identification receipt (profile, options, tool versions) | Description, acquisition parameters, de-identified DICOM header |
-| Asset | ID, series ID, site ID, object key, ciphertext size, ciphertext SHA-256, chunk size, upload state | Content, MIME type, original structure |
-| Annotation | ID, target ID, task ID, type ID, author ID, status, revision, timestamps | Body (labels, geometry, text, audio, masks) |
+| Asset | ID, series ID, site ID, object key, ciphertext size, ciphertext SHA-256, chunk size, upload state, role (`source`, or `derived` when an annotation body references it) | Content, MIME type, original structure |
+| Annotation | ID, target kind and ID, the site, patient, study, series and asset the target lies in, task ID, type ID, author ID (user, or processor ID and version), status, reviewer and review time, and per revision: revision number, manifest version, status, provenance method, job ID, parameters hash, derived-from annotation IDs, referenced derived asset IDs, key epoch and key mode, timestamps | Body (labels, geometry, text, audio, masks) and selector; the reviewer's reason |
 | Job | ID, processor ID, status, timestamps, input and output IDs | Parameters, logs, error details |
 | Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes | Free-text reasons |
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |

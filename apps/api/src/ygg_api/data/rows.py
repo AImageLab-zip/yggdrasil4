@@ -23,7 +23,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api.data.models import EncryptedRow, KeyMode
+from ygg_api.data.models import EncryptedRow, KeyMode, ScopedRow
 from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import ProjectAccess
 from ygg_api.projects.epochs import SealedKey, check_current
@@ -87,7 +87,7 @@ class RowOut(ApiModel):
         }
 
 
-def scoped[R: EncryptedRow](model: type[R], access: ProjectAccess) -> Select[R]:
+def scoped[R: ScopedRow](model: type[R], access: ProjectAccess) -> Select[R]:
     """Rows of the project that the caller's site scope lets them see."""
     query = select(model).where(model.project_id == access.project.id)
     if access.site_scope is not None:
@@ -95,7 +95,7 @@ def scoped[R: EncryptedRow](model: type[R], access: ProjectAccess) -> Select[R]:
     return query
 
 
-async def visible[R: EncryptedRow](
+async def visible[R: ScopedRow](
     db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID
 ) -> R | None:
     """A live row the caller may see, or None."""
@@ -104,7 +104,7 @@ async def visible[R: EncryptedRow](
     )
 
 
-async def get_visible[R: EncryptedRow](
+async def get_visible[R: ScopedRow](
     db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, *, what: str
 ) -> R:
     row = await visible(db, model, access, row_id)
@@ -113,7 +113,7 @@ async def get_visible[R: EncryptedRow](
     return row
 
 
-async def parent_of[R: EncryptedRow](
+async def parent_of[R: ScopedRow](
     db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, *, what: str
 ) -> R:
     """The live parent a new row names in its body (422 if the caller cannot see it)."""
@@ -123,7 +123,7 @@ async def parent_of[R: EncryptedRow](
     return row
 
 
-async def existing[R: EncryptedRow](
+async def existing[R: ScopedRow](
     db: AsyncSession, model: type[R], access: ProjectAccess, row_id: uuid.UUID, **same: Any
 ) -> R | None:
     """The row a retried create already made, or None if the ID is new.
@@ -159,12 +159,12 @@ Cursor = Annotated[
 Limit = Annotated[int, Query(ge=1, le=1000)]
 
 
-def _encode_cursor(row: EncryptedRow) -> str:
+def encode_cursor(row: ScopedRow) -> str:
     raw = f"{row.updated_at.isoformat()}|{row.id}".encode()
     return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
-def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+def decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
         stamp, row_id = base64.urlsafe_b64decode(cursor.encode("ascii")).decode().split("|")
         updated_at = datetime.fromisoformat(stamp)
@@ -175,7 +175,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
         raise ProblemError(422, "invalid-cursor", "Pass `next` from a previous page.") from None
 
 
-async def page[R: EncryptedRow](
+async def page[R: ScopedRow](
     db: AsyncSession,
     query: Select[R],
     model: type[R],
@@ -191,8 +191,8 @@ async def page[R: EncryptedRow](
             updated_since = updated_since.replace(tzinfo=UTC)
         query = query.where(model.updated_at >= updated_since)
     if cursor is not None:
-        query = query.where(tuple_(model.updated_at, model.id) > tuple_(*_decode_cursor(cursor)))
+        query = query.where(tuple_(model.updated_at, model.id) > tuple_(*decode_cursor(cursor)))
     rows = list(await db.scalars(query.order_by(model.updated_at, model.id).limit(limit + 1)))
     if len(rows) > limit:
-        return rows[:limit], _encode_cursor(rows[limit - 1])
+        return rows[:limit], encode_cursor(rows[limit - 1])
     return rows, None

@@ -1,0 +1,173 @@
+"""Tables of annotations (spec §4, §6): one row per annotation, one per revision.
+
+An annotation's ID is the UUIDv7 its client generated, because it is bound, with the revision
+number, into every revision's encrypted payload (`annotation-payload`, specs/ygg1 §4). The
+server stores the envelope's plaintext fields and never opens the payload, which holds the
+body and the selector.
+
+- **`annotations`** holds what changes over an annotation's life: its status, current revision,
+  review and tombstone. It repeats its project and site, and the patient, study, series and asset
+  its target lies in, with composite foreign keys keeping all of them in one project and site.
+  Deleting a row of the hierarchy tombstones the annotations under it the same way.
+- **`annotation_revisions`** are append-only: every edit adds one, and a trigger refuses any
+  update of a stored revision.
+
+One live annotation per task, target and reader (user or processor): partial unique indexes.
+"""
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    LargeBinary,
+    String,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import Uuid
+
+from ygg_api.data.models import KeyMode, ScopedRow
+from ygg_api.db import Base, enum_column, one_of
+
+
+class AnnotationStatus(StrEnum):
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    PROPOSAL = "proposal"
+    """A processor's output waiting for a human (spec §6)."""
+
+
+class TargetKind(StrEnum):
+    PATIENT = "patient"
+    STUDY = "study"
+    SERIES = "series"
+    ASSET = "asset"
+    ANNOTATION = "annotation"
+    """Region-level tasks target the annotations of another task."""
+
+
+class Method(StrEnum):
+    MANUAL = "manual"
+    SEMI_AUTOMATIC = "semi-automatic"
+    AUTOMATIC = "automatic"
+
+
+def _hierarchy_link(column: str, table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["project_id", "site_id", column],
+        [f"{table}.project_id", f"{table}.site_id", f"{table}.id"],
+        name=f"fk_annotations_{column.removesuffix('_id')}",
+    )
+
+
+class Annotation(ScopedRow, Base):
+    """An annotation's current state. Its envelope at any revision is this row plus that
+    revision (`urn:ygg:schema:annotation:envelope:1`)."""
+
+    __tablename__ = "annotations"
+    __table_args__ = (
+        one_of("status", AnnotationStatus),
+        one_of("target_kind", TargetKind),
+        CheckConstraint(
+            "(author_user_id IS NULL) <> (author_processor IS NULL)", name="one_author"
+        ),
+        CheckConstraint("revision >= 1", name="revision"),
+        _hierarchy_link("patient_id", "patients"),
+        _hierarchy_link("study_id", "studies"),
+        _hierarchy_link("series_id", "series"),
+        _hierarchy_link("asset_id", "assets"),
+        Index(
+            "uq_annotations_user_reader",
+            "task_id",
+            "target_id",
+            "author_user_id",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND author_user_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_annotations_processor_reader",
+            "task_id",
+            "target_id",
+            "author_processor",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND author_processor IS NOT NULL"),
+        ),
+        Index("ix_annotations_project_id_updated_at_id", "project_id", "updated_at", "id"),
+        Index("ix_annotations_project_id_task_id", "project_id", "task_id"),
+    )
+
+    target_kind: Mapped[TargetKind] = mapped_column(enum_column(TargetKind))
+    target_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    patient_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    """The patient the target belongs to (or is)."""
+    study_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    """The series the target belongs to (or is): derived assets are filed under it."""
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    task_id: Mapped[str] = mapped_column(String(64))
+    """The task's ID; each revision records the manifest version it was made under."""
+    type: Mapped[str] = mapped_column(String(140))
+    """The annotation type (`ygg.segmentation.labelmap@1`)."""
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    author_processor: Mapped[str | None] = mapped_column(String(64))
+    """The processor's ID in the manifest, for processor outputs."""
+    status: Mapped[AnnotationStatus] = mapped_column(enum_column(AnnotationStatus))
+    revision: Mapped[int]
+    """The newest revision."""
+    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The reviewer's reason, an `EncryptedText` (small-object type `audit-reason`), which the
+    review's audit event carries too."""
+
+
+class AnnotationRevision(Base):
+    """One immutable revision: the envelope fields that may change, and the encrypted payload."""
+
+    __tablename__ = "annotation_revisions"
+    __table_args__ = (
+        one_of("status", AnnotationStatus),
+        one_of("method", Method),
+        one_of("key_mode", KeyMode),
+        CheckConstraint("(key_mode = 'sealed') = (sealed_key IS NOT NULL)", name="sealed_key"),
+        CheckConstraint("revision >= 1", name="revision"),
+    )
+
+    annotation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("annotations.id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    task_version: Mapped[int]
+    """The manifest version of the task ref (`task@version`)."""
+    status: Mapped[AnnotationStatus] = mapped_column(enum_column(AnnotationStatus))
+    """The status the revision was written with."""
+    method: Mapped[Method] = mapped_column(enum_column(Method))
+    processor_version: Mapped[str | None] = mapped_column(String(64))
+    """The processor's registered version, for processor revisions."""
+    job_id: Mapped[uuid.UUID | None]
+    parameters_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    derived_from: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list)
+    """Annotations this revision was derived from, such as an edited proposal."""
+    assets: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list)
+    """The derived assets the body references (their IDs are plaintext, the body is not)."""
+    payload: Mapped[bytes] = mapped_column(LargeBinary)
+    """The `annotation-payload` small object: body and selector."""
+    epoch: Mapped[int]
+    key_mode: Mapped[KeyMode] = mapped_column(enum_column(KeyMode))
+    sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    """When the revision was written (the envelope's `modified`)."""

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 # Import every module that declares tables, so autogenerate sees them.
+import ygg_api.annotations.models
 import ygg_api.audit
 import ygg_api.auth.models
 import ygg_api.data.models

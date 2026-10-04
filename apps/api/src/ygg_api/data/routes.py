@@ -16,6 +16,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, contracts
+from ygg_api.annotations import service as annotations
+from ygg_api.annotations import tasks
+from ygg_api.annotations.models import Annotation
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.data.models import Asset, EncryptedRow, Patient, Series, Study
 from ygg_api.data.rows import (
@@ -31,7 +34,7 @@ from ygg_api.data.rows import (
     scoped,
 )
 from ygg_api.db import Session
-from ygg_api.errors import ProblemError
+from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import Site
 from ygg_api.schema import UUID7, ApiModel
@@ -118,9 +121,9 @@ class SeriesIn(ApiModel):
     id: UUID7
     study_id: uuid.UUID
     modality: LocalId
-    """The manifest's modality entry ID."""
+    """An entry ID of the current manifest's modalities."""
     plugin: PluginRef
-    """The modality plugin and its major version."""
+    """That entry's plugin and major version."""
     enc_meta: EncMeta
     """Description, acquisition parameters, the de-identified header."""
     deid_receipt: Receipt | None = None
@@ -213,6 +216,30 @@ def _series_of_studies(study_ids: Any) -> Any:
     return select(Series.id).where(Series.study_id.in_(study_ids)).scalar_subquery()
 
 
+async def _check_entry(db: AsyncSession, access: ProjectAccess, modality: str, plugin: str) -> None:
+    """A series' modality names an entry of the current manifest, and its plugin that entry's."""
+    project = access.project
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    entries = {entry["id"]: entry for entry in (document or {}).get("modalities", [])}
+    entry = entries.get(modality)
+    if entry is None:
+        detail = "The current manifest has no such modality entry."
+        raise ProblemError(
+            422,
+            "unknown-modality",
+            detail,
+            errors=[InvalidParam(pointer="/body/modality", detail=detail, code="unknown-modality")],
+        )
+    if entry["plugin"] != plugin:
+        detail = f"Modality entry {modality!r} uses {entry['plugin']}."
+        raise ProblemError(
+            422,
+            "plugin-mismatch",
+            detail,
+            errors=[InvalidParam(pointer="/body/plugin", detail=detail, code="plugin-mismatch")],
+        )
+
+
 router = APIRouter(prefix="/projects/{project_id}", tags=["data"])
 
 
@@ -275,13 +302,14 @@ async def update_patient(
 async def delete_patient(
     patient_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone a patient with its studies, series and assets."""
+    """Tombstone a patient with its studies, series, assets and annotations."""
     row = await get_visible(db, Patient, access, patient_id, what="patient")
     studies = _studies_of(row.id)
     await _tombstone(db, Asset, Asset.series_id.in_(_series_of_studies(studies)))
     await _tombstone(db, Series, Series.study_id.in_(studies))
     await _tombstone(db, Study, Study.patient_id == row.id)
     await _tombstone(db, Patient, Patient.id == row.id)
+    await annotations.tombstone(db, Annotation.patient_id == row.id)
     await _record(db, audit.AuditAction.PATIENT_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)
@@ -351,12 +379,13 @@ async def update_study(
 async def delete_study(
     study_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone a study with its series and assets."""
+    """Tombstone a study with its series, assets and annotations."""
     row = await get_visible(db, Study, access, study_id, what="study")
     series = select(Series.id).where(Series.study_id == row.id).scalar_subquery()
     await _tombstone(db, Asset, Asset.series_id.in_(series))
     await _tombstone(db, Series, Series.study_id == row.id)
     await _tombstone(db, Study, Study.id == row.id)
+    await annotations.tombstone(db, Annotation.study_id == row.id)
     await _record(db, audit.AuditAction.STUDY_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)
@@ -374,6 +403,7 @@ async def create_series(
         response.status_code = 200
         return SeriesOut.of(found)
     study = await parent_of(db, Study, access, body.study_id, what="study")
+    await _check_entry(db, access, body.modality, body.plugin)
     row = Series(
         id=body.id,
         project_id=study.project_id,
@@ -428,10 +458,11 @@ async def update_series(
 async def delete_series(
     series_id: uuid.UUID, access: Writer, auth: CurrentAuth, db: Session
 ) -> Response:
-    """Tombstone a series with its assets."""
+    """Tombstone a series with its assets and annotations."""
     row = await get_visible(db, Series, access, series_id, what="series")
     await _tombstone(db, Asset, Asset.series_id == row.id)
     await _tombstone(db, Series, Series.id == row.id)
+    await annotations.tombstone(db, Annotation.series_id == row.id)
     await _record(db, audit.AuditAction.SERIES_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)

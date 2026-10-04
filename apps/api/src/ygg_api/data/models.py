@@ -47,18 +47,31 @@ class AssetState(StrEnum):
     """The object exists with the declared size."""
 
 
-class EncryptedRow(TimestampMixin):
-    """Columns every row of the hierarchy has."""
+class AssetRole(StrEnum):
+    SOURCE = "source"
+    """Uploaded data: counted in its series and listed with it."""
+    DERIVED = "derived"
+    """Referenced by an annotation body (a labelmap, a processor output): filed under the
+    annotation's target series but left out of its counts and listings (architecture §8)."""
+
+
+class ScopedRow(TimestampMixin):
+    """A client-identified row of a project and a site that deletion tombstones."""
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     site_id: Mapped[uuid.UUID]
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EncryptedRow(ScopedRow):
+    """Columns every row of the hierarchy has."""
+
     enc_meta: Mapped[bytes] = mapped_column(LargeBinary)
     epoch: Mapped[int]
     key_mode: Mapped[KeyMode] = mapped_column(enum_column(KeyMode))
     sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The object key sealed to the epoch public key; set exactly for `sealed` rows."""
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 def _row_args(table: str, parent: tuple[str, str] | None) -> tuple[Any, ...]:
@@ -122,7 +135,7 @@ class Series(EncryptedRow, Base):
     plugin: Mapped[str] = mapped_column(String(140))
     """The modality plugin and major version (`ygg.volume@1`)."""
     asset_count: Mapped[int] = mapped_column(default=0)
-    """Complete assets that are not deleted."""
+    """Complete source assets that are not deleted."""
     total_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     """Their ciphertext bytes."""
     deid_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -138,6 +151,7 @@ class Asset(EncryptedRow, Base):
     __table_args__ = (
         *_row_args("assets", ("series_id", "series")),
         one_of("state", AssetState),
+        one_of("role", AssetRole),
     )
 
     series_id: Mapped[uuid.UUID] = mapped_column(index=True)
@@ -152,3 +166,7 @@ class Asset(EncryptedRow, Base):
     state: Mapped[AssetState] = mapped_column(enum_column(AssetState))
     upload_id: Mapped[str | None] = mapped_column(String(1024))
     """The multipart upload of a pending asset at or above the multipart threshold."""
+    role: Mapped[AssetRole] = mapped_column(
+        enum_column(AssetRole), default=AssetRole.SOURCE, server_default=AssetRole.SOURCE.value
+    )
+    """`source` (uploaded data) or `derived` (referenced by annotations); plaintext."""

@@ -129,6 +129,17 @@ class ProjectAccess:
         if self.site_scope is not None and self.site_scope != site_id:
             raise ProblemError(403, "site-scope", "Your membership is limited to another site.")
 
+    def demand(self, permission: Permission) -> None:
+        """Check one more permission, as ``require`` checks its own: role, then status."""
+        if permission not in self.permissions:
+            raise ProblemError(403, "forbidden", f"Your role does not allow {permission.value}.")
+        if permission not in STATUS_ALLOWS[self.project.status]:
+            raise ProblemError(
+                409,
+                "project-status",
+                f"The project is {self.project.status.value}; this is not allowed.",
+            )
+
 
 async def require(
     db: AsyncSession,
@@ -159,14 +170,10 @@ async def require(
     if row is None:
         raise ProblemError(404, "not-found", "No such project.")
     project, membership = row
-    granted = permissions_of(membership.role, flags_of(membership))
-    if permission not in granted:
-        raise ProblemError(403, "forbidden", f"Your role does not allow {permission.value}.")
-    if permission not in STATUS_ALLOWS[project.status]:
-        raise ProblemError(
-            409, "project-status", f"The project is {project.status.value}; this is not allowed."
-        )
-    access = ProjectAccess(project, membership, granted)
+    access = ProjectAccess(
+        project, membership, permissions_of(membership.role, flags_of(membership))
+    )
+    access.demand(permission)
     if site_id is not None:
         access.check_site(site_id)
     return access
