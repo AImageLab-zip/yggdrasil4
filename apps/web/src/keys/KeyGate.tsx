@@ -4,6 +4,7 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery } from "../auth/session.ts";
 import { keyStatusQuery, keysQuery } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
+import { AutoAdmit } from "../projects/AutoAdmit.tsx";
 import { KeySetup } from "./KeySetup.tsx";
 import { Unlock } from "./Unlock.tsx";
 
@@ -38,5 +39,10 @@ export function KeyGate() {
   }
   if (keys.data === null) return <KeySetup userId={userId} />;
   if (!status.data.unlocked || status.data.userId !== userId) return <Unlock bundle={keys.data} />;
-  return <Outlet />;
+  return (
+    <>
+      <AutoAdmit />
+      <Outlet />
+    </>
+  );
 }

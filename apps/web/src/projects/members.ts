@@ -1,0 +1,273 @@
+/**
+ * A project's members, managed from an admin's app (specs/ygg1 §13, §14.3).
+ *
+ * Changes to roles, keys and membership are records the crypto worker signs on the head of the
+ * log it verified (`crypto/service.ts`), so every change first reads the latest log into the
+ * worker. When another admin's record lands first (`log-conflict`), it reads the log again, and
+ * the worker re-checks the change against the new state before signing it once more.
+ *
+ * Key wraps follow the worker's policy: `autoAdmit` shares the project key only where the worker
+ * allows it without asking; any other key waits for an admin to confirm its safety code.
+ */
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { uuidv7 } from "@yggdrasil/crypto";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import { RpcError } from "../crypto/rpc.ts";
+import type { KeyCandidate, Rotation, SignedByMe } from "../crypto/service.ts";
+import { allPages, invitationsQuery, projectKeysQuery, projectsQuery } from "./data.ts";
+
+export type Member = Schemas["MemberOut"];
+export type MemberFlags = Schemas["MemberFlags"];
+
+/** The built-in roles an admin assigns (spec §2). */
+export const ROLES = ["admin", "annotator", "viewer"] as const;
+
+export const NO_FLAGS: MemberFlags = {
+  canUpload: false,
+  reviewer: false,
+  canRunProcessors: false,
+  canExport: false,
+};
+
+const PAGE = 500;
+
+async function listMembers(projectId: string, state?: Member["state"]): Promise<Member[]> {
+  return allPages<Member, string>(
+    async (after) =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/members", {
+          params: { path: { project_id: projectId }, query: { state, after, limit: PAGE } },
+        }),
+      ),
+    (member) => member.userId,
+    PAGE,
+  );
+}
+
+/** The project's memberships, removed ones included. Needs `usage.read` (admins). */
+export const membersQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "members"],
+    queryFn: () => listMembers(projectId),
+  });
+
+/** The member's current keys as the worker reviews them; null until they set up keys. */
+export function candidateOf(member: Member): KeyCandidate | null {
+  if (!member.keys) return null;
+  return {
+    userId: member.userId,
+    email: member.email,
+    invitationId: member.invitationId,
+    x25519: fromBase64(member.keys.x25519),
+    ed25519: fromBase64(member.keys.ed25519),
+  };
+}
+
+/** What the worker says about wrapping the project key to a waiting member's keys. */
+export const keyReviewQuery = (projectId: string, member: Member) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "review", member.userId, member.keys?.fingerprint ?? null],
+    queryFn: async ({ client }) => {
+      const candidate = candidateOf(member);
+      if (!candidate) return null;
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      return keyWorker().reviewKey(projectId, candidate);
+    },
+    retry: false,
+  });
+
+function signed(record: SignedByMe): Schemas["SignedRecord"] {
+  return {
+    record: toBase64(record.record),
+    signature: toBase64(record.signature),
+    signer: record.signer,
+  };
+}
+
+function rotation(next: Rotation): Schemas["Rotation"] {
+  return {
+    record: signed(next.record),
+    chain: toBase64(next.chain),
+    wraps: next.wraps.map((wrap) => ({ recipientId: wrap.recipientId, key: toBase64(wrap.key) })),
+  };
+}
+
+/** Problems that a fresh read of the log resolves: another admin changed it first. */
+const STALE = new Set(["log-conflict", "epoch-conflict", "stale-epoch"]);
+const RETRIES = 2;
+
+/** Runs `submit` once the worker holds the latest log and keys, retrying lost races. */
+async function onLatestLog<T>(
+  queryClient: QueryClient,
+  projectId: string,
+  submit: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+    try {
+      return await submit();
+    } catch (error) {
+      if (attempt < RETRIES && error instanceof ApiError && STALE.has(error.slug)) continue;
+      throw error;
+    }
+  }
+}
+
+/** Drops what a membership change makes stale: members, the project, its keys and audit. */
+export async function refreshMembers(queryClient: QueryClient, projectId: string): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId] }),
+    queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey, exact: true }),
+    queryClient.invalidateQueries({ queryKey: invitationsQuery.queryKey }),
+    queryClient.invalidateQueries({ queryKey: projectKeysQuery(projectId).queryKey }),
+    queryClient.invalidateQueries({ queryKey: [...KEYED, projectId, "review"] }),
+  ]);
+}
+
+const path = (projectId: string) => ({ path: { project_id: projectId } });
+const memberPath = (projectId: string, userId: string) => ({
+  path: { project_id: projectId, user_id: userId },
+});
+
+export interface Invitation {
+  readonly email: string;
+  readonly role: string;
+  readonly flags: MemberFlags;
+  readonly siteId: string | null;
+}
+
+/** Invites someone with a signed `invitation` record; the server emails them. */
+export function invite(queryClient: QueryClient, projectId: string, invitation: Invitation) {
+  // The record must carry the address as the server normalizes it.
+  const email = invitation.email.trim().toLowerCase();
+  return onLatestLog(queryClient, projectId, async () => {
+    const record = await keyWorker().signLogRecord(projectId, {
+      type: "invitation",
+      invitationId: uuidv7(),
+      email,
+      role: invitation.role,
+    });
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/invitations", {
+        params: path(projectId),
+        body: { record: signed(record), flags: invitation.flags, siteId: invitation.siteId },
+      }),
+    );
+  });
+}
+
+export function changeRole(
+  queryClient: QueryClient,
+  projectId: string,
+  userId: string,
+  role: string,
+) {
+  return onLatestLog(queryClient, projectId, async () => {
+    const record = await keyWorker().signLogRecord(projectId, {
+      type: "role-change",
+      userId,
+      role,
+    });
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/members/{user_id}/role", {
+        params: memberPath(projectId, userId),
+        body: signed(record),
+      }),
+    );
+  });
+}
+
+/** Flags and site scope: the server's alone, unsigned. */
+export async function updateAccess(
+  projectId: string,
+  userId: string,
+  access: { flags: MemberFlags; siteId: string | null },
+) {
+  return unwrap(
+    await api.PATCH("/v1/projects/{project_id}/members/{user_id}", {
+      params: memberPath(projectId, userId),
+      body: access,
+    }),
+  );
+}
+
+/** Removes a member (rotating the epoch) or revokes a pending invitation. */
+export function remove(queryClient: QueryClient, projectId: string, member: Member) {
+  return onLatestLog(queryClient, projectId, async () => {
+    const removal = await keyWorker().removeMember(projectId, member);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/removals", {
+        params: path(projectId),
+        body: {
+          record: signed(removal.removal),
+          rotation: removal.rotation && rotation(removal.rotation),
+        },
+      }),
+    );
+  });
+}
+
+/**
+ * Binds `candidate`'s keys and wraps the project key to them. Unless the worker's policy allows
+ * it without asking, the admin must have `confirmed` the safety code.
+ */
+export function admit(
+  queryClient: QueryClient,
+  projectId: string,
+  candidate: KeyCandidate,
+  confirmed: boolean,
+) {
+  return onLatestLog(queryClient, projectId, async () => {
+    const admission = await keyWorker().admitMember(projectId, candidate, { confirmed });
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/members/{user_id}/key", {
+        params: memberPath(projectId, candidate.userId),
+        body: {
+          record: signed(admission.record),
+          wrap: { epoch: admission.wrap.epoch, key: toBase64(admission.wrap.key) },
+        },
+      }),
+    );
+  });
+}
+
+/** Why the worker declines an automatic admission: a key to confirm, or nothing to wrap. */
+const NOT_AUTOMATIC = new Set(["confirmation-required", "record-refused"]);
+
+/**
+ * Shares the project key with every waiting member the worker admits without asking: invitees
+ * whose keys this client has never seen. Returns their addresses.
+ */
+async function autoAdmit(queryClient: QueryClient, projectId: string): Promise<string[]> {
+  const waiting = (await listMembers(projectId, "awaiting_key")).flatMap(
+    (member) => candidateOf(member) ?? [],
+  );
+  const admitted: string[] = [];
+  for (const candidate of waiting) {
+    try {
+      // The worker reviews the keys again on every fresh read of the log.
+      await admit(queryClient, projectId, candidate, false);
+      admitted.push(candidate.email);
+    } catch (error) {
+      const declined = error instanceof RpcError && NOT_AUTOMATIC.has(error.code);
+      // The account's keys changed since the list was read: the next load sees the new ones.
+      const changed = error instanceof ApiError && error.slug === "keys-changed";
+      if (!declined && !changed) throw error;
+    }
+  }
+  if (admitted.length > 0) await refreshMembers(queryClient, projectId);
+  return admitted;
+}
+
+/**
+ * `autoAdmit` as a query, once per unlock of the keys: the app runs it for every project the
+ * user manages when it opens, and the members page again whenever it opens.
+ */
+export const autoAdmitQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "auto-admit"],
+    queryFn: ({ client }) => autoAdmit(client, projectId),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });

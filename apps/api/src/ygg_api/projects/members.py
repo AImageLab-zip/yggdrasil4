@@ -69,15 +69,6 @@ class MemberOut(ApiModel):
     @classmethod
     def of(cls, membership: Membership, user: User) -> MemberOut:
         flags = flags_of(membership)
-        keys = None
-        if user.x25519_public is not None and user.ed25519_public is not None:
-            keys = PublicKeys(
-                user_id=user.id,
-                x25519=user.x25519_public,
-                ed25519=user.ed25519_public,
-                fingerprint=fingerprint(user.x25519_public, user.ed25519_public),
-                key_generation=user.key_generation,
-            )
         return cls(
             user_id=user.id,
             email=user.email,
@@ -87,7 +78,7 @@ class MemberOut(ApiModel):
             site_id=membership.site_id,
             invitation_id=membership.invitation_id,
             record_seq=membership.record_seq,
-            keys=keys,
+            keys=_public_keys(user),
             created_at=membership.created_at,
             updated_at=membership.updated_at,
         )
@@ -128,6 +119,11 @@ class Removal(ApiModel):
     """The next epoch, signed after the removal; required when a member who held keys leaves."""
 
 
+class ProjectAdmin(ApiModel):
+    email: str
+    keys: PublicKeys
+
+
 class PendingMembership(ApiModel):
     """A project the caller was invited to and cannot open yet."""
 
@@ -137,6 +133,21 @@ class PendingMembership(ApiModel):
     role: str
     state: MembershipState
     updated_at: datetime
+    admins: list[ProjectAdmin]
+    """The project's admins who hold keys: the invitee compares safety codes with one of them
+    before that admin shares the project key (specs/ygg1 §15)."""
+
+
+def _public_keys(user: User) -> PublicKeys | None:
+    if user.x25519_public is None or user.ed25519_public is None:
+        return None
+    return PublicKeys(
+        user_id=user.id,
+        x25519=user.x25519_public,
+        ed25519=user.ed25519_public,
+        fingerprint=fingerprint(user.x25519_public, user.ed25519_public),
+        key_generation=user.key_generation,
+    )
 
 
 def _record(signed: log.SignedRecord, project: Project, signer: User, type_: str) -> Record:
@@ -450,6 +461,20 @@ async def list_my_invitations(auth: CurrentAuth, db: Session) -> list[PendingMem
         )
         .order_by(Project.id)
     )
+    pending = list(rows)
+    admins: dict[uuid.UUID, list[ProjectAdmin]] = {}
+    for project_id, admin in await db.execute(
+        select(Membership.project_id, User)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.project_id.in_([project.id for _, project in pending]),
+            Membership.role == Role.ADMIN,
+            Membership.state == MembershipState.ACTIVE,
+        )
+        .order_by(User.email)
+    ):
+        if keys := _public_keys(admin):
+            admins.setdefault(project_id, []).append(ProjectAdmin(email=admin.email, keys=keys))
     return [
         PendingMembership(
             project_id=project.id,
@@ -458,6 +483,7 @@ async def list_my_invitations(auth: CurrentAuth, db: Session) -> list[PendingMem
             role=membership.role,
             state=membership.state,
             updated_at=membership.updated_at,
+            admins=admins.get(project.id, []),
         )
-        for membership, project in rows
+        for membership, project in pending
     ]

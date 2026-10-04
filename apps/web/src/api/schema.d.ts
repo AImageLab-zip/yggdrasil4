@@ -1803,6 +1803,12 @@ export interface components {
          */
         PendingMembership: {
             /**
+             * Admins
+             * @description The project's admins who hold keys: the invitee compares safety codes with one of them
+             *     before that admin shares the project key (specs/ygg1 §15).
+             */
+            admins: components["schemas"]["ProjectAdmin"][];
+            /**
              * Projectid
              * Format: uuid
              */
@@ -1855,6 +1861,12 @@ export interface components {
              * @description Stable error identifier: `urn:ygg:problem:<slug>`.
              */
             type: string;
+        };
+        /** ProjectAdmin */
+        ProjectAdmin: {
+            /** Email */
+            email: string;
+            keys: components["schemas"]["PublicKeys"];
         };
         /** ProjectOut */
         ProjectOut: {

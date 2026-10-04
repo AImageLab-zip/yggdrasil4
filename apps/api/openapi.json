@@ -1534,6 +1534,14 @@
         "additionalProperties": false,
         "description": "A project the caller was invited to and cannot open yet.",
         "properties": {
+          "admins": {
+            "description": "The project's admins who hold keys: the invitee compares safety codes with one of them\nbefore that admin shares the project key (specs/ygg1 \u00a715).",
+            "items": {
+              "$ref": "#/components/schemas/ProjectAdmin"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
           "projectId": {
             "format": "uuid",
             "title": "Projectid",
@@ -1566,7 +1574,8 @@
           "title",
           "role",
           "state",
-          "updatedAt"
+          "updatedAt",
+          "admins"
         ],
         "title": "PendingMembership",
         "type": "object"
@@ -1626,6 +1635,24 @@
           "status"
         ],
         "title": "Problem",
+        "type": "object"
+      },
+      "ProjectAdmin": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PublicKeys"
+          }
+        },
+        "required": [
+          "email",
+          "keys"
+        ],
+        "title": "ProjectAdmin",
         "type": "object"
       },
       "ProjectOut": {

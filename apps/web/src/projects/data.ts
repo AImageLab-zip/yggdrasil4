@@ -19,7 +19,7 @@ export type TextType = "project-text" | "project-secret" | "audit-reason";
 const PAGE = 1000;
 
 /** Every page of a keyset-paginated list. */
-async function allPages<T, C>(
+export async function allPages<T, C>(
   page: (after: C | undefined) => Promise<T[]>,
   cursor: (last: T) => C,
   size: number,
@@ -138,8 +138,8 @@ export const projectKeysQuery = (projectId: string) =>
     queryKey: [...KEYED, projectId, "keys"],
     queryFn: async (): Promise<ProjectKeys> => {
       const worker = keyWorker();
-      const entries = await fetchLog(projectId, await worker.logCursor(projectId));
-      const log = await worker.syncLog(projectId, entries);
+      const after = await worker.logCursor(projectId);
+      const log = await worker.syncLog(projectId, after, await fetchLog(projectId, after));
       if (log.alert || log.epoch === 0) return { log, epochs: [] };
       let wrap: Schemas["EpochWrap"];
       try {
@@ -159,7 +159,8 @@ export const projectKeysQuery = (projectId: string) =>
       });
       return { log, epochs };
     },
-    // A wrap of an epoch the fetched log did not reach yet fails; one retry re-reads the log.
+    // A wrap of an epoch the fetched log did not reach yet fails, and a log fetched while another
+    // sync moved the head is `log-stale`: one retry re-reads the log.
     retry: 1,
     staleTime: 60_000,
   });

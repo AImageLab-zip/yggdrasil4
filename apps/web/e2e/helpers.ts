@@ -10,17 +10,19 @@ export function uniqueEmail(label = "user"): string {
   return `${label}-${randomUUID()}@e2e.example.org`;
 }
 
+/** Runs `ygg-admin` against the E2E database; returns what it prints. */
+export function yggAdmin(...args: string[]): string {
+  return execFileSync("uv", ["run", "ygg-admin", ...args], {
+    cwd: root,
+    env: { ...process.env, ...apiEnv },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+}
+
 /** Creates an account in the E2E database (`ygg-admin create-user` / `create-superadmin`). */
 export function createUser(email: string, { superadmin = false } = {}): string {
-  execFileSync(
-    "uv",
-    ["run", "ygg-admin", superadmin ? "create-superadmin" : "create-user", email],
-    {
-      cwd: root,
-      env: { ...process.env, ...apiEnv },
-      stdio: "ignore",
-    },
-  );
+  yggAdmin(superadmin ? "create-superadmin" : "create-user", email);
   return email;
 }
 
@@ -85,6 +87,21 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
   await expect(page.getByLabel("Code")).toBeVisible();
   await page.getByLabel("Code").fill(await readOtp(email, requested));
   await expect(page).not.toHaveURL(/\/sign-in/);
+}
+
+/**
+ * Unlocks the keys with a recovery code on the unlock screen, then trusts this browser (so a
+ * reload unlocks again) or not, and waits for the start page.
+ */
+export async function unlockWithRecoveryCode(
+  page: Page,
+  code: string,
+  { trust = false } = {},
+): Promise<void> {
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(code);
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await page.getByRole("button", { name: trust ? "Trust this device" : "Not now" }).click();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 }
 
 /**

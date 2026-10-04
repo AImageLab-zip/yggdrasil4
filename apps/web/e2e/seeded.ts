@@ -5,7 +5,7 @@
  * serially in one file.
  */
 import { readFileSync } from "node:fs";
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   ready,
   replayLog,
@@ -16,7 +16,7 @@ import {
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, Session, toBase64 } from "../../../scripts/seed/client.ts";
 import { API_PORT, SEED_DIR, WEB_URL } from "./env.ts";
-import { signInWithOtp } from "./helpers.ts";
+import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 
 export const SEED_SLUG = "seed-demo";
 export const SEED_TITLE = "Demo: synthetic imaging";
@@ -38,10 +38,7 @@ function recoveryCode(email: string): string {
 /** Signs a seeded account in and unlocks its keys with its recovery code, without trusting. */
 export async function signInSeeded(page: Page, email: string): Promise<void> {
   await signInWithOtp(page, email);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode(email));
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await unlockWithRecoveryCode(page, recoveryCode(email));
 }
 
 /** An API session of Ada, the seed project's admin, with her unlocked identity. */

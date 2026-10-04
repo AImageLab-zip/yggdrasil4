@@ -2,8 +2,9 @@
 
 ``PUT /v1/me/keys`` sets the identity once, which moves the account's pending invitations to
 `awaiting_key`. Later calls must carry the same public keys and may replace the bundle and its
-slots (adding or removing a way to unlock). A new identity
-needs an identity reset first (superadmin action, WP-32), which clears the keys.
+slots (adding or removing a way to unlock). A new identity needs an identity reset first
+(``reset_identity``), which clears the keys; project admins then re-share each project key to
+the new identity once they have compared safety codes with the person.
 """
 
 import hashlib
@@ -14,7 +15,9 @@ from typing import Annotated, Self
 from fastapi import APIRouter
 from pydantic import Field, model_validator
 from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api import audit
 from ygg_api.auth.models import KeySlot, SlotKind, User
 from ygg_api.auth.sessions import CurrentAuth, now
 from ygg_api.db import Session
@@ -78,6 +81,31 @@ class PublicKeys(ApiModel):
 
 def fingerprint(x25519: bytes, ed25519: bytes) -> str:
     return hashlib.sha256(x25519 + ed25519).hexdigest()
+
+
+async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | None) -> None:
+    """Clear the account's identity and key bundle, for a person who lost every way to unlock.
+
+    Their active memberships wait for a project admin to share the key again (`awaiting_key`);
+    the next ``PUT /v1/me/keys`` sets a new identity. The caller commits.
+    """
+    user.x25519_public = None
+    user.ed25519_public = None
+    user.key_bundle = None
+    user.keys_updated_at = now()
+    await db.execute(delete(KeySlot).where(KeySlot.user_id == user.id))
+    await db.execute(
+        update(Membership)
+        .where(Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE)
+        .values(state=MembershipState.AWAITING_KEY)
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.USER_IDENTITY_RESET,
+        actor_id=actor_id,
+        object_id=user.id,
+        instance=True,
+    )
 
 
 @me_router.put("")

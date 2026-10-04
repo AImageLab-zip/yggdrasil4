@@ -1,0 +1,199 @@
+/**
+ * Fresh keyed projects for tests that change members, so they never touch `seed-demo`.
+ *
+ * `freshProject` creates an admin, a project shell (`ygg-admin create-project`), its genesis
+ * record, epoch 1 and a `deid-uid` secret, all from Node with `@yggdrasil/crypto` as a browser
+ * would. The admin's identity has a recovery code, so a browser signs in as the same admin with
+ * `unlockWithRecoveryCode`. `Account` sets up keys for someone who never opens a browser.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  createKeyBundle,
+  createProjectEpoch,
+  deriveObjectKey,
+  epochSecret,
+  generateIdentity,
+  generateRecoveryCode,
+  type Identity,
+  type LogRecord,
+  type LogState,
+  type RecordBody,
+  ready,
+  replayLog,
+  sealSmallObject,
+  signRecord,
+  uuidv7,
+  wrapEpochKeyFor,
+} from "@yggdrasil/crypto";
+import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
+import { API_PORT, WEB_URL } from "./env.ts";
+import { createUser, uniqueEmail, yggAdmin } from "./helpers.ts";
+
+/** A signed-in account with identity keys set up from Node. */
+export class Account {
+  readonly email: string;
+  readonly session: Session;
+  readonly userId: string;
+  readonly identity: Identity;
+  readonly recoveryCode: string;
+
+  private constructor(email: string, session: Session, userId: string, identity: Identity) {
+    this.email = email;
+    this.session = session;
+    this.userId = userId;
+    this.identity = identity;
+    this.recoveryCode = generateRecoveryCode();
+  }
+
+  /** Signs `email` in (creating the account) and sets up identity keys with a recovery code. */
+  static async create(email: string): Promise<Account> {
+    await ready();
+    createUser(email);
+    const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
+    const me = await session.signIn(email);
+    const account = new Account(email, session, me.id, generateIdentity());
+    const { bundle } = await createKeyBundle(account.identity, me.id, [
+      { kind: "recovery", code: account.recoveryCode },
+    ]);
+    ok(
+      await session.api.PUT("/v1/me/keys", {
+        body: {
+          x25519: toBase64(account.identity.x25519.publicKey),
+          ed25519: toBase64(account.identity.ed25519.publicKey),
+          bundle: toBase64(bundle.sealed),
+          slots: bundle.slots.map((s) => ({
+            id: s.id,
+            kind: s.kind,
+            wrapped: toBase64(s.wrapped),
+          })),
+        },
+      }),
+      `setting the keys of ${email}`,
+    );
+    return account;
+  }
+}
+
+/** A keyed project with one admin, driven from Node as that admin's client. */
+export class FreshProject {
+  readonly id: string;
+  readonly title: string;
+  readonly admin: Account;
+  /** Hex of the `deid-uid` secret, encrypted under epoch 1. */
+  secret = "";
+  private state: LogState | undefined;
+
+  private constructor(id: string, title: string, admin: Account) {
+    this.id = id;
+    this.title = title;
+    this.admin = admin;
+  }
+
+  static async create(label: string): Promise<FreshProject> {
+    const admin = await Account.create(uniqueEmail(`${label}-admin`));
+    const suffix = randomUUID().slice(0, 8);
+    const title = `E2E ${label} ${suffix}`;
+    const id = yggAdmin(
+      "create-project",
+      "--slug",
+      `e2e-${label}-${suffix}`,
+      "--title",
+      title,
+      "--admin-email",
+      admin.email,
+    );
+    const project = new FreshProject(id, title, admin);
+    await project.key();
+    return project;
+  }
+
+  private get params() {
+    return { path: { project_id: this.id } };
+  }
+
+  private async replay(): Promise<LogState> {
+    const entries = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/log", { params: this.params }),
+      "reading the log",
+    );
+    const signed = entries.map((e) => ({
+      record: fromBase64(e.record),
+      signature: fromBase64(e.signature),
+    }));
+    this.state = await replayLog(this.id, signed);
+    return this.state;
+  }
+
+  private sign(body: RecordBody): Schemas["SignedRecord"] {
+    const record = {
+      ...body,
+      projectId: this.id,
+      seq: (this.state?.head.seq ?? 0) + 1,
+      previous: this.state?.head.hash ?? new Uint8Array(32),
+      signer: this.admin.userId,
+    } as LogRecord;
+    const signed = signRecord(this.admin.identity.ed25519.privateKey, record);
+    return {
+      record: toBase64(signed.record),
+      signature: toBase64(signed.signature),
+      signer: this.admin.userId,
+    };
+  }
+
+  /** Genesis, epoch 1 wrapped to the admin, and a project secret under it. */
+  private async key(): Promise<void> {
+    const { api } = this.admin.session;
+    const { x25519, ed25519 } = this.admin.identity;
+    ok(
+      await api.POST("/v1/projects/{project_id}/genesis", {
+        params: this.params,
+        body: this.sign({ type: "genesis", x25519: x25519.publicKey, ed25519: ed25519.publicKey }),
+      }),
+      "posting the genesis record",
+    );
+    await this.replay();
+    const epoch = createProjectEpoch();
+    ok(
+      await api.POST("/v1/projects/{project_id}/epochs", {
+        params: this.params,
+        body: {
+          record: this.sign({ type: "epoch", epoch: 1, publicKey: epoch.publicKey }),
+          wraps: [
+            {
+              recipientId: this.admin.userId,
+              key: toBase64(await wrapEpochKeyFor(this.id, epoch, x25519.publicKey)),
+            },
+          ],
+        },
+      }),
+      "creating epoch 1",
+    );
+    const secretId = uuidv7();
+    const secret = randomBytes(32);
+    const enc = sealSmallObject(
+      deriveObjectKey(await epochSecret(this.id, epoch), secretId),
+      secret,
+      { type: "project-secret", objectId: secretId },
+    );
+    ok(
+      await api.PUT("/v1/projects/{project_id}/secrets/{name}", {
+        params: { path: { project_id: this.id, name: "deid-uid" } },
+        body: { enc: toBase64(enc), id: secretId, epoch: 1 },
+      }),
+      "setting the project secret",
+    );
+    this.secret = secret.toString("hex");
+  }
+
+  /** Invites `email` with a signed invitation, as the admin's app does. */
+  async invite(email: string, role = "viewer"): Promise<void> {
+    await this.replay();
+    ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/invitations", {
+        params: this.params,
+        body: { record: this.sign({ type: "invitation", invitationId: uuidv7(), email, role }) },
+      }),
+      `inviting ${email}`,
+    );
+  }
+}

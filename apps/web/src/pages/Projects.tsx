@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { Badge, buttonClasses } from "@yggdrasil/ui";
 import { Hourglass, Settings2 } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import type { Schemas } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { invitationsQuery, type Project, projectsQuery } from "../projects/data.ts";
 import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
@@ -29,7 +31,37 @@ const messages = defineMessages({
     defaultMessage:
       "Your keys are ready. A project admin's app shares the project key with you the next time an admin opens the project; until then the project stays closed.",
   },
+  safetyCodes: {
+    id: "projects.safetyCodes",
+    defaultMessage:
+      "If an admin calls to compare a safety code, it must match the one shown here for them:",
+  },
 });
+
+type ProjectAdmin = Schemas["ProjectAdmin"];
+
+/** The safety code of this user's keys and an admin's (specs/ygg1 §15). */
+function SafetyCode({ admin }: { admin: ProjectAdmin }) {
+  const code = useQuery({
+    queryKey: [...KEYED, "safety-code", admin.keys.fingerprint],
+    queryFn: () =>
+      keyWorker().safetyCode({
+        x25519: fromBase64(admin.keys.x25519),
+        ed25519: fromBase64(admin.keys.ed25519),
+      }),
+  });
+  return (
+    <li
+      className="flex flex-wrap items-baseline gap-x-2 text-xs"
+      data-guide="invitation-safety-code"
+    >
+      <span>{admin.email}</span>
+      <span className="font-mono" translate="no">
+        {code.data ?? "…"}
+      </span>
+    </li>
+  );
+}
 
 /** Shell and keyed projects are set up by their admins in the wizard. */
 function canSetUp(project: Project): boolean {
@@ -83,6 +115,18 @@ function Invitations() {
                   : messages.invitedText)}
               />
             </p>
+            {invitation.state === "awaiting_key" && invitation.admins.length > 0 && (
+              <>
+                <p className="text-xs text-fg-muted">
+                  <FormattedMessage {...messages.safetyCodes} />
+                </p>
+                <ul className="flex flex-col gap-0.5">
+                  {invitation.admins.map((admin) => (
+                    <SafetyCode key={admin.keys.userId} admin={admin} />
+                  ))}
+                </ul>
+              </>
+            )}
           </li>
         ))}
       </ul>

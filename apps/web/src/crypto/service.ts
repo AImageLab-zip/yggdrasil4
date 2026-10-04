@@ -12,6 +12,11 @@
  * it against the trust store (`trust.ts`): the root is pinned on first contact, and a changed
  * root, a fork or a rollback stops the project for good. Epoch keys opened from the caller's wrap
  * stay here; the page gets operations on small objects, never a key.
+ *
+ * Admins (§13, §14.3): records are signed on the verified head and replayed before they leave,
+ * so the page can only submit what the log accepts. The worker also owns the wrap policy: a
+ * member key is wrapped without asking only for a pending invitation whose keys this client has
+ * never seen; every other key needs the admin's confirmation of the safety code.
  */
 import {
   addSlot,
@@ -25,20 +30,27 @@ import {
   generateIdentity,
   generateRecoveryCode,
   type Identity,
+  type IdentityPublicKeys,
   type KeyBundle,
   type KeySlot,
+  type LogRecord,
   type LogState,
   openEpochChain,
   openSmallObject,
+  type RecordBody,
   recordHash,
   replayLog,
+  rotateEpoch,
   type SignedRecordBytes,
   type SlotKind,
   type SlotSecret,
   type SmallObjectContext,
+  safetyCode,
   sealSmallObject,
+  signRecord,
   trustStoreKey,
   unlockBundle,
+  wrapEpochKeyFor,
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
@@ -92,7 +104,69 @@ export type LogStatus =
       readonly epoch: number;
       /** User IDs of the admin set. */
       readonly admins: readonly string[];
+      /** User IDs of the log's members: removing one rotates the epoch. */
+      readonly members: readonly string[];
+      /** IDs of the log's pending invitations. */
+      readonly pendingInvitations: readonly string[];
     };
+
+/** Records an admin's page has the worker sign as they are; the others have their own operation. */
+export type AdminRecordBody = Extract<RecordBody, { readonly type: "invitation" | "role-change" }>;
+
+/** A record signed by the unlocked identity on the verified head, as the API takes it. */
+export interface SignedByMe extends SignedRecordBytes {
+  readonly signer: string;
+}
+
+/** An account waiting for the project key, as the members list shows it. */
+export interface KeyCandidate extends IdentityPublicKeys {
+  readonly userId: string;
+  readonly email: string;
+  /** The invitation of the membership; null for the project's creator. */
+  readonly invitationId: string | null;
+}
+
+/**
+ * Whether this client may wrap the project key to a candidate (specs/ygg1 §14.3):
+ * - `auto`: a pending, admin-signed invitation for keys this client has never seen;
+ * - `confirm`: a key change, or keys it has seen before (`known-person`: other keys of the
+ *   same account; `keys-of-another`: the keys of another account); the admin compares
+ *   `safetyCode` with the person first;
+ * - `bound`: the log already binds these keys to the member; nothing to do;
+ * - `unknown`: neither a member nor a pending invitation of the log, or the email differs from
+ *   the signed invitation's; nothing can be wrapped.
+ */
+export type KeyReview =
+  | { readonly kind: "auto" }
+  | {
+      readonly kind: "confirm";
+      readonly reason: "key-change" | "known-person" | "keys-of-another";
+      readonly safetyCode: string;
+    }
+  | { readonly kind: "bound" }
+  | { readonly kind: "unknown" };
+
+/** A `member-key` record and the wrap of the current epoch key that go with it. */
+export interface Admission {
+  readonly record: SignedByMe;
+  readonly wrap: { readonly epoch: number; readonly key: Uint8Array };
+}
+
+/** The next epoch (§12.5): its record, the chain entry and a wrap per recipient. */
+export interface Rotation {
+  readonly record: SignedByMe;
+  readonly chain: Uint8Array;
+  readonly wraps: readonly { readonly recipientId: string; readonly key: Uint8Array }[];
+}
+
+/**
+ * A `removal` record: of a member, with the rotation signed on top of it; or of a pending
+ * invitation (`rotation` null), which held no key.
+ */
+export interface Removal {
+  readonly removal: SignedByMe;
+  readonly rotation: Rotation | null;
+}
 
 /** A small object of a project, under the key derived for `objectId` (key mode `derived`). */
 export type ProjectObject = SmallObjectContext;
@@ -122,7 +196,11 @@ export type KeyErrorCode =
   /** The log changed while the page fetched it: fetch from `logCursor` again. */
   | "log-stale"
   /** No key of that epoch was opened. */
-  | "no-epoch-key";
+  | "no-epoch-key"
+  /** A record to sign does not apply to the verified log (stale page data, or a bad request). */
+  | "record-refused"
+  /** Wrapping to these keys needs the admin's confirmation of the safety code. */
+  | "confirmation-required";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -180,6 +258,11 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Where a page fetches the log from: just before the pinned head; 0 on first contact. */
+function cursorOf(trust: ProjectTrust | undefined): number {
+  return Math.max(0, (trust?.state.head.seq ?? 0) - 1);
+}
+
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
   if (alert) return { alert };
   return {
@@ -188,7 +271,27 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
     root: state.root,
     epoch: state.epoch,
     admins: [...adminSet(state).keys()],
+    members: [...state.members.keys()],
+    pendingInvitations: [...state.invitations]
+      .filter(([, invitation]) => invitation.status === "pending")
+      .map(([id]) => id),
   };
+}
+
+function keysHex(keys: IdentityPublicKeys): string {
+  return hex(new Uint8Array([...keys.x25519, ...keys.ed25519]));
+}
+
+/** Who receives a new epoch's key: the members and active full-project processors of `state`. */
+function recipientsOf(state: LogState): Map<string, Uint8Array> {
+  const recipients = new Map<string, Uint8Array>();
+  for (const [userId, member] of state.members) recipients.set(userId, member.x25519);
+  for (const [processorId, processor] of state.processors) {
+    if (processor.active && processor.access === "full-project") {
+      recipients.set(processorId, processor.x25519);
+    }
+  }
+  return recipients;
 }
 
 /**
@@ -234,11 +337,14 @@ export function createKeyService() {
   let draft: SetupDraft | undefined;
   let trust: { readonly key: Uint8Array; readonly store: TrustStore } | undefined;
   const projects = new Map<string, ProjectKeys>();
+  /** The last sync of each project (`serialized`). */
+  const syncing = new Map<string, Promise<unknown>>();
 
   /** Drops the trust store key and every project's keys: on lock, or for another identity. */
   function forgetProjects(): void {
     for (const project of projects.values()) wipeProject(project);
     projects.clear();
+    syncing.clear();
     trust?.key.fill(0);
     trust = undefined;
   }
@@ -279,7 +385,7 @@ export function createKeyService() {
     const seen = new Map(await store.seenKeys());
     let changed = false;
     for (const [userId, member] of state.members) {
-      const keys = hex(new Uint8Array([...member.x25519, ...member.ed25519]));
+      const keys = keysHex(member);
       const known = seen.get(userId) ?? [];
       if (!known.includes(keys)) {
         seen.set(userId, [...known, keys]);
@@ -287,6 +393,123 @@ export function createKeyService() {
       }
     }
     if (changed) await store.saveSeenKeys(seen);
+  }
+
+  /**
+   * Signs `body` as the next record of `state`, and replays it there: a record the log would
+   * refuse never leaves the worker. Returns the record and the state it leads to.
+   */
+  async function signOnHead(
+    projectId: string,
+    state: LogState,
+    body: RecordBody,
+  ): Promise<{ signed: SignedByMe; state: LogState }> {
+    const { identity, userId } = requireUnlocked();
+    const record = {
+      ...body,
+      projectId,
+      seq: state.head.seq + 1,
+      previous: state.head.hash,
+      signer: userId,
+    } as LogRecord;
+    const signed = signRecord(identity.ed25519.privateKey, record);
+    try {
+      return {
+        signed: { ...signed, signer: userId },
+        state: await replayLog(projectId, [signed], { state }),
+      };
+    } catch (error) {
+      if (error instanceof Ygg1Error) throw keyError("record-refused", error.message);
+      throw error;
+    }
+  }
+
+  /** The safety code of the unlocked identity and `other` (§15). */
+  function safetyCodeWith(other: IdentityPublicKeys): Promise<string> {
+    const { identity } = requireUnlocked();
+    const own = { x25519: identity.x25519.publicKey, ed25519: identity.ed25519.publicKey };
+    return safetyCode(own, other);
+  }
+
+  /** The current epoch's key, which an admin needs to wrap or rotate. */
+  function currentKey(project: ProjectKeys): EpochKey {
+    const { epoch } = project.trust.state;
+    const key = project.keys.get(epoch);
+    if (!key) throw keyError("no-epoch-key", `no key of the current epoch ${epoch} was opened`);
+    return key;
+  }
+
+  /** Applies the wrap policy of §14.3 to `candidate` (see `KeyReview`). */
+  async function review(project: ProjectKeys, candidate: KeyCandidate): Promise<KeyReview> {
+    const { state } = project.trust;
+    const member = state.members.get(candidate.userId);
+    const keys = keysHex(candidate);
+    if (member && keysHex(member) === keys) return { kind: "bound" };
+    const invitation = candidate.invitationId
+      ? state.invitations.get(candidate.invitationId)
+      : undefined;
+    const invited = invitation?.status === "pending" && invitation.email === candidate.email;
+    if (!member && !invited) return { kind: "unknown" };
+    const seen = await (await requireTrust()).seenKeys();
+    const ofOthers = [...seen].some(
+      ([userId, known]) => userId !== candidate.userId && known.includes(keys),
+    );
+    const ofPerson = seen.get(candidate.userId) ?? [];
+    if (!member && !ofOthers && ofPerson.length === 0) return { kind: "auto" };
+    return {
+      kind: "confirm",
+      reason: ofOthers ? "keys-of-another" : member ? "key-change" : "known-person",
+      safetyCode: await safetyCodeWith(candidate),
+    };
+  }
+
+  /** Runs `task` after the project's earlier syncs, so each reads what the last one stored. */
+  function serialized<T>(projectId: string, task: () => Promise<T>): Promise<T> {
+    const run = (syncing.get(projectId) ?? Promise.resolve()).then(task);
+    syncing.set(
+      projectId,
+      run.catch(() => undefined),
+    );
+    return run;
+  }
+
+  /** `syncLog` itself (see there). */
+  async function sync(
+    projectId: string,
+    after: number,
+    entries: readonly LogEntryBytes[],
+  ): Promise<LogStatus> {
+    const store = await requireTrust();
+    const stored = await store.project(projectId);
+    if (!stored?.alert && after !== cursorOf(stored)) {
+      throw keyError("log-stale", "the log was fetched before the head moved: fetch it again");
+    }
+    let next: ProjectTrust;
+    if (stored?.alert) next = stored;
+    else {
+      const result = await continueLog(projectId, stored?.state, entries);
+      if (typeof result === "string") {
+        // `stored` exists: a first contact throws instead of alerting.
+        next = { state: (stored as ProjectTrust).state, alert: result };
+        await store.saveProject(projectId, next);
+      } else {
+        next = { state: result, alert: null };
+        // Another tab may have stored a later head meanwhile; never move the pin back.
+        const latest = await store.project(projectId);
+        if (!latest || (!latest.alert && latest.state.head.seq <= result.head.seq)) {
+          await store.saveProject(projectId, next);
+        }
+        await noteSeenKeys(store, result);
+      }
+    }
+    const project = projects.get(projectId);
+    if (project && next.alert) wipeProject(project);
+    projects.set(projectId, {
+      trust: next,
+      keys: project?.keys ?? new Map(),
+      secrets: project?.secrets ?? new Map(),
+    });
+    return statusOf(next);
   }
 
   /** The unlocked identity; with `bundle`, also checks that the bundle is this identity's. */
@@ -500,43 +723,19 @@ export function createKeyService() {
      * head, so `syncLog` sees whether the log still holds it. 0 on first contact.
      */
     async logCursor(projectId: string): Promise<number> {
-      const stored = await (await requireTrust()).project(projectId);
-      return Math.max(0, (stored?.state.head.seq ?? 0) - 1);
+      return cursorOf(await (await requireTrust()).project(projectId));
     },
 
     /**
-     * Verifies the project's log from `logCursor` on (every page of it, in order) and keeps the
+     * Verifies the project's log fetched from `after` (every page of it, in order) and keeps the
      * new head. An alert is stored and blocks the project's key operations from then on.
+     *
+     * Syncs of a project run one at a time, and `after` must still be the cursor: a fetch that
+     * started before another sync (in this tab or another) moved the head is `log-stale`, never a
+     * rollback.
      */
-    async syncLog(projectId: string, entries: readonly LogEntryBytes[]): Promise<LogStatus> {
-      const store = await requireTrust();
-      const stored = await store.project(projectId);
-      let next: ProjectTrust;
-      if (stored?.alert) next = stored;
-      else {
-        const result = await continueLog(projectId, stored?.state, entries);
-        if (typeof result === "string") {
-          // `stored` exists: a first contact throws instead of alerting.
-          next = { state: (stored as ProjectTrust).state, alert: result };
-          await store.saveProject(projectId, next);
-        } else {
-          next = { state: result, alert: null };
-          // Another tab may have stored a later head meanwhile; never move the pin back.
-          const latest = await store.project(projectId);
-          if (!latest || (!latest.alert && latest.state.head.seq <= result.head.seq)) {
-            await store.saveProject(projectId, next);
-          }
-          await noteSeenKeys(store, result);
-        }
-      }
-      const project = projects.get(projectId);
-      if (project && next.alert) wipeProject(project);
-      projects.set(projectId, {
-        trust: next,
-        keys: project?.keys ?? new Map(),
-        secrets: project?.secrets ?? new Map(),
-      });
-      return statusOf(next);
+    syncLog(projectId: string, after: number, entries: readonly LogEntryBytes[]) {
+      return serialized(projectId, () => sync(projectId, after, entries));
     },
 
     /**
@@ -586,6 +785,92 @@ export function createKeyService() {
         return { epoch, sealed: sealSmallObject(key, plaintext, object) };
       } finally {
         key.fill(0);
+      }
+    },
+
+    /** The safety code of the unlocked identity and another person's public keys (§15). */
+    safetyCode(other: IdentityPublicKeys): Promise<string> {
+      return safetyCodeWith(other);
+    },
+
+    /** Signs an invitation or a role change on the verified head. */
+    async signLogRecord(projectId: string, body: AdminRecordBody): Promise<SignedByMe> {
+      return (await signOnHead(projectId, requireProject(projectId).trust.state, body)).signed;
+    },
+
+    /** Whether the project key may be wrapped to `candidate` without asking (see `KeyReview`). */
+    async reviewKey(projectId: string, candidate: KeyCandidate): Promise<KeyReview> {
+      return review(requireProject(projectId), candidate);
+    },
+
+    /**
+     * Binds `candidate`'s keys with a `member-key` record and wraps the current epoch key to
+     * them. Keys that are not `auto` need `confirmed`: the admin compared the safety code.
+     */
+    async admitMember(
+      projectId: string,
+      candidate: KeyCandidate,
+      { confirmed }: { confirmed: boolean },
+    ): Promise<Admission> {
+      const project = requireProject(projectId);
+      const verdict = await review(project, candidate);
+      if (verdict.kind === "bound" || verdict.kind === "unknown") {
+        throw keyError("record-refused", `nothing to admit: the keys are ${verdict.kind}`);
+      }
+      if (verdict.kind === "confirm" && !confirmed) {
+        throw keyError("confirmation-required", "compare the safety code first");
+      }
+      const key = currentKey(project);
+      const { state } = project.trust;
+      const { signed } = await signOnHead(projectId, state, {
+        type: "member-key",
+        userId: candidate.userId,
+        invitationId: state.members.has(candidate.userId) ? null : candidate.invitationId,
+        x25519: candidate.x25519,
+        ed25519: candidate.ed25519,
+      });
+      const wrapped = await wrapEpochKeyFor(projectId, key, candidate.x25519);
+      return { record: signed, wrap: { epoch: key.epoch, key: wrapped } };
+    },
+
+    /**
+     * Removes someone, as the verified log knows them. A member: a `removal` record, then the
+     * next epoch (§12.5) signed on top of it, with the chain entry and wraps to the recipients
+     * that remain. Someone only invited: the removal of the pending invitation, no rotation.
+     */
+    async removeMember(
+      projectId: string,
+      { userId, invitationId }: { userId: string; invitationId: string | null },
+    ): Promise<Removal> {
+      const project = requireProject(projectId);
+      const { state } = project.trust;
+      if (!state.members.has(userId)) {
+        const pending = invitationId && state.invitations.get(invitationId)?.status === "pending";
+        if (!pending) throw keyError("record-refused", "neither a member nor a pending invitation");
+        const removal = { type: "removal", subjectId: invitationId } as const;
+        return { removal: (await signOnHead(projectId, state, removal)).signed, rotation: null };
+      }
+      const key = currentKey(project);
+      const removal = await signOnHead(projectId, state, { type: "removal", subjectId: userId });
+      const { next, chainEntry } = await rotateEpoch(projectId, key);
+      try {
+        const epoch = await signOnHead(projectId, removal.state, {
+          type: "epoch",
+          epoch: next.epoch,
+          publicKey: next.publicKey,
+        });
+        const wraps = await Promise.all(
+          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
+            recipientId,
+            key: await wrapEpochKeyFor(projectId, next, x25519),
+          })),
+        );
+        return {
+          removal: removal.signed,
+          rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
+        };
+      } finally {
+        next.privateKey.fill(0);
       }
     },
 

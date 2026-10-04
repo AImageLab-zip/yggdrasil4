@@ -1,0 +1,893 @@
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import {
+  Badge,
+  Button,
+  Cell,
+  Checkbox,
+  CheckboxGroup,
+  Column,
+  Dialog,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  Row,
+  Select,
+  SelectItem,
+  Table,
+  TableBody,
+  TableHeader,
+  TextField,
+} from "@yggdrasil/ui";
+import {
+  ArrowLeft,
+  Ellipsis,
+  KeyRound,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserMinus,
+  UserPlus,
+  UserRoundCog,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { Form } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
+import { ApiError } from "../api/client.ts";
+import { meQuery } from "../auth/session.ts";
+import type { KeyReview } from "../crypto/service.ts";
+import { errorMessage } from "../errors.ts";
+import {
+  type Project,
+  type ProjectKeys,
+  projectKeysQuery,
+  projectQuery,
+  sitesQuery,
+} from "../projects/data.ts";
+import { KeyNotice } from "../projects/KeyNotice.tsx";
+import {
+  admit,
+  autoAdmitQuery,
+  candidateOf,
+  changeRole,
+  invite,
+  keyReviewQuery,
+  type Member,
+  type MemberFlags,
+  membersQuery,
+  NO_FLAGS,
+  ROLES,
+  refreshMembers,
+  remove,
+  updateAccess,
+} from "../projects/members.ts";
+import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { toasts } from "../toasts.ts";
+
+const route = getRouteApi("/app/keys/projects/$projectId/members");
+
+const messages = defineMessages({
+  back: { id: "members.back", defaultMessage: "Project" },
+  title: { id: "members.title", defaultMessage: "Members" },
+  intro: {
+    id: "members.intro",
+    defaultMessage:
+      "Invitations, roles and removals are records your app signs. Flags and sites are enforced by the server alone.",
+  },
+  notAdmin: {
+    id: "members.notAdmin",
+    defaultMessage: "Only the project's admins manage its members.",
+  },
+  loading: { id: "members.loading", defaultMessage: "Loading members…" },
+  invite: { id: "members.invite", defaultMessage: "Invite" },
+  tableLabel: { id: "members.tableLabel", defaultMessage: "Project members" },
+  email: { id: "members.email", defaultMessage: "Email" },
+  role: { id: "members.role", defaultMessage: "Role" },
+  state: { id: "members.state", defaultMessage: "State" },
+  access: { id: "members.access", defaultMessage: "Access" },
+  actions: { id: "members.actions", defaultMessage: "Actions" },
+  you: { id: "members.you", defaultMessage: "(you)" },
+  noMembers: { id: "members.noMembers", defaultMessage: "No members." },
+  allSites: { id: "members.allSites", defaultMessage: "All sites" },
+  stateActive: { id: "members.state.active", defaultMessage: "Active" },
+  stateInvited: { id: "members.state.invited", defaultMessage: "Invited" },
+  stateInvitedText: {
+    id: "members.state.invitedText",
+    defaultMessage: "Has not set up keys yet.",
+  },
+  stateNoKeys: {
+    id: "members.state.noKeys",
+    defaultMessage: "Keys were reset; waiting for new ones.",
+  },
+  stateSharing: { id: "members.state.sharing", defaultMessage: "Sharing the key…" },
+  stateConfirm: { id: "members.state.confirm", defaultMessage: "Needs confirmation" },
+  stateUnknown: {
+    id: "members.state.unknown",
+    defaultMessage: "Not in the signed history: nothing can be shared.",
+  },
+  confirmKey: { id: "members.confirmKey", defaultMessage: "Confirm key" },
+  changeRole: { id: "members.changeRole", defaultMessage: "Change role" },
+  editAccess: { id: "members.editAccess", defaultMessage: "Edit flags and site" },
+  removeMember: { id: "members.removeMember", defaultMessage: "Remove" },
+  revokeInvitation: { id: "members.revokeInvitation", defaultMessage: "Revoke invitation" },
+  cancel: { id: "members.cancel", defaultMessage: "Cancel" },
+  save: { id: "members.save", defaultMessage: "Save" },
+  inviteTitle: { id: "members.inviteTitle", defaultMessage: "Invite a member" },
+  inviteText: {
+    id: "members.inviteText",
+    defaultMessage:
+      "The invitee gets an email, signs in and sets up keys. An admin's app then shares the project key with them.",
+  },
+  sendInvitation: { id: "members.sendInvitation", defaultMessage: "Send invitation" },
+  flags: { id: "members.flags", defaultMessage: "Flags" },
+  site: { id: "members.site", defaultMessage: "Site" },
+  siteDescription: {
+    id: "members.siteDescription",
+    defaultMessage: "A member scoped to a site sees and uploads only that site's patients.",
+  },
+  roleTitle: { id: "members.roleTitle", defaultMessage: "Change role" },
+  accessTitle: { id: "members.accessTitle", defaultMessage: "Flags and site" },
+  removeTitle: { id: "members.removeTitle", defaultMessage: "Remove member" },
+  revokeTitle: { id: "members.revokeTitle", defaultMessage: "Revoke invitation" },
+  confirmTitle: { id: "members.confirmTitle", defaultMessage: "Confirm a key" },
+  safetyCode: { id: "members.safetyCode", defaultMessage: "Safety code" },
+  shareKey: { id: "members.shareKey", defaultMessage: "The codes match: share the key" },
+  notKeyed: {
+    id: "members.notKeyed",
+    defaultMessage:
+      "The project has no key yet. Invitations wait until it is set up; then invitees get the key.",
+  },
+  invited: { id: "members.invited", defaultMessage: "Invitation sent" },
+  saved: { id: "members.saved", defaultMessage: "Saved" },
+  removed: { id: "members.removed", defaultMessage: "Removed; the project key was rotated" },
+  revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
+  keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
+});
+
+const flagMessages = defineMessages({
+  canUpload: { id: "members.flag.canUpload", defaultMessage: "Can upload" },
+  reviewer: { id: "members.flag.reviewer", defaultMessage: "Reviewer" },
+  canRunProcessors: { id: "members.flag.canRunProcessors", defaultMessage: "Can run processors" },
+  canExport: { id: "members.flag.canExport", defaultMessage: "Can export" },
+}) satisfies Record<keyof MemberFlags, MessageDescriptor>;
+
+const FLAGS = Object.keys(flagMessages) as (keyof MemberFlags)[];
+
+type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
+
+const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
+  "key-change": defineMessage<{ email: string }>({
+    id: "members.reason.keyChange",
+    defaultMessage:
+      "{email} has new keys, as after an identity reset. A server could also present keys of its own here.",
+  }),
+  "known-person": defineMessage<{ email: string }>({
+    id: "members.reason.knownPerson",
+    defaultMessage:
+      "Your app has seen other keys for {email} before. Their keys may have been reset, or the server may present keys of its own.",
+  }),
+  "keys-of-another": defineMessage<{ email: string }>({
+    id: "members.reason.keysOfAnother",
+    defaultMessage:
+      "These keys belong to another account your app knows. Share the key only if {email} confirms the code.",
+  }),
+};
+
+const compareMessage = defineMessage<{ email: string }>({
+  id: "members.compare",
+  defaultMessage:
+    "Compare this code with {email} by phone or in person: their app shows it on their Projects page, next to the invitation. Share the key only if every digit matches.",
+});
+
+const twoAdminsMessage = defineMessage<{ holding: number }>({
+  id: "members.twoAdmins",
+  defaultMessage:
+    "The project becomes active when two admins hold its key; {holding, plural, =0 {none does} one {# does} other {# do}} now. Invite a second admin: their app gets the key once they set up keys and an admin's app opens.",
+});
+
+const removeMessage = defineMessage<{ email: string }>({
+  id: "members.removeText",
+  defaultMessage:
+    "{email} loses access. Your app rotates the project key: the remaining members get the new key, {email} does not. Data they already decrypted stays with them.",
+});
+
+const revokeMessage = defineMessage<{ email: string }>({
+  id: "members.revokeText",
+  defaultMessage: "{email} can no longer join with this invitation.",
+});
+
+const actionsLabel = defineMessage<{ email: string }>({
+  id: "members.actionsLabel",
+  defaultMessage: "Actions for {email}",
+});
+
+type DialogState =
+  | { readonly kind: "role" | "access" | "remove"; readonly member: Member }
+  | { readonly kind: "confirm"; readonly member: Member; readonly review: ConfirmReview }
+  | null;
+
+function useSites(projectId: string) {
+  return useQuery(sitesQuery(projectId)).data ?? [];
+}
+
+function Failure({ error }: { error: unknown }) {
+  const intl = useIntl();
+  if (!error) return null;
+  return (
+    <p role="alert" className="text-sm text-error-fg">
+      {errorMessage(intl, error)}
+    </p>
+  );
+}
+
+function Actions({ onCancel, children }: { onCancel: () => void; children: ReactNode }) {
+  return (
+    <div className="flex justify-end gap-2">
+      <Button variant="ghost" onPress={onCancel}>
+        <FormattedMessage {...messages.cancel} />
+      </Button>
+      {children}
+    </div>
+  );
+}
+
+/** A modal dialog shown while `isOpen`; `close` dismisses it. */
+function MemberDialog({
+  title,
+  isOpen,
+  close,
+  guide,
+  alert,
+  children,
+}: {
+  title: string;
+  isOpen: boolean;
+  close: () => void;
+  guide: string;
+  alert?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Modal isOpen={isOpen} onOpenChange={(open) => !open && close()} data-guide={guide}>
+      <Dialog title={title} role={alert ? "alertdialog" : "dialog"}>
+        {children}
+      </Dialog>
+    </Modal>
+  );
+}
+
+function FlagsField({
+  value,
+  onChange,
+}: {
+  value: MemberFlags;
+  onChange: (flags: MemberFlags) => void;
+}) {
+  const intl = useIntl();
+  return (
+    <CheckboxGroup
+      label={intl.formatMessage(messages.flags)}
+      value={FLAGS.filter((flag) => value[flag])}
+      onChange={(selected) =>
+        onChange(Object.fromEntries(FLAGS.map((f) => [f, selected.includes(f)])) as MemberFlags)
+      }
+    >
+      {FLAGS.map((flag) => (
+        <Checkbox key={flag} value={flag}>
+          <FormattedMessage {...flagMessages[flag]} />
+        </Checkbox>
+      ))}
+    </CheckboxGroup>
+  );
+}
+
+const ALL_SITES = "all";
+
+function SiteField({
+  projectId,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  value: string | null;
+  onChange: (siteId: string | null) => void;
+}) {
+  const intl = useIntl();
+  const sites = useSites(projectId);
+  return (
+    <Select
+      label={intl.formatMessage(messages.site)}
+      description={intl.formatMessage(messages.siteDescription)}
+      value={value ?? ALL_SITES}
+      onChange={(key) => onChange(key === ALL_SITES || key === null ? null : String(key))}
+    >
+      <SelectItem id={ALL_SITES}>{intl.formatMessage(messages.allSites)}</SelectItem>
+      {sites.map((site) => (
+        <SelectItem key={site.id} id={site.id}>
+          {site.name}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+function RoleField({ value, onChange }: { value: string; onChange: (role: string) => void }) {
+  const intl = useIntl();
+  return (
+    <Select
+      label={intl.formatMessage(messages.role)}
+      value={value}
+      onChange={(key) => key !== null && onChange(String(key))}
+      isRequired
+    >
+      {ROLES.map((role) => (
+        <SelectItem key={role} id={role}>
+          <RoleName role={role} />
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+function InviteDialog({ projectId }: { projectId: string }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [isOpen, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<string>("annotator");
+  const [flags, setFlags] = useState<MemberFlags>(NO_FLAGS);
+  const [siteId, setSiteId] = useState<string | null>(null);
+  const send = useMutation({
+    mutationFn: () => invite(queryClient, projectId, { email, role, flags, siteId }),
+    onSuccess: async () => {
+      toasts.add({ title: intl.formatMessage(messages.invited), tone: "ok" }, { timeout: 5000 });
+      setOpen(false);
+      await refreshMembers(queryClient, projectId);
+    },
+  });
+  const open = () => {
+    setEmail("");
+    setRole("annotator");
+    setFlags(NO_FLAGS);
+    setSiteId(null);
+    send.reset();
+    setOpen(true);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    send.mutate();
+  };
+  return (
+    <>
+      <Button variant="primary" onPress={open} data-guide="members-invite">
+        <UserPlus aria-hidden />
+        <FormattedMessage {...messages.invite} />
+      </Button>
+      <MemberDialog
+        title={intl.formatMessage(messages.inviteTitle)}
+        isOpen={isOpen}
+        close={() => setOpen(false)}
+        guide="invite-dialog"
+      >
+        <Form onSubmit={submit} className="flex flex-col gap-4">
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.inviteText} />
+          </p>
+          <TextField
+            label={intl.formatMessage(messages.email)}
+            type="email"
+            value={email}
+            onChange={setEmail}
+            isRequired
+            autoFocus
+          />
+          <RoleField value={role} onChange={setRole} />
+          <FlagsField value={flags} onChange={setFlags} />
+          <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+          <Failure error={send.error} />
+          <Actions onCancel={() => setOpen(false)}>
+            <Button type="submit" variant="primary" isPending={send.isPending}>
+              <FormattedMessage {...messages.sendInvitation} />
+            </Button>
+          </Actions>
+        </Form>
+      </MemberDialog>
+    </>
+  );
+}
+
+function RoleDialog({
+  projectId,
+  member,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [role, setRole] = useState(member.role);
+  const save = useMutation({
+    mutationFn: () => changeRole(queryClient, projectId, member.userId, role),
+    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.saved), close),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(messages.roleTitle)}
+      isOpen
+      close={close}
+      guide="role-dialog"
+    >
+      <p className="text-sm font-medium">{member.email}</p>
+      <RoleField value={role} onChange={setRole} />
+      <Failure error={save.error} />
+      <Actions onCancel={close}>
+        <Button
+          variant="primary"
+          onPress={() => save.mutate()}
+          isPending={save.isPending}
+          isDisabled={role === member.role}
+        >
+          <FormattedMessage {...messages.save} />
+        </Button>
+      </Actions>
+    </MemberDialog>
+  );
+}
+
+function AccessDialog({
+  projectId,
+  member,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [flags, setFlags] = useState<MemberFlags>(member.flags);
+  const [siteId, setSiteId] = useState<string | null>(member.siteId);
+  const save = useMutation({
+    mutationFn: () => updateAccess(projectId, member.userId, { flags, siteId }),
+    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.saved), close),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(messages.accessTitle)}
+      isOpen
+      close={close}
+      guide="access-dialog"
+    >
+      <p className="text-sm font-medium">{member.email}</p>
+      <FlagsField value={flags} onChange={setFlags} />
+      <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
+      <Failure error={save.error} />
+      <Actions onCancel={close}>
+        <Button variant="primary" onPress={() => save.mutate()} isPending={save.isPending}>
+          <FormattedMessage {...messages.save} />
+        </Button>
+      </Actions>
+    </MemberDialog>
+  );
+}
+
+function RemoveDialog({
+  projectId,
+  member,
+  holdsKey,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  /** A member of the signed log: removing them rotates the project key. */
+  holdsKey: boolean;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const confirm = useMutation({
+    mutationFn: () => remove(queryClient, projectId, member),
+    onSuccess: () =>
+      done(
+        queryClient,
+        projectId,
+        intl.formatMessage(holdsKey ? messages.removed : messages.revoked),
+        close,
+      ),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(holdsKey ? messages.removeTitle : messages.revokeTitle)}
+      isOpen
+      close={close}
+      guide="remove-dialog"
+      alert
+    >
+      <p className="text-sm">
+        <FormattedMessage
+          {...(holdsKey ? removeMessage : revokeMessage)}
+          values={{ email: member.email }}
+        />
+      </p>
+      <Failure error={confirm.error} />
+      <Actions onCancel={close}>
+        <Button variant="danger" onPress={() => confirm.mutate()} isPending={confirm.isPending}>
+          <FormattedMessage {...(holdsKey ? messages.removeMember : messages.revokeInvitation)} />
+        </Button>
+      </Actions>
+    </MemberDialog>
+  );
+}
+
+function ConfirmKeyDialog({
+  projectId,
+  member,
+  review,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  review: ConfirmReview;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const share = useMutation({
+    mutationFn: async () => {
+      const candidate = candidateOf(member);
+      if (!candidate) throw new Error("the member has no keys");
+      return admit(queryClient, projectId, candidate, true);
+    },
+    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.keyShared), close),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(messages.confirmTitle)}
+      isOpen
+      close={close}
+      guide="confirm-key-dialog"
+    >
+      <p className="text-sm">
+        <FormattedMessage {...reasonMessages[review.reason]} values={{ email: member.email }} />
+      </p>
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-fg-muted">
+          <FormattedMessage {...messages.safetyCode} />
+        </span>
+        <p
+          className="rounded-control bg-subtle p-3 text-center font-mono text-lg tracking-wide"
+          data-guide="safety-code"
+          translate="no"
+        >
+          {review.safetyCode}
+        </p>
+      </div>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...compareMessage} values={{ email: member.email }} />
+      </p>
+      <Failure error={share.error} />
+      <Actions onCancel={close}>
+        <Button variant="primary" onPress={() => share.mutate()} isPending={share.isPending}>
+          <ShieldCheck aria-hidden />
+          <FormattedMessage {...messages.shareKey} />
+        </Button>
+      </Actions>
+    </MemberDialog>
+  );
+}
+
+async function done(queryClient: QueryClient, projectId: string, title: string, close: () => void) {
+  toasts.add({ title, tone: "ok" }, { timeout: 5000 });
+  close();
+  await refreshMembers(queryClient, projectId);
+}
+
+/** Where a membership stands, and the confirmation a changed key waits for. */
+function MemberState({
+  projectId,
+  member,
+  onConfirm,
+}: {
+  projectId: string;
+  member: Member;
+  onConfirm: (review: ConfirmReview) => void;
+}) {
+  const intl = useIntl();
+  const waiting = member.state === "awaiting_key" && !!member.keys;
+  const review = useQuery({ ...keyReviewQuery(projectId, member), enabled: waiting });
+  if (member.state === "active") {
+    return (
+      <Badge tone="ok">
+        <FormattedMessage {...messages.stateActive} />
+      </Badge>
+    );
+  }
+  if (member.state === "invited") {
+    return (
+      <span className="flex flex-col items-start gap-0.5">
+        <Badge tone="info">
+          <FormattedMessage {...messages.stateInvited} />
+        </Badge>
+        <span className="text-xs text-fg-muted">
+          <FormattedMessage {...messages.stateInvitedText} />
+        </span>
+      </span>
+    );
+  }
+  if (!member.keys) {
+    return (
+      <span className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.stateNoKeys} />
+      </span>
+    );
+  }
+  if (review.isError) return <Failure error={review.error} />;
+  const verdict = review.data;
+  if (verdict?.kind === "confirm") {
+    return (
+      <span className="flex flex-col items-start gap-1">
+        <Badge tone="warn" data-guide="member-needs-confirmation">
+          <FormattedMessage {...messages.stateConfirm} />
+        </Badge>
+        <Button onPress={() => onConfirm(verdict)} data-guide="member-confirm-key">
+          <KeyRound aria-hidden />
+          <FormattedMessage {...messages.confirmKey} />
+        </Button>
+      </span>
+    );
+  }
+  if (verdict?.kind === "unknown") {
+    return (
+      <span className="text-xs text-error-fg">
+        <FormattedMessage {...messages.stateUnknown} />
+      </span>
+    );
+  }
+  return (
+    <span role="status" className="text-xs text-fg-muted">
+      {intl.formatMessage(messages.stateSharing)}
+    </span>
+  );
+}
+
+function Access({ projectId, member }: { projectId: string; member: Member }) {
+  const sites = useSites(projectId);
+  const site = member.siteId ? sites.find((s) => s.id === member.siteId)?.name : null;
+  const flags = FLAGS.filter((flag) => member.flags[flag]);
+  return (
+    <span className="flex flex-wrap gap-1">
+      <Badge>{site ?? <FormattedMessage {...messages.allSites} />}</Badge>
+      {flags.map((flag) => (
+        <Badge key={flag} tone="ash">
+          <FormattedMessage {...flagMessages[flag]} />
+        </Badge>
+      ))}
+    </span>
+  );
+}
+
+/** Explains why a keyed project is not active yet (spec §8: two admins hold the key). */
+function ActivationNotice({ project, members }: { project: Project; members: Member[] }) {
+  if (project.status === "shell") {
+    return (
+      <p role="status" className="rounded-panel border border-line bg-subtle p-3 text-sm">
+        <FormattedMessage {...messages.notKeyed} />
+      </p>
+    );
+  }
+  if (project.status !== "keyed") return null;
+  const holding = members.filter((m) => m.role === "admin" && m.state === "active").length;
+  return (
+    <p
+      role="status"
+      className="rounded-panel border border-warn/40 bg-warn/10 p-3 text-sm text-warn-fg"
+      data-guide="two-admins"
+    >
+      <FormattedMessage {...twoAdminsMessage} values={{ holding }} />
+    </p>
+  );
+}
+
+function MembersTable({
+  project,
+  members,
+  keys,
+}: {
+  project: Project;
+  members: Member[];
+  keys: ProjectKeys | undefined;
+}) {
+  const intl = useIntl();
+  const { data: me } = useQuery(meQuery);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const close = () => setDialog(null);
+  const log = keys?.log;
+  const inLog = (member: Member) => log?.alert === null && log.members.includes(member.userId);
+  // React Aria caches rendered rows per item: rows carry what they show besides the member.
+  const rows = members.map((member) => ({
+    id: member.userId,
+    member,
+    inLog: inLog(member),
+    isMe: member.userId === me?.id,
+  }));
+  const onAction = (member: Member, key: string) => {
+    if (key === "role" || key === "access" || key === "remove") setDialog({ kind: key, member });
+  };
+  return (
+    <>
+      <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="members-table">
+        <TableHeader>
+          <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
+          <Column>{intl.formatMessage(messages.role)}</Column>
+          <Column>{intl.formatMessage(messages.state)}</Column>
+          <Column>{intl.formatMessage(messages.access)}</Column>
+          <Column>
+            <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+          </Column>
+        </TableHeader>
+        <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.noMembers)}>
+          {({ member, inLog, isMe }) => (
+            <Row data-guide="member-row">
+              <Cell>
+                {member.email}
+                {isMe && (
+                  <span className="ms-1 text-fg-muted">{intl.formatMessage(messages.you)}</span>
+                )}
+              </Cell>
+              <Cell>
+                <RoleName role={member.role} />
+              </Cell>
+              <Cell>
+                <MemberState
+                  projectId={project.id}
+                  member={member}
+                  onConfirm={(review) => setDialog({ kind: "confirm", member, review })}
+                />
+              </Cell>
+              <Cell>
+                <Access projectId={project.id} member={member} />
+              </Cell>
+              <Cell>
+                <MenuTrigger>
+                  <IconButton
+                    icon={Ellipsis}
+                    label={intl.formatMessage(actionsLabel, { email: member.email })}
+                    data-guide="member-actions"
+                  />
+                  <Menu placement="bottom end" onAction={(key) => onAction(member, String(key))}>
+                    {inLog ? (
+                      <MenuItem id="role">
+                        <UserRoundCog aria-hidden />
+                        {intl.formatMessage(messages.changeRole)}
+                      </MenuItem>
+                    ) : null}
+                    <MenuItem id="access">
+                      <SlidersHorizontal aria-hidden />
+                      {intl.formatMessage(messages.editAccess)}
+                    </MenuItem>
+                    <MenuItem id="remove">
+                      <UserMinus aria-hidden />
+                      {intl.formatMessage(
+                        inLog ? messages.removeMember : messages.revokeInvitation,
+                      )}
+                    </MenuItem>
+                  </Menu>
+                </MenuTrigger>
+              </Cell>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+      {dialog?.kind === "role" && (
+        <RoleDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "access" && (
+        <AccessDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "remove" && (
+        <RemoveDialog
+          projectId={project.id}
+          member={dialog.member}
+          holdsKey={inLog(dialog.member)}
+          close={close}
+        />
+      )}
+      {dialog?.kind === "confirm" && (
+        <ConfirmKeyDialog
+          projectId={project.id}
+          member={dialog.member}
+          review={dialog.review}
+          close={close}
+        />
+      )}
+    </>
+  );
+}
+
+/** A project's members, for its admins: invite, roles, flags and sites, removal, key shares. */
+export function MembersPage() {
+  const intl = useIntl();
+  const { projectId } = route.useParams();
+  const project = useQuery(projectQuery(projectId));
+  const manages = !!project.data?.membership?.permissions.includes("members.manage");
+  const members = useQuery({ ...membersQuery(projectId), enabled: manages });
+  const keys = useQuery({ ...projectKeysQuery(projectId), enabled: manages });
+  // Share the key with new invitees whenever an admin opens this page.
+  const shared = useQuery({
+    ...autoAdmitQuery(projectId),
+    enabled: manages && keys.isSuccess,
+    refetchOnMount: "always",
+  });
+
+  if (project.error instanceof ApiError && project.error.status === 404) {
+    return (
+      <p role="alert" className="mx-auto max-w-4xl text-sm">
+        <FormattedMessage {...messages.notAdmin} />
+      </p>
+    );
+  }
+  if (project.isError) return <Failure error={project.error} />;
+  if (!project.data) {
+    return (
+      <p role="status" className="mx-auto max-w-4xl text-sm text-fg-muted">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  }
+  const data = project.data;
+  const current = members.data?.filter((member) => member.state !== "removed");
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId }}
+        className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+      >
+        <ArrowLeft aria-hidden />
+        <FormattedMessage {...messages.back} />
+      </Link>
+      <header className="flex flex-wrap items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <h1 className="text-2xl font-semibold">
+            <FormattedMessage {...messages.title} />
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">{data.title}</span>
+            <StatusBadge status={data.status} />
+          </div>
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.intro} />
+          </p>
+        </div>
+        {manages && <InviteDialog projectId={projectId} />}
+      </header>
+      {!manages && (
+        <p role="alert" className="text-sm">
+          <FormattedMessage {...messages.notAdmin} />
+        </p>
+      )}
+      {manages && (
+        <>
+          <KeyNotice keys={keys.data} />
+          <Failure error={keys.error ?? shared.error ?? members.error} />
+          {current && <ActivationNotice project={data} members={current} />}
+          {!current && !members.isError && (
+            <p role="status" className="text-sm text-fg-muted">
+              {intl.formatMessage(messages.loading)}
+            </p>
+          )}
+          {current && <MembersTable project={data} members={current} keys={keys.data} />}
+        </>
+      )}
+    </div>
+  );
+}

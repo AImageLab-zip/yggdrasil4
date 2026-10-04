@@ -1,0 +1,249 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import {
+  createProjectEpoch,
+  type EpochWrap,
+  generateIdentity,
+  openEpochChain,
+  ready,
+  replayLog,
+  rotateEpoch,
+  safetyCode,
+  uuidv7,
+  wrapEpochKeyFor,
+} from "@yggdrasil/crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { KeyCandidate } from "./service.ts";
+import { member, ProjectLog, person, rejection, sync } from "./testing.ts";
+
+// An admin's worker: signing on the verified head, the wrap policy (specs/ygg1 §14.3) and
+// removals with their rotation. `ProjectLog` is the server; its creator is another admin.
+
+beforeAll(ready);
+
+const ADMIN_EMAIL = "admin@example.org";
+
+/** A keyed project whose second admin is the worker under test, holding the epoch-1 key. */
+async function adminWorker() {
+  const { keys, bundle } = await member();
+  const log = await ProjectLog.create(person());
+  const invitationId = uuidv7();
+  await log.append({ type: "invitation", invitationId, email: ADMIN_EMAIL, role: "admin" });
+  await log.append({
+    type: "member-key",
+    userId: bundle.userId,
+    invitationId,
+    x25519: bundle.x25519,
+    ed25519: bundle.ed25519,
+  });
+  const epoch = createProjectEpoch();
+  await log.publishEpoch(epoch);
+  await sync(keys, log);
+  const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
+  await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
+  return { keys, bundle, log, epoch };
+}
+
+/** Someone with keys of their own, invited (in the log) by the creator. */
+async function invitee(log: ProjectLog, email = `${uuidv7()}@example.org`) {
+  const { keys, bundle } = await member();
+  const invitationId = uuidv7();
+  await log.append({ type: "invitation", invitationId, email, role: "annotator" });
+  const candidate: KeyCandidate = {
+    userId: bundle.userId,
+    email,
+    invitationId,
+    x25519: bundle.x25519,
+    ed25519: bundle.ed25519,
+  };
+  return { keys, bundle, candidate };
+}
+
+/** Opens a wrap with `privateKey`, checked against the log as a member's client does. */
+async function openWith(log: ProjectLog, privateKey: Uint8Array, wrap: EpochWrap) {
+  const state = await replayLog(log.projectId, log.entries);
+  return openEpochChain(log.projectId, privateKey, wrap, state.epochs);
+}
+
+describe("signing records", () => {
+  it("signs on the verified head, and refuses what the log would refuse", async () => {
+    const { keys, bundle, log } = await adminWorker();
+    const invitationId = uuidv7();
+    const signed = await keys.signLogRecord(log.projectId, {
+      type: "invitation",
+      invitationId,
+      email: "new@example.org",
+      role: "viewer",
+    });
+    expect(signed.signer).toBe(bundle.userId);
+    await log.push(signed);
+    const state = await replayLog(log.projectId, log.entries);
+    expect(state.invitations.get(invitationId)?.status).toBe("pending");
+
+    // A role the member already has, and a member's removal without a rotation.
+    await sync(keys, log);
+    const same = keys.signLogRecord(log.projectId, {
+      type: "role-change",
+      userId: bundle.userId,
+      role: "admin",
+    });
+    expect((await rejection(same)).code).toBe("record-refused");
+    // A pending invitation is revoked by a removal without rotation.
+    const revoke = await keys.removeMember(log.projectId, { userId: uuidv7(), invitationId });
+    expect(revoke.rotation).toBeNull();
+    await log.push(revoke.removal);
+    const revoked = await replayLog(log.projectId, log.entries);
+    expect(revoked.invitations.get(invitationId)?.status).toBe("revoked");
+    await sync(keys, log);
+    const again = keys.removeMember(log.projectId, { userId: uuidv7(), invitationId });
+    expect((await rejection(again)).code).toBe("record-refused");
+  });
+});
+
+describe("wrap policy", () => {
+  it("admits an invited, never-seen key without asking", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    const { candidate, bundle, keys: theirs } = await invitee(log);
+    await sync(keys, log);
+    expect(await keys.reviewKey(log.projectId, candidate)).toEqual({ kind: "auto" });
+
+    const admission = await keys.admitMember(log.projectId, candidate, { confirmed: false });
+    await log.push(admission.record);
+    const state = await replayLog(log.projectId, log.entries);
+    expect(state.members.get(bundle.userId)?.role).toBe("annotator");
+
+    // The invitee's worker opens the wrap to the project's epoch key.
+    await sync(theirs, log);
+    expect(await theirs.openWrap(log.projectId, { ...admission.wrap, chain: [] })).toEqual([1]);
+    expect(admission.wrap.epoch).toBe(epoch.epoch);
+    // Bound now: nothing more to wrap.
+    await sync(keys, log);
+    expect(await keys.reviewKey(log.projectId, candidate)).toEqual({ kind: "bound" });
+  });
+
+  it("asks for the safety code when a member's keys change", async () => {
+    const { keys, bundle: admin, log } = await adminWorker();
+    const { candidate } = await invitee(log);
+    await sync(keys, log);
+    await log.push((await keys.admitMember(log.projectId, candidate, { confirmed: false })).record);
+    await sync(keys, log);
+
+    // An identity reset: the same account, new keys.
+    const fresh = generateIdentity();
+    const reset = {
+      ...candidate,
+      x25519: fresh.x25519.publicKey,
+      ed25519: fresh.ed25519.publicKey,
+    };
+    const code = await safetyCode(admin, reset);
+    expect(await keys.reviewKey(log.projectId, reset)).toEqual({
+      kind: "confirm",
+      reason: "key-change",
+      safetyCode: code,
+    });
+    expect(await keys.safetyCode(reset)).toBe(code);
+    const unconfirmed = keys.admitMember(log.projectId, reset, { confirmed: false });
+    expect((await rejection(unconfirmed)).code).toBe("confirmation-required");
+
+    const admission = await keys.admitMember(log.projectId, reset, { confirmed: true });
+    await log.push(admission.record);
+    const state = await replayLog(log.projectId, log.entries);
+    expect(state.members.get(candidate.userId)?.x25519).toEqual(fresh.x25519.publicKey);
+    const opened = await openWith(log, fresh.x25519.privateKey, { ...admission.wrap, chain: [] });
+    expect([...opened.keys()]).toEqual([1]);
+  });
+
+  it("asks for keys it has seen before, for the same account or another", async () => {
+    const { keys, log } = await adminWorker();
+    const { candidate: known } = await invitee(log);
+    await sync(keys, log);
+    await log.push((await keys.admitMember(log.projectId, known, { confirmed: false })).record);
+
+    // A second project: the same person with other keys, and someone presenting their keys.
+    const other = await ProjectLog.create(person());
+    const again = (await invitee(other, known.email)).candidate;
+    const sameAccount = { ...again, userId: known.userId };
+    const copier = (await invitee(other)).candidate;
+    const copied = { ...copier, x25519: known.x25519, ed25519: known.ed25519 };
+    await sync(keys, log); // Notes the admitted member's keys as seen.
+    await sync(keys, other);
+
+    expect(await keys.reviewKey(other.projectId, sameAccount)).toMatchObject({
+      kind: "confirm",
+      reason: "known-person",
+    });
+    expect(await keys.reviewKey(other.projectId, copied)).toMatchObject({
+      kind: "confirm",
+      reason: "keys-of-another",
+    });
+  });
+
+  it("wraps nothing to keys the log does not invite", async () => {
+    const { keys, log } = await adminWorker();
+    const { candidate } = await invitee(log);
+    await sync(keys, log);
+    const strangers: KeyCandidate[] = [
+      { ...candidate, email: "someone-else@example.org" },
+      { ...candidate, invitationId: uuidv7() },
+      { ...candidate, invitationId: null },
+    ];
+    for (const stranger of strangers) {
+      expect(await keys.reviewKey(log.projectId, stranger)).toEqual({ kind: "unknown" });
+      const refused = keys.admitMember(log.projectId, stranger, { confirmed: true });
+      expect((await rejection(refused)).code).toBe("record-refused");
+    }
+  });
+});
+
+describe("removal", () => {
+  it("rotates the epoch and wraps to the remaining members only", async () => {
+    const { keys, bundle: admin, log } = await adminWorker();
+    const staying = await invitee(log);
+    const leaving = await invitee(log);
+    await sync(keys, log);
+    for (const { candidate } of [staying, leaving]) {
+      await log.push(
+        (await keys.admitMember(log.projectId, candidate, { confirmed: false })).record,
+      );
+      await sync(keys, log);
+    }
+
+    const { removal, rotation } = await keys.removeMember(log.projectId, leaving.candidate);
+    if (!rotation) throw new Error("a member's removal rotates the epoch");
+    await log.push(removal);
+    await log.push(rotation.record);
+    const state = await replayLog(log.projectId, log.entries);
+    expect(state.epoch).toBe(2);
+    expect(state.members.has(leaving.bundle.userId)).toBe(false);
+    expect(rotation.wraps.map((w) => w.recipientId).sort()).toEqual(
+      [log.admin.userId, admin.userId, staying.bundle.userId].sort(),
+    );
+
+    // A remaining member opens epoch 2, and epoch 1 through the chain.
+    await sync(staying.keys, log);
+    const wrap = rotation.wraps.find((w) => w.recipientId === staying.bundle.userId);
+    expect(wrap).toBeDefined();
+    const chain = [{ epoch: 1, key: rotation.chain }];
+    expect(
+      await staying.keys.openWrap(log.projectId, {
+        epoch: 2,
+        key: wrap?.key ?? new Uint8Array(),
+        chain,
+      }),
+    ).toEqual([1, 2]);
+    // The removed member receives nothing of epoch 2.
+    expect(rotation.wraps.some((w) => w.recipientId === leaving.bundle.userId)).toBe(false);
+  });
+
+  it("needs the current epoch key", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    // Epoch 2, not wrapped to this admin yet.
+    await log.publishEpoch((await rotateEpoch(log.projectId, epoch)).next);
+    await sync(keys, log);
+    const refused = keys.removeMember(log.projectId, {
+      userId: log.admin.userId,
+      invitationId: null,
+    });
+    expect((await rejection(refused)).code).toBe("no-epoch-key");
+  });
+});

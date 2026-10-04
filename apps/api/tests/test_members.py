@@ -16,8 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_projects import problem_type
 
 from ygg_api import jobs
+from ygg_api.admin import reset_account_identity
+from ygg_api.audit import AuditEvent
 from ygg_api.auth.models import User
+from ygg_api.errors import ProblemError
 from ygg_api.projects.models import KeyWrap
+from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import (
     ChainEntry,
     EpochKey,
@@ -263,7 +267,13 @@ async def test_invite_keys_wrap_active(
     ).json()
     assert [m["email"] for m in awaiting] == [email]
     assert awaiting[0]["keys"]["x25519"] == b64(identity.x25519)
-    assert (await http.get("/v1/me/invitations")).json()[0]["state"] == "awaiting_key"
+    [waiting] = (await http.get("/v1/me/invitations")).json()
+    assert waiting["state"] == "awaiting_key"
+    # The admins who hold keys, for the invitee's side of the safety code.
+    [admin] = waiting["admins"]
+    assert admin["keys"]["userId"] == str(ring.setup.admin_id)
+    assert admin["keys"]["x25519"] == b64(ring.setup.identity.x25519)
+    assert admin["keys"]["ed25519"] == b64(ring.setup.identity.ed25519)
 
     # An admin's client binds the keys and wraps the epoch key to them.
     invitee = Member(http, uuid.UUID(body["user"]["id"]), email, identity, invitation_id)
@@ -711,3 +721,42 @@ async def test_key_change_needs_a_new_member_key_record(
     keys = open_wrap(ring.setup.id, new, wrap, await ring.state())
     assert keys[1].private_key == bytes(ring.epochs[1])
     assert (await ring.state()).members[str(member.id)].x25519 == new.x25519
+
+
+async def test_identity_reset_waits_for_a_confirmed_key(
+    keyed: Keyring,
+    sign_in: SignIn,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    ring = keyed
+    member = await ring.join(sign_in, "annotator")
+    await reset_account_identity(settings, member.email.upper())
+
+    # The keys are gone and the project waits for a re-share.
+    assert (await member.http.get("/v1/me/keys")).status_code == 404
+    assert (await member.http.get(ring.url)).status_code == 404
+    [pending] = (await member.http.get("/v1/me/invitations")).json()
+    assert (pending["projectId"], pending["state"]) == (str(ring.setup.id), "awaiting_key")
+    listed = (await ring.admin.get(f"{ring.url}/members", params={"state": "awaiting_key"})).json()
+    assert [(m["userId"], m["keys"]) for m in listed] == [(str(member.id), None)]
+    async with sessionmaker() as db:
+        reset = await db.scalar(
+            select(AuditEvent).where(AuditEvent.action == "user.identity-reset")
+        )
+    assert reset is not None and (reset.project_id, reset.object_id) == (None, member.id)
+
+    # New keys: a key change the admin confirms with a `member-key` record without invitation.
+    member.identity = Identity()
+    await set_keys(member.http, member.identity)
+    [listed] = (
+        await ring.admin.get(f"{ring.url}/members", params={"state": "awaiting_key"})
+    ).json()
+    assert listed["keys"]["keyGeneration"] == 2
+    admitted = await ring.admit(member, invitation=False)
+    assert admitted.status_code == 200, admitted.text
+    assert (await member.http.get(ring.url)).status_code == 200
+
+    with pytest.raises(ProblemError) as unknown:
+        await reset_account_identity(settings, "nobody@example.org")
+    assert unknown.value.slug == "not-found"

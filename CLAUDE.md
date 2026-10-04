@@ -52,6 +52,7 @@ make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
+uv run ygg-admin reset-identity <email>      # clear an account's keys; admins then re-share after comparing safety codes
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.

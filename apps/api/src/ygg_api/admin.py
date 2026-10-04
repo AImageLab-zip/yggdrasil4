@@ -7,9 +7,12 @@ import sys
 from collections.abc import Awaitable, Callable
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import db, migrations
+from ygg_api.auth.keys import reset_identity
+from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
 from ygg_api.logs import configure_logging
@@ -72,6 +75,22 @@ async def create_project(settings: Settings, body: CreateProject) -> str:
     return project_id
 
 
+async def reset_account_identity(settings: Settings, email: str) -> None:
+    """Clear an account's identity keys (``reset_identity``), as a superadmin does after
+    verifying the person out of band."""
+
+    async def run(session: AsyncSession) -> str:
+        user = await session.scalar(select(User).where(User.email == normalize_email(email)))
+        if user is None:
+            raise ProblemError(404, "not-found", f"No account {email}.")
+        await reset_identity(session, user, actor_id=None)
+        await session.commit()
+        return str(user.id)
+
+    user_id = await _in_session(settings, run)
+    logger.info("Identity reset", extra={"user_id": user_id})
+
+
 def _create_user(settings: Settings, args: argparse.Namespace) -> None:
     asyncio.run(create_account(settings, args.email))
 
@@ -86,6 +105,13 @@ def _create_project(settings: Settings, args: argparse.Namespace) -> None:
         print(asyncio.run(create_project(settings, body)))
     except ValidationError as exc:
         sys.exit(f"ygg-admin: {exc}")
+    except ProblemError as exc:
+        sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
+
+
+def _reset_identity(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        asyncio.run(reset_account_identity(settings, args.email))
     except ProblemError as exc:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
@@ -134,6 +160,14 @@ def main(argv: list[str] | None = None) -> None:
     project.add_argument("--title", required=True)
     project.add_argument("--admin-email", required=True, type=_email)
     project.set_defaults(run=_create_project)
+
+    reset = commands.add_parser(
+        "reset-identity",
+        help="Clear an account's identity keys after verifying the person out of band. Their "
+        "projects wait until an admin compares safety codes with them and shares the key again.",
+    )
+    reset.add_argument("email", type=_email)
+    reset.set_defaults(run=_reset_identity)
 
     args = parser.parse_args(argv)
     settings = get_settings()

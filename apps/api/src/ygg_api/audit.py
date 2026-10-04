@@ -71,6 +71,7 @@ class AuditAction(StrEnum):
     SERIES_DELETE = "series.delete"
     ASSET_UPLOAD = "asset.upload"
     ASSET_DELETE = "asset.delete"
+    USER_IDENTITY_RESET = "user.identity-reset"
 
 
 def status_action(status: str) -> str:

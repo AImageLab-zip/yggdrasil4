@@ -80,6 +80,12 @@ const projectRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Project.tsx"), "ProjectPage"),
 });
 
+const membersRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/members",
+  component: lazyRouteComponent(() => import("./pages/Members.tsx"), "MembersPage"),
+});
+
 const projectSetupRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
@@ -107,7 +113,13 @@ const securityRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
-    keysRoute.addChildren([projectsRoute, projectRoute, projectSetupRoute, securityRoute]),
+    keysRoute.addChildren([
+      projectsRoute,
+      projectRoute,
+      membersRoute,
+      projectSetupRoute,
+      securityRoute,
+    ]),
     devicesRoute,
     passkeysRoute,
   ]),

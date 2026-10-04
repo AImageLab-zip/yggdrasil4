@@ -3,152 +3,24 @@ import "fake-indexeddb/auto";
 import {
   createProjectEpoch,
   deriveObjectKey,
-  type EpochKey,
   epochSecret,
   generateIdentity,
-  type Identity,
   openSmallObject,
-  type RecordBody,
   ready,
   recordHash,
   rotateEpoch,
   sealSmallObject,
-  signRecord,
   trustStoreKey,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { type Endpoint, expose, type Remote, RpcError, wrap } from "./rpc.ts";
-import {
-  createKeyService,
-  type KeyService,
-  type LogEntryBytes,
-  type StoredBundle,
-} from "./service.ts";
+import { beforeAll, describe, expect, it } from "vitest";
+import { RpcError } from "./rpc.ts";
+import { member, ProjectLog, person, rejection, reload, sync } from "./testing.ts";
 import { trustStore } from "./trust.ts";
 
 // Log verification and epoch keys in the worker. `ProjectLog` plays the server and an admin's
 // client; the worker under test belongs to a member.
-
-const channels: MessagePort[] = [];
-
-afterEach(() => {
-  for (const port of channels.splice(0)) port.close();
-});
-
-function worker(): Remote<KeyService> {
-  const { port1, port2 } = new MessageChannel();
-  channels.push(port1, port2);
-  expose(createKeyService(), port1 as unknown as Endpoint, ready());
-  return wrap<KeyService>(port2 as unknown as Endpoint);
-}
-
-async function rejection(promise: Promise<unknown>): Promise<RpcError> {
-  const error = await promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  expect(error).toBeInstanceOf(RpcError);
-  return error as RpcError;
-}
-
-interface Person {
-  readonly userId: string;
-  readonly identity: Identity;
-}
-
-class ProjectLog {
-  readonly entries: LogEntryBytes[] = [];
-  private head: Uint8Array = new Uint8Array(32);
-  readonly projectId: string;
-  readonly admin: Person;
-
-  constructor(projectId: string, admin: Person) {
-    this.projectId = projectId;
-    this.admin = admin;
-  }
-
-  /** A new project: genesis by `admin`. */
-  static async create(admin: Person, projectId = uuidv7()): Promise<ProjectLog> {
-    const log = new ProjectLog(projectId, admin);
-    const { x25519, ed25519 } = admin.identity;
-    await log.append({ type: "genesis", x25519: x25519.publicKey, ed25519: ed25519.publicKey });
-    return log;
-  }
-
-  async append(body: RecordBody, signer: Person = this.admin): Promise<void> {
-    const seq = this.entries.length + 1;
-    const signed = signRecord(signer.identity.ed25519.privateKey, {
-      ...body,
-      projectId: this.projectId,
-      seq,
-      previous: this.head,
-      signer: signer.userId,
-    });
-    this.entries.push({ seq, ...signed });
-    this.head = await recordHash(signed.record);
-  }
-
-  /** Invites and admits `member` with its keys. */
-  async admit(member: StoredBundle, role = "annotator"): Promise<void> {
-    const invitationId = uuidv7();
-    await this.append({ type: "invitation", invitationId, email: "m@example.org", role });
-    await this.append({
-      type: "member-key",
-      userId: member.userId,
-      invitationId,
-      x25519: member.x25519,
-      ed25519: member.ed25519,
-    });
-  }
-
-  async publishEpoch(key: EpochKey): Promise<void> {
-    await this.append({ type: "epoch", epoch: key.epoch, publicKey: key.publicKey });
-  }
-
-  /** Forgets the records from `seq` on, as a server rewriting its history would. */
-  async truncate(seq: number): Promise<void> {
-    this.entries.splice(seq - 1);
-    const last = this.entries.at(-1);
-    if (!last) throw new Error("cannot truncate the genesis");
-    this.head = await recordHash(last.record);
-  }
-
-  at(seq: number): LogEntryBytes {
-    const entry = this.entries[seq - 1];
-    if (!entry) throw new Error(`no record ${seq}`);
-    return entry;
-  }
-
-  after(seq: number): LogEntryBytes[] {
-    return this.entries.filter((entry) => entry.seq > seq);
-  }
-}
-
-function person(): Person {
-  return { userId: uuidv7(), identity: generateIdentity() };
-}
-
-/** A member's worker, set up with a new identity and a device key. */
-async function member(): Promise<{ keys: Remote<KeyService>; bundle: StoredBundle }> {
-  const keys = worker();
-  await keys.startSetup(uuidv7());
-  const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
-  return { keys, bundle };
-}
-
-/** The same member in a new worker (a reload): only IndexedDB is left. */
-async function reload(bundle: StoredBundle): Promise<Remote<KeyService>> {
-  const keys = worker();
-  await keys.unlock(bundle, { kind: "device" });
-  return keys;
-}
-
-/** What the page does: fetch from the worker's cursor and hand the records over. */
-async function sync(keys: Remote<KeyService>, log: ProjectLog) {
-  return keys.syncLog(log.projectId, log.after(await keys.logCursor(log.projectId)));
-}
 
 beforeAll(ready);
 
@@ -238,7 +110,7 @@ describe("log verification", () => {
     await other.append({ type: "invitation", invitationId: uuidv7(), email: "x@y.z", role: "a" });
     await other.publishEpoch(createProjectEpoch());
     const spliced = [log.at(3), other.at(4)];
-    expect(await keys.syncLog(log.projectId, spliced)).toEqual({ alert: "fork" });
+    expect(await keys.syncLog(log.projectId, 2, spliced)).toEqual({ alert: "fork" });
   });
 
   it("alerts on a log that ends before the pinned head (rollback)", async () => {
@@ -249,6 +121,32 @@ describe("log verification", () => {
 
     await log.truncate(3);
     expect(await sync(keys, log)).toEqual({ alert: "rollback" });
+  });
+
+  it("refuses a log fetched before another sync moved the head, without alerting", async () => {
+    const { keys, bundle } = await member();
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle);
+    await sync(keys, log);
+
+    // Two fetches start from the same cursor; the later one, with more records, lands first.
+    const after = await keys.logCursor(log.projectId);
+    const early = log.after(after);
+    await log.publishEpoch(createProjectEpoch());
+    const [stale, fresh] = await Promise.allSettled([
+      new Promise((resolve) => setTimeout(resolve, 10)).then(() =>
+        keys.syncLog(log.projectId, after, early),
+      ),
+      keys.syncLog(log.projectId, after, log.after(after)),
+    ]);
+    expect(fresh).toMatchObject({ status: "fulfilled", value: { alert: null, head: 4 } });
+    expect(
+      stale.status === "rejected" && stale.reason instanceof RpcError && stale.reason.code,
+    ).toBe("log-stale");
+    // Another tab of this browser: a fetch from an earlier cursor is stale too.
+    const again = await reload(bundle);
+    expect((await rejection(again.syncLog(log.projectId, after, early))).code).toBe("log-stale");
+    expect(await sync(again, log)).toMatchObject({ alert: null, head: 4, epoch: 1 });
   });
 
   it("alerts on new records that break the replay rules", async () => {
@@ -266,7 +164,7 @@ describe("log verification", () => {
     const { keys, bundle } = await member();
     const log = await ProjectLog.create(person());
     await log.admit(bundle);
-    expect((await rejection(keys.syncLog(log.projectId, log.after(1)))).code).toBe("rejected");
+    expect((await rejection(keys.syncLog(log.projectId, 0, log.after(1)))).code).toBe("rejected");
     expect(await keys.logCursor(log.projectId)).toBe(0);
     expect(await sync(keys, log)).toMatchObject({ alert: null, head: 3 });
   });
