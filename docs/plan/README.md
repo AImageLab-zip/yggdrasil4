@@ -66,7 +66,7 @@ Update this table in the same PR as the work.
 | [15](wp-15-wizard-basics.md) | Wizard I: basics, members, publish | 13, 14b | done-with-followups |
 | [16](wp-16-wizard-structure.md) | Wizard II: structure, modalities, tasks | 13b, 15 | done-with-followups |
 | [16b](wp-16b-manifest-edits.md) | Manifest edits after publishing | 16, 19, 25 | todo |
-| [17](wp-17-deid-dicom.md) | De-identification I: DICOM Annex E | 01 | todo |
+| [17](wp-17-deid-dicom.md) | De-identification I: DICOM Annex E | 01 | done-with-followups |
 | [18](wp-18-deid-other.md) | De-identification II: other formats and risk flags | 17 | todo |
 | [19](wp-19-data-access.md) | Data access layer | 11, 14 | todo |
 | [20](wp-20-viewer-shell.md) | Viewer shell and worklist | 13, 19 | todo |

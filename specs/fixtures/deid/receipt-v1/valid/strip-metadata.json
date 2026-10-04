@@ -1,0 +1,6 @@
+{
+  "profile": { "id": "strip-metadata", "version": 1 },
+  "options": [],
+  "tool": { "name": "@yggdrasil/deid", "version": "1.0.0" },
+  "riskFlags": []
+}

@@ -4,52 +4,53 @@ import s0 from "../../annotation/envelope-v1.schema.json" with { type: "json" };
 import s1 from "../../annotation/payload-v1.schema.json" with { type: "json" };
 import s2 from "../../annotation/selectors-v1.schema.json" with { type: "json" };
 import s3 from "../../common/v1.schema.json" with { type: "json" };
-import s4 from "../../geometry/volume-v1.schema.json" with { type: "json" };
-import s5 from "../../manifest/v1.schema.json" with { type: "json" };
-import s6 from "../../modality/descriptor-v1.schema.json" with { type: "json" };
-import s7 from "../../processor/api/claim-request-v1.schema.json" with { type: "json" };
-import s8 from "../../processor/api/complete-request-v1.schema.json" with { type: "json" };
-import s9 from "../../processor/api/context-v1.schema.json" with { type: "json" };
-import s10 from "../../processor/api/fail-request-v1.schema.json" with { type: "json" };
-import s11 from "../../processor/api/heartbeat-request-v1.schema.json" with { type: "json" };
-import s12 from "../../processor/api/heartbeat-response-v1.schema.json" with { type: "json" };
-import s13 from "../../processor/api/job-create-request-v1.schema.json" with { type: "json" };
-import s14 from "../../processor/api/job-log-entry-v1.schema.json" with { type: "json" };
-import s15 from "../../processor/api/job-log-request-v1.schema.json" with { type: "json" };
-import s16 from "../../processor/api/job-v1.schema.json" with { type: "json" };
-import s17 from "../../processor/api/lease-v1.schema.json" with { type: "json" };
-import s18 from "../../processor/api/processor-v1.schema.json" with { type: "json" };
-import s19 from "../../processor/api/registration-request-v1.schema.json" with { type: "json" };
-import s20 from "../../processor/api/registration-response-v1.schema.json" with { type: "json" };
-import s21 from "../../processor/api/results-request-v1.schema.json" with { type: "json" };
-import s22 from "../../processor/api/results-response-v1.schema.json" with { type: "json" };
-import s23 from "../../processor/api/signed-log-v1.schema.json" with { type: "json" };
-import s24 from "../../processor/api/token-response-v1.schema.json" with { type: "json" };
-import s25 from "../../processor/api/upload-complete-request-v1.schema.json" with { type: "json" };
-import s26 from "../../processor/api/upload-request-v1.schema.json" with { type: "json" };
-import s27 from "../../processor/api/upload-response-v1.schema.json" with { type: "json" };
-import s28 from "../../processor/descriptor-v1.schema.json" with { type: "json" };
-import s29 from "../../types/ygg.classification.boolean/body-v1.schema.json" with { type: "json" };
-import s30 from "../../types/ygg.classification.boolean/config-v1.schema.json" with { type: "json" };
-import s31 from "../../types/ygg.classification.multi/body-v1.schema.json" with { type: "json" };
-import s32 from "../../types/ygg.classification.multi/config-v1.schema.json" with { type: "json" };
-import s33 from "../../types/ygg.classification.ordinal/body-v1.schema.json" with { type: "json" };
-import s34 from "../../types/ygg.classification.ordinal/config-v1.schema.json" with { type: "json" };
-import s35 from "../../types/ygg.classification.single/body-v1.schema.json" with { type: "json" };
-import s36 from "../../types/ygg.classification.single/config-v1.schema.json" with { type: "json" };
-import s37 from "../../types/ygg.geometry.box/body-v1.schema.json" with { type: "json" };
-import s38 from "../../types/ygg.geometry.box/config-v1.schema.json" with { type: "json" };
-import s39 from "../../types/ygg.geometry.point/body-v1.schema.json" with { type: "json" };
-import s40 from "../../types/ygg.geometry.point/config-v1.schema.json" with { type: "json" };
-import s41 from "../../types/ygg.geometry.polygon/body-v1.schema.json" with { type: "json" };
-import s42 from "../../types/ygg.geometry.polygon/config-v1.schema.json" with { type: "json" };
-import s43 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
-import s44 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
-import s45 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
-import s46 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
-import s47 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
-import s48 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
-import type { AnnotationEnvelope, AnnotationPayload, Selector, VolumeGeometry, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryBoxBody, GeometryBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
+import s4 from "../../deid/receipt-v1.schema.json" with { type: "json" };
+import s5 from "../../geometry/volume-v1.schema.json" with { type: "json" };
+import s6 from "../../manifest/v1.schema.json" with { type: "json" };
+import s7 from "../../modality/descriptor-v1.schema.json" with { type: "json" };
+import s8 from "../../processor/api/claim-request-v1.schema.json" with { type: "json" };
+import s9 from "../../processor/api/complete-request-v1.schema.json" with { type: "json" };
+import s10 from "../../processor/api/context-v1.schema.json" with { type: "json" };
+import s11 from "../../processor/api/fail-request-v1.schema.json" with { type: "json" };
+import s12 from "../../processor/api/heartbeat-request-v1.schema.json" with { type: "json" };
+import s13 from "../../processor/api/heartbeat-response-v1.schema.json" with { type: "json" };
+import s14 from "../../processor/api/job-create-request-v1.schema.json" with { type: "json" };
+import s15 from "../../processor/api/job-log-entry-v1.schema.json" with { type: "json" };
+import s16 from "../../processor/api/job-log-request-v1.schema.json" with { type: "json" };
+import s17 from "../../processor/api/job-v1.schema.json" with { type: "json" };
+import s18 from "../../processor/api/lease-v1.schema.json" with { type: "json" };
+import s19 from "../../processor/api/processor-v1.schema.json" with { type: "json" };
+import s20 from "../../processor/api/registration-request-v1.schema.json" with { type: "json" };
+import s21 from "../../processor/api/registration-response-v1.schema.json" with { type: "json" };
+import s22 from "../../processor/api/results-request-v1.schema.json" with { type: "json" };
+import s23 from "../../processor/api/results-response-v1.schema.json" with { type: "json" };
+import s24 from "../../processor/api/signed-log-v1.schema.json" with { type: "json" };
+import s25 from "../../processor/api/token-response-v1.schema.json" with { type: "json" };
+import s26 from "../../processor/api/upload-complete-request-v1.schema.json" with { type: "json" };
+import s27 from "../../processor/api/upload-request-v1.schema.json" with { type: "json" };
+import s28 from "../../processor/api/upload-response-v1.schema.json" with { type: "json" };
+import s29 from "../../processor/descriptor-v1.schema.json" with { type: "json" };
+import s30 from "../../types/ygg.classification.boolean/body-v1.schema.json" with { type: "json" };
+import s31 from "../../types/ygg.classification.boolean/config-v1.schema.json" with { type: "json" };
+import s32 from "../../types/ygg.classification.multi/body-v1.schema.json" with { type: "json" };
+import s33 from "../../types/ygg.classification.multi/config-v1.schema.json" with { type: "json" };
+import s34 from "../../types/ygg.classification.ordinal/body-v1.schema.json" with { type: "json" };
+import s35 from "../../types/ygg.classification.ordinal/config-v1.schema.json" with { type: "json" };
+import s36 from "../../types/ygg.classification.single/body-v1.schema.json" with { type: "json" };
+import s37 from "../../types/ygg.classification.single/config-v1.schema.json" with { type: "json" };
+import s38 from "../../types/ygg.geometry.box/body-v1.schema.json" with { type: "json" };
+import s39 from "../../types/ygg.geometry.box/config-v1.schema.json" with { type: "json" };
+import s40 from "../../types/ygg.geometry.point/body-v1.schema.json" with { type: "json" };
+import s41 from "../../types/ygg.geometry.point/config-v1.schema.json" with { type: "json" };
+import s42 from "../../types/ygg.geometry.polygon/body-v1.schema.json" with { type: "json" };
+import s43 from "../../types/ygg.geometry.polygon/config-v1.schema.json" with { type: "json" };
+import s44 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
+import s45 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
+import s46 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
+import s47 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
+import s48 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
+import s49 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
+import type { AnnotationEnvelope, AnnotationPayload, Selector, DeidReceipt, VolumeGeometry, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryBoxBody, GeometryBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
 
 /** Every schema, keyed by `$id`. */
 export const schemas = {
@@ -57,51 +58,52 @@ export const schemas = {
   "urn:ygg:schema:annotation:payload:1": s1,
   "urn:ygg:schema:annotation:selectors:1": s2,
   "urn:ygg:schema:common:1": s3,
-  "urn:ygg:schema:geometry:volume:1": s4,
-  "urn:ygg:schema:manifest:1": s5,
-  "urn:ygg:schema:modality:descriptor:1": s6,
-  "urn:ygg:schema:processor:api:claim-request:1": s7,
-  "urn:ygg:schema:processor:api:complete-request:1": s8,
-  "urn:ygg:schema:processor:api:context:1": s9,
-  "urn:ygg:schema:processor:api:fail-request:1": s10,
-  "urn:ygg:schema:processor:api:heartbeat-request:1": s11,
-  "urn:ygg:schema:processor:api:heartbeat-response:1": s12,
-  "urn:ygg:schema:processor:api:job-create-request:1": s13,
-  "urn:ygg:schema:processor:api:job-log-entry:1": s14,
-  "urn:ygg:schema:processor:api:job-log-request:1": s15,
-  "urn:ygg:schema:processor:api:job:1": s16,
-  "urn:ygg:schema:processor:api:lease:1": s17,
-  "urn:ygg:schema:processor:api:processor:1": s18,
-  "urn:ygg:schema:processor:api:registration-request:1": s19,
-  "urn:ygg:schema:processor:api:registration-response:1": s20,
-  "urn:ygg:schema:processor:api:results-request:1": s21,
-  "urn:ygg:schema:processor:api:results-response:1": s22,
-  "urn:ygg:schema:processor:api:signed-log:1": s23,
-  "urn:ygg:schema:processor:api:token-response:1": s24,
-  "urn:ygg:schema:processor:api:upload-complete-request:1": s25,
-  "urn:ygg:schema:processor:api:upload-request:1": s26,
-  "urn:ygg:schema:processor:api:upload-response:1": s27,
-  "urn:ygg:schema:processor:descriptor:1": s28,
-  "urn:ygg:schema:types:ygg.classification.boolean:body:1": s29,
-  "urn:ygg:schema:types:ygg.classification.boolean:config:1": s30,
-  "urn:ygg:schema:types:ygg.classification.multi:body:1": s31,
-  "urn:ygg:schema:types:ygg.classification.multi:config:1": s32,
-  "urn:ygg:schema:types:ygg.classification.ordinal:body:1": s33,
-  "urn:ygg:schema:types:ygg.classification.ordinal:config:1": s34,
-  "urn:ygg:schema:types:ygg.classification.single:body:1": s35,
-  "urn:ygg:schema:types:ygg.classification.single:config:1": s36,
-  "urn:ygg:schema:types:ygg.geometry.box:body:1": s37,
-  "urn:ygg:schema:types:ygg.geometry.box:config:1": s38,
-  "urn:ygg:schema:types:ygg.geometry.point:body:1": s39,
-  "urn:ygg:schema:types:ygg.geometry.point:config:1": s40,
-  "urn:ygg:schema:types:ygg.geometry.polygon:body:1": s41,
-  "urn:ygg:schema:types:ygg.geometry.polygon:config:1": s42,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s43,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s44,
-  "urn:ygg:schema:types:ygg.value.number:body:1": s45,
-  "urn:ygg:schema:types:ygg.value.number:config:1": s46,
-  "urn:ygg:schema:types:ygg.value.text:body:1": s47,
-  "urn:ygg:schema:types:ygg.value.text:config:1": s48,
+  "urn:ygg:schema:deid:receipt:1": s4,
+  "urn:ygg:schema:geometry:volume:1": s5,
+  "urn:ygg:schema:manifest:1": s6,
+  "urn:ygg:schema:modality:descriptor:1": s7,
+  "urn:ygg:schema:processor:api:claim-request:1": s8,
+  "urn:ygg:schema:processor:api:complete-request:1": s9,
+  "urn:ygg:schema:processor:api:context:1": s10,
+  "urn:ygg:schema:processor:api:fail-request:1": s11,
+  "urn:ygg:schema:processor:api:heartbeat-request:1": s12,
+  "urn:ygg:schema:processor:api:heartbeat-response:1": s13,
+  "urn:ygg:schema:processor:api:job-create-request:1": s14,
+  "urn:ygg:schema:processor:api:job-log-entry:1": s15,
+  "urn:ygg:schema:processor:api:job-log-request:1": s16,
+  "urn:ygg:schema:processor:api:job:1": s17,
+  "urn:ygg:schema:processor:api:lease:1": s18,
+  "urn:ygg:schema:processor:api:processor:1": s19,
+  "urn:ygg:schema:processor:api:registration-request:1": s20,
+  "urn:ygg:schema:processor:api:registration-response:1": s21,
+  "urn:ygg:schema:processor:api:results-request:1": s22,
+  "urn:ygg:schema:processor:api:results-response:1": s23,
+  "urn:ygg:schema:processor:api:signed-log:1": s24,
+  "urn:ygg:schema:processor:api:token-response:1": s25,
+  "urn:ygg:schema:processor:api:upload-complete-request:1": s26,
+  "urn:ygg:schema:processor:api:upload-request:1": s27,
+  "urn:ygg:schema:processor:api:upload-response:1": s28,
+  "urn:ygg:schema:processor:descriptor:1": s29,
+  "urn:ygg:schema:types:ygg.classification.boolean:body:1": s30,
+  "urn:ygg:schema:types:ygg.classification.boolean:config:1": s31,
+  "urn:ygg:schema:types:ygg.classification.multi:body:1": s32,
+  "urn:ygg:schema:types:ygg.classification.multi:config:1": s33,
+  "urn:ygg:schema:types:ygg.classification.ordinal:body:1": s34,
+  "urn:ygg:schema:types:ygg.classification.ordinal:config:1": s35,
+  "urn:ygg:schema:types:ygg.classification.single:body:1": s36,
+  "urn:ygg:schema:types:ygg.classification.single:config:1": s37,
+  "urn:ygg:schema:types:ygg.geometry.box:body:1": s38,
+  "urn:ygg:schema:types:ygg.geometry.box:config:1": s39,
+  "urn:ygg:schema:types:ygg.geometry.point:body:1": s40,
+  "urn:ygg:schema:types:ygg.geometry.point:config:1": s41,
+  "urn:ygg:schema:types:ygg.geometry.polygon:body:1": s42,
+  "urn:ygg:schema:types:ygg.geometry.polygon:config:1": s43,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s44,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s45,
+  "urn:ygg:schema:types:ygg.value.number:body:1": s46,
+  "urn:ygg:schema:types:ygg.value.number:config:1": s47,
+  "urn:ygg:schema:types:ygg.value.text:body:1": s48,
+  "urn:ygg:schema:types:ygg.value.text:config:1": s49,
 } as const;
 
 export type SchemaId = keyof typeof schemas;
@@ -111,6 +113,7 @@ export interface SchemaTypes {
   "urn:ygg:schema:annotation:envelope:1": AnnotationEnvelope;
   "urn:ygg:schema:annotation:payload:1": AnnotationPayload;
   "urn:ygg:schema:annotation:selectors:1": Selector;
+  "urn:ygg:schema:deid:receipt:1": DeidReceipt;
   "urn:ygg:schema:geometry:volume:1": VolumeGeometry;
   "urn:ygg:schema:manifest:1": Manifest;
   "urn:ygg:schema:modality:descriptor:1": ModalityDescriptor;

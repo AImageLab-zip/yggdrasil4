@@ -18,6 +18,7 @@ PLUGINS_DIR = REPOSITORY / "plugins"
 
 MANIFEST = "urn:ygg:schema:manifest:1"
 MODALITY_DESCRIPTOR = "urn:ygg:schema:modality:descriptor:1"
+DEID_RECEIPT = "urn:ygg:schema:deid:receipt:1"
 
 
 @functools.cache

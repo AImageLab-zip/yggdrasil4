@@ -10,13 +10,25 @@
     {
       "id": "retain-long-modified-dates",
       "name": "Keep shifted dates",
-      "description": "Retain Longitudinal Temporal Information with Modified Dates: dates and times are shifted by a per-patient offset instead of removed.",
+      "description": "Retain Longitudinal Temporal Information with Modified Dates: dates are moved by a per-patient number of days instead of removed; times of day are kept.",
       "default": false
     },
     {
       "id": "retain-patient-chars",
       "name": "Keep age and sex",
       "description": "Retain Patient Characteristics: keeps age, sex, height, weight and similar attributes.",
+      "default": false
+    },
+    {
+      "id": "retain-device-id",
+      "name": "Keep device identity",
+      "description": "Retain Device Identity: keeps the station name, device serial numbers and calibration dates of the equipment.",
+      "default": false
+    },
+    {
+      "id": "retain-institution-id",
+      "name": "Keep institution",
+      "description": "Retain Institution Identity: keeps the institution's name, address and department.",
       "default": false
     },
     {

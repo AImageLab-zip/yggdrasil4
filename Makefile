@@ -35,9 +35,10 @@ seed: ## Create the encrypted demo project with synthetic data (after dev-up; id
 dev-web: ## Run the web app on 127.0.0.1:5173 (proxies /v1 to the API)
 	pnpm --filter @yggdrasil/web dev
 
-gen: ## Regenerate code, YGG1 test vectors, the OpenAPI client types and the en catalog (output is committed)
+gen: ## Regenerate code, YGG1 test vectors, de-identification rules, the OpenAPI client types and the en catalog (output is committed)
 	pnpm --filter @yggdrasil/specs gen
 	pnpm --filter @yggdrasil/crypto gen
+	pnpm --filter @yggdrasil/deid gen
 	pnpm --filter @yggdrasil/api gen
 	pnpm --filter @yggdrasil/web messages
 

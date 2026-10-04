@@ -57,6 +57,11 @@ jobs:
       # `make gen` exports the API's OpenAPI document with Python.
       - uses: astral-sh/setup-uv@v10.2.0
       - run: uv sync --all-packages --locked
+      # The pinned DICOM standard files the de-identification rules are generated from.
+      - uses: actions/cache@v6
+        with:
+          path: packages/deid/.cache
+          key: dicom-standard-${{ hashFiles('packages/deid/scripts/gen-rules.ts') }}
       - name: Generated code matches the contracts and the API
         run: |
           make gen

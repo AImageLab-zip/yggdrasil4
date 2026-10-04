@@ -368,6 +368,53 @@ export interface SignedRecord {
   signer: Uuid;
 }
 /**
+ * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
+ */
+export interface DeidReceipt {
+  profile: DeidProfileVersion;
+  /**
+   * The profile options applied, from the same catalog.
+   *
+   * @maxItems 32
+   */
+  options: LocalId[];
+  tool: DeidTool;
+  standard?: DeidStandard;
+  /**
+   * Risks the tool found and could not remove, over all of the series' files, for example `burned-in-annotation`. Empty when none.
+   *
+   * @maxItems 32
+   */
+  riskFlags: string[];
+}
+export interface DeidProfileVersion {
+  /**
+   * A de-identification profile ID of the modality plugin's catalog, for example `ps3.15-basic`.
+   */
+  id: LocalId;
+  /**
+   * Version of the tool's implementation of the profile. It increases when the same input, options and standard edition give a different result.
+   */
+  version: number;
+}
+/**
+ * The library that de-identified the data.
+ */
+export interface DeidTool {
+  name: string;
+  version: SemVer;
+}
+/**
+ * The standard whose published tables generated the profile's rules, for DICOM profiles.
+ */
+export interface DeidStandard {
+  name: "DICOM";
+  /**
+   * The edition, for example `2026c`.
+   */
+  edition: string;
+}
+/**
  * Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.
  */
 export interface VolumeGeometry {

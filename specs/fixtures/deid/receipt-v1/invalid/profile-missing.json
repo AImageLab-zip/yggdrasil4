@@ -1,0 +1,6 @@
+{
+  "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"],
+  "tool": { "name": "@yggdrasil/deid", "version": "1.0.0" },
+  "standard": { "name": "DICOM", "edition": "2026c" },
+  "riskFlags": ["burned-in-annotation", "recognizable-visual-features"]
+}

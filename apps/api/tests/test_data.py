@@ -26,6 +26,13 @@ from ygg_api.storage import Storage
 from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
 
 MIB = 2**20
+RECEIPT = {
+    "profile": {"id": "ps3.15-basic", "version": 1},
+    "options": ["retain-patient-chars"],
+    "tool": {"name": "@yggdrasil/deid", "version": "1.0.0"},
+    "standard": {"name": "DICOM", "edition": "2026c"},
+    "riskFlags": ["burned-in-annotation"],
+}
 
 
 def container_length(plaintext: int) -> int:
@@ -78,7 +85,7 @@ class Data:
                 "modality": "ct",
                 "plugin": "ygg.volume@1",
                 "encMeta": meta(),
-                "deidReceipt": {"profile": "ps3.15-basic", "version": "2026b"},
+                "deidReceipt": RECEIPT,
             },
             http,
         )
@@ -168,7 +175,7 @@ async def test_slot_put_complete_and_ranged_download(data: Data, storage: Storag
 
     counted = (await data.admin.get(f"{data.url}/series/{series}")).json()
     assert (counted["assetCount"], counted["totalBytes"]) == (1, len(content))
-    assert counted["deidReceipt"] == {"profile": "ps3.15-basic", "version": "2026b"}
+    assert counted["deidReceipt"] == RECEIPT
 
     downloads = await data.post("/assets/downloads", {"ids": [body["id"]]})
     [download] = downloads["downloads"]
@@ -255,6 +262,37 @@ async def test_size_mismatch_is_rejected_and_the_object_deleted(
     assert done.status_code == 200, done.text
     counted = (await data.admin.get(f"{data.url}/series/{series}")).json()
     assert (counted["assetCount"], counted["totalBytes"]) == (1, len(content))
+
+
+async def test_series_receipt_validation(data: Data) -> None:
+    series = await data.series()
+    study = (await data.admin.get(f"{data.url}/series/{series}")).json()["studyId"]
+    body = {
+        "id": str(uuid.uuid7()),
+        "studyId": study,
+        "modality": "ct",
+        "plugin": "ygg.volume@1",
+        "encMeta": meta(),
+    }
+    for receipt in (
+        {**RECEIPT, "originalPatientId": "12345"},
+        {**RECEIPT, "profile": {"id": "ps3.15-basic", "version": "2026c"}},
+        {key: value for key, value in RECEIPT.items() if key != "riskFlags"},
+        {**RECEIPT, "riskFlags": ["x" * 64] * 500},
+    ):
+        created = await data.admin.post(f"{data.url}/series", json={**body, "deidReceipt": receipt})
+        assert (created.status_code, problem_type(created)) == (422, "validation"), created.text
+        assert created.json()["errors"][0]["pointer"] == "/body/deidReceipt"
+        updated = await data.admin.patch(
+            f"{data.url}/series/{series}", json={"deidReceipt": receipt}
+        )
+        assert (updated.status_code, problem_type(updated)) == (422, "validation")
+
+    other = {**RECEIPT, "profile": {"id": "strip-metadata", "version": 1}, "options": []}
+    del other["standard"]
+    updated = await data.admin.patch(f"{data.url}/series/{series}", json={"deidReceipt": other})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["deidReceipt"] == other
 
 
 async def test_slot_validation(data: Data) -> None:

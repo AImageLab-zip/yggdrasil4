@@ -27,7 +27,13 @@
   ],
   "deid": {
     "profiles": ["ps3.15-basic"],
-    "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"]
+    "options": [
+      "retain-long-modified-dates",
+      "retain-patient-chars",
+      "retain-device-id",
+      "retain-institution-id",
+      "clean-descriptors"
+    ]
   },
   "layouts": ["mpr", "stack", "mpr-3d"],
   "hangingProtocols": ["single", "t1-t1c-t2-flair"],

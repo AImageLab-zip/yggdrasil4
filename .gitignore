@@ -27,3 +27,6 @@ test-results/
 
 # Development seed output (recovery codes of the dev accounts)
 .seed/
+
+# Pinned DICOM standard sources downloaded by `make gen` (packages/deid)
+packages/deid/.cache/

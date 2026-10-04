@@ -15,7 +15,7 @@ from pydantic import AfterValidator, Field, StringConstraints
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import audit
+from ygg_api import audit, contracts
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.data.models import Asset, EncryptedRow, Patient, Series, Study
 from ygg_api.data.rows import (
@@ -49,15 +49,18 @@ Completion = Annotated[dict[LocalId, bool], Field(max_length=64)]
 MAX_RECEIPT_BYTES = 16 * 1024
 
 
-def _receipt_size(receipt: dict[str, Any]) -> dict[str, Any]:
+def _receipt(receipt: dict[str, Any]) -> dict[str, Any]:
     if len(json.dumps(receipt, separators=(",", ":"))) > MAX_RECEIPT_BYTES:
         raise ValueError(f"A receipt holds at most {MAX_RECEIPT_BYTES} bytes of JSON")
+    found = contracts.validator(contracts.DEID_RECEIPT).iter_errors(receipt)
+    if error := min(found, key=lambda e: [str(p) for p in e.absolute_path], default=None):
+        at = "".join(f"/{part}" for part in error.absolute_path)
+        raise ValueError(f"Not a deid/receipt-v1 receipt: {error.message} (at '{at}')")
     return receipt
 
 
-Receipt = Annotated[dict[str, Any], AfterValidator(_receipt_size)]
-"""A de-identification receipt (spec §7), stored as plaintext. Its format is defined with the
-de-identification library."""
+Receipt = Annotated[dict[str, Any], AfterValidator(_receipt)]
+"""A de-identification receipt (spec §7, `specs/deid/receipt-v1`), stored as plaintext."""
 
 Reader = Annotated[ProjectAccess, allowed(Permission.DATA_READ)]
 Writer = Annotated[ProjectAccess, allowed(Permission.DATA_UPLOAD, lock=True)]

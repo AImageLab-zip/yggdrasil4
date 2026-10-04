@@ -465,7 +465,13 @@ class Uploader {
       modality,
       plugin,
       encMeta: this.meta(id, value),
-      deidReceipt: { profile: "synthetic", tool: "scripts/seed.ts" },
+      // Synthetic data holds nothing to remove: the receipt says so rather than name a profile.
+      deidReceipt: {
+        profile: { id: "synthetic", version: 1 },
+        options: [],
+        tool: { name: "@yggdrasil/scripts", version: "0.0.0" },
+        riskFlags: [],
+      },
     };
     ok(await api.POST("/v1/projects/{project_id}/series", { params: this.params, body }), "series");
     return id;

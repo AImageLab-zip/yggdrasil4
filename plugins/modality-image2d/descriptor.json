@@ -37,7 +37,13 @@
   ],
   "deid": {
     "profiles": ["ps3.15-basic", "strip-metadata"],
-    "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"]
+    "options": [
+      "retain-long-modified-dates",
+      "retain-patient-chars",
+      "retain-device-id",
+      "retain-institution-id",
+      "clean-descriptors"
+    ]
   },
   "layouts": ["single"],
   "annotationTypes": [

@@ -1,0 +1,459 @@
+// DICOM de-identification with the PS3.15 Annex E Basic Application Confidentiality Profile and
+// the options a project chose (spec §7). dcmjs only parses and writes; the actions come from
+// Table E.1-1 (src/generated/rules.ts). No DOM APIs: this runs in a Web Worker and in Deno.
+import { type DicomDataset, type DicomDict, type DicomElement, data } from "dcmjs";
+import { randomDateShift, shiftDA, shiftDT } from "./dates.ts";
+import { DeidError } from "./errors.ts";
+import { type AnnexERule, type OptionColumn, RULES, STANDARD } from "./generated/rules.ts";
+import { TOOL } from "./tool.ts";
+import { remapUid } from "./uid.ts";
+
+/** The profile this module implements. */
+export const PROFILE = "ps3.15-basic" as const;
+
+/**
+ * The options of Table E.1-1 this module implements. Retain Safe Private, Clean Structured
+ * Content and Clean Graphics need tables or tools it lacks; Retain UIDs and Retain Full Dates
+ * would defeat the UID mapping and the date shift.
+ */
+export const SUPPORTED_OPTIONS = [
+  "retain-long-modified-dates",
+  "retain-patient-chars",
+  "retain-device-id",
+  "retain-institution-id",
+  "clean-descriptors",
+] as const satisfies readonly OptionColumn[];
+export type DeidOption = (typeof SUPPORTED_OPTIONS)[number];
+
+/** CID 7050 De-identification Method codes (scheme DCM) for the profile and each option. */
+const METHOD_CODES: Record<typeof PROFILE | DeidOption, readonly [string, string]> = {
+  "ps3.15-basic": ["113100", "Basic Application Confidentiality Profile"],
+  "clean-descriptors": ["113105", "Clean Descriptors Option"],
+  "retain-long-modified-dates": [
+    "113107",
+    "Retain Longitudinal Temporal Information Modified Dates Option",
+  ],
+  "retain-patient-chars": ["113108", "Retain Patient Characteristics Option"],
+  "retain-device-id": ["113109", "Retain Device Identity Option"],
+  "retain-institution-id": ["113112", "Retain Institution Identity Option"],
+};
+
+/**
+ * What happens to an attribute: X remove, Z empty, D replace with a dummy value, K keep, C clean,
+ * U replace UIDs. Sequences that are kept, cleaned or replaced keep their items, de-identified.
+ */
+export type Action = "X" | "Z" | "D" | "K" | "C" | "U";
+
+/**
+ * The action for an attribute under the enabled options. An option's K (retain) prevails over
+ * another's C (clean). Composite codes such as X/Z/D resolve to their last code, which keeps
+ * the instance conformant whatever the attribute's type in its IOD; the replacement holds
+ * nothing of the original. X/Z/U* keeps the sequence and replaces the UIDs inside it.
+ */
+export function actionFor(rule: AnnexERule, options: readonly OptionColumn[]): Action {
+  const codes = options.map((option) => rule.options[option]);
+  const code = codes.includes("K") ? "K" : codes.includes("C") ? "C" : rule.basic;
+  return (code.split("/").at(-1) ?? code).replace("*", "") as Action;
+}
+
+const EXACT = new Map(
+  RULES.filter((rule) => /^[0-9A-F]{8}$/.test(rule.tag)).map((r) => [r.tag, r]),
+);
+const REPEATING = RULES.filter((rule) => rule.tag.includes("x")).map(
+  (rule) => [new RegExp(`^${rule.tag.replace(/x/g, "[0-9A-F]")}$`), rule] as const,
+);
+const PRIVATE = RULES.find((rule) => rule.tag === "private");
+if (!PRIVATE) throw new Error("Table E.1-1 has no rule for private attributes");
+
+/** The Table E.1-1 rule for a tag (eight uppercase hex digits), if it lists one. */
+export function ruleFor(tag: string): AnnexERule | undefined {
+  if (Number.parseInt(tag.slice(0, 4), 16) % 2 === 1) return PRIVATE;
+  return EXACT.get(tag) ?? REPEATING.find(([pattern]) => pattern.test(tag))?.[1];
+}
+
+export interface DeidSettings {
+  /** The modality entry's profile; only `ps3.15-basic`. */
+  readonly profile: string;
+  /** The modality entry's options, from {@link SUPPORTED_OPTIONS}. */
+  readonly options: readonly string[];
+  /** The project's UID mapping key ({@link importUidKey}). */
+  readonly uidKey: CryptoKey;
+  /**
+   * The patient's date shift in days, with `retain-long-modified-dates`. Omit it for the
+   * patient's first file: a random one is chosen and returned, to pass for the patient's others.
+   */
+  readonly dateShiftDays?: number;
+  /** Written as the Patient's Name and Patient ID; otherwise they are emptied. */
+  readonly pseudonym?: string;
+}
+
+/** An attribute the profile changed, for the review screen (spec §7 step 5). */
+export interface DeidChange {
+  /** Tags from the top level, with item indexes: `00081110/0/00081155`. */
+  readonly path: string;
+  /** The PS3.6 keyword; empty for private attributes. */
+  readonly keyword: string;
+  readonly action: Exclude<Action, "K">;
+}
+
+export interface DeidResult {
+  /** A new dataset; the input is not changed. */
+  readonly dataset: DicomDict;
+  /**
+   * The date shift applied, with `retain-long-modified-dates`. It turns shifted dates back into
+   * real ones, so it is stored encrypted with the patient, never in the dataset.
+   */
+  readonly dateShiftDays?: number;
+  /** Risks left in the pixels: `burned-in-annotation`, `recognizable-visual-features`. */
+  readonly riskFlags: string[];
+  readonly changes: DeidChange[];
+}
+
+interface Context {
+  readonly options: readonly DeidOption[];
+  readonly shift?: number;
+  readonly uidKey: CryptoKey;
+  readonly uids: Map<string, Promise<string>>;
+  /** Lowercased words of the values the profile removes, scrubbed from cleaned text. */
+  readonly words: Set<string>;
+  readonly changes: DeidChange[];
+}
+
+/** De-identifies a dcmjs dataset (file meta information and data set). */
+export async function deidentify(dicom: DicomDict, settings: DeidSettings): Promise<DeidResult> {
+  const options = checkedOptions(settings.profile, settings.options);
+  const shift = options.includes("retain-long-modified-dates")
+    ? checkedShift(settings.dateShiftDays ?? randomDateShift())
+    : undefined;
+  const pseudonym =
+    settings.pseudonym === undefined ? undefined : checkedPseudonym(settings.pseudonym);
+  const words = new Set<string>();
+  collectWords(dicom.dict, options, words);
+  const ctx: Context = {
+    options,
+    shift,
+    uidKey: settings.uidKey,
+    uids: new Map(),
+    words,
+    changes: [],
+  };
+
+  const dict = await cleanDataset(dicom.dict, "", ctx);
+  dict["00120062"] = { vr: "CS", Value: ["YES"] };
+  dict["00120063"] = {
+    vr: "LO",
+    Value: [`${TOOL.name} ${TOOL.version} PS3.15 ${STANDARD.edition}`],
+  };
+  dict["00120064"] = {
+    vr: "SQ",
+    Value: [PROFILE, ...options].map((method: keyof typeof METHOD_CODES) => {
+      const [code, meaning] = METHOD_CODES[method];
+      return {
+        "00080100": { vr: "SH", Value: [code] },
+        "00080102": { vr: "SH", Value: ["DCM"] },
+        "00080104": { vr: "LO", Value: [meaning] },
+      };
+    }),
+  };
+  dict["00280303"] = { vr: "CS", Value: [shift === undefined ? "REMOVED" : "MODIFIED"] };
+  if (pseudonym !== undefined) {
+    dict["00100010"] = { vr: "PN", Value: [{ Alphabetic: pseudonym }] };
+    dict["00100020"] = { vr: "LO", Value: [pseudonym] };
+  }
+
+  const dataset = new data.DicomDict(await fileMeta(dicom.meta, dict, ctx));
+  dataset.dict = sortedDataset(dict);
+  return { dataset, dateShiftDays: shift, riskFlags: riskFlags(dicom.dict), changes: ctx.changes };
+}
+
+/** De-identifies a DICOM Part 10 file. */
+export async function deidentifyPart10(
+  file: ArrayBuffer | Uint8Array,
+  settings: DeidSettings,
+): Promise<Omit<DeidResult, "dataset"> & { bytes: ArrayBuffer }> {
+  const buffer = file instanceof Uint8Array ? file.slice().buffer : file;
+  const { dataset, ...result } = await deidentify(data.DicomMessage.readFile(buffer), settings);
+  // Keep values that were already too long rather than fail the file.
+  return { ...result, bytes: dataset.write({ allowInvalidVRLength: true }) };
+}
+
+function checkedOptions(profile: string, options: readonly string[]): DeidOption[] {
+  if (profile !== PROFILE) throw new DeidError("profile", `Unsupported profile ${profile}`);
+  const supported: readonly string[] = SUPPORTED_OPTIONS;
+  for (const option of options) {
+    if (!supported.includes(option)) throw new DeidError("option", `Unsupported option ${option}`);
+  }
+  return SUPPORTED_OPTIONS.filter((option) => options.includes(option));
+}
+
+function checkedShift(days: number): number {
+  if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 36_525) {
+    throw new DeidError("date-shift", "The date shift must be a non-zero whole number of days");
+  }
+  return days;
+}
+
+function checkedPseudonym(pseudonym: string): string {
+  // A PN component group and an LO value hold 64 characters, without delimiters or controls.
+  if (!/^[^\\^=\p{Cc}]{1,64}$/u.test(pseudonym) || pseudonym.trim() !== pseudonym) {
+    throw new DeidError("pseudonym", "The pseudonym cannot be a DICOM patient name and ID");
+  }
+  return pseudonym;
+}
+
+const RISK_ATTRIBUTES = [
+  ["00280301", "burned-in-annotation"], // Burned In Annotation
+  ["00280302", "recognizable-visual-features"], // Recognizable Visual Features
+] as const;
+
+function riskFlags(dict: DicomDataset): string[] {
+  return RISK_ATTRIBUTES.filter(([tag]) =>
+    strings(dict[tag]).some((value) => value.trim().toUpperCase() === "YES"),
+  ).map(([, flag]) => flag);
+}
+
+// --- Attributes ----------------------------------------------------------------------------------
+
+const TEXT_VRS = new Set(["AE", "CS", "LO", "LT", "PN", "SH", "ST", "UC", "UR", "UT"]);
+const BINARY_VRS = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "UN"]);
+const NUMBER_VRS = new Set(["DS", "FD", "FL", "IS", "SL", "SS", "SV", "UL", "US", "UV"]);
+const DUMMY_TEXT = "ANONYMIZED";
+const DUMMY_VALUES: Record<string, unknown> = {
+  AS: "000Y",
+  DA: "19000101",
+  DT: "19000101000000",
+  TM: "000000",
+};
+
+/** The VR of an element, or of its rule when the element was read as UN (implicit VR). */
+function vrOf(element: DicomElement, rule: AnnexERule): string {
+  if (element.vr !== "UN") return element.vr;
+  const vr = rule.vr.split(" or ")[0] ?? "";
+  return vr === "" || vr === "SQ" ? "UN" : vr;
+}
+
+/** The text values of an element, decoding UN bytes; person names as their component groups. */
+function strings(element: DicomElement | undefined): string[] {
+  if (!element) return [];
+  const values = element.Value ?? [];
+  if (element.vr === "UN" || BINARY_VRS.has(element.vr)) {
+    if (element.vr !== "UN") return [];
+    const bytes = values.find((value) => value instanceof ArrayBuffer);
+    if (!bytes) return [];
+    return new TextDecoder("latin1")
+      .decode(bytes)
+      .replace(/[\0 ]+$/, "")
+      .split("\\");
+  }
+  return values.flatMap((value) => {
+    if (typeof value === "string") return [value];
+    if (element.vr === "PN" && value !== null && typeof value === "object") {
+      return Object.values(value).filter((part): part is string => typeof part === "string");
+    }
+    return [];
+  });
+}
+
+function hasValue(element: DicomElement): boolean {
+  if (element.vr === "UN") return strings(element).some((value) => value !== "");
+  return (element.Value ?? []).some((value) =>
+    value instanceof ArrayBuffer ? value.byteLength > 0 : value !== "" && value != null,
+  );
+}
+
+function dummy(vr: string): DicomElement {
+  if (vr === "PN") return { vr, Value: [{ Alphabetic: DUMMY_TEXT }] };
+  if (BINARY_VRS.has(vr)) return { vr, Value: [new ArrayBuffer(2)] };
+  if (NUMBER_VRS.has(vr)) return { vr, Value: [0] };
+  return { vr, Value: [DUMMY_VALUES[vr] ?? DUMMY_TEXT] };
+}
+
+// --- Walking the dataset -------------------------------------------------------------------------
+
+function sortedDataset(dict: DicomDataset): DicomDataset {
+  return Object.fromEntries(Object.entries(dict).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Promise<DicomDataset> {
+  const out: DicomDataset = {};
+  for (const tag of Object.keys(dict).sort()) {
+    const element = dict[tag];
+    // Group lengths (gggg,0000) are retired in data sets and would no longer match.
+    if (!element || tag.endsWith("0000")) continue;
+    const at = path === "" ? tag : `${path}/${tag}`;
+    const rule = ruleFor(tag);
+    const result = rule
+      ? await apply(rule, actionFor(rule, ctx.options), element, at, ctx)
+      : element.vr === "SQ"
+        ? await sequence(element, at, ctx)
+        : element;
+    if (result) out[tag] = result;
+  }
+  return out;
+}
+
+async function sequence(element: DicomElement, at: string, ctx: Context): Promise<DicomElement> {
+  const items: DicomDataset[] = [];
+  for (const [i, item] of (element.Value ?? []).entries()) {
+    items.push(await cleanDataset(item as DicomDataset, `${at}/${i}`, ctx));
+  }
+  return { vr: "SQ", Value: items };
+}
+
+async function apply(
+  rule: AnnexERule,
+  action: Action,
+  element: DicomElement,
+  at: string,
+  ctx: Context,
+): Promise<DicomElement | undefined> {
+  const changed = (applied: Exclude<Action, "K">) =>
+    ctx.changes.push({ path: at, keyword: rule.keyword, action: applied });
+  const vr = vrOf(element, rule);
+  // A sequence read as UN (implicit VR, unknown to dcmjs) cannot be walked: remove it.
+  if (element.vr === "UN" && rule.vr === "SQ" && action !== "Z") action = "X";
+  switch (action) {
+    case "X":
+      changed("X");
+      return undefined;
+    case "Z":
+      if (hasValue(element)) changed("Z");
+      return { vr: element.vr, Value: [] };
+    case "K":
+      return element.vr === "SQ" ? sequence(element, at, ctx) : element;
+    case "D":
+      if (element.vr === "SQ") return sequence(element, at, ctx);
+      if (vr === "UI") return uids(element, changed, ctx);
+      changed("D");
+      return dummy(vr);
+    case "U":
+      return element.vr === "SQ" ? sequence(element, at, ctx) : uids(element, changed, ctx);
+    case "C":
+      return (
+        (await clean(element, vr, changed, at, ctx)) ??
+        apply(rule, actionFor(rule, []), element, at, ctx)
+      );
+  }
+}
+
+async function uids(
+  element: DicomElement,
+  changed: (action: "U") => void,
+  ctx: Context,
+): Promise<DicomElement> {
+  const values = await Promise.all(
+    strings(element).map((uid) => {
+      let mapped = ctx.uids.get(uid);
+      if (!mapped) {
+        mapped = remapUid(ctx.uidKey, uid);
+        ctx.uids.set(uid, mapped);
+      }
+      return mapped;
+    }),
+  );
+  if (values.some((value) => value !== "")) changed("U");
+  return { vr: "UI", Value: values };
+}
+
+/** Cleans an element, or returns undefined when its VR cannot be cleaned (the Basic action then applies). */
+async function clean(
+  element: DicomElement,
+  vr: string,
+  changed: (action: "C") => void,
+  at: string,
+  ctx: Context,
+): Promise<DicomElement | undefined> {
+  if (vr === "SQ") return element.vr === "SQ" ? sequence(element, at, ctx) : undefined;
+  // The shift is a whole number of days: times of day stay.
+  if (vr === "TM") return element;
+  if (vr === "DA" || vr === "DT") {
+    if (ctx.shift === undefined) return undefined;
+    const shift = vr === "DA" ? shiftDA : shiftDT;
+    const values = strings(element).map((value) =>
+      value.trim() === "" ? "" : shift(value, ctx.shift as number),
+    );
+    if (values.some((value) => value === undefined)) return undefined;
+    if (values.some((value) => value !== "")) changed("C");
+    return { vr, Value: values };
+  }
+  if (!TEXT_VRS.has(vr)) return undefined;
+  const scrub = (text: string) =>
+    text.replace(/[\p{L}\p{N}]+/gu, (word) => (ctx.words.has(word.toLowerCase()) ? "X" : word));
+  let values: unknown[];
+  if (vr === "PN" && element.vr === "PN") {
+    values = (element.Value ?? []).map((name) =>
+      Object.fromEntries(
+        Object.entries(name as Record<string, unknown>).map(([group, text]) => [
+          group,
+          typeof text === "string" ? scrub(text) : text,
+        ]),
+      ),
+    );
+  } else {
+    values = strings(element).map(scrub);
+  }
+  const before = JSON.stringify(element.vr === "UN" ? strings(element) : (element.Value ?? []));
+  if (JSON.stringify(values) !== before) changed("C");
+  return { vr, Value: values };
+}
+
+/**
+ * Words of the values the profile removes or replaces (person names, IDs, institutions, dates),
+ * which Clean Descriptors scrubs from the text it keeps. Name parts count from two letters, other
+ * words from three characters.
+ */
+function collectWords(
+  dict: DicomDataset,
+  options: readonly OptionColumn[],
+  words: Set<string>,
+): void {
+  for (const [tag, element] of Object.entries(dict)) {
+    const rule = ruleFor(tag);
+    if (element.vr === "SQ") {
+      for (const item of element.Value ?? []) collectWords(item as DicomDataset, options, words);
+      continue;
+    }
+    if (!rule || ["K", "C"].includes(actionFor(rule, options))) continue;
+    const vr = vrOf(element, rule);
+    if (!["AE", "DA", "DT", "LO", "PN", "SH", "UC"].includes(vr)) continue;
+    for (const value of strings(element)) {
+      for (const word of value.split(/[^\p{L}\p{N}]+/u)) {
+        if (word.length >= (vr === "PN" ? 2 : 3)) words.add(word.toLowerCase());
+      }
+    }
+  }
+}
+
+// --- File meta information -----------------------------------------------------------------------
+
+const DEFLATED = "1.2.840.10008.1.2.1.99";
+const EXPLICIT_VR_LITTLE_ENDIAN = "1.2.840.10008.1.2.1";
+/** This library's Implementation Class UID (a UUID-derived UID, ITU-T X.667). */
+const IMPLEMENTATION_CLASS_UID = "2.25.309159891223627111169070917788796699730";
+
+/**
+ * New file meta information: the SOP class, the remapped instance UID, the transfer syntax
+ * (deflated data is written inflated) and this library as the implementation. Everything else,
+ * such as source AE titles and private information, is dropped.
+ */
+async function fileMeta(
+  meta: DicomDataset,
+  dict: DicomDataset,
+  ctx: Context,
+): Promise<DicomDataset> {
+  const first = (element: DicomElement | undefined) => strings(element)[0];
+  const syntax = first(meta["00020010"]) ?? EXPLICIT_VR_LITTLE_ENDIAN;
+  return {
+    "00020001": { vr: "OB", Value: [new Uint8Array([0, 1]).buffer] },
+    "00020002": { vr: "UI", Value: [first(meta["00020002"]) ?? first(dict["00080016"]) ?? ""] },
+    "00020003": {
+      vr: "UI",
+      Value: [
+        first(dict["00080018"]) ?? (await remapUid(ctx.uidKey, first(meta["00020003"]) ?? "")),
+      ],
+    },
+    "00020010": { vr: "UI", Value: [syntax === DEFLATED ? EXPLICIT_VR_LITTLE_ENDIAN : syntax] },
+    "00020012": { vr: "UI", Value: [IMPLEMENTATION_CLASS_UID] },
+    "00020013": { vr: "SH", Value: [`YGG_DEID_${TOOL.version.split(".")[0]}`] },
+  };
+}

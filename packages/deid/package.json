@@ -1,0 +1,27 @@
+{
+  "name": "@yggdrasil/deid",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "gen": "node scripts/gen-rules.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@yggdrasil/specs": "workspace:*",
+    "dcmjs": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@yggdrasil/scripts": "workspace:*",
+    "fast-check": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

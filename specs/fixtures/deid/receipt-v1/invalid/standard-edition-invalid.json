@@ -1,0 +1,7 @@
+{
+  "profile": { "id": "ps3.15-basic", "version": 1 },
+  "options": ["retain-long-modified-dates", "retain-patient-chars", "clean-descriptors"],
+  "tool": { "name": "@yggdrasil/deid", "version": "1.0.0" },
+  "standard": { "name": "DICOM", "edition": "2026" },
+  "riskFlags": ["burned-in-annotation", "recognizable-visual-features"]
+}
