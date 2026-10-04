@@ -404,3 +404,54 @@ export function photoPng(width = 256, height = 192): Uint8Array {
     chunk("IEND", new Uint8Array()),
   ]);
 }
+
+/** The colours of {@link orientationPng}'s markers. */
+export const ORIENTATION_PNG = {
+  width: 64,
+  height: 32,
+  background: [128, 128, 128],
+  /** At the stored file's top-left corner (columns 0–11, rows 0–7). */
+  red: [220, 30, 30],
+  /** At the stored file's top-right corner (columns 52–63, rows 0–7). */
+  blue: [30, 30, 220],
+} as const;
+
+/**
+ * A 64×32 RGB PNG on grey with a red marker at its top-left corner and a blue one at its
+ * top-right, and an EXIF orientation (1–8) in an `eXIf` chunk when given: viewers must turn the
+ * picture, which the markers show.
+ */
+export function orientationPng(orientation?: number): Uint8Array {
+  const { width, height, background, red, blue } = ORIENTATION_PNG;
+  const raw = new Uint8Array(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const rgb = y < 8 && x < 12 ? red : y < 8 && x >= width - 12 ? blue : background;
+      raw.set(rgb, row + 1 + 3 * x);
+    }
+  }
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = 8;
+  header[9] = 2;
+  // A little-endian TIFF with one IFD entry: Orientation (0x0112), SHORT, 1 value.
+  const exif = new Uint8Array(26);
+  const tiff = new DataView(exif.buffer);
+  exif.set(ascii("II*\0"));
+  tiff.setUint32(4, 8, true);
+  tiff.setUint16(8, 1, true);
+  tiff.setUint16(10, 0x0112, true);
+  tiff.setUint16(12, 3, true);
+  tiff.setUint32(14, 1, true);
+  tiff.setUint16(18, orientation ?? 1, true);
+  return concat([
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    ...(orientation === undefined ? [] : [chunk("eXIf", exif)]),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", new Uint8Array()),
+  ]);
+}

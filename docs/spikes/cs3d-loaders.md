@@ -1,5 +1,7 @@
 # Spike: decrypting loaders for Cornerstone3D
 
+> **Superseded in production by WP-23.** The loaders live in `packages/cornerstone` (`docs/architecture.md` §11) and the spike test became `apps/web/e2e/viewer.spec.ts`. WP-23 deleted the spike page; its NIfTI worker, MPR helpers and the NIfTI and MPR test steps are in git history at commit `c0ace70` (`apps/web/spike/`, `apps/web/e2e/cs3d-spike.spec.ts`) for WP-24.
+
 WP-12, Cornerstone3D 5.11.4 (`@cornerstonejs/core`, `dicom-image-loader`, `metadata`, `utils`), nifti-reader-js 0.8.0, Vite 8, Chromium 1243 (Playwright 1.63).
 
 **Verdict.** Decrypted bytes feed Cornerstone3D without ever becoming a Blob, File or URL, for DICOM (uncompressed and JPEG-LS) and NIfTI, in stack and MPR viewports. WebGL2 rendering is testable in headless CI on SwiftShader. The asset model does not change: **one asset per DICOM instance, one per NIfTI file**.

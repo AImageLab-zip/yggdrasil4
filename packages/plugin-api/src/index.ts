@@ -29,6 +29,8 @@ export type {
   PreparedAsset,
   ScannedSeries,
   ScanResult,
+  ViewerAsset,
+  ViewerData,
   ViewerProps,
 } from "./modality.ts";
 export { geometryProblems, type PayloadResult, validatePayload } from "./payload.ts";

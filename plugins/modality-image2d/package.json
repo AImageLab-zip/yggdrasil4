@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@yggdrasil/cornerstone": "workspace:*",
     "@yggdrasil/ingest": "workspace:*",
     "@yggdrasil/plugin-api": "workspace:*",
     "@yggdrasil/specs": "workspace:*"

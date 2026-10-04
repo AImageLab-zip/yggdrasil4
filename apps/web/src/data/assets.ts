@@ -9,6 +9,7 @@
  * asset, is the authority: the worker refuses chunks that do not match it.
  */
 import { queryOptions } from "@tanstack/react-query";
+import { purgeViewers } from "@yggdrasil/cornerstone";
 import type { AssetMeta } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
@@ -297,6 +298,8 @@ const loaders = new Map<string, AssetLoader>();
 onLock(() => {
   for (const loader of loaders.values()) loader.clear();
   loaders.clear();
+  // Decoded images and decrypted DICOM instances the viewers hold.
+  purgeViewers();
 });
 
 /** The asset loader of a project (one per project and tab). */

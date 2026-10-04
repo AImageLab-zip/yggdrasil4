@@ -1,0 +1,46 @@
+{
+  "name": "@yggdrasil/cornerstone",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cornerstonejs/core": "catalog:",
+    "@cornerstonejs/dicom-image-loader": "catalog:",
+    "@cornerstonejs/metadata": "catalog:",
+    "@cornerstonejs/tools": "catalog:",
+    "@cornerstonejs/utils": "catalog:",
+    "@yggdrasil/plugin-api": "workspace:*",
+    "@yggdrasil/specs": "workspace:*",
+    "@yggdrasil/ui": "workspace:*",
+    "@yggdrasil/viewer-shell": "workspace:*",
+    "events": "catalog:",
+    "lucide-react": "catalog:",
+    "react-aria-components": "catalog:",
+    "react-intl": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

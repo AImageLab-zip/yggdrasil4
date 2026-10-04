@@ -167,7 +167,27 @@ export interface PreparedAsset {
  * What the viewer shell hands a viewer component. Inside it, a viewer reaches the shell through
  * `@yggdrasil/viewer-shell`: `ToolbarGroup` and `SidePanel` slots, `useShortcut`, `useUndo`.
  */
-export interface ViewerProps {
+export interface ViewerProps extends ViewerData {
   readonly target: Target;
   readonly layout: string;
+}
+
+/**
+ * The target's data as the host decrypts it (WP-19): plugins cannot reach the API or the keys, so
+ * the host lists the assets and reads their plaintext, which stays in memory (never a Blob or URL).
+ */
+export interface ViewerData {
+  /** The target series' complete, readable assets with their decrypted metadata, in upload order. */
+  readonly assets: readonly ViewerAsset[];
+  /** Plaintext bytes `[start, end)` of an asset (all of it by default), in a fresh buffer. */
+  readonly read: (
+    assetId: string,
+    start?: number,
+    end?: number,
+  ) => Promise<Uint8Array<ArrayBuffer>>;
+}
+
+export interface ViewerAsset {
+  readonly id: string;
+  readonly meta: AssetMeta;
 }

@@ -14,6 +14,7 @@ Three-plane viewing for CT and MRI, and multi-sequence layouts.
 - WP-12: DICOM volumes from shuffled instances and NIfTI (sform and qform) rendered correctly in MPR; left-handed NIfTI frames pass through unchanged; `nifti-reader-js` prefers a qform whose code exceeds the sform's, which differs from `volume-v1.md` §4, so apply the spec's precedence yourself.
 - WP-19: asset metadata carries the DICOM sort fields, so a volume can be laid out before every instance is fetched.
 - Descriptors list `layouts` and `hangingProtocols`; manifest entries name a default `layout` and `hangingProtocol` (WP-13, G1).
+- WP-23: `packages/cornerstone` (engine, `ygg:` loader with `registerSource`/`releaseAsset`, `stackImages`, `edgeLabels`, presets, test hooks, `e2e/viewer.ts`); the volume plugin's `stack` viewer is the fallback for `mpr` until this WP. The spike's NIfTI worker and NIfTI/MPR test steps were deleted from the tree; take them from commit `c0ace70` (`apps/web/spike/`, `apps/web/e2e/cs3d-spike.spec.ts`).
 
 ## Scope
 

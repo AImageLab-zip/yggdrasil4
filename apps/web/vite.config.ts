@@ -16,6 +16,7 @@ function commit(): string {
 // YGG_WEB_PORT and YGG_API_URL let the E2E suite run its own servers beside the dev ones.
 const port = Number(process.env.YGG_WEB_PORT ?? 5173);
 const apiUrl = process.env.YGG_API_URL ?? "http://127.0.0.1:8000";
+const CORNERSTONE = "@yggdrasil/cornerstone";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -27,24 +28,24 @@ export default defineConfig({
       sourceUrl: process.env.YGG_SOURCE_URL ?? "https://github.com/lorenzobrg/yggdrasil4",
     }),
   },
-  // Cornerstone3D (docs/spikes/cs3d-loaders.md): the DICOM image loader starts its decode worker
-  // from `new URL(..., import.meta.url)`, which pre-bundling would break; its CommonJS
-  // dependencies still need pre-bundling. The workers are ES modules.
+  // Cornerstone3D (docs/spikes/cs3d-loaders.md), a dependency of @yggdrasil/cornerstone: the DICOM
+  // image loader starts its decode worker from `new URL(..., import.meta.url)`, which pre-bundling
+  // would break, so it is excluded; core and metadata are pre-bundled in one pass (otherwise the
+  // loader gets its own copy of the metadata store), and so are the loader's CommonJS codecs.
   optimizeDeps: {
     exclude: ["@cornerstonejs/dicom-image-loader"],
     include: [
-      "@cornerstonejs/core",
-      "@cornerstonejs/metadata",
-      "dicom-parser",
-      // Imported only by the spike's NIfTI worker: found late, it would reload the page in dev.
-      "nifti-reader-js",
+      ...["core", "metadata", "tools"].map((name) => `${CORNERSTONE} > @cornerstonejs/${name}`),
+      `${CORNERSTONE} > @cornerstonejs/dicom-image-loader > dicom-parser`,
       ...[
         "codec-charls/decodewasmjs",
         "codec-libjpeg-turbo-8bit/decodewasmjs",
         "codec-libjxl/decodewasmjs",
         "codec-openjpeg/decodewasmjs",
         "codec-openjph/wasmjs",
-      ].map((codec) => `@cornerstonejs/dicom-image-loader > @cornerstonejs/${codec}`),
+      ].map(
+        (codec) => `${CORNERSTONE} > @cornerstonejs/dicom-image-loader > @cornerstonejs/${codec}`,
+      ),
     ],
   },
   worker: { format: "es" },

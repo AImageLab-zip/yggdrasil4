@@ -1,4 +1,5 @@
-/* The design system, plus the utility classes of the viewer shell and the built-in plugins. */
+/* The design system, plus the utility classes of the viewer shell, the viewers and the plugins. */
 @import "@yggdrasil/ui/styles.css";
 @source "../../../packages/viewer-shell/src";
+@source "../../../packages/cornerstone/src";
 @source "../../../plugins";

@@ -3,7 +3,7 @@
  * the page chrome; a plugin renders these components from inside its viewer and they appear in
  * the shell's zones (through portals, so they keep the plugin's React context).
  */
-import type { ModalityPlugin } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Target } from "@yggdrasil/specs";
 import { ToggleButton } from "@yggdrasil/ui";
 import { type ReactNode, useId, useState } from "react";
@@ -77,6 +77,8 @@ export function viewerLayouts(plugin: ModalityPlugin): string[] {
 export interface ViewerSlotProps {
   plugin: ModalityPlugin;
   target: Target;
+  /** The target's assets and their reader, which the host passes on to the viewer. */
+  data: ViewerData;
   /** The manifest entry's default layout, used when the plugin has a viewer for it. */
   layout?: string;
   /** Shown when the plugin has no viewer component at all. */
@@ -87,7 +89,7 @@ export interface ViewerSlotProps {
  * Renders a modality plugin's viewer for `target`. With more than one layout available, a toolbar
  * group switches between them; otherwise the manifest's layout (or the first) is used.
  */
-export function ViewerSlot({ plugin, target, layout: preferred, fallback }: ViewerSlotProps) {
+export function ViewerSlot({ plugin, target, data, layout: preferred, fallback }: ViewerSlotProps) {
   const intl = useIntl();
   const layouts = viewerLayouts(plugin);
   const [chosen, setChosen] = useState<string>();
@@ -119,7 +121,13 @@ export function ViewerSlot({ plugin, target, layout: preferred, fallback }: View
           </ToggleButtonGroup>
         </ToolbarGroup>
       )}
-      <Viewer key={`${target.kind}:${target.id}:${layout}`} target={target} layout={layout} />
+      <Viewer
+        key={`${target.kind}:${target.id}:${layout}`}
+        target={target}
+        layout={layout}
+        assets={data.assets}
+        read={data.read}
+      />
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { StackViewer } from "@yggdrasil/cornerstone";
 import { acceptRules } from "@yggdrasil/ingest/accept";
 import type { DeidCatalog, ModalityPlugin } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
@@ -15,4 +16,5 @@ export const volume: ModalityPlugin = {
       type: "module",
       name: "ygg.volume ingest",
     }),
+  viewers: { stack: StackViewer },
 };

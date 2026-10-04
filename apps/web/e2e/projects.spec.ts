@@ -4,6 +4,7 @@ import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
 import { setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
 import { ADA, CHIARA, inviteToSeed, SEED_SLUG, SEED_TITLE, signInSeeded } from "./seeded.ts";
+import { enableViewerHooks, instrumentPlaintext, leaks, viewerHook } from "./viewer.ts";
 
 // Seeded accounts sign in here; one at a time (seeded.ts).
 test.describe.configure({ mode: "serial" });
@@ -278,9 +279,34 @@ async function expand(page: Page, name: string): Promise<void> {
   await expect(worklistRow(page, name)).toHaveAttribute("aria-expanded", "true");
 }
 
-test("Ada browses the seed project in the workspace: worklist, focus mode, cheat sheet", async ({
+/** The open item's ID, from the URL. */
+async function seriesId(page: Page): Promise<string> {
+  const id = new URL(page.url()).searchParams.get("item");
+  if (!id) throw new Error("no item open");
+  return id;
+}
+
+/** Waits for the stack viewer to show its images. */
+async function openViewer(page: Page) {
+  const viewer = page.locator('[data-guide="stack-viewer"]');
+  await expect(viewer).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+  return viewer;
+}
+
+/** The grey level (0–255) of a CT value under the DICOM window (centre 40, width 400). */
+const hu = (value: number) => Math.min(255, Math.max(0, (255 * (value + 160)) / 400));
+
+function expectRgb(actual: [number, number, number], expected: [number, number, number]) {
+  for (const [i, value] of expected.entries()) {
+    expect(Math.abs((actual[i] ?? 0) - value), `${actual} near ${expected}`).toBeLessThan(8);
+  }
+}
+
+test("Ada browses the seed project in the workspace: worklist, viewer, focus mode, cheat sheet", async ({
   page,
 }) => {
+  await page.addInitScript(enableViewerHooks);
+  await page.addInitScript(instrumentPlaintext);
   await signInSeeded(page, ADA);
   await openWorkspace(page);
   const tree = page.locator('[data-guide="worklist-tree"]');
@@ -316,15 +342,82 @@ test("Ada browses the seed project in the workspace: worklist, focus mode, cheat
   await expect(page).toHaveURL(/\/workspace\?item=/);
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-001");
   await expect(page.locator('[data-guide="item-summary"]')).toContainText("Synthetic CT phantom");
-  await expect(page.locator('[data-guide="workspace-viewer"]')).toContainText(
-    "This version of the app has no viewer for this series.",
-  );
   await expect(page.locator('[data-guide="undo"]')).toBeDisabled();
   await expect(page.locator('[data-guide="redo"]')).toBeDisabled();
+
+  // The stack viewer (WP-23) shows the decrypted CT; pixel checks under the DICOM window
+  // (centre 40, width 400). The middle image (8 of 16) is slice 7, z = −5 mm.
+  const viewer = await openViewer(page);
+  await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 8 of 16");
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 400 L 40");
+  await expect(viewer.locator('[data-guide="stack-scale"]')).toContainText(/\d+ mm/);
+  const ct = viewerHook(page, await seriesId(page));
+  expect((await ct.sampleImage([1, 1])).rgb[0], "air").toBeLessThan(5);
+  expect((await ct.sampleImage([32, 46])).rgb[0], "spine (700 HU)").toBeGreaterThan(250);
+  expect((await ct.sampleImage([38, 27])).rgb[0], "lesion (120 HU)").toBeCloseTo(hu(120), -1);
+  const tissue = (await ct.sampleImage([20, 32])).rgb[0];
+  expect(Math.abs(tissue - hu(40)), "soft tissue (40 ± 10 HU)").toBeLessThan(10);
+  // Radiological convention: patient right on the screen's left, anterior at the top.
+  const right = await ct.sampleImage([10, 32]);
+  const left = await ct.sampleImage([50, 32]);
+  expect(right.canvas[0]).toBeLessThan(left.canvas[0]);
+  expect((await ct.sampleImage([32, 10])).canvas[1]).toBeLessThan(right.canvas[1]);
+  for (const [edge, letter] of [
+    ["top", "A"],
+    ["bottom", "P"],
+    ["left", "R"],
+    ["right", "L"],
+  ] as const) {
+    await expect(viewer.locator(`[data-guide="stack-orientation-${edge}"]`)).toHaveText(letter);
+  }
   await expectNoViolations(page);
 
+  // Keys move through the stack; a window preset is undone and redone.
+  await viewer.locator('[data-guide="stack-canvas"]').click();
+  await page.keyboard.press("ArrowDown");
+  await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 9 of 16");
+  await page.locator('[data-guide="stack-window"]').click();
+  await page.getByRole("menuitem", { name: "Lung" }).click();
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 1500 L -600");
+  await expect(page.locator('[data-guide="undo"]')).toBeEnabled();
+  await viewer.locator('[data-guide="stack-canvas"]').click();
+  await page.keyboard.press("Control+z");
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 400 L 40");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 1500 L -600");
+  await page.keyboard.press("r");
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 400 L 40");
+  // A crosshair cursor over the image.
+  await expect(viewer.locator('[data-guide="stack-canvas"] canvas').first()).toHaveCSS(
+    "cursor",
+    "crosshair",
+  );
+  // At this zoom an image pixel spans many screen pixels: nearest-neighbour sampling.
+  expect(await ct.interpolation()).toBe("NEAREST");
+  // Dragging with the primary button changes the window; R resets it.
+  const canvas = await viewer.locator('[data-guide="stack-canvas"]').boundingBox();
+  if (!canvas) throw new Error("no canvas");
+  const centre = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
+  await page.mouse.move(centre.x - 60, centre.y - 40);
+  await page.mouse.down();
+  await page.mouse.move(centre.x, centre.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(viewer.locator('[data-guide="stack-voi"]')).not.toHaveText("W 400 L 40");
+  await page.keyboard.press("r");
+  await expect(viewer.locator('[data-guide="stack-voi"]')).toHaveText("W 400 L 40");
+  // The magnifier shows a loupe while the button is held.
+  await page.keyboard.press("m");
+  await expect(page.locator('[data-guide="stack-tool-magnify"]')).toBeChecked();
+  await page.mouse.move(centre.x + 40, centre.y + 30, { steps: 3 });
+  await page.mouse.down();
+  await expect(viewer.locator(".magnifyTool")).toBeVisible();
+  await page.mouse.up();
+  await expect(viewer.locator(".magnifyTool")).toBeHidden();
+  await page.keyboard.press("w");
+  // The uncompressed instances went to Cornerstone as ArrayBuffers only.
+  expect(await leaks(page)).toEqual([]);
+
   // Focus mode: F hides everything but the viewer and the floating palette.
-  await page.locator('[data-guide="workspace-viewer"] [role="status"]').click();
   await page.keyboard.press("f");
   await expect(page.locator('[data-guide="workspace-top-bar"]')).toBeHidden();
   await expect(page.locator('[data-guide="workspace-worklist"]')).toBeHidden();
@@ -341,6 +434,7 @@ test("Ada browses the seed project in the workspace: worklist, focus mode, cheat
   await expect(sheet.locator('[data-guide="shortcut-shell.focus-mode"]')).toContainText("F");
   await expect(sheet.locator('[data-guide="shortcut-shell.undo"]')).toContainText("Ctrl+Z");
   await expect(sheet.locator('[data-guide="shortcut-shell.redo"]')).toContainText("Ctrl+Shift+Z");
+  await expect(sheet.locator('[data-guide="shortcut-stack.window-level"]')).toContainText("W");
   await expectNoViolations(page);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
@@ -353,9 +447,10 @@ test("Ada browses the seed project in the workspace: worklist, focus mode, cheat
   await expect(worklistRow(page, "Synthetic CT phantom")).toHaveAttribute("aria-selected", "true");
 });
 
-test("Chiara's worklist is Bologna's only; on a phone the panels are bottom sheets", async ({
+test("Chiara's worklist is Bologna's only, her photo displays; on a phone the panels are bottom sheets", async ({
   page,
 }) => {
+  await page.addInitScript(enableViewerHooks);
   await signInSeeded(page, CHIARA);
   await openWorkspace(page);
   const tree = page.locator('[data-guide="worklist-tree"]');
@@ -369,6 +464,18 @@ test("Chiara's worklist is Bologna's only; on a phone the panels are bottom shee
   await expect(tree.getByRole("row")).toHaveCount(3);
   await expectNoViolations(page);
 
+  // The photo, decoded from memory: the dark lesion in the middle, skin in the corner. No
+  // millimetres and no patient orientation for a photo.
+  await worklistRow(page, "Synthetic lesion photo").click();
+  const viewer = await openViewer(page);
+  await expect(viewer.locator('[data-guide="stack-position"]')).toHaveText("Image 1 of 1");
+  const photo = viewerHook(page, await seriesId(page));
+  expectRgb((await photo.sampleImage([128, 96])).rgb, [92, 58, 44]);
+  expectRgb((await photo.sampleImage([5, 5])).rgb, [222, 180, 150]);
+  await expect(viewer.locator('[data-guide="stack-scale"]')).toHaveCount(0);
+  await expect(viewer.locator('[data-guide="stack-orientation-top"]')).toHaveCount(0);
+  await expectNoViolations(page);
+
   // Phone: the viewer fills the screen; the worklist and tasks open as bottom sheets.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('[data-guide="workspace"]')).toHaveAttribute("data-layout", "phone");
@@ -379,14 +486,13 @@ test("Chiara's worklist is Bologna's only; on a phone the panels are bottom shee
   const worklist = page.getByRole("dialog", { name: "Worklist" });
   await expect(worklist).toBeVisible();
   await expectNoViolations(page);
-  await worklist.getByRole("row", { name: /Synthetic lesion photo/ }).click();
+  // The photo is open; picking the patient closes the sheet.
+  await worklist.getByRole("row", { name: /SEED-002/ }).click();
   await expect(worklist).toBeHidden();
   await expect(page.locator('[data-guide="workspace-patient"]')).toHaveText("SEED-002");
   await page.locator('[data-guide="open-tasks"]').click();
   const tasks = page.getByRole("dialog", { name: "Tasks" });
-  await expect(tasks.locator('[data-guide="item-summary"]')).toContainText(
-    "Synthetic lesion photo",
-  );
+  await expect(tasks.locator('[data-guide="item-summary"]')).toContainText("SEED-002");
   await page.keyboard.press("Escape");
   await expect(tasks).toBeHidden();
 });

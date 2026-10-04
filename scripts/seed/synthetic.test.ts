@@ -5,7 +5,9 @@ import {
   newUid,
   niftiVolume,
   ORIENTATION_PHANTOM,
+  ORIENTATION_PNG,
   orientationPhantom,
+  orientationPng,
   photoPng,
 } from "./synthetic.ts";
 
@@ -135,5 +137,37 @@ describe("photoPng", () => {
     }
     expect(types).toEqual(["IHDR", "IDAT", "IEND"]);
     expect(inflateSync(idat).length).toBe(12 * (1 + 16 * 3));
+  });
+});
+
+describe("orientationPng", () => {
+  /** Chunk types and the inflated image data. */
+  function chunks(png: Uint8Array) {
+    const view = new DataView(png.buffer, png.byteOffset);
+    const types: string[] = [];
+    const data = new Map<string, Uint8Array>();
+    for (let offset = 8; offset < png.length; ) {
+      const length = view.getUint32(offset);
+      const type = new TextDecoder().decode(png.subarray(offset + 4, offset + 8));
+      types.push(type);
+      data.set(type, png.subarray(offset + 8, offset + 8 + length));
+      offset += 12 + length;
+    }
+    return { types, data };
+  }
+
+  it("puts the markers at the stored top corners and the orientation in eXIf", () => {
+    const { width } = ORIENTATION_PNG;
+    const { types, data } = chunks(orientationPng(6));
+    expect(types).toEqual(["IHDR", "eXIf", "IDAT", "IEND"]);
+    const exif = data.get("eXIf") ?? new Uint8Array();
+    expect(new DataView(exif.buffer, exif.byteOffset).getUint16(18, true)).toBe(6);
+    const raw = inflateSync(data.get("IDAT") ?? new Uint8Array());
+    const pixel = (x: number, y: number) =>
+      [...raw.subarray(y * (1 + width * 3) + 1 + 3 * x)].slice(0, 3);
+    expect(pixel(0, 0)).toEqual([...ORIENTATION_PNG.red]);
+    expect(pixel(width - 1, 0)).toEqual([...ORIENTATION_PNG.blue]);
+    expect(pixel(32, 20)).toEqual([...ORIENTATION_PNG.background]);
+    expect(chunks(orientationPng()).types).toEqual(["IHDR", "IDAT", "IEND"]);
   });
 });

@@ -5,6 +5,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest } from "@yggdrasil/specs";
 import { ProgressBar } from "@yggdrasil/ui";
 import { ViewerSlot, WorkspaceShell } from "@yggdrasil/viewer-shell";
@@ -12,6 +13,7 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -41,6 +43,7 @@ const messages = defineMessages({
     id: "workspace.noViewer",
     defaultMessage: "This version of the app has no viewer for this series.",
   },
+  decryptingSeries: { id: "workspace.decryptingSeries", defaultMessage: "Decrypting the series…" },
   item: { id: "workspace.item", defaultMessage: "Open item" },
   patient: { id: "workspace.patient", defaultMessage: "Patient" },
   study: { id: "workspace.study", defaultMessage: "Study" },
@@ -59,6 +62,11 @@ const progressValue = defineMessage<{ done: number; total: number }>({
 const imagesMessage = defineMessage<{ count: number }>({
   id: "workspace.images",
   defaultMessage: "{count, plural, one {# image} other {# images}}",
+});
+const unreadableAssets = defineMessage<{ count: number }>({
+  id: "workspace.unreadableAssets",
+  defaultMessage:
+    "{count, plural, one {# image} other {# images}} of this series could not be decrypted and are not shown.",
 });
 const unknownPlugin = defineMessage<{ plugin: string }>({
   id: "workspace.unknownPlugin",
@@ -91,9 +99,11 @@ function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: 
 }
 
 function ViewerArea({
+  projectId,
   located,
   layouts,
 }: {
+  projectId: string;
   located: Located;
   layouts: ReadonlyMap<string, string>;
 }) {
@@ -114,16 +124,77 @@ function ViewerArea({
     );
   }
   return (
-    <ViewerSlot
+    <SeriesViewer
+      key={series.id}
+      projectId={projectId}
+      seriesId={series.id}
       plugin={plugin}
-      target={{ kind: "series", id: series.id }}
       layout={layouts.get(series.modality)}
-      fallback={
-        <CanvasNote>
-          <FormattedMessage {...messages.noViewer} />
-        </CanvasNote>
-      }
     />
+  );
+}
+
+/** A series' viewer, once its assets are listed and their metadata decrypted. */
+function SeriesViewer({
+  projectId,
+  seriesId,
+  plugin,
+  layout,
+}: {
+  projectId: string;
+  seriesId: string;
+  plugin: ModalityPlugin;
+  layout: string | undefined;
+}) {
+  const intl = useIntl();
+  const query = useQuery(seriesAssetsQuery(projectId, seriesId));
+  const data = useMemo((): ViewerData | undefined => {
+    if (!query.data) return undefined;
+    const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
+    const loader = assetLoader(projectId);
+    return {
+      assets: query.data.assets.map(({ row, meta }) => ({ id: row.id, meta })),
+      read: (assetId, start, end) => {
+        const row = rows.get(assetId);
+        if (!row) return Promise.reject(new Error(`asset ${assetId} is not in this series`));
+        return loader.read(row, start, end);
+      },
+    };
+  }, [projectId, query.data]);
+  if (query.isError) {
+    return <CanvasNote alert>{errorMessage(intl, query.error)}</CanvasNote>;
+  }
+  if (!data) {
+    return (
+      <CanvasNote>
+        <FormattedMessage {...messages.decryptingSeries} />
+      </CanvasNote>
+    );
+  }
+  const unreadable = query.data?.unreadable.length ?? 0;
+  return (
+    <>
+      {unreadable > 0 && (
+        <p
+          role="alert"
+          className="absolute inset-x-0 top-0 z-10 bg-surface px-3 py-1 text-sm text-warn-fg"
+          data-guide="viewer-unreadable"
+        >
+          <FormattedMessage {...unreadableAssets} values={{ count: unreadable }} />
+        </p>
+      )}
+      <ViewerSlot
+        plugin={plugin}
+        target={{ kind: "series", id: seriesId }}
+        data={data}
+        layout={layout}
+        fallback={
+          <CanvasNote>
+            <FormattedMessage {...messages.noViewer} />
+          </CanvasNote>
+        }
+      />
+    </>
   );
 }
 
@@ -265,7 +336,7 @@ function Workspace({ project }: { project: Project }) {
       taskPanel={<ItemSummary located={located} />}
       undoScope={item}
     >
-      <ViewerArea located={located} layouts={layouts} />
+      <ViewerArea projectId={project.id} located={located} layouts={layouts} />
     </WorkspaceShell>
   );
 }

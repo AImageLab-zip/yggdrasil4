@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ModalityPlugin, ViewerProps } from "@yggdrasil/plugin-api";
+import type { ModalityPlugin, ViewerData, ViewerProps } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
 import { Button } from "@yggdrasil/ui";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
@@ -78,6 +78,12 @@ const plugin: ModalityPlugin = {
   viewers: { mpr: PointViewer, stack: StackViewer },
 };
 
+/** A series without assets: the test viewers read nothing. */
+const NO_DATA: ViewerData = {
+  assets: [],
+  read: () => Promise.reject(new Error("no assets")),
+};
+
 function Shell(props: Partial<WorkspaceShellProps> & { children?: ReactNode }) {
   return (
     <WorkspaceShell
@@ -90,6 +96,7 @@ function Shell(props: Partial<WorkspaceShellProps> & { children?: ReactNode }) {
         <ViewerSlot
           plugin={plugin}
           target={{ kind: "series", id: "s1" }}
+          data={NO_DATA}
           layout="mpr"
           fallback={<p>No viewer</p>}
         />
@@ -326,6 +333,7 @@ describe("ViewerSlot", () => {
         <ViewerSlot
           plugin={single}
           target={{ kind: "series", id: "s1" }}
+          data={NO_DATA}
           layout="mpr"
           fallback="none"
         />
@@ -339,6 +347,7 @@ describe("ViewerSlot", () => {
           <ViewerSlot
             plugin={{ descriptor: single.descriptor }}
             target={{ kind: "series", id: "s1" }}
+            data={NO_DATA}
             fallback={<p>No viewer for this series yet.</p>}
           />
         </Shell>

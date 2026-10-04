@@ -1,0 +1,558 @@
+/**
+ * The stack viewer (spec §5, §12): one image of a series at a time, for DICOM series (volumes
+ * slice by slice, radiographs) and PNG or JPEG pictures. Window/level with presets, pan, zoom
+ * (nearest-neighbour sampling once image pixels are big), a magnifier loupe, a crosshair cursor,
+ * a millimetre scale bar and patient-orientation letters. EXIF orientation turns the camera,
+ * never the pixels, so image coordinates stay those of the stored file.
+ *
+ * Loaded lazily (`lazy.tsx`) with Cornerstone.
+ */
+import {
+  Enums,
+  eventTarget,
+  metaData,
+  type StackViewport,
+  type Types,
+  utilities,
+} from "@cornerstonejs/core";
+import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
+import type { ViewerProps } from "@yggdrasil/plugin-api";
+import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
+import { ToolbarGroup, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
+import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { NoImageDecoderError } from "./decode.ts";
+import { renderingEngine, startCornerstone } from "./engine.ts";
+import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
+import {
+  edgeLabels,
+  exifPresentation,
+  NEAREST_FROM,
+  scaleBar,
+  stackImages,
+  type Vec3,
+  type WindowPreset,
+  windowPresets,
+} from "./stack.ts";
+import { exposeViewer } from "./testHooks.ts";
+
+const messages = defineMessages({
+  group: { id: "stackViewer.group", defaultMessage: "Image viewer" },
+  tools: { id: "stackViewer.tools", defaultMessage: "Image tools" },
+  windowLevel: { id: "stackViewer.windowLevel", defaultMessage: "Window/level" },
+  pan: { id: "stackViewer.pan", defaultMessage: "Pan" },
+  zoom: { id: "stackViewer.zoom", defaultMessage: "Zoom" },
+  magnify: { id: "stackViewer.magnify", defaultMessage: "Magnifier" },
+  window: { id: "stackViewer.window", defaultMessage: "Window presets" },
+  imageWindow: { id: "stackViewer.imageWindow", defaultMessage: "Image default" },
+  reset: { id: "stackViewer.reset", defaultMessage: "Reset the view" },
+  previous: { id: "stackViewer.previous", defaultMessage: "Previous image" },
+  next: { id: "stackViewer.next", defaultMessage: "Next image" },
+  loading: { id: "stackViewer.loading", defaultMessage: "Decrypting the images…" },
+  failed: { id: "stackViewer.failed", defaultMessage: "The images could not be shown." },
+  someFailed: {
+    id: "stackViewer.someFailed",
+    defaultMessage: "Some images of this series could not be shown.",
+  },
+  noDecoder: {
+    id: "stackViewer.noDecoder",
+    defaultMessage:
+      "This browser cannot decode PNG or JPEG images in memory (WebCodecs ImageDecoder). Use a recent Chrome, Edge or Firefox.",
+  },
+  empty: { id: "stackViewer.empty", defaultMessage: "This series has no readable images." },
+});
+
+const presetNames = defineMessages({
+  "soft-tissue": { id: "stackViewer.preset.softTissue", defaultMessage: "Soft tissue" },
+  lung: { id: "stackViewer.preset.lung", defaultMessage: "Lung" },
+  bone: { id: "stackViewer.preset.bone", defaultMessage: "Bone" },
+  brain: { id: "stackViewer.preset.brain", defaultMessage: "Brain" },
+});
+
+const unsupported = defineMessage<{ format: string }>({
+  id: "stackViewer.unsupported",
+  defaultMessage: "This viewer shows DICOM, PNG and JPEG images, not {format}.",
+});
+const position = defineMessage<{ index: number; count: number }>({
+  id: "stackViewer.position",
+  defaultMessage: "Image {index} of {count}",
+});
+const windowValue = defineMessage<{ width: number; center: number }>({
+  id: "stackViewer.windowValue",
+  defaultMessage: "W {width} L {center}",
+});
+const scaleValue = defineMessage<{ mm: number }>({
+  id: "stackViewer.scale",
+  defaultMessage: "{mm} mm",
+});
+const windowChange = defineMessage<{ preset: string }>({
+  id: "stackViewer.windowChange",
+  defaultMessage: "Window: {preset}",
+});
+
+const SUPPORTED = new Set(["application/dicom", "image/png", "image/jpeg"]);
+
+type Tool = "window-level" | "pan" | "zoom" | "magnify";
+
+const TOOL_NAMES: Record<Tool, string> = {
+  "window-level": "WindowLevel",
+  pan: "Pan",
+  zoom: "Zoom",
+  magnify: "Magnify",
+};
+
+interface Overlay {
+  readonly index: number;
+  readonly count: number;
+  readonly voi?: { width: number; center: number };
+  readonly scale?: { mm: number; pixels: number };
+  readonly edges?: ReturnType<typeof edgeLabels>;
+}
+
+type Status =
+  | { kind: "loading" }
+  | { kind: "ready"; modality?: string }
+  | { kind: "error"; message: "failed" | "noDecoder" | "empty" }
+  | { kind: "unsupported"; format: string };
+
+/** The camera and display state the view controls change, for undo. */
+interface ViewState {
+  readonly camera?: Types.ICamera;
+  readonly voi?: Types.VOIRange;
+}
+
+let viewports = 0;
+
+export default function StackViewer({ target, assets, read }: ViewerProps) {
+  const intl = useIntl();
+  const { stack: undo } = useUndo();
+  const element = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<StackViewport | null>(null);
+  const toolGroupRef = useRef<string | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [overlay, setOverlay] = useState<Overlay>({ index: 0, count: 0 });
+  const [tool, setTool] = useState<Tool>("window-level");
+  /** An image other than the first one shown failed to load or decode. */
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const unsupportedAsset = assets.find(({ meta }) => !SUPPORTED.has(meta.mediaType));
+
+  useEffect(() => {
+    const host = element.current;
+    if (!host || unsupportedAsset) return;
+    let closed = false;
+    const viewportId = `ygg-stack-${++viewports}`;
+    const toolGroupId = `${viewportId}-tools`;
+    const images = stackImages(assets);
+    const imageIds = images.map(imageIdOf);
+    const orientations = new Map(
+      assets.map(({ id, meta }) => [id, meta.image?.orientation ?? 1] as const),
+    );
+    const placed = new Set(
+      assets.filter(({ meta }) => meta.dicom?.imageOrientationPatient).map(({ id }) => id),
+    );
+    const listeners: [EventTarget, string, EventListener][] = [];
+    const listen = (on: EventTarget, type: string, listener: EventListener) => {
+      on.addEventListener(type, listener);
+      listeners.push([on, type, listener]);
+    };
+
+    (async () => {
+      await startCornerstone();
+      if (closed) return;
+      if (images.length === 0) {
+        setStatus({ kind: "error", message: "empty" });
+        return;
+      }
+      for (const asset of assets) {
+        registerSource(asset.id, { mediaType: asset.meta.mediaType, read: () => read(asset.id) });
+      }
+      const engine = renderingEngine();
+      engine.enableElement({
+        viewportId,
+        element: host,
+        type: Enums.ViewportType.STACK,
+        defaultOptions: { background: [0, 0, 0] },
+      });
+      // Cornerstone makes the element focusable and cancels every key typed into it; the viewer's
+      // keys are the shell's shortcuts (spec §12), so the element never takes the focus.
+      host.removeAttribute("tabindex");
+      const viewport = engine.getViewport(viewportId) as StackViewport;
+      viewportRef.current = viewport;
+
+      const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
+      if (!toolGroup) throw new Error(`tool group ${toolGroupId} exists`);
+      toolGroupRef.current = toolGroupId;
+      for (const name of [...Object.values(TOOL_NAMES), "StackScroll"]) {
+        toolGroup.addTool(name, name === "Magnify" ? { magnifySize: 4 } : undefined);
+      }
+      toolGroup.addViewport(viewportId, engine.id);
+      const { MouseBindings } = ToolsEnums;
+      toolGroup.setToolActive("WindowLevel", {
+        bindings: [{ mouseButton: MouseBindings.Primary }],
+      });
+      toolGroup.setToolActive("Pan", { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
+      toolGroup.setToolActive("Zoom", { bindings: [{ mouseButton: MouseBindings.Secondary }] });
+      toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
+
+      /** EXIF orientation of the current image, as a camera turn, when it changes. */
+      let presented: number | undefined;
+      const present = () => {
+        const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId ?? "";
+        const orientation = orientations.get(assetId) ?? 1;
+        if (orientation === presented) return;
+        presented = orientation;
+        viewport.setViewPresentation(exifPresentation(orientation));
+      };
+      const update = () => {
+        const index = viewport.getCurrentImageIdIndex();
+        const camera = viewport.getCamera();
+        const image = viewport.getCornerstoneImage();
+        // World millimetres per CSS pixel along the canvas' vertical.
+        const [a, b] = [viewport.canvasToWorld([0, 0]), viewport.canvasToWorld([0, 1])];
+        const worldPerPixel = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        const imagePixel = image?.rowPixelSpacing || 1;
+        const nearest = imagePixel / worldPerPixel >= NEAREST_FROM;
+        const interpolationType = nearest
+          ? Enums.InterpolationType.NEAREST
+          : Enums.InterpolationType.LINEAR;
+        if (viewport.getProperties().interpolationType !== interpolationType) {
+          viewport.setProperties({ interpolationType });
+          viewport.render();
+        }
+        const { voiRange: range } = viewport.getProperties();
+        const assetId = images[index]?.assetId ?? "";
+        const hasSpacing = (viewport as unknown as { hasPixelSpacing?: boolean }).hasPixelSpacing;
+        const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
+        setOverlay({
+          index,
+          count: imageIds.length,
+          voi:
+            window && !image?.color
+              ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
+              : undefined,
+          scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
+          edges:
+            placed.has(assetId) && camera.viewUp && camera.viewPlaneNormal
+              ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
+              : undefined,
+        });
+      };
+      // The secondary button zooms.
+      listen(host, "contextmenu", (event) => event.preventDefault());
+      // The tools cancel mousedown, which would leave the focus where it was (say, in the
+      // worklist, which keeps the arrow keys): pressing the image releases it, as a click would.
+      listen(host, "pointerdown", () => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      listen(host, Enums.Events.CAMERA_MODIFIED, update);
+      listen(host, Enums.Events.VOI_MODIFIED, update);
+      listen(host, Enums.Events.STACK_NEW_IMAGE, () => {
+        present();
+        update();
+      });
+      listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
+        if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
+      }) as EventListener);
+
+      await viewport.setStack(imageIds, Math.floor((imageIds.length - 1) / 2));
+      if (closed) return;
+      present();
+      viewport.render();
+      const modality = metaData.get(
+        Enums.MetadataModules.GENERAL_SERIES,
+        viewport.getCurrentImageId(),
+      )?.modality as string | undefined;
+      update();
+      setStatus({ kind: "ready", modality });
+      exposeViewer(target.id, viewport, imageIds, host);
+    })().catch((error: unknown) => {
+      if (closed) return;
+      console.error(error);
+      setStatus({
+        kind: "error",
+        message: error instanceof NoImageDecoderError ? "noDecoder" : "failed",
+      });
+    });
+
+    return () => {
+      closed = true;
+      for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
+      exposeViewer(target.id, null, [], host);
+      if (toolGroupRef.current) ToolGroupManager.destroyToolGroup(toolGroupRef.current);
+      toolGroupRef.current = null;
+      viewportRef.current = null;
+      void startCornerstone().then(() => {
+        const engine = renderingEngine();
+        if (engine.getViewport(viewportId)) engine.disableElement(viewportId);
+        for (const asset of assets) {
+          releaseAsset(
+            asset.id,
+            imageIds.filter((id) => id.startsWith(`ygg:${asset.id}`)),
+          );
+        }
+      });
+    };
+  }, [target.id, assets, read, unsupportedAsset]);
+
+  const ready = status.kind === "ready";
+
+  const selectTool = (next: Tool) => {
+    const toolGroupId = toolGroupRef.current;
+    const toolGroup = toolGroupId ? ToolGroupManager.getToolGroup(toolGroupId) : undefined;
+    if (!toolGroup) return;
+    const primary = { mouseButton: ToolsEnums.MouseBindings.Primary };
+    // Only the primary button changes hands: pan and zoom keep their own buttons.
+    toolGroup.setToolPassive(TOOL_NAMES[tool], { removeAllBindings: [primary] });
+    toolGroup.setToolActive(TOOL_NAMES[next], { bindings: [primary] });
+    setTool(next);
+  };
+
+  /**
+   * Applies a view change and records it on the undo stack: the window, and the camera too when
+   * the change moves it (so undoing a preset keeps a zoom made since).
+   */
+  const change = (
+    label: string,
+    apply: (viewport: StackViewport) => void,
+    { camera = false } = {},
+  ) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const capture = (): ViewState => ({
+      camera: camera ? viewport.getCamera() : undefined,
+      voi: viewport.getProperties().voiRange,
+    });
+    const restore = (state: ViewState) => {
+      if (viewportRef.current !== viewport) return;
+      if (state.camera) viewport.setCamera(state.camera);
+      if (state.voi) viewport.setProperties({ voiRange: state.voi });
+      viewport.render();
+    };
+    const before = capture();
+    apply(viewport);
+    viewport.render();
+    const after = capture();
+    undo.push({ label, undo: () => restore(before), redo: () => restore(after) });
+  };
+
+  const applyPreset = (preset: WindowPreset | null) => {
+    const name = preset
+      ? intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])
+      : intl.formatMessage(messages.imageWindow);
+    change(intl.formatMessage(windowChange, { preset: name }), (viewport) => {
+      if (preset) {
+        const voiRange = utilities.windowLevel.toLowHighRange(preset.width, preset.center);
+        viewport.setProperties({ voiRange });
+      } else viewport.resetProperties();
+    });
+  };
+
+  const resetView = () =>
+    change(
+      intl.formatMessage(messages.reset),
+      (viewport) => {
+        viewport.resetCamera();
+        viewport.resetProperties();
+        const assetId = stackImages(assets)[viewport.getCurrentImageIdIndex()]?.assetId;
+        const orientation = assets.find(({ id }) => id === assetId)?.meta.image?.orientation;
+        viewport.setViewPresentation(exifPresentation(orientation));
+      },
+      { camera: true },
+    );
+
+  const step = (delta: number) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    void utilities.scroll(viewport, { delta });
+  };
+
+  const group = intl.formatMessage(messages.group);
+  const shortcut = (id: string, keys: string, label: string, run: () => void) => ({
+    id: `stack.${id}`,
+    keys,
+    label,
+    group,
+    run,
+  });
+  useShortcut(
+    ready
+      ? shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
+          selectTool("window-level"),
+        )
+      : null,
+  );
+  useShortcut(
+    ready ? shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")) : null,
+  );
+  useShortcut(
+    ready
+      ? shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom"))
+      : null,
+  );
+  useShortcut(
+    ready
+      ? shortcut("magnify", "m", intl.formatMessage(messages.magnify), () => selectTool("magnify"))
+      : null,
+  );
+  useShortcut(ready ? shortcut("reset", "r", intl.formatMessage(messages.reset), resetView) : null);
+  useShortcut(
+    ready
+      ? shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1))
+      : null,
+  );
+  useShortcut(
+    ready ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)) : null,
+  );
+
+  if (unsupportedAsset) {
+    return (
+      <Note alert>{intl.formatMessage(unsupported, { format: unsupportedAsset.meta.format })}</Note>
+    );
+  }
+
+  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const tools: [Tool, typeof Contrast, keyof typeof messages][] = [
+    ["window-level", Contrast, "windowLevel"],
+    ["pan", Hand, "pan"],
+    ["zoom", ZoomIn, "zoom"],
+    ["magnify", Search, "magnify"],
+  ];
+
+  return (
+    <div className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
+      {ready && (
+        <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="stack-tools">
+          <ToggleButtonGroup
+            aria-label={intl.formatMessage(messages.tools)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[tool]}
+            onSelectionChange={(keys) => {
+              const [next] = keys;
+              if (typeof next === "string" && next !== tool) selectTool(next as Tool);
+            }}
+            className="flex"
+          >
+            {tools.map(([id, Icon, label]) => (
+              <ToggleButton
+                key={id}
+                id={id}
+                aria-label={intl.formatMessage(messages[label])}
+                className="px-2"
+                data-guide={`stack-tool-${id}`}
+              >
+                <Icon aria-hidden className="size-4" />
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          <MenuTrigger>
+            <RACButton
+              aria-label={intl.formatMessage(messages.window)}
+              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
+              data-guide="stack-window"
+            >
+              <SunMedium aria-hidden className="size-4" />
+            </RACButton>
+            <Menu
+              aria-label={intl.formatMessage(messages.window)}
+              onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
+            >
+              <MenuItem id="image">{intl.formatMessage(messages.imageWindow)}</MenuItem>
+              {presets.map((preset) => (
+                <MenuItem key={preset.id} id={preset.id}>
+                  {intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])}
+                </MenuItem>
+              ))}
+            </Menu>
+          </MenuTrigger>
+          <IconButton
+            icon={RotateCcw}
+            label={intl.formatMessage(messages.reset)}
+            onPress={resetView}
+            data-guide="stack-reset"
+          />
+        </ToolbarGroup>
+      )}
+      {/* Cornerstone draws into this element and sets its inline cursor; over the image (and the
+          magnifier's loupe) the cursor is a crosshair (spec §12). */}
+      <div
+        ref={element}
+        className="absolute inset-0 [&_canvas]:cursor-crosshair"
+        data-guide="stack-canvas"
+      />
+      {ready && <Overlays overlay={overlay} />}
+      {ready && loadFailed && (
+        <p
+          role="alert"
+          className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
+          data-guide="stack-load-failed"
+        >
+          {intl.formatMessage(messages.someFailed)}
+        </p>
+      )}
+      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+    </div>
+  );
+}
+
+function Overlays({ overlay }: { overlay: Overlay }) {
+  const intl = useIntl();
+  const { index, count, voi, scale, edges } = overlay;
+  const text =
+    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+  return (
+    <>
+      <p className={`${text} start-2 bottom-2`} data-guide="stack-position">
+        {intl.formatMessage(position, { index: index + 1, count })}
+      </p>
+      {voi && (
+        <p className={`${text} end-2 bottom-2`} data-guide="stack-voi">
+          {intl.formatMessage(windowValue, voi)}
+        </p>
+      )}
+      {scale && (
+        <div
+          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          data-guide="stack-scale"
+        >
+          <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
+          <span
+            className="block h-1.5 border-x border-b border-white/85"
+            style={{ width: `${scale.pixels}px` }}
+          />
+        </div>
+      )}
+      {edges &&
+        (
+          [
+            ["top", "left-1/2 top-2 -translate-x-1/2"],
+            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"],
+            ["left", "top-1/2 left-2 -translate-y-1/2"],
+            ["right", "top-1/2 right-2 -translate-y-1/2"],
+          ] as const
+        ).map(([edge, place]) => (
+          <span
+            key={edge}
+            className={`${text} ${place} text-sm`}
+            data-guide={`stack-orientation-${edge}`}
+          >
+            {edges[edge]}
+          </span>
+        ))}
+    </>
+  );
+}
+
+function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+      <p role={alert ? "alert" : "status"} className="max-w-sm text-sm text-fg-muted">
+        {children}
+      </p>
+    </div>
+  );
+}
