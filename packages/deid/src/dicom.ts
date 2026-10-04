@@ -105,7 +105,11 @@ export interface DeidResult {
    * real ones, so it is stored encrypted with the patient, never in the dataset.
    */
   readonly dateShiftDays?: number;
-  /** Risks left in the pixels: `burned-in-annotation`, `recognizable-visual-features`. */
+  /**
+   * Risks left in the pixels: `burned-in-annotation` and `recognizable-visual-features` from the
+   * attributes of those names; `ultrasound`, `secondary-capture` and `photo` from the modality
+   * or SOP class, whose images often show burned-in text or faces.
+   */
   readonly riskFlags: string[];
   readonly changes: DeidChange[];
 }
@@ -207,10 +211,35 @@ const RISK_ATTRIBUTES = [
   ["00280302", "recognizable-visual-features"], // Recognizable Visual Features
 ] as const;
 
+/** Modalities and SOP classes known for text burned into the pixels, or for showing faces. */
+const RISK_MODALITIES: Readonly<Record<string, string>> = {
+  US: "ultrasound",
+  SC: "secondary-capture",
+  OT: "secondary-capture",
+  XC: "photo",
+};
+const RISK_SOP_CLASSES: readonly (readonly [RegExp, string])[] = [
+  [/^1\.2\.840\.10008\.5\.1\.4\.1\.1\.(?:6\.[12]|3\.1)$/, "ultrasound"],
+  [/^1\.2\.840\.10008\.5\.1\.4\.1\.1\.7(?:\.[1-4])?$/, "secondary-capture"],
+  [/^1\.2\.840\.10008\.5\.1\.4\.1\.1\.77\.1\.4(?:\.1)?$/, "photo"], // VL Photographic
+];
+
 function riskFlags(dict: DicomDataset): string[] {
-  return RISK_ATTRIBUTES.filter(([tag]) =>
-    strings(dict[tag]).some((value) => value.trim().toUpperCase() === "YES"),
-  ).map(([, flag]) => flag);
+  const flags = new Set<string>(
+    RISK_ATTRIBUTES.filter(([tag]) =>
+      strings(dict[tag]).some((value) => value.trim().toUpperCase() === "YES"),
+    ).map(([, flag]) => flag),
+  );
+  for (const modality of strings(dict["00080060"])) {
+    const flag = RISK_MODALITIES[modality.trim().toUpperCase()];
+    if (flag) flags.add(flag);
+  }
+  for (const sopClass of strings(dict["00080016"])) {
+    for (const [pattern, flag] of RISK_SOP_CLASSES) {
+      if (pattern.test(sopClass.trim())) flags.add(flag);
+    }
+  }
+  return [...flags].sort();
 }
 
 // --- Attributes ----------------------------------------------------------------------------------

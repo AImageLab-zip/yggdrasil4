@@ -13,6 +13,12 @@ export {
 } from "./dicom.ts";
 export { DeidError, type DeidErrorCode } from "./errors.ts";
 export {
+  type FieldChange,
+  type FileDeidResult,
+  type ImageDeidResult,
+  randomFileName,
+} from "./file.ts";
+export {
   type ActionCode,
   type AnnexERule,
   OPTION_COLUMNS,
@@ -20,6 +26,10 @@ export {
   RULES,
   STANDARD,
 } from "./generated/rules.ts";
-export { dicomReceipt, PROFILE_VERSION } from "./receipt.ts";
+export { deidentifyJpeg } from "./jpeg.ts";
+export { deidentifyNifti } from "./nifti.ts";
+export { deidentifyNrrd, nrrdDataFile } from "./nrrd.ts";
+export { deidentifyPng } from "./png.ts";
+export { dicomReceipt, FILE_PROFILES, fileReceipt, PROFILE_VERSION } from "./receipt.ts";
 export { TOOL } from "./tool.ts";
 export { importUidKey, remapUid } from "./uid.ts";

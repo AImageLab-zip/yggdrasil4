@@ -1,0 +1,48 @@
+// What the non-DICOM formats return, and the random file names that replace original ones.
+
+/**
+ * A header field, chunk or segment that was removed (X) or emptied (Z), for the review screen
+ * (spec §7 step 5). `field` is the format's own name for it, never its value.
+ */
+export interface FieldChange {
+  readonly field: string;
+  readonly action: "X" | "Z";
+}
+
+export interface FileDeidResult {
+  /** A new file; the input is not changed. */
+  readonly bytes: Uint8Array;
+  /** Risks left in the pixels: `photo` for photos and other camera or screen images. */
+  readonly riskFlags: string[];
+  readonly changes: FieldChange[];
+}
+
+export interface ImageDeidResult extends FileDeidResult {
+  /**
+   * The EXIF orientation (1–8) read before the metadata was removed, for viewers to apply; the
+   * pixels are stored as captured.
+   */
+  readonly orientation?: number;
+}
+
+/** Extensions kept on random names, longest first; a detached NRRD header becomes `.nrrd`. */
+const EXTENSIONS: readonly (readonly [string, string])[] = [
+  ["nii.gz", "nii.gz"],
+  ["jpeg", "jpeg"],
+  ["nhdr", "nrrd"],
+  ["nrrd", "nrrd"],
+  ["dcm", "dcm"],
+  ["nii", "nii"],
+  ["png", "png"],
+  ["jpg", "jpg"],
+];
+
+/**
+ * A random file name for a file of the given original name, keeping only a known extension.
+ * Original names often hold patient names (spec §7), so nothing else of them survives.
+ */
+export function randomFileName(original: string): string {
+  const lower = original.toLowerCase();
+  const extension = EXTENSIONS.find(([from]) => lower.endsWith(`.${from}`))?.[1];
+  return extension ? `${crypto.randomUUID()}.${extension}` : crypto.randomUUID();
+}

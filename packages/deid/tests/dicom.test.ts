@@ -183,6 +183,29 @@ describe("deidentify", () => {
     expect((await deidentify(dicomDict(none), basic)).riskFlags).toEqual([]);
   });
 
+  it("reports modalities and SOP classes known for burned-in text or faces", async () => {
+    const flags = async (modality: string, sopClass = "1.2.840.10008.5.1.4.1.1.2") =>
+      (
+        await deidentify(
+          dicomDict({
+            "00080016": { vr: "UI", Value: [sopClass] },
+            "00080060": { vr: "CS", Value: [modality] },
+          }),
+          basic,
+        )
+      ).riskFlags;
+    expect(await flags("CT")).toEqual([]);
+    expect(await flags("US")).toEqual(["ultrasound"]);
+    expect(await flags("OT", "1.2.840.10008.5.1.4.1.1.7")).toEqual(["secondary-capture"]);
+    expect(await flags("CT", "1.2.840.10008.5.1.4.1.1.7.4")).toEqual(["secondary-capture"]);
+    expect(await flags("OT", "1.2.840.10008.5.1.4.1.1.3.1")).toEqual([
+      "secondary-capture",
+      "ultrasound",
+    ]);
+    expect(await flags("XC", "1.2.840.10008.5.1.4.1.1.77.1.4")).toEqual(["photo"]);
+    expect(await flags("CT", "1.2.840.10008.5.1.4.1.1.77")).toEqual([]);
+  });
+
   it("does not change its input", async () => {
     const input = dicomDict({
       "00100010": { vr: "PN", Value: [{ Alphabetic: "Doe^John" }] },

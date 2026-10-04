@@ -5,8 +5,8 @@ import { STANDARD } from "./generated/rules.ts";
 import { TOOL } from "./tool.ts";
 
 /**
- * The version of this library's implementation of the profile. Increase it when the same input,
- * options and standard edition give a different result.
+ * The version of this library's implementation of its profiles. Increase it when the same input,
+ * profile, options and standard edition give a different result in any format.
  */
 export const PROFILE_VERSION = 1;
 
@@ -24,6 +24,30 @@ export function dicomReceipt(options: readonly string[], riskFlags: Iterable<str
     options: SUPPORTED_OPTIONS.filter((option: DeidOption) => options.includes(option)),
     tool: { ...TOOL },
     standard: { name: "DICOM", edition: STANDARD.edition },
+    riskFlags: [...new Set(riskFlags)].sort(),
+  };
+}
+
+/**
+ * The profiles that de-identify NIfTI, NRRD, JPEG and PNG: the modality's DICOM profile
+ * (`ps3.15-basic`) also covers the other formats of its modality, and `strip-metadata` is for
+ * images only. Their header clean-up has no options.
+ */
+export const FILE_PROFILES = [PROFILE, "strip-metadata"] as const;
+
+/**
+ * The receipt of a NIfTI, NRRD, JPEG or PNG series (`specs/deid/receipt-v1`), with the risk flags
+ * of all its files. It names no format: the receipt is plaintext, the MIME type encrypted (spec §4).
+ */
+export function fileReceipt(profile: string, riskFlags: Iterable<string>): DeidReceipt {
+  const profiles: readonly string[] = FILE_PROFILES;
+  if (!profiles.includes(profile)) {
+    throw new DeidError("profile", `Unsupported profile ${profile}`);
+  }
+  return {
+    profile: { id: profile, version: PROFILE_VERSION },
+    options: [],
+    tool: { ...TOOL },
     riskFlags: [...new Set(riskFlags)].sort(),
   };
 }
