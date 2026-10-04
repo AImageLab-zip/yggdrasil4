@@ -1,4 +1,9 @@
 import { PluginRegistry, validatePayload } from "@yggdrasil/plugin-api";
+import type {
+  GeometryBoxConfig,
+  GeometryPointConfig,
+  GeometryPolygonConfig,
+} from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { box, geometryTypes, point, polygon } from "../src/index.ts";
 
@@ -55,4 +60,12 @@ describe("geometry types", () => {
       ["/selector/geometry/coordinates", "polygon-not-planar"],
     ]);
   });
+});
+
+it("names the label IDs that bodies use (manifest rule 6)", () => {
+  const labels = config as GeometryPointConfig & GeometryBoxConfig & GeometryPolygonConfig;
+  for (const refs of [point.references, box.references, polygon.references]) {
+    expect(refs?.defined(labels)).toEqual(["lesion"]);
+    expect(refs?.used(body)).toEqual(["lesion"]);
+  }
 });

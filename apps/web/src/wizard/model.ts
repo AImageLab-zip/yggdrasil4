@@ -102,16 +102,17 @@ function tidy(draft: Draft): void {
 
 /**
  * The draft and an `edit` that changes it in place and saves the canonical text. Each call starts
- * from the current text, so make one call per user action. Published manifests are read-only.
+ * from the current text, so make one call per user action. A published manifest is read-only
+ * until an edit starts.
  */
 export function useDraft(wizard: WizardState): {
   draft: Draft;
   edit: (change: (draft: Draft) => void) => void;
 } {
-  const { text, setText, published } = wizard;
+  const { text, setText, readOnly } = wizard;
   const edit = useCallback(
     (change: (draft: Draft) => void) => {
-      if (published) return;
+      if (readOnly) return;
       setText(
         editManifest(text, (manifest) => {
           const draft = manifest as unknown as Draft;
@@ -122,7 +123,7 @@ export function useDraft(wizard: WizardState): {
         }),
       );
     },
-    [text, setText, published],
+    [text, setText, readOnly],
   );
   return { draft: readDraft(text), edit };
 }

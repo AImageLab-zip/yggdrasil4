@@ -120,6 +120,62 @@ describe("rows", () => {
   });
 });
 
+describe("annotation payloads", () => {
+  const seal = (key: Uint8Array, id: string, revision: number, document: unknown) =>
+    toBase64(
+      sealSmallObject(key, new TextEncoder().encode(JSON.stringify(document)), {
+        type: "annotation-payload",
+        objectId: id,
+        revision,
+      }),
+    );
+
+  it("opens derived and sealed payloads bound to their revision", async () => {
+    const project = await keyedProject();
+    const payload = { body: { label: "lesion" }, selector: { space: "pixel" } };
+    const derived = (id: string, revision: number, document: unknown = payload) => ({
+      id,
+      revision,
+      payload: {
+        enc: seal(deriveObjectKey(project.secret, id), id, revision, document),
+        epoch: 1,
+        keyMode: "derived" as const,
+      },
+    });
+    const good = derived(uuidv7(), 3);
+
+    const sealedId = uuidv7();
+    const key = randomObjectKey();
+    const sealedKey = await sealKey(project.epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: sealedId,
+      epoch: 1,
+    });
+    const sealed = {
+      id: sealedId,
+      revision: 1,
+      payload: {
+        enc: seal(key, sealedId, 1, payload),
+        epoch: 1,
+        keyMode: "sealed" as const,
+        sealedKey: toBase64(sealedKey),
+      },
+    };
+    // The server serves an older revision's payload as the current one.
+    const replayed = { ...good, revision: 4 };
+    const invalid = derived(uuidv7(), 1, { body: "lesion" });
+
+    expect(
+      await project.keys.openAnnotations(project.projectId, [good, sealed, replayed, invalid]),
+    ).toEqual([
+      { id: good.id, revision: 3, payload },
+      { id: sealedId, revision: 1, payload },
+      { id: good.id, revision: 4, error: "authentication-failed" },
+      { id: invalid.id, revision: 1, error: "invalid-payload" },
+    ]);
+  });
+});
+
 describe("asset chunks", () => {
   const CHUNK = 65536;
   const plaintext = new Uint8Array(2 * CHUNK + 1000).map((_, i) => (i * 31) % 251);

@@ -67,10 +67,13 @@ import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
 import {
   assetHeader,
   decryptChunks,
+  type EncryptedPayload,
   type EncryptedRow,
   encryptChunks,
   type ObjectKeyRef,
+  type OpenedPayload,
   type OpenedRow,
+  openPayloads,
   openRows,
   type RowKind,
   type SealedAsset,
@@ -860,6 +863,18 @@ export function createKeyService() {
     ): Promise<OpenedRow[]> {
       const project = requireProject(projectId);
       return openRows(kind, rows, (ref) => objectKey(projectId, project, ref));
+    },
+
+    /**
+     * Decrypts annotation payloads of the project (`annotation/payload-v1`), with derived or
+     * sealed keys. One that fails to open or validate comes back with its error.
+     */
+    async openAnnotations(
+      projectId: string,
+      items: readonly EncryptedPayload[],
+    ): Promise<OpenedPayload[]> {
+      const project = requireProject(projectId);
+      return openPayloads(items, (ref) => objectKey(projectId, project, ref));
     },
 
     /**

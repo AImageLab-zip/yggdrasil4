@@ -3,16 +3,32 @@
  * the steps that fix them, the manifest JSON, and publishing: the worker signs a `manifest` record
  * over the exact UTF-8 bytes of the draft. Afterwards the step shows the published version and
  * whether the project is active yet.
+ *
+ * A draft of the next version (WP-16b) also shows its changes from the published version, and
+ * publishing it first counts the uses of the options, levels and labels it removes (rule 6):
+ * while annotations use any, nothing is sent and a dialog lists the counts.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Button } from "@yggdrasil/ui";
+import type { Name } from "@yggdrasil/specs";
+import { Badge, type BadgeTone, Button, Dialog, Modal } from "@yggdrasil/ui";
 import { Send } from "lucide-react";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { useState } from "react";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { registry } from "../plugins.ts";
 import { sitesQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
-import { type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
+import { type Change, configItems, hasChanges, type ItemChange, manifestDiff } from "./diff.ts";
+import { useText } from "./items.tsx";
+import { blocksPublishing, type DraftProblem, parseManifest, stepOf } from "./manifest.ts";
+import { countUses, removedReferences, type Uses, usesProblems } from "./orphans.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import { Failure, Notice, Section, stepMessages, type WizardState } from "./parts.tsx";
 import { publish } from "./setup.ts";
@@ -69,6 +85,26 @@ const messages = defineMessages({
       "The project becomes active once two admins hold its key. Invite a second admin in the members step.",
   },
   toMembers: { id: "wizard.review.toMembers", defaultMessage: "Go to members" },
+  unchanged: {
+    id: "wizard.review.unchanged",
+    defaultMessage: "The draft does not change the published version yet.",
+  },
+  checking: {
+    id: "wizard.review.checking",
+    defaultMessage: "Counting the annotations that use removed options, levels and labels…",
+  },
+  blockedTitle: { id: "wizard.review.blockedTitle", defaultMessage: "Removal blocked" },
+  blockedText: {
+    id: "wizard.review.blockedText",
+    defaultMessage:
+      "Annotations use these options, levels or labels, which the draft removes. Keep them in the manifest; nothing was published.",
+  },
+  close: { id: "wizard.review.close", defaultMessage: "Close" },
+  noChanges: { id: "wizard.review.noChanges", defaultMessage: "No changes yet." },
+  modalities: { id: "wizard.review.modalities", defaultMessage: "Modalities" },
+  tasks: { id: "wizard.review.tasks", defaultMessage: "Tasks" },
+  settings: { id: "wizard.review.settings", defaultMessage: "Settings" },
+  alsoChanged: { id: "wizard.review.alsoChanged", defaultMessage: "Also changed" },
   toProject: { id: "wizard.review.toProject", defaultMessage: "Open the project" },
 });
 
@@ -81,6 +117,45 @@ const publishedMessage = defineMessage<{ version: number }>({
   id: "wizard.review.published",
   defaultMessage: "Version {version} of the manifest is published and signed.",
 });
+
+const changesTitleMessage = defineMessage<{ version: number }>({
+  id: "wizard.review.changesTitle",
+  defaultMessage: "Changes from version {version}",
+});
+
+const itemMessage = defineMessage<{ name: string; id: string }>({
+  id: "wizard.review.item",
+  defaultMessage: "{name} ({id})",
+});
+
+const reorderedMessage = defineMessage<{ list: string }>({
+  id: "wizard.review.reordered",
+  defaultMessage: "{list}: order changed",
+});
+
+const itemUsesMessage = defineMessage<{ name: string; id: string; count: number }>({
+  id: "wizard.review.itemUses",
+  defaultMessage:
+    "{name} ({id}): {count, plural, one {used by # annotation} other {used by # annotations}}",
+});
+
+const unreadableUsesMessage = defineMessage<{ count: number }>({
+  id: "wizard.review.unreadableUses",
+  defaultMessage:
+    "{count, plural, one {# annotation could not be read} other {# annotations could not be read}} and might use them",
+});
+
+const changeMessages: Readonly<Record<Change, MessageDescriptor>> = defineMessages({
+  added: { id: "wizard.review.change.added", defaultMessage: "Added" },
+  removed: { id: "wizard.review.change.removed", defaultMessage: "Removed" },
+  changed: { id: "wizard.review.change.changed", defaultMessage: "Changed" },
+});
+
+const changeTones: Readonly<Record<Change, BadgeTone>> = {
+  added: "ok",
+  removed: "error",
+  changed: "warn",
+};
 
 const retentionMessage = defineMessage<{ months: number }>({
   id: "wizard.review.months",
@@ -168,15 +243,107 @@ function Summary({ wizard }: { wizard: WizardState }) {
   );
 }
 
+function ChangeList({
+  changes,
+}: {
+  changes: readonly (ItemChange & { readonly items?: readonly ItemChange[] })[];
+}) {
+  const intl = useIntl();
+  const text = useText();
+  return (
+    <ul className="flex flex-col gap-1">
+      {changes.map((change) => (
+        <li key={`${change.change} ${change.id}`} className="flex flex-col gap-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={changeTones[change.change]}>
+              {intl.formatMessage(changeMessages[change.change])}
+            </Badge>
+            <span>
+              {intl.formatMessage(itemMessage, {
+                name: (change.name === undefined ? "" : text(change.name)) || change.id,
+                id: change.id,
+              })}
+            </span>
+          </span>
+          {change.items && change.items.length > 0 && (
+            <div className="ps-6">
+              <ChangeList changes={change.items} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What the draft changes in the published version. */
+function Changes({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
+  const diff = manifestDiff(wizard.base ?? "", wizard.text);
+  const lists = [
+    { key: "modalities", title: intl.formatMessage(messages.modalities), changes: diff.modalities },
+    { key: "tasks", title: intl.formatMessage(messages.tasks), changes: diff.tasks },
+  ] as const;
+  const otherNames: Readonly<Record<string, string>> = {
+    settings: intl.formatMessage(messages.settings),
+    structure: intl.formatMessage(stepMessages.structure),
+    processors: intl.formatMessage(stepMessages.processors),
+    guides: intl.formatMessage(stepMessages.guides),
+  };
+  const empty =
+    diff.modalities.length + diff.tasks.length + diff.other.length + diff.reordered.length === 0;
+  return (
+    <Section
+      title={intl.formatMessage(changesTitleMessage, {
+        version: wizard.project.manifestVersion ?? 0,
+      })}
+      guide="wizard-changes"
+    >
+      {empty ? (
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.noChanges} />
+        </p>
+      ) : (
+        <div className="flex flex-col gap-3 text-sm">
+          {lists.map(
+            ({ key, title, changes }) =>
+              (changes.length > 0 || diff.reordered.includes(key)) && (
+                <div key={key} className="flex flex-col gap-1" data-guide={`changes-${key}`}>
+                  <h4 className="font-medium">{title}</h4>
+                  <ChangeList changes={changes} />
+                  {diff.reordered.includes(key) && (
+                    <p className="text-fg-muted">
+                      {intl.formatMessage(reorderedMessage, { list: title })}
+                    </p>
+                  )}
+                </div>
+              ),
+          )}
+          {diff.other.length > 0 && (
+            <p data-guide="changes-other">
+              <span className="font-medium">
+                <FormattedMessage {...messages.alsoChanged} />
+              </span>{" "}
+              {diff.other.map((key) => otherNames[key] ?? key).join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Problems({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
+  // Refusals of an earlier attempt are listed with the publish button.
+  const problems = wizard.problems.filter(blocksPublishing);
   const byStep = STEPS.map((step) => ({
     step,
-    count: wizard.problems.filter((problem) => stepOf(problem.pointer) === step).length,
+    count: problems.filter((problem) => stepOf(problem.pointer) === step).length,
   })).filter(({ step, count }) => count > 0 && step !== "review");
   return (
     <Section title={intl.formatMessage(messages.problemsTitle)} guide="wizard-problems">
-      {wizard.problems.length === 0 ? (
+      {problems.length === 0 ? (
         <Notice tone="ok">
           <FormattedMessage {...messages.noProblems} />
         </Notice>
@@ -201,7 +368,7 @@ function Problems({ wizard }: { wizard: WizardState }) {
               ))}
             </ul>
           )}
-          <ProblemList problems={wizard.problems} />
+          <ProblemList problems={problems} />
         </>
       )}
     </Section>
@@ -219,19 +386,104 @@ function serverProblems(error: unknown): DraftProblem[] {
   }));
 }
 
+/** What publishing did: published, or refused before sending because of removals in use. */
+type Outcome = { readonly published: true } | { readonly blocked: readonly Uses[] };
+
+/** The removals that annotations still use, with their counts. */
+function BlockedDialog({
+  wizard,
+  blocked,
+  close,
+}: {
+  wizard: WizardState;
+  blocked: readonly Uses[];
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const text = useText();
+  const published = parseManifest(wizard.base ?? "");
+  const tasks = Array.isArray(published?.tasks)
+    ? (published.tasks as Record<string, unknown>[])
+    : [];
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && close()} data-guide="orphan-dialog">
+      <Dialog title={intl.formatMessage(messages.blockedTitle)} role="alertdialog">
+        <p className="text-sm">
+          <FormattedMessage {...messages.blockedText} />
+        </p>
+        <ul className="flex flex-col gap-2 text-sm" data-guide="orphan-uses">
+          {blocked.map(({ removal, counts, unreadable }) => {
+            const task = tasks.find((t) => t.id === removal.taskId);
+            const items = configItems(task?.config);
+            const taskName = task?.name === undefined ? "" : text(task.name as Name);
+            return (
+              <li key={removal.taskId} className="flex flex-col gap-1">
+                <span className="font-medium">{taskName || removal.taskId}</span>
+                <ul className="flex flex-col gap-0.5 ps-4">
+                  {[...counts].map(([id, count]) => {
+                    const name = items.get(id)?.name;
+                    return (
+                      <li key={id}>
+                        {intl.formatMessage(itemUsesMessage, {
+                          name: (name === undefined ? "" : text(name as Name)) || id,
+                          id,
+                          count,
+                        })}
+                      </li>
+                    );
+                  })}
+                  {unreadable > 0 && (
+                    <li>{intl.formatMessage(unreadableUsesMessage, { count: unreadable })}</li>
+                  )}
+                </ul>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex justify-end">
+          <Button variant="primary" onPress={close} autoFocus>
+            <FormattedMessage {...messages.close} />
+          </Button>
+        </div>
+      </Dialog>
+    </Modal>
+  );
+}
+
 function Publish({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
+  const [blocked, setBlocked] = useState<readonly Uses[] | null>(null);
   const send = useMutation({
-    mutationFn: () => publish(queryClient, project.id, wizard.text, version, wizard.encryptText),
+    mutationFn: async (): Promise<Outcome> => {
+      if (wizard.base !== undefined) {
+        // Rule 6 for what only clients can read: options, levels and labels in use.
+        const removals = removedReferences(wizard.base, wizard.text, registry);
+        const uses = await countUses(queryClient, project.id, removals, registry);
+        if (uses.length > 0) return { blocked: uses };
+      }
+      await publish(queryClient, project.id, wizard.text, version, wizard.encryptText);
+      return { published: true };
+    },
+    onSuccess: (outcome) => {
+      if ("blocked" in outcome) {
+        wizard.refuse(usesProblems(outcome.blocked));
+        setBlocked(outcome.blocked);
+      }
+    },
+    onError: (error) => wizard.refuse(serverProblems(error)),
   });
-  const refused = serverProblems(send.error);
-  const ready = wizard.declared && project.epoch > 0;
+  const refused = wizard.problems.filter((problem) => !blocksPublishing(problem));
+  const blocking = wizard.problems.filter(blocksPublishing);
+  // The declarations come before the first version; later versions only need the key.
+  const ready = (wizard.published || wizard.declared) && project.epoch > 0;
+  const unchanged =
+    wizard.editing && wizard.base !== undefined && !hasChanges(wizard.base, wizard.text);
   return (
     <Section title={intl.formatMessage(messages.publishTitle)} guide="wizard-publish">
-      {wizard.published ? (
+      {wizard.readOnly ? (
         <Notice tone="ok" guide="manifest-published">
           <FormattedMessage
             {...publishedMessage}
@@ -245,24 +497,42 @@ function Publish({ wizard }: { wizard: WizardState }) {
               <FormattedMessage {...messages.keyFirst} />
             </p>
           )}
-          {ready && wizard.problems.length > 0 && (
+          {ready && blocking.length > 0 && (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.fixFirst} />
             </p>
           )}
-          {refused.length > 0 ? <ProblemList problems={refused} /> : <Failure error={send.error} />}
+          {unchanged && (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.unchanged} />
+            </p>
+          )}
+          {refused.length > 0 ? (
+            <ProblemList problems={refused} />
+          ) : (
+            send.error && serverProblems(send.error).length === 0 && <Failure error={send.error} />
+          )}
+          {send.isPending && wizard.base !== undefined && (
+            <p role="status" className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.checking} />
+            </p>
+          )}
           <Button
             variant="primary"
-            isDisabled={!ready || wizard.problems.length > 0}
+            isDisabled={!ready || blocking.length > 0 || unchanged}
             isPending={send.isPending}
             onPress={() => send.mutate()}
+            data-guide="manifest-publish"
           >
             <Send aria-hidden />
             {intl.formatMessage(publishMessage, { version })}
           </Button>
         </div>
       )}
-      {wizard.published &&
+      {blocked && (
+        <BlockedDialog wizard={wizard} blocked={blocked} close={() => setBlocked(null)} />
+      )}
+      {wizard.readOnly &&
         (project.status === "active" ? (
           <div className="flex flex-col items-start gap-2">
             <Notice tone="ok" guide="project-active">
@@ -300,11 +570,12 @@ export function ReviewStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
       <Summary wizard={wizard} />
-      {!wizard.published && <Problems wizard={wizard} />}
+      {wizard.editing && wizard.base !== undefined && <Changes wizard={wizard} />}
+      {!wizard.readOnly && <Problems wizard={wizard} />}
       <Section title={intl.formatMessage(messages.jsonTitle)} guide="wizard-json">
         <p className="text-sm text-fg-muted">
           <FormattedMessage
-            {...(wizard.encryptText && !wizard.published
+            {...(wizard.encryptText && !wizard.readOnly
               ? messages.jsonEncrypted
               : messages.jsonText)}
           />

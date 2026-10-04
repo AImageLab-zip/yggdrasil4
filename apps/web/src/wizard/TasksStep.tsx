@@ -32,7 +32,7 @@ import {
 } from "./items.tsx";
 import { problemsAt } from "./manifest.ts";
 import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
-import { ProblemList } from "./ProblemList.tsx";
+import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
 
 const messages = defineMessages({
@@ -160,18 +160,35 @@ function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): Task
   return levels[0] ?? "patient";
 }
 
+/** The task members whose problems show on their own field (server orphan refusals among them). */
+const FIELDS = ["level", "modality", "regionOf"] as const;
+
+const fieldPointer = (index: number, member: string) => `/tasks/${index}/${member}`;
+
 function TaskFields({
   wizard,
   draft,
   task,
+  index,
   update,
 }: {
   wizard: WizardState;
   draft: Draft;
   task: DraftTask;
+  index: number;
   update: (change: (task: DraftTask, draft: Draft) => void) => void;
 }) {
   const intl = useIntl();
+  /** The problems of one member, as a field's validation state. */
+  const fieldErrors = (member: (typeof FIELDS)[number]) => {
+    const found = problemsAt(wizard.problems, fieldPointer(index, member));
+    return found.length === 0
+      ? {}
+      : {
+          isInvalid: true,
+          errorMessage: found.map((problem) => describeProblem(intl, problem)).join(" "),
+        };
+  };
   const text = useText();
   const type = registry.annotationType(task.type);
   const levels = type ? LEVELS.filter((level) => type.levels.includes(level)) : LEVELS;
@@ -214,6 +231,7 @@ function TaskFields({
           value={task.level}
           onChange={(key) => key !== null && update((t, d) => bind(d, t, key as TaskLevel))}
           isRequired
+          {...fieldErrors("level")}
           className="min-w-32"
         >
           {levels.map((level) => (
@@ -233,6 +251,7 @@ function TaskFields({
               })
             }
             isRequired
+            {...fieldErrors("modality")}
             className="min-w-40"
           >
             {entries.map((entry) => (
@@ -253,6 +272,7 @@ function TaskFields({
               })
             }
             isRequired
+            {...fieldErrors("regionOf")}
             className="min-w-40"
           >
             {targets.map((target) => (
@@ -423,12 +443,15 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
                     if (removed) dropRefs(d, "task", removed.id);
                   })
                 }
-                problems={problemsAt(wizard.problems, `/tasks/${index}`)}
+                problems={problemsAt(wizard.problems, `/tasks/${index}`).filter(
+                  (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
+                )}
               >
                 <TaskFields
                   wizard={wizard}
                   draft={draft}
                   task={task}
+                  index={index}
                   update={(change) =>
                     edit((d) => {
                       const target = d.tasks[index];

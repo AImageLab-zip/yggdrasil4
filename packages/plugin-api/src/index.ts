@@ -7,6 +7,7 @@ export type {
   OverlayItem,
   OverlayRenderer,
   PayloadProblem,
+  References,
   SchemaCheck,
   SelectorRule,
   TaskLevel,

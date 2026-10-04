@@ -19,6 +19,10 @@ const labelled = {
     config.labels.some((label) => label.id === body.label)
       ? []
       : [{ pointer: "/label", code: "unknown-label" }],
+  references: {
+    defined: (config: { labels: readonly { id: string }[] }) => config.labels.map((l) => l.id),
+    used: (body: { label: string }) => [body.label],
+  },
   aggregation: "none",
   configEditor: LabelsConfigEditor,
 } as const;

@@ -7,6 +7,8 @@
  * has a recovery code, so a browser signs in as the same admin with `unlockWithRecoveryCode`.
  * `Account` sets up keys for someone who never opens a browser. `createActive` goes on to admit a
  * second admin (which makes the project active), add sites and publish a manifest, for uploads.
+ * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
+ * member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -229,6 +231,109 @@ export class FreshProject {
       "setting the project secret",
     );
     this.secret = secret.toString("hex");
+  }
+
+  /** A small object of the project under epoch 1, with a key derived from `objectId`. */
+  private async seal(
+    type: string,
+    objectId: string,
+    document: unknown,
+    revision = 0,
+  ): Promise<string> {
+    if (!this.epoch) throw new Error("the project is not keyed");
+    const key = deriveObjectKey(await epochSecret(this.id, this.epoch), objectId);
+    const plaintext = new TextEncoder().encode(JSON.stringify(document));
+    return toBase64(sealSmallObject(key, plaintext, { type, objectId, revision }));
+  }
+
+  private async meta(objectId: string, document: unknown) {
+    return {
+      enc: await this.seal("entity-meta", objectId, document),
+      epoch: 1,
+      keyMode: "derived" as const,
+    };
+  }
+
+  /**
+   * A patient in `siteId` with one study and one series of the manifest entry `modality` (of
+   * `plugin`), without assets. Returns their IDs.
+   */
+  async createSeries(
+    siteId: string,
+    pseudonym: string,
+    modality: string,
+    plugin: string,
+  ): Promise<{ patient: string; study: string; series: string }> {
+    const { api } = this.admin.session;
+    const [patient, study, series] = [uuidv7(), uuidv7(), uuidv7()];
+    ok(
+      await api.POST("/v1/projects/{project_id}/patients", {
+        params: this.params,
+        body: {
+          id: patient,
+          siteId,
+          encMeta: await this.meta(patient, { kind: "patient", pseudonym }),
+        },
+      }),
+      `creating patient ${pseudonym}`,
+    );
+    ok(
+      await api.POST("/v1/projects/{project_id}/studies", {
+        params: this.params,
+        body: {
+          id: study,
+          patientId: patient,
+          ordinal: 0,
+          encMeta: await this.meta(study, { kind: "study" }),
+        },
+      }),
+      "creating a study",
+    );
+    ok(
+      await api.POST("/v1/projects/{project_id}/series", {
+        params: this.params,
+        body: {
+          id: series,
+          studyId: study,
+          modality,
+          plugin,
+          encMeta: await this.meta(series, { kind: "series" }),
+        },
+      }),
+      "creating a series",
+    );
+    return { patient, study, series };
+  }
+
+  /** A submitted annotation by the admin of `task` (`id@version`) with `payload` on `target`. */
+  async annotate(
+    task: string,
+    type: string,
+    target: { kind: "patient" | "study" | "series" | "asset"; id: string },
+    payload: unknown,
+  ): Promise<string> {
+    const id = uuidv7();
+    ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/annotations", {
+        params: this.params,
+        body: {
+          id,
+          task,
+          type,
+          target,
+          status: "submitted",
+          provenance: { method: "manual", derivedFrom: [] },
+          payload: {
+            enc: await this.seal("annotation-payload", id, payload, 1),
+            epoch: 1,
+            keyMode: "derived",
+          },
+          assets: [],
+        },
+      }),
+      `annotating ${target.kind} ${target.id} for ${task}`,
+    );
+    return id;
   }
 
   /** Invites `member` and admits them with their keys and a wrap of epoch 1. */

@@ -17,7 +17,7 @@ import {
   TAG_BYTES,
   Ygg1Error,
 } from "@yggdrasil/crypto";
-import { type EntityMeta, validate } from "@yggdrasil/specs";
+import { type AnnotationPayload, type EntityMeta, validate } from "@yggdrasil/specs";
 
 export type RowKind = EntityMeta["kind"];
 
@@ -103,6 +103,77 @@ export async function openRows(
       else opened.push({ id, meta: result.value });
     } catch (error) {
       opened.push({ id, error: errorCode(error) });
+    } finally {
+      key?.fill(0);
+    }
+  }
+  return opened;
+}
+
+/** An annotation revision's payload as the API lists it (bytes in base64). */
+export interface EncryptedPayload {
+  /** The annotation's ID. */
+  readonly id: string;
+  readonly revision: number;
+  readonly payload: {
+    readonly enc: string;
+    readonly epoch: number;
+    readonly keyMode: KeyMode;
+    readonly sealedKey?: string | null;
+  };
+}
+
+/**
+ * A revision's decrypted payload (`annotation/payload-v1`; its body is checked by the type's
+ * plugin, not here), or why it could not be read: a YGG1 code, `no-epoch-key`, or
+ * `invalid-payload` when the plaintext is not a payload document.
+ */
+export type OpenedPayload =
+  | { readonly id: string; readonly revision: number; readonly payload: AnnotationPayload }
+  | { readonly id: string; readonly revision: number; readonly error: string };
+
+const PAYLOAD = "urn:ygg:schema:annotation:payload:1";
+
+/**
+ * Decrypts annotation payloads (small objects of type `annotation-payload`, bound to the
+ * annotation ID and the revision); a bad one never fails the others.
+ */
+export async function openPayloads(
+  items: readonly EncryptedPayload[],
+  keyOf: ObjectKeyOf,
+): Promise<OpenedPayload[]> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const opened: OpenedPayload[] = [];
+  for (const { id, revision, payload } of items) {
+    let key: Uint8Array | undefined;
+    try {
+      const { epoch, keyMode, sealedKey } = payload;
+      key = await keyOf({
+        id,
+        epoch,
+        keyMode,
+        sealedKey: sealedKey ? fromBase64(sealedKey) : null,
+      });
+      const plaintext = openSmallObject(key, fromBase64(payload.enc), {
+        type: "annotation-payload",
+        objectId: id,
+        revision,
+      });
+      let document: unknown;
+      try {
+        document = JSON.parse(decoder.decode(plaintext));
+      } catch {
+        opened.push({ id, revision, error: "invalid-payload" });
+        continue;
+      }
+      const result = validate(PAYLOAD, document);
+      opened.push(
+        result.ok
+          ? { id, revision, payload: result.value }
+          : { id, revision, error: "invalid-payload" },
+      );
+    } catch (error) {
+      opened.push({ id, revision, error: errorCode(error) });
     } finally {
       key?.fill(0);
     }

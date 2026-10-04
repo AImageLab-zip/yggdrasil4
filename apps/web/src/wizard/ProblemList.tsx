@@ -57,8 +57,27 @@ const serverMessage = defineMessage<{ detail: string }>({
   defaultMessage: "Refused by the server: {detail}",
 });
 
-function describe(intl: ReturnType<typeof useIntl>, problem: DraftProblem): string {
+const usesMessage = defineMessage<{ count: number; id: string }>({
+  id: "wizard.problem.uses",
+  defaultMessage:
+    "{count, plural, one {# annotation uses} other {# annotations use}} {id}, so it cannot be removed.",
+});
+
+const unreadableMessage = defineMessage<{ count: number }>({
+  id: "wizard.problem.unreadable",
+  defaultMessage:
+    "{count, plural, one {# annotation of this task could not be read} other {# annotations of this task could not be read}}, so none of its options, levels or labels can be removed.",
+});
+
+/** A problem in words, for a list or a field's error message. */
+export function describeProblem(intl: ReturnType<typeof useIntl>, problem: DraftProblem): string {
   if (problem.source === "json") return intl.formatMessage(messages.json);
+  if (problem.source === "uses" && problem.uses) {
+    const { id, count } = problem.uses;
+    return id === undefined
+      ? intl.formatMessage(unreadableMessage, { count })
+      : intl.formatMessage(usesMessage, { count, id });
+  }
   const rule = problem.source === "schema" ? undefined : ruleMessages[problem.code];
   if (rule) return intl.formatMessage(rule);
   if (problem.source === "server")
@@ -76,11 +95,14 @@ export function ProblemList({ problems }: { problems: readonly DraftProblem[] })
       data-guide="manifest-problems"
     >
       {problems.map((problem) => (
-        <li key={`${problem.pointer} ${problem.code}`} className="flex flex-wrap gap-x-2">
+        <li
+          key={`${problem.pointer} ${problem.code} ${problem.uses?.id ?? problem.detail}`}
+          className="flex flex-wrap gap-x-2"
+        >
           <code className="font-mono text-xs">
             {problem.pointer || <FormattedMessage {...messages.document} />}
           </code>
-          <span>{describe(intl, problem)}</span>
+          <span>{describeProblem(intl, problem)}</span>
         </li>
       ))}
     </ul>

@@ -85,7 +85,7 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex flex-wrap justify-end gap-2">
-        {!wizard.published && (
+        {!wizard.readOnly && (
           <>
             <MenuTrigger>
               <Button data-guide="wizard-start-template">

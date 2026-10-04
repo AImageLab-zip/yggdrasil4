@@ -467,7 +467,7 @@ function Catalog({ wizard }: { wizard: WizardState }) {
                     )}
                     <Button
                       className="mt-1 self-start"
-                      isDisabled={wizard.published}
+                      isDisabled={wizard.readOnly}
                       onPress={() =>
                         edit((d) => {
                           d.modalities.push(

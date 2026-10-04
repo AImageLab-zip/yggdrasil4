@@ -1,4 +1,5 @@
 import { PluginRegistry, validatePayload } from "@yggdrasil/plugin-api";
+import type { Option } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import {
   classificationTypes,
@@ -95,4 +96,22 @@ describe("ordinal scale", () => {
     ]);
     expect(ordinalScale.conditionValue?.({ level: "unsure" })).toBe("unsure");
   });
+});
+
+it("names the option and level IDs that bodies use (manifest rule 6)", () => {
+  const choices = { options: options as [Option, Option, ...Option[]] };
+  expect(singleChoice.references?.defined(choices)).toEqual(["benign", "malignant", "unsure"]);
+  expect(singleChoice.references?.used({ choice: "benign" })).toEqual(["benign"]);
+  expect(multipleChoice.references?.defined(choices)).toEqual(["benign", "malignant", "unsure"]);
+  expect(multipleChoice.references?.used({ choices: ["benign", "unsure"] })).toEqual([
+    "benign",
+    "unsure",
+  ]);
+  const scale: [Option, Option] = [
+    { id: "1", name: "Low" },
+    { id: "2", name: "High" },
+  ];
+  expect(ordinalScale.references?.defined({ scale })).toEqual(["1", "2"]);
+  expect(ordinalScale.references?.used({ level: "2" })).toEqual(["2"]);
+  expect(yesNo.references).toBeUndefined();
 });

@@ -52,6 +52,7 @@ const messages = defineMessages({
   },
   loading: { id: "project.loading", defaultMessage: "Loading the project…" },
   setUp: { id: "project.setUp", defaultMessage: "Set up the project" },
+  manifest: { id: "project.manifest", defaultMessage: "Manifest" },
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   upload: { id: "project.upload", defaultMessage: "Upload data" },
   members: { id: "project.members", defaultMessage: "Members" },
@@ -395,6 +396,11 @@ export function ProjectPage() {
   const canSetUp =
     (data.status === "shell" || data.status === "keyed") &&
     !!data.membership?.permissions.includes("manifest.edit");
+  // Edits after publishing go through the setup wizard too (WP-16b).
+  const canEditManifest =
+    data.status === "active" &&
+    (data.manifestVersion ?? 0) > 0 &&
+    !!data.membership?.permissions.includes("manifest.edit");
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Link
@@ -455,6 +461,18 @@ export function ProjectPage() {
           >
             <Settings2 aria-hidden />
             <FormattedMessage {...messages.setUp} />
+          </Link>
+        )}
+        {canEditManifest && (
+          <Link
+            to="/projects/$projectId/setup"
+            params={{ projectId }}
+            search={{ step: "review" }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-manifest"
+          >
+            <Settings2 aria-hidden />
+            <FormattedMessage {...messages.manifest} />
           </Link>
         )}
       </header>

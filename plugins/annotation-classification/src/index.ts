@@ -21,6 +21,8 @@ import {
 const levels = ["patient", "study", "series", "asset", "region"] as const;
 const selector = { required: false };
 
+const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
+
 const unknown = (ids: readonly { id: string }[], id: string, pointer: string, code: string) =>
   ids.some((option) => option.id === id) ? [] : [{ pointer, code }];
 
@@ -38,6 +40,7 @@ export const singleChoice: AnnotationTypePlugin<
   selector,
   validate: (body, config) => unknown(config.options, body.choice, "/choice", "unknown-option"),
   conditionValue: (body) => body.choice,
+  references: { defined: (config) => ids(config.options), used: (body) => [body.choice] },
   aggregation: "majority-vote",
   input: SingleChoiceInput,
   configEditor: SingleChoiceEditor,
@@ -67,6 +70,7 @@ export const multipleChoice: AnnotationTypePlugin<
     return problems;
   },
   conditionValue: (body) => body.choices,
+  references: { defined: (config) => ids(config.options), used: (body) => body.choices },
   aggregation: "majority-vote",
   input: MultipleChoiceInput,
   configEditor: MultipleChoiceEditor,
@@ -100,6 +104,7 @@ export const ordinalScale: AnnotationTypePlugin<
   selector,
   validate: (body, config) => unknown(config.scale, body.level, "/level", "unknown-level"),
   conditionValue: (body) => body.level,
+  references: { defined: (config) => ids(config.scale), used: (body) => [body.level] },
   aggregation: "median",
   input: OrdinalScaleInput,
   configEditor: OrdinalScaleEditor,

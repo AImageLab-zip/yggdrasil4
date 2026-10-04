@@ -1,6 +1,12 @@
 /** Pieces the wizard's steps share: the wizard state, sections, failures and step names. */
 import type { ReactNode } from "react";
-import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import type { DraftProblem } from "./manifest.ts";
@@ -10,20 +16,39 @@ import type { StepId } from "./steps.ts";
 export interface WizardState {
   readonly project: Project;
   /**
-   * The manifest draft as exact JSON text. Once there is a version, the published one, with the
-   * names and guidelines this app could decrypt in plaintext.
+   * The manifest draft as exact JSON text. Once there is a version and no draft, the published
+   * one, with the names and guidelines this app could decrypt in plaintext.
    */
   readonly text: string;
   /** The exact text: the draft, or the published manifest's bytes as the server holds them. */
   readonly exact: string;
+  /**
+   * The published version as members read it (names and guidelines opened), which an edit
+   * starts from and the review step compares the draft with; undefined before version 1.
+   */
+  readonly base: string | undefined;
   /** Replaces the draft (canonical text from `editManifest`, or an imported file's text). */
   readonly setText: (text: string) => void;
   /** The encrypted-text switch; for a published manifest, whether it encrypts its text. */
   readonly encryptText: boolean;
   readonly setEncryptText: (on: boolean) => void;
+  /**
+   * What the client finds in the draft, then the refusals of the last attempt to publish this
+   * very text (`server` and `uses` problems, which do not block publishing it again).
+   */
   readonly problems: readonly DraftProblem[];
-  /** The project has a published manifest: edits after publishing come later (WP-16b). */
+  /** Records the refusals of an attempt to publish the current text. */
+  readonly refuse: (problems: readonly DraftProblem[]) => void;
+  /** The project has a published manifest. */
   readonly published: boolean;
+  /** A draft of the next version exists over the published one (edits after publishing). */
+  readonly editing: boolean;
+  /** Published and not being edited: the steps show the published version. */
+  readonly readOnly: boolean;
+  /** Starts the next version's draft from the published one. */
+  readonly startEditing: () => void;
+  /** Forgets the next version's draft. */
+  readonly discardEdits: () => void;
   /** The admin's declarations are recorded. */
   readonly declared: boolean;
 }
@@ -96,26 +121,25 @@ export function Notice({
   );
 }
 
-const readOnlyMessages = defineMessages({
-  published: {
-    id: "wizard.readOnly",
-    defaultMessage: "The manifest is published; changing it after publishing is not available yet.",
-  },
+const readOnlyMessage = defineMessage<{ version: number }>({
+  id: "wizard.readOnly",
+  defaultMessage:
+    "Version {version} of the manifest is published. Choose Edit the manifest to prepare the next version.",
 });
 
-/** A step's sections, disabled once the manifest is published (edits after it come in WP-16b). */
+/** A step's sections, disabled while the published manifest is not being edited. */
 export function ReadOnly({ wizard, children }: { wizard: WizardState; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-4">
-      {wizard.published && (
+      {wizard.readOnly && (
         <Notice>
-          <FormattedMessage {...readOnlyMessages.published} />
+          <FormattedMessage
+            {...readOnlyMessage}
+            values={{ version: wizard.project.manifestVersion ?? 0 }}
+          />
         </Notice>
       )}
-      <fieldset
-        disabled={wizard.published}
-        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
-      >
+      <fieldset disabled={wizard.readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
         {children}
       </fieldset>
     </div>

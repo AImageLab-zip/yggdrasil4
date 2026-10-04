@@ -38,6 +38,12 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly validate?: (body: Body, config: Config) => readonly PayloadProblem[];
   /** The value show-if conditions compare; types without one cannot be referenced. */
   readonly conditionValue?: (body: Body) => ConditionValue | undefined;
+  /**
+   * The config's IDs that bodies refer to (options, levels, labels). Manifest rule 6 keeps those
+   * in use: before publishing a version without some of them, the wizard decrypts the task's
+   * annotations and counts the bodies that use them (WP-16b). Types with no such IDs leave it out.
+   */
+  readonly references?: References<Body, Config>;
   /** How several readers' annotations combine, for example `majority-vote`, `median`, `staple`. */
   readonly aggregation: string;
   /** Form control or drawing tool (WP-13b, WP-27, WP-28). */
@@ -46,6 +52,14 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly configEditor?: ComponentType<ConfigEditorProps<Config>>;
   /** Draws saved annotations in a viewer (WP-27, WP-28). */
   readonly overlay?: OverlayRenderer<Body, Config>;
+}
+
+/** The IDs a task config defines for bodies to use, and those a body uses (manifest rule 6). */
+export interface References<Body, Config> {
+  /** Every ID of `config` that a body may name. */
+  readonly defined: (config: Config) => readonly string[];
+  /** The IDs of the config that `body` names. */
+  readonly used: (body: Body) => readonly string[];
 }
 
 /** A JSON Schema `$id` and a validator for it that compiles nothing at runtime. */

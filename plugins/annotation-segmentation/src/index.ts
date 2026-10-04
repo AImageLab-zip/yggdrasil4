@@ -32,6 +32,10 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       });
       return problems;
     },
+    references: {
+      defined: (config) => config.labels.map((label) => label.id),
+      used: (body) => body.segments.map((segment) => segment.label),
+    },
     aggregation: "staple",
     configEditor: LabelsConfigEditor,
   };

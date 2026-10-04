@@ -3,12 +3,16 @@
  * project with a signed first manifest. Each step edits one part of the project or of the
  * manifest draft, which the crypto worker keeps encrypted until it is published
  * (`wizard/draft.ts`). The current step is the `step` search parameter.
+ *
+ * Once a version is published the steps show it read-only, until the admin edits it: the next
+ * version's draft starts from the published text (names opened) and is published as version n+1
+ * after the orphan checks (WP-16b).
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Badge, buttonClasses, cn } from "@yggdrasil/ui";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
-import { useMemo } from "react";
+import { Badge, Button, buttonClasses, cn } from "@yggdrasil/ui";
+import { ArrowLeft, ArrowRight, Check, Pencil, Undo2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
@@ -16,11 +20,17 @@ import { type Project, projectQuery } from "../projects/data.ts";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
-import { draftQuery, saveDraft } from "../wizard/draft.ts";
+import { deleteDraft, draftQuery, saveDraft } from "../wizard/draft.ts";
 import { KeysStep } from "../wizard/KeysStep.tsx";
 import { MembersStep } from "../wizard/MembersStep.tsx";
 import { ModalitiesStep } from "../wizard/ModalitiesStep.tsx";
-import { checkManifest, emptyManifest, stepOf } from "../wizard/manifest.ts";
+import {
+  checkManifest,
+  type DraftProblem,
+  editManifest,
+  emptyManifest,
+  stepOf,
+} from "../wizard/manifest.ts";
 import { PlaceholderStep } from "../wizard/PlaceholderStep.tsx";
 import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
@@ -50,6 +60,12 @@ const messages = defineMessages({
   previous: { id: "projectSetup.previous", defaultMessage: "Previous" },
   next: { id: "projectSetup.next", defaultMessage: "Next" },
   saveFailed: { id: "projectSetup.saveFailed", defaultMessage: "The draft was not saved" },
+  edit: { id: "projectSetup.edit", defaultMessage: "Edit the manifest" },
+  discard: { id: "projectSetup.discard", defaultMessage: "Discard the draft" },
+  discardFailed: {
+    id: "projectSetup.discardFailed",
+    defaultMessage: "The draft was not discarded",
+  },
   intro: {
     id: "projectSetup.intro",
     defaultMessage:
@@ -60,6 +76,18 @@ const messages = defineMessages({
 const titleMessage = defineMessage<{ title: string }>({
   id: "projectSetup.title",
   defaultMessage: "Set up {title}",
+});
+
+const publishedMessage = defineMessage<{ version: number; next: number }>({
+  id: "projectSetup.published",
+  defaultMessage:
+    "Version {version} of the manifest is in force. Editing it prepares version {next}, which replaces it once published.",
+});
+
+const editingMessage = defineMessage<{ version: number; next: number }>({
+  id: "projectSetup.editing",
+  defaultMessage:
+    "You are editing version {next}, saved encrypted in this browser. Version {version} stays in force until you publish; options, labels and levels in use cannot be removed.",
 });
 
 const problemsMessage = defineMessage<{ count: number }>({
@@ -76,7 +104,7 @@ const stepNumberMessage = defineMessage<{ number: number; name: string }>({
 function isDone(step: StepId, wizard: WizardState): boolean {
   if (step === "keys") return wizard.declared && wizard.project.epoch > 0;
   if (step === "members") return wizard.project.status === "active";
-  if (step === "review") return wizard.published;
+  if (step === "review") return wizard.readOnly;
   return false;
 }
 
@@ -86,7 +114,7 @@ function StepNav({ wizard, current }: { wizard: WizardState; current: StepId }) 
     <nav aria-label={intl.formatMessage(messages.steps)} className="md:w-60 md:shrink-0">
       <ol className="flex flex-col gap-0.5" data-guide="wizard-steps">
         {STEPS.map((step, index) => {
-          const problems = wizard.published
+          const problems = wizard.readOnly
             ? 0
             : wizard.problems.filter((p) => stepOf(p.pointer) === step).length;
           return (
@@ -187,32 +215,83 @@ function StepLinks({ projectId, step }: { projectId: string; step: StepId }) {
   );
 }
 
+/** The next version's draft over a published manifest: start it, or discard it. */
+function EditBar({ wizard }: { wizard: WizardState }) {
+  const version = wizard.project.manifestVersion ?? 0;
+  if (!wizard.published) return null;
+  return (
+    <div
+      className="flex flex-wrap items-center gap-3 rounded-panel border border-line bg-subtle p-3"
+      data-guide="manifest-edit"
+    >
+      <p className="min-w-0 flex-1 text-sm">
+        <FormattedMessage
+          {...(wizard.editing ? editingMessage : publishedMessage)}
+          values={{ version, next: version + 1 }}
+        />
+      </p>
+      {wizard.editing ? (
+        <Button variant="ghost" onPress={wizard.discardEdits} data-guide="manifest-discard">
+          <Undo2 aria-hidden />
+          <FormattedMessage {...messages.discard} />
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          isDisabled={wizard.base === undefined}
+          onPress={wizard.startEditing}
+          data-guide="manifest-start-edit"
+        >
+          <Pencil aria-hidden />
+          <FormattedMessage {...messages.edit} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Wizard({ project, step }: { project: Project; step: StepId }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const published = project.manifestVersion !== null && project.manifestVersion > 0;
-  const draft = useQuery({ ...draftQuery(project.id), enabled: !published });
+  const latestVersion = project.manifestVersion ?? 0;
+  const draft = useQuery(draftQuery(project.id));
   const publishedText = useQuery({
-    ...manifestQuery(project.id, project.manifestVersion ?? 0),
+    ...manifestQuery(project.id, latestVersion),
     enabled: published,
   });
   const exact = publishedText.data?.manifest;
   // Members read a published manifest with its encrypted names and guidelines opened.
   const opened = useQuery({
-    ...openedManifestQuery(project.id, project.manifestVersion ?? 0, exact ?? ""),
+    ...openedManifestQuery(project.id, latestVersion, exact ?? ""),
     enabled: exact !== undefined,
   });
   const declared = useQuery(declarationsQuery(project.id));
-  const latestVersion = project.manifestVersion ?? 0;
-  const text = published
-    ? (opened.data?.text ?? exact ?? "")
-    : (draft.data?.manifest ?? emptyManifest(latestVersion + 1));
-  const encryptText = published
-    ? (opened.data?.encrypted ?? hasEncryptedText(exact ?? ""))
-    : (draft.data?.encryptText ?? false);
+  const [refusal, setRefusal] = useState<{
+    text: string;
+    problems: readonly DraftProblem[];
+  } | null>(null);
+  const stored = draft.data ?? null;
+  const editing = published && stored !== null;
+  const readOnly = published && !editing;
+  const base = published && opened.data ? opened.data.text : undefined;
+  const text = stored
+    ? stored.manifest
+    : published
+      ? (opened.data?.text ?? exact ?? "")
+      : emptyManifest(latestVersion + 1);
+  const encryptText = stored
+    ? stored.encryptText
+    : published
+      ? (opened.data?.encrypted ?? hasEncryptedText(exact ?? ""))
+      : false;
+  const checked = useMemo(
+    () => (readOnly ? [] : checkManifest(text, { latestVersion, epoch: project.epoch })),
+    [readOnly, text, latestVersion, project.epoch],
+  );
   const problems = useMemo(
-    () => (published ? [] : checkManifest(text, { latestVersion, epoch: project.epoch })),
-    [published, text, latestVersion, project.epoch],
+    () => (refusal && refusal.text === text ? [...checked, ...refusal.problems] : checked),
+    [checked, refusal, text],
   );
 
   const save = (manifest: string, encrypt: boolean) =>
@@ -226,16 +305,39 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
   const wizard: WizardState = {
     project,
     text,
-    exact: exact ?? text,
+    exact: readOnly ? (exact ?? text) : text,
+    base,
     setText: (next) => save(next, encryptText),
     encryptText,
     setEncryptText: (on) => save(text, on),
     problems,
+    refuse: (refused) => setRefusal({ text, problems: refused }),
     published,
+    editing,
+    readOnly,
+    startEditing: () => {
+      if (base === undefined) return;
+      save(
+        editManifest(base, (manifest) => {
+          manifest.manifestVersion = latestVersion + 1;
+        }),
+        opened.data?.encrypted ?? false,
+      );
+    },
+    discardEdits: () => {
+      deleteDraft(queryClient, project.id).catch((error: unknown) =>
+        toasts.add({
+          title: intl.formatMessage(messages.discardFailed),
+          description: errorMessage(intl, error),
+          tone: "error",
+        }),
+      );
+    },
     declared: !!declared.data,
   };
 
-  const loading = published ? publishedText : draft;
+  const loaded =
+    draft.data !== undefined && (!published || (exact !== undefined && !opened.isPending));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <Link
@@ -254,23 +356,26 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={project.status} />
           </div>
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.intro} />
-          </p>
+          {!published && (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.intro} />
+            </p>
+          )}
         </div>
-        {loading.data !== undefined && <TemplateActions wizard={wizard} />}
+        {loaded && <TemplateActions wizard={wizard} />}
       </header>
-      <Failure error={loading.error ?? declared.error} />
+      <Failure error={draft.error ?? publishedText.error ?? opened.error ?? declared.error} />
+      {loaded && <EditBar wizard={wizard} />}
       <div className="flex flex-col gap-6 md:flex-row">
         <StepNav wizard={wizard} current={step} />
         <main className="flex min-w-0 flex-1 flex-col gap-4" data-guide={`wizard-${step}`}>
           <h2 className="text-xl font-semibold">{intl.formatMessage(stepMessages[step])}</h2>
-          {loading.data === undefined ? (
+          {loaded ? (
+            <StepBody wizard={wizard} step={step} />
+          ) : (
             <p role="status" className="text-sm text-fg-muted">
               <FormattedMessage {...messages.loading} />
             </p>
-          ) : (
-            <StepBody wizard={wizard} step={step} />
           )}
           <StepLinks projectId={project.id} step={step} />
         </main>

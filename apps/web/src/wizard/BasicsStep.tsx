@@ -82,10 +82,6 @@ const messages = defineMessages({
     defaultMessage:
       "Encrypted when the manifest is published. The server, the admin console and processors with per-job access then see only IDs, so per-label progress shows IDs to them.",
   },
-  readOnly: {
-    id: "wizard.basics.readOnly",
-    defaultMessage: "The manifest is published; changing it after publishing is not available yet.",
-  },
 });
 
 const removeSiteMessage = defineMessage<{ name: string }>({
@@ -367,11 +363,6 @@ function Settings({ wizard }: { wizard: WizardState }) {
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.settingsText} />
       </p>
-      {wizard.published && (
-        <Notice>
-          <FormattedMessage {...messages.readOnly} />
-        </Notice>
-      )}
       <NumberField
         label={intl.formatMessage(messages.retention)}
         description={intl.formatMessage(messages.retentionText)}
@@ -380,14 +371,14 @@ function Settings({ wizard }: { wizard: WizardState }) {
         minValue={1}
         maxValue={1200}
         step={1}
-        isDisabled={wizard.published}
+        isDisabled={wizard.readOnly}
       />
       <TextField
         label={intl.formatMessage(messages.ethics)}
         value={ethics}
         onChange={(value) => setSetting("ethicsReference", value || undefined)}
         maxLength={200}
-        isDisabled={wizard.published || encryptedEthics}
+        isDisabled={wizard.readOnly || encryptedEthics}
       />
     </Section>
   );
@@ -404,7 +395,7 @@ function ManifestText({ wizard }: { wizard: WizardState }) {
       <Checkbox
         isSelected={wizard.encryptText}
         onChange={wizard.setEncryptText}
-        isDisabled={wizard.published}
+        isDisabled={wizard.readOnly}
         data-guide="encrypt-text"
       >
         <FormattedMessage {...messages.encryptText} />

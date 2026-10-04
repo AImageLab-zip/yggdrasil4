@@ -25,11 +25,20 @@ export interface DraftProblem {
   readonly pointer: string;
   /** `json`, a JSON Schema keyword, or a manifest rule code. */
   readonly code: string;
-  /** `server`: found by the server when publishing (rules 3 and 6 included). */
-  readonly source: "json" | "schema" | "rule" | "server";
+  /**
+   * `server`: found by the server when publishing (rules 3 and 6 included); `uses`: options,
+   * levels or labels in use that the draft removes, counted before publishing (rule 6).
+   */
+  readonly source: "json" | "schema" | "rule" | "server" | "uses";
   /** English detail from the validator. */
   readonly detail: string;
+  /** For `uses`: the ID in use (absent for annotations that could not be read) and how often. */
+  readonly uses?: { readonly id?: string; readonly count: number };
 }
+
+/** Whether a problem keeps the draft from being published as it is (refusals do not). */
+export const blocksPublishing = (problem: DraftProblem): boolean =>
+  problem.source !== "server" && problem.source !== "uses";
 
 /** Top-level manifest members in schema order. */
 const ORDER = [

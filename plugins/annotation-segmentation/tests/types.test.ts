@@ -1,4 +1,5 @@
 import { PluginRegistry, validatePayload } from "@yggdrasil/plugin-api";
+import type { SegmentationLabelmapBody, SegmentationLabelmapConfig } from "@yggdrasil/specs";
 import { expect, it } from "vitest";
 import { labelmap } from "../src/index.ts";
 
@@ -61,4 +62,18 @@ it("needs a whole-volume or whole-frame selector", () => {
     ["/selector/space", "selector-space"],
     ["/selector/geometry/type", "selector-geometry"],
   ]);
+});
+
+it("names the label IDs that bodies use (manifest rule 6)", () => {
+  expect(labelmap.references?.defined(config as SegmentationLabelmapConfig)).toEqual([
+    "core",
+    "edema",
+  ]);
+  const segments = [
+    { value: 1, label: "edema" },
+    { value: 2, label: "core" },
+  ];
+  const masked = { mask: mask as SegmentationLabelmapBody["mask"] };
+  expect(labelmap.references?.used({ ...masked, segments })).toEqual(["edema", "core"]);
+  expect(labelmap.references?.used({ ...masked, segments: [] })).toEqual([]);
 });
