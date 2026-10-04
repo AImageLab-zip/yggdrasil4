@@ -61,7 +61,7 @@ Update this table in the same PR as the work.
 | --- | --- | --- | --- |
 | [13](wp-13-plugin-api.md) | Plugin API, catalog and validators | 01 | done-with-followups |
 | [13b](wp-13b-field-plugins.md) | Classification and value plugins, field renderer | 06, 13 | done-with-followups |
-| [14](wp-14-projects-ui.md) | Projects UI and project keys | 08, 10, 11 | todo |
+| [14](wp-14-projects-ui.md) | Projects UI and project keys | 08, 10, 11 | done-with-followups |
 | [14b](wp-14b-members-ui.md) | Members UI and key re-share | 14 | todo |
 | [15](wp-15-wizard-basics.md) | Wizard I: basics, members, publish | 13, 14b | todo |
 | [16](wp-16-wizard-structure.md) | Wizard II: structure, modalities, tasks | 13b, 15 | todo |

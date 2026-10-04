@@ -125,14 +125,16 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `entity-meta` | `enc_meta` of a patient, study, series or asset | the row's ID |
 | `annotation-payload` | an annotation revision's payload (`urn:ygg:schema:annotation:payload:1`) | the annotation ID; `revision` from the envelope |
 | `manifest-text` | an encrypted manifest `Name` or `Text` field (specs/README.md) | the field's `id` |
-| `audit-reason` | the free-text reason of an audit event | the event ID |
+| `audit-reason` | the free-text reason of an audit event | the `id` of its `EncryptedText` |
 | `project-secret` | a project secret's value, such as the key of the de-identification UID mapping | the `id` of its `EncryptedText` |
+| `project-text` | a project's encrypted `protocol` or `notes` | the `id` of its `EncryptedText` |
 | `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2) | the `id` of its `GrantedPayload` |
 | `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`) | the line's or the failure's `id` |
 | `key-bundle` | a user's identity private keys (§11.1) | the user ID |
 | `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
 | `key-slot-device` | the AAD of a device slot, which uses AES-GCM rather than the AEAD (§11.2) | the slot ID |
+| `trust-store` | a client's local trust state, under the trust-store key (§10.1) | the project ID for a project's log state, the user ID for state across projects |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
 
@@ -215,6 +217,17 @@ Every user has an **identity**: an X25519 key pair for receiving keys (HPKE reci
 - The Ed25519 key signs log records and nothing else. A future use MUST sign messages with a different leading domain string than `"YGG1-REC"`.
 
 A user who loses every way to unlock gets a new identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3).
+
+### 10.1 Trust-store key
+
+A client keeps what it has verified (pinned roots, replayed log states, member keys it has seen; §14.2, §14.3) on the device, encrypted under a key derived from the identity:
+
+```
+TK = HKDF(ikm = identity secret, salt = empty, info = "YGG1 trust-store" ‖ userId)
+entry = smallObject(key = TK, plaintext = state, type = "trust-store", objectId, revision = 0)
+```
+
+The plaintext format is the client's own; it never leaves the device. A new identity derives a new `TK`, so its client starts from first contact again.
 
 ## 11. Key bundles
 

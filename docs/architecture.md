@@ -127,6 +127,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **The worker never calls the API.** The page fetches ciphertext (bundles, wraps, rows, chunks) and hands it over; the worker returns only the plaintext asked for, transferring its buffer. New key operations go into `crypto/service.ts` behind `requireUnlocked()`.
 - **Device keys** live in the IndexedDB database `ygg-keys`, one per account, and only the worker opens it. A trusted device unlocks at app start without asking; after a manual lock it waits for the user until the page reloads.
 - **Key slots** are changed by sending the latest bundle with its full slot list to `PUT /v1/me/keys`. Removing a slot needs no key; adding one needs the unlocked bundle key.
+- **Project keys** (WP-14): the page fetches a project's log from the worker's cursor (just before its pinned head) and its wrap; the worker verifies and opens them and keeps the epoch keys in memory, exposing only small-object open and seal operations. The **trust store** (IndexedDB `ygg-trust`, `trust-store` small objects under a key derived from the identity, specs/ygg1 §10.1) keeps the replayed log state per project (pinned root and head), a log alert once raised (root changed, fork, rollback, invalid record; it blocks the project's keys in that browser and is never cleared silently) and the member keys seen in any project.
+- **Decrypted query data** lives under the TanStack Query prefix `KEYED` (`crypto/keys.ts`); locking removes it with the keys.
 
 ## 5. Encrypted index
 

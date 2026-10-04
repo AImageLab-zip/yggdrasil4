@@ -1,7 +1,8 @@
-import { ascii, concat, equalBytes, requireLength, sha256 } from "./bytes.ts";
+import { ascii, concat, equalBytes, hkdf, requireLength, sha256 } from "./bytes.ts";
 import { invalidArgument, malformed } from "./errors.ts";
 import { KEY_BYTES } from "./keys.ts";
 import { lib } from "./sodium.ts";
+import { uuidToBytes } from "./uuid.ts";
 
 // Identity keys (specs/ygg1 §10) and safety codes (§15).
 
@@ -55,6 +56,18 @@ export function publicKeysOf(identity: Identity): IdentityPublicKeys {
 
 export function samePublicKeys(a: IdentityPublicKeys, b: IdentityPublicKeys): boolean {
   return equalBytes(a.x25519, b.x25519) && equalBytes(a.ed25519, b.ed25519);
+}
+
+const TRUST_STORE_LABEL = ascii("YGG1 trust-store");
+
+/** The key of a client's local trust state (§10.1), for `trust-store` small objects. */
+export async function trustStoreKey(identity: Identity, userId: string): Promise<Uint8Array> {
+  const secret = identitySecret(identity);
+  try {
+    return await hkdf(secret, new Uint8Array(), concat(TRUST_STORE_LABEL, uuidToBytes(userId)));
+  } finally {
+    secret.fill(0);
+  }
 }
 
 /** Ed25519 signature with a 32-byte seed. */

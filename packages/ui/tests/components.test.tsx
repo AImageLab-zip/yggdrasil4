@@ -5,7 +5,9 @@ import { describe, expect, test, vi } from "vitest";
 import {
   Badge,
   Button,
+  Cell,
   Checkbox,
+  Column,
   Dialog,
   DialogTrigger,
   IconButton,
@@ -17,10 +19,14 @@ import {
   MenuTrigger,
   Modal,
   ProgressBar,
+  Row,
   Select,
   SelectItem,
   Tab,
   TabList,
+  Table,
+  TableBody,
+  TableHeader,
   TabPanel,
   Tabs,
   TextField,
@@ -188,6 +194,49 @@ describe("Tabs", () => {
     expect(screen.getByRole("tabpanel").textContent).toBe("Members panel");
     expect(document.querySelector('[data-guide="tabs"]')).not.toBeNull();
     await expectNoAxeViolations();
+  });
+});
+
+describe("Table", () => {
+  test("renders rows and moves between cells with the keyboard", async () => {
+    render(
+      <Table aria-label="Events" data-guide="table">
+        <TableHeader>
+          <Column isRowHeader>Action</Column>
+          <Column>When</Column>
+        </TableHeader>
+        <TableBody renderEmptyState={() => "None"}>
+          <Row id="a">
+            <Cell>project.create</Cell>
+            <Cell>today</Cell>
+          </Row>
+          <Row id="b">
+            <Cell>member.invite</Cell>
+            <Cell>yesterday</Cell>
+          </Row>
+        </TableBody>
+      </Table>,
+    );
+    expect(screen.getByRole("grid", { name: "Events" })).toBeDefined();
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("rowheader", { name: "project.create" })).toBeDefined();
+    await userEvent.tab();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement?.textContent).toContain("member.invite");
+    expect(document.querySelector('[data-guide="table"]')).not.toBeNull();
+    await expectNoAxeViolations();
+  });
+
+  test("shows the empty state", () => {
+    render(
+      <Table aria-label="Events">
+        <TableHeader>
+          <Column isRowHeader>Action</Column>
+        </TableHeader>
+        <TableBody renderEmptyState={() => "No events"}>{[]}</TableBody>
+      </Table>,
+    );
+    expect(screen.getByText("No events")).toBeDefined();
   });
 });
 

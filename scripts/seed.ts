@@ -44,7 +44,8 @@ import { fromBase64, ok, type Schemas, Session, toBase64 } from "./seed/client.t
 import { ctSeries, niftiVolume, photoPng } from "./seed/synthetic.ts";
 
 const root = new URL("..", import.meta.url).pathname;
-const SEED_DIR = `${root}.seed`;
+/** Where recovery codes and server logs go; the E2E suite seeds its own database into another. */
+const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
 const USERS_FILE = `${SEED_DIR}/users.json`;
 const API_PORT = 8190;
 const API_URL = `http://127.0.0.1:${API_PORT}`;
@@ -597,6 +598,35 @@ async function seedSecret(project: Project): Promise<void> {
   log("de-identification UID secret");
 }
 
+/** The project's protocol and notes, encrypted as `project-text`. */
+async function seedTexts(project: Project): Promise<void> {
+  const current = await project.get();
+  if (current.protocol) return;
+  const key = await project.epochKey();
+  const secret = await epochSecret(project.id, key);
+  const text = (plaintext: string) => {
+    const id = uuidv7();
+    const enc = sealSmallObject(deriveObjectKey(secret, id), new TextEncoder().encode(plaintext), {
+      type: "project-text",
+      objectId: id,
+    });
+    return { enc: toBase64(enc), id, epoch: key.epoch };
+  };
+  ok(
+    await project.admin.session.api.PATCH("/v1/projects/{project_id}", {
+      params: { path: { project_id: project.id } },
+      body: {
+        protocol: text(
+          "Synthetic demo protocol: annotate the CT phantom, the MR volume and the lesion photo. No patient data.",
+        ),
+        notes: text("Seeded by make seed for development."),
+      },
+    }),
+    "setting the protocol and notes",
+  );
+  log("encrypted protocol and notes");
+}
+
 // --- Main --------------------------------------------------------------------------------------
 
 async function seed(): Promise<void> {
@@ -634,6 +664,7 @@ async function seed(): Promise<void> {
   if (status !== "active") throw new Error(`the project is ${status}, not active`);
   await publishManifest(project);
   await seedSecret(project);
+  await seedTexts(project);
   await seedData(project, ada, chiara, siteIds);
   await project.replay();
   log(`done: ${SLUG} is active at epoch ${project.log.epoch}; recovery codes in ${USERS_FILE}`);

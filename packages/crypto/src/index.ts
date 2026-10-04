@@ -42,6 +42,7 @@ export {
   type IdentityPublicKeys,
   type KeyPair,
   safetyCode,
+  trustStoreKey,
 } from "./identity.ts";
 export { deriveObjectKey, type KeyMode, randomObjectKey } from "./keys.ts";
 export {

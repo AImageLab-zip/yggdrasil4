@@ -1,0 +1,101 @@
+/**
+ * The trust store: what this browser has verified about project logs (specs/ygg1 §14.2, §14.3),
+ * kept in the IndexedDB database `ygg-trust` as `trust-store` small objects under the
+ * trust-store key (§10.1), so nothing in it is plaintext. Only the crypto worker opens it.
+ *
+ * Entries, per account:
+ * - per project (object ID = project ID): the replayed log state, whose root is the pinned root
+ *   and whose head is the pinned head, and the alert that stopped the project, if any;
+ * - across projects (object ID = user ID): the member keys this client has seen.
+ */
+import { type LogState, openSmallObject, sealSmallObject, Ygg1Error } from "@yggdrasil/crypto";
+import { database } from "./idb.ts";
+
+const withStore = database("ygg-trust", "entries", ["userId", "id"]);
+
+const TYPE = "trust-store";
+
+/**
+ * Why a project's log can no longer be trusted:
+ * - `root-changed`: the genesis record differs from the pinned one;
+ * - `fork`: the log no longer contains the pinned head, or new records do not continue it;
+ * - `rollback`: the log ends before the pinned head;
+ * - `invalid`: new records continue the head but break a signature or replay rule.
+ */
+export type LogAlert = "root-changed" | "fork" | "rollback" | "invalid";
+
+export interface ProjectTrust {
+  readonly state: LogState;
+  readonly alert: LogAlert | null;
+}
+
+/** Member keys seen in any project: user ID → hex of `x25519 ‖ ed25519`, oldest first. */
+export type SeenKeys = ReadonlyMap<string, readonly string[]>;
+
+interface StoredEntry {
+  readonly userId: string;
+  readonly id: string;
+  readonly enc: Uint8Array;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+/** JSON that keeps `Map`s and `Uint8Array`s, the shapes `LogState` uses. */
+function encode(value: unknown): Uint8Array {
+  const json = JSON.stringify(value, (_key, v: unknown) => {
+    if (v instanceof Map) return { $map: [...v] };
+    if (v instanceof Uint8Array) return { $bytes: toBase64(v) };
+    return v;
+  });
+  return new TextEncoder().encode(json);
+}
+
+function decode<T>(bytes: Uint8Array): T {
+  return JSON.parse(new TextDecoder().decode(bytes), (_key, v: unknown) => {
+    if (v && typeof v === "object") {
+      if ("$map" in v) return new Map(v.$map as [unknown, unknown][]);
+      if ("$bytes" in v) return fromBase64(v.$bytes as string);
+    }
+    return v;
+  }) as T;
+}
+
+/** The trust store of `userId`, opened with its trust-store key. */
+export function trustStore(key: Uint8Array, userId: string) {
+  async function read<T>(id: string): Promise<T | undefined> {
+    const entry = (await withStore("readonly", (s) => s.get([userId, id]))) as
+      | StoredEntry
+      | undefined;
+    if (!entry) return undefined;
+    try {
+      return decode<T>(openSmallObject(key, entry.enc, { type: TYPE, objectId: id }));
+    } catch (error) {
+      // Written under an earlier identity of this account: start from first contact again.
+      if (error instanceof Ygg1Error) return undefined;
+      throw error;
+    }
+  }
+
+  async function write(id: string, value: unknown): Promise<void> {
+    const enc = sealSmallObject(key, encode(value), { type: TYPE, objectId: id });
+    const entry: StoredEntry = { userId, id, enc };
+    await withStore("readwrite", (s) => s.put(entry));
+  }
+
+  return {
+    project: (projectId: string) => read<ProjectTrust>(projectId),
+    saveProject: (projectId: string, trust: ProjectTrust) => write(projectId, trust),
+    seenKeys: async (): Promise<SeenKeys> => (await read<SeenKeys>(userId)) ?? new Map(),
+    saveSeenKeys: (keys: SeenKeys) => write(userId, keys),
+  };
+}
+
+export type TrustStore = ReturnType<typeof trustStore>;

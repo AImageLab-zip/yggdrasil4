@@ -37,6 +37,20 @@ const messages = defineMessages({
     id: "errors.passkeyCannotUnlock",
     defaultMessage: "This passkey does not unlock your keys.",
   },
+  logAlert: {
+    id: "errors.logAlert",
+    defaultMessage:
+      "This project's signed history changed in a way this browser does not accept. Its keys stay blocked here.",
+  },
+  verification: {
+    id: "errors.verification",
+    defaultMessage:
+      "Verification failed: the data does not match this project's signed history or keys.",
+  },
+  noEpochKey: {
+    id: "errors.noEpochKey",
+    defaultMessage: "Your app holds no project key for this data yet.",
+  },
   network: {
     id: "errors.network",
     defaultMessage: "The server is unreachable. Check the connection.",
@@ -81,6 +95,11 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
   if (error instanceof RpcError) {
     if (error.code === "locked") return intl.formatMessage(messages.keysLocked);
     if (error.code === "no-matching-slot") return intl.formatMessage(messages.passkeyCannotUnlock);
+    if (error.code === "log-alert") return intl.formatMessage(messages.logAlert);
+    if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
+    if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {
+      return intl.formatMessage(messages.verification);
+    }
     return intl.formatMessage(unexpectedMessage, { detail: error.message });
   }
   if (error instanceof Error) {

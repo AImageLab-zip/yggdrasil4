@@ -113,6 +113,12 @@ export async function trustThisDevice(queryClient: QueryClient, userId: string):
   await persistStorage();
 }
 
+/**
+ * Prefix of the queries whose data came out of the worker's project keys (verified logs,
+ * decrypted texts). Locking drops them, so nothing decrypted outlives the keys.
+ */
+export const KEYED = ["keyed"] as const;
+
 export function setKeyStatus(queryClient: QueryClient, status: KeyStatus): void {
   queryClient.setQueryData(keyStatusQuery.queryKey, status);
 }
@@ -136,6 +142,7 @@ async function lockHere(queryClient: QueryClient, reason: LockReason): Promise<v
   if (reason === "manual") autoUnlock = false;
   // A worker that was never started holds nothing.
   if (worker) await worker.lock();
+  queryClient.removeQueries({ queryKey: KEYED });
   setKeyStatus(queryClient, { unlocked: false });
 }
 

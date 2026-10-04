@@ -4,6 +4,7 @@ export {
   Button,
   type ButtonProps,
   type ButtonVariant,
+  buttonClasses,
   IconButton,
   type IconButtonProps,
 } from "./components/Button.tsx";
@@ -45,6 +46,20 @@ export {
   type SelectItemProps,
   type SelectProps,
 } from "./components/Select.tsx";
+export {
+  Cell,
+  type CellProps,
+  Column,
+  type ColumnProps,
+  Row,
+  type RowProps,
+  Table,
+  TableBody,
+  type TableBodyProps,
+  TableHeader,
+  type TableHeaderProps,
+  type TableProps,
+} from "./components/Table.tsx";
 export {
   Tab,
   TabList,

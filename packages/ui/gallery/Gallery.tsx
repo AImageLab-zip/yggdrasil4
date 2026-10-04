@@ -5,8 +5,10 @@ import { type ReactNode, useState } from "react";
 import {
   Badge,
   Button,
+  Cell,
   Checkbox,
   CheckboxGroup,
+  Column,
   Dialog,
   DialogTrigger,
   IconButton,
@@ -21,10 +23,14 @@ import {
   ProgressBar,
   Radio,
   RadioGroup,
+  Row,
   Select,
   SelectItem,
   Tab,
   TabList,
+  Table,
+  TableBody,
+  TableHeader,
   TabPanel,
   Tabs,
   TextArea,
@@ -259,6 +265,28 @@ function Showcase() {
           <TabPanel id="members">7 members.</TabPanel>
           <TabPanel id="tasks">4 tasks.</TabPanel>
         </Tabs>
+      </Section>
+
+      <Section title="Table">
+        <Table aria-label="Audit events" className="max-w-md">
+          <TableHeader>
+            <Column isRowHeader>Action</Column>
+            <Column>Actor</Column>
+            <Column>When</Column>
+          </TableHeader>
+          <TableBody>
+            <Row id="1">
+              <Cell>project.create</Cell>
+              <Cell>ada@example.org</Cell>
+              <Cell>2 days ago</Cell>
+            </Row>
+            <Row id="2">
+              <Cell>member.invite</Cell>
+              <Cell>bruno@example.org</Cell>
+              <Cell>today</Cell>
+            </Row>
+          </TableBody>
+        </Table>
       </Section>
 
       <Section title="Toast">

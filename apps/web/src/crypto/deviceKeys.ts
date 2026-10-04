@@ -4,46 +4,15 @@
  * bytes. Only the crypto worker opens this database.
  */
 
-const DB_NAME = "ygg-keys";
-const STORE = "device-keys";
+import { database } from "./idb.ts";
+
+const withStore = database("ygg-keys", "device-keys", "userId");
 
 export interface DeviceKeyRecord {
   readonly userId: string;
   /** The bundle slot this key wraps. */
   readonly slotId: string;
   readonly key: CryptoKey;
-}
-
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function open(): Promise<IDBDatabase> {
-  const req = indexedDB.open(DB_NAME, 1);
-  req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "userId" });
-  return request(req);
-}
-
-async function withStore<T>(
-  mode: IDBTransactionMode,
-  run: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  const db = await open();
-  try {
-    const tx = db.transaction(STORE, mode);
-    const done = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-    const [result] = await Promise.all([request(run(tx.objectStore(STORE))), done]);
-    return result;
-  } finally {
-    db.close();
-  }
 }
 
 /** A new device key: AES-GCM-256, non-extractable. */

@@ -15,5 +15,10 @@ export const apiEnv: Record<string, string> = {
   YGG_WEBAUTHN_RP_ID: "localhost",
   // Every test signs in from 127.0.0.1; per-IP limits would trip across a run.
   YGG_AUTH_REQUESTS_PER_IP: "100000",
+  // The seeded accounts (`seeded.ts`) sign in from many tests.
+  YGG_OTP_REQUESTS_PER_EMAIL: "100000",
   YGG_LOG_LEVEL: "WARNING",
 };
+
+/** Recovery codes of the accounts `make seed` creates in the E2E database (`seed.setup.ts`). */
+export const SEED_DIR = new URL("../../../.seed/e2e", import.meta.url).pathname;

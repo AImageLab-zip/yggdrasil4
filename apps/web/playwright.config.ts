@@ -14,8 +14,11 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
+    // `make seed` on the E2E database: the demo project `seed-demo` and its accounts.
+    { name: "seed", testMatch: /seed\.setup\.ts$/ },
     {
       name: "chromium",
+      dependencies: ["seed"],
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: { args: ["--enable-unsafe-swiftshader"] },

@@ -1,0 +1,195 @@
+/**
+ * Projects on the page: API queries, and the project keys held by the crypto worker. The page
+ * fetches the signed log and the caller's wrap and hands them to the worker, which verifies and
+ * opens them (`crypto/service.ts`); decrypted texts come back one object at a time.
+ */
+import { queryOptions } from "@tanstack/react-query";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
+import type { LogEntryBytes, LogStatus } from "../crypto/service.ts";
+
+export type Project = Schemas["ProjectOut"];
+export type ProjectStatus = Schemas["ProjectStatus"];
+export type EncryptedText = Schemas["EncryptedText"];
+export type AuditEvent = Schemas["AuditEventOut"];
+
+/** Small-object types of the texts this module opens (specs/ygg1 §4). */
+export type TextType = "project-text" | "project-secret" | "audit-reason";
+
+const PAGE = 1000;
+
+/** Every page of a keyset-paginated list. */
+async function allPages<T, C>(
+  page: (after: C | undefined) => Promise<T[]>,
+  cursor: (last: T) => C,
+  size: number,
+  from?: C,
+): Promise<T[]> {
+  const items: T[] = [];
+  let after = from;
+  for (;;) {
+    const batch = await page(after);
+    items.push(...batch);
+    const last = batch.at(-1);
+    if (batch.length < size || !last) return items;
+    after = cursor(last);
+  }
+}
+
+export const projectsQuery = queryOptions({
+  queryKey: ["projects"],
+  queryFn: () =>
+    allPages<Project, string>(
+      async (after) =>
+        unwrap(await api.GET("/v1/projects", { params: { query: { after, limit: 500 } } })),
+      (project) => project.id,
+      500,
+    ),
+});
+
+export const projectQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}", { params: { path: { project_id: projectId } } }),
+      ),
+  });
+
+/** Projects the user was invited to and cannot open yet. */
+export const invitationsQuery = queryOptions({
+  queryKey: ["me", "invitations"],
+  queryFn: async () => unwrap(await api.GET("/v1/me/invitations")),
+});
+
+export const sitesQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "sites"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/sites", {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+
+export const secretsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "secrets"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/secrets", {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+
+/** The project's audit chain, newest first. */
+export const auditQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "audit"],
+    queryFn: async () => {
+      const events = await allPages<AuditEvent, number>(
+        async (after) =>
+          unwrap(
+            await api.GET("/v1/projects/{project_id}/audit", {
+              params: { path: { project_id: projectId }, query: { after, limit: PAGE } },
+            }),
+          ),
+        (event) => event.seq,
+        PAGE,
+      );
+      return events.reverse();
+    },
+  });
+
+/** The project's log from `after` on, as the worker takes it. */
+async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes[]> {
+  const entries = await allPages<Schemas["LogEntry"], number>(
+    async (from) =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/log", {
+          params: { path: { project_id: projectId }, query: { after: from, limit: PAGE } },
+        }),
+      ),
+    (entry) => entry.seq,
+    PAGE,
+    after,
+  );
+  return entries.map(({ seq, record, signature }) => ({
+    seq,
+    record: fromBase64(record),
+    signature: fromBase64(signature),
+  }));
+}
+
+export interface ProjectKeys {
+  readonly log: LogStatus;
+  /** Epochs whose keys the worker holds; empty before the project is keyed or wrapped to us. */
+  readonly epochs: readonly number[];
+}
+
+/**
+ * Verifies the project's log in the worker, then opens the caller's wrap there. A log alert
+ * comes back in `log` and leaves the project without keys.
+ */
+export const projectKeysQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "keys"],
+    queryFn: async (): Promise<ProjectKeys> => {
+      const worker = keyWorker();
+      const entries = await fetchLog(projectId, await worker.logCursor(projectId));
+      const log = await worker.syncLog(projectId, entries);
+      if (log.alert || log.epoch === 0) return { log, epochs: [] };
+      let wrap: Schemas["EpochWrap"];
+      try {
+        wrap = unwrap(
+          await api.GET("/v1/projects/{project_id}/wrap", {
+            params: { path: { project_id: projectId } },
+          }),
+        );
+      } catch (error) {
+        if (error instanceof ApiError && error.slug === "no-wrap") return { log, epochs: [] };
+        throw error;
+      }
+      const epochs = await worker.openWrap(projectId, {
+        epoch: wrap.epoch,
+        key: fromBase64(wrap.key),
+        chain: wrap.chain.map((entry) => ({ epoch: entry.epoch, key: fromBase64(entry.key) })),
+      });
+      return { log, epochs };
+    },
+    // A wrap of an epoch the fetched log did not reach yet fails; one retry re-reads the log.
+    retry: 1,
+    staleTime: 60_000,
+  });
+
+/** The plaintext of an encrypted text of the project, once its keys are open. */
+export const openedQuery = (projectId: string, text: EncryptedText, type: TextType) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "opened", type, text.id, text.epoch],
+    queryFn: async ({ client }): Promise<Uint8Array> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      return keyWorker().openSmall(
+        projectId,
+        text.epoch,
+        { type, objectId: text.id },
+        fromBase64(text.enc),
+      );
+    },
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Decrypted text as UTF-8; `null` when the bytes are not text (a key, for example). */
+export function asText(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+export function asHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}

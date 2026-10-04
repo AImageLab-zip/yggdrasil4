@@ -1,3 +1,4 @@
+import { hkdfSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 import { fromHex, toHex } from "../scripts/vector-util.ts";
@@ -29,6 +30,7 @@ import {
   type SlotSecret,
   safetyCode,
   signRecord,
+  trustStoreKey,
   unlockBundle,
   uuidv7,
   verifyEpochRecord,
@@ -543,5 +545,22 @@ describe("safety codes", () => {
     expect(await safetyCode(keys(s.a), keys(s.b))).toBe(s.code);
     expect(await safetyCode(keys(s.b), keys(s.a))).toBe(s.code);
     expect(s.code).toMatch(/^[0-9]{5}( [0-9]{5}){5}$/);
+  });
+});
+
+describe("trust-store key", () => {
+  test("is HKDF of the identity secret, bound to the user", async () => {
+    const identity = generateIdentity();
+    const userId = uuidv7();
+    const secret = new Uint8Array([...identity.x25519.privateKey, ...identity.ed25519.privateKey]);
+    const info = new Uint8Array([
+      ...new TextEncoder().encode("YGG1 trust-store"),
+      ...fromHex(userId.replaceAll("-", "")),
+    ]);
+    const expected = new Uint8Array(hkdfSync("sha256", secret, new Uint8Array(), info, 32));
+    expect(toHex(await trustStoreKey(identity, userId))).toBe(toHex(expected));
+    expect(toHex(await trustStoreKey(identity, uuidv7()))).not.toBe(toHex(expected));
+    // The identity's private keys are left intact.
+    expect(toHex(identity.x25519.privateKey)).toBe(toHex(secret.subarray(0, 32)));
   });
 });
