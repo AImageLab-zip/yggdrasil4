@@ -1,17 +1,19 @@
 /** The task panel's `Backend`: the annotation API and the worker's device drafts. */
 import type { QueryClient } from "@tanstack/react-query";
+import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { isTransient } from "../upload/retry.ts";
 import {
   createAnnotation,
   deleteAnnotation,
+  fetchAnnotation,
   fetchMine,
   type OpenedAnnotation,
   reviseAnnotation,
   setStatus,
 } from "./api.ts";
-import { type Backend, SaveError, type ServerAnnotation } from "./session.ts";
+import { type Backend, SaveError, type ServerAnnotation, type SlotInfo } from "./session.ts";
 
 /** Problems meaning the server's annotation is not the one the save was made on. */
 const CONFLICTS = new Set([
@@ -22,15 +24,28 @@ const CONFLICTS = new Set([
   "invalid-transition",
 ]);
 
-export function serverAnnotation({ row, body }: OpenedAnnotation): ServerAnnotation {
+/**
+ * An annotation as the session holds it: its body, or for a shape (`shape`) its whole payload,
+ * the value of a shape's slot.
+ */
+export function serverAnnotation(
+  { row, body, payload }: OpenedAnnotation,
+  shape = false,
+): ServerAnnotation {
   return {
     id: row.id,
     revision: row.revision,
     status: row.status,
-    body,
+    body: shape ? payload : body,
     updatedAt: row.updatedAt,
   };
 }
+
+/** The payload a slot's value stands for. */
+const payloadOf = (info: SlotInfo, value: object): AnnotationPayload =>
+  info.shape === undefined
+    ? { body: value as AnnotationPayload["body"] }
+    : (value as AnnotationPayload);
 
 function saveError(error: unknown): SaveError {
   if (error instanceof SaveError) return error;
@@ -55,7 +70,7 @@ async function mapped<T>(write: () => Promise<T>): Promise<T> {
 export function apiBackend(queryClient: QueryClient, projectId: string, userId: string): Backend {
   const worker = keyWorker();
   return {
-    create: (info, id, body, status) =>
+    create: (info, id, value, status) =>
       mapped(async () =>
         serverAnnotation(
           await createAnnotation(queryClient, projectId, {
@@ -63,21 +78,23 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             task: info.taskRef,
             type: info.type,
             target: info.target,
-            body,
+            payload: payloadOf(info, value),
             status,
           }),
+          info.shape !== undefined,
         ),
       ),
-    revise: (info, server, body, status) =>
+    revise: (info, server, value, status) =>
       mapped(async () =>
         serverAnnotation(
           await reviseAnnotation(queryClient, projectId, {
             id: server.id,
             revision: server.revision + 1,
             task: info.taskRef,
-            body,
+            payload: payloadOf(info, value),
             status,
           }),
+          info.shape !== undefined,
         ),
       ),
     submit: (server) =>
@@ -92,8 +109,15 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
         return { ...server, status: row.status, updatedAt: row.updatedAt };
       }),
     remove: (server) => mapped(() => deleteAnnotation(projectId, server.id)),
-    fetchMine: (info) =>
+    fetchMine: (info, id) =>
       mapped(async () => {
+        if (info.shape !== undefined) {
+          const shape = await fetchAnnotation(projectId, id);
+          const actor = shape?.row.provenance.actor;
+          return shape && actor?.kind === "user" && actor.id === userId
+            ? serverAnnotation(shape, true)
+            : null;
+        }
         const mine = await fetchMine(projectId, userId, info.taskId, info.target);
         return mine ? serverAnnotation(mine) : null;
       }),

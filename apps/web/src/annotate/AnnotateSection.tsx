@@ -6,31 +6,18 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Badge, type BadgeTone, Button, cn } from "@yggdrasil/ui";
+import { Badge, Button, cn } from "@yggdrasil/ui";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
-import type { AnnotationStatus, OpenedAnnotation } from "./api.ts";
+import type { OpenedAnnotation } from "./api.ts";
+import { ShapeTaskField } from "./ShapeTaskField.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
+import type { WorkspaceShapes } from "./shapes.ts";
+import { statusMessages, statusTones } from "./status.ts";
 import { keyOf, type Section } from "./tasks.ts";
-
-export const statusMessages = defineMessages<AnnotationStatus>({
-  draft: { id: "annotate.status.draft", defaultMessage: "Draft" },
-  submitted: { id: "annotate.status.submitted", defaultMessage: "Submitted" },
-  accepted: { id: "annotate.status.accepted", defaultMessage: "Accepted" },
-  rejected: { id: "annotate.status.rejected", defaultMessage: "Rejected" },
-  proposal: { id: "annotate.status.proposal", defaultMessage: "Proposal" },
-});
-
-export const statusTones: Record<AnnotationStatus, BadgeTone> = {
-  draft: "neutral",
-  submitted: "info",
-  accepted: "ok",
-  rejected: "error",
-  proposal: "ash",
-};
 
 const messages = defineMessages({
   saving: { id: "annotate.saving", defaultMessage: "Saving…" },
@@ -201,6 +188,10 @@ export interface AnnotateSectionProps {
   onActivate: (key: string) => void;
   onChange: (key: string, task: Task, value: unknown) => void;
   onSubmitted: () => void;
+  /** Geometry tasks, the armed tool and the reader's shapes. */
+  shapes: WorkspaceShapes;
+  /** The keys that arm geometry tasks' tools, by task ID. */
+  toolKeys: ReadonlyMap<string, string>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
 }
@@ -219,35 +210,62 @@ export function AnnotateSection({
   onActivate,
   onChange,
   onSubmitted,
+  shapes,
+  toolKeys,
   children,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   const [showMissing, setShowMissing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const keys = section.tasks.map((task) => keyOf(section, task));
-  const states = keys.flatMap((key) => slots.get(key) ?? []);
+  /** The reader's live shapes of a geometry task on the section's target. */
+  const shapesOf = (task: Task) =>
+    [...slots].filter(
+      ([, state]) =>
+        state.info.shape !== undefined &&
+        state.info.taskId === task.id &&
+        state.info.target.id === section.target.id &&
+        state.value !== undefined,
+    );
+  const isShape = (task: Task) => shapes.tasks.has(task.id);
+  /** Every slot of a task here: its answer, or its shapes. */
+  const slotsOfTask = (task: Task): (readonly [string, SlotState])[] => {
+    if (isShape(task)) return shapesOf(task);
+    const key = keyOf(section, task);
+    const state = slots.get(key);
+    return state ? [[key, state]] : [];
+  };
+  const states = section.tasks.flatMap((task) => slotsOfTask(task).map(([, state]) => state));
+  // A geometry task is answered once it has a shape: its first one stands for it.
   const values = Object.fromEntries(
-    section.tasks.map((task) => [task.id, slots.get(keyOf(section, task))?.value]),
+    section.tasks.map((task) => [
+      task.id,
+      isShape(task)
+        ? (shapesOf(task)[0]?.[1].value as { body?: unknown } | undefined)?.body
+        : slots.get(keyOf(section, task))?.value,
+    ]),
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
   const visible = resolved.filter((field) => field.visible);
   const toSubmit = visible
-    .map(({ field }) => slots.get(keyOf(section, field as Task)))
+    .flatMap(({ field }) => slotsOfTask(field as Task))
     .filter(
-      (state): state is SlotState =>
-        state !== undefined &&
+      ([, state]) =>
         state.value !== undefined &&
         editable(state) &&
         (state.dirty || state.server?.status === "draft" || state.server?.status === "rejected"),
     );
   const recovered = states.some((state) => state.recovered);
+  const done = (state: SlotState | undefined) =>
+    state?.server?.status === "submitted" || state?.server?.status === "accepted";
   const allSubmitted =
     visible.length > 0 &&
     visible.every(({ field }) => {
-      const status = slots.get(keyOf(section, field as Task))?.server?.status;
-      return status === "submitted" || status === "accepted";
-    });
+      const task = field as Task;
+      if (!isShape(task)) return done(slots.get(keyOf(section, task)));
+      return shapesOf(task).every(([, state]) => done(state));
+    }) &&
+    states.some((state) => done(state));
 
   const submit = async () => {
     setSubmitError(null);
@@ -258,7 +276,7 @@ export function AnnotateSection({
     }
     setSubmitting(true);
     try {
-      await session.submit(toSubmit.map((state) => keyOf(section, taskOf(section, state))));
+      await session.submit(toSubmit.map(([key]) => key));
       onSubmitted();
     } catch (error) {
       const code = error instanceof Error && "kind" in error ? String(error.kind) : "error";
@@ -285,9 +303,38 @@ export function AnnotateSection({
           <FormattedMessage {...messages.readOnly} />
         </p>
       )}
-      {visible.map(({ field }) => {
+      {visible.map(({ field, problem, required }) => {
         const task = field as Task;
         const key = keyOf(section, task);
+        const entry = shapes.tasks.get(task.id);
+        if (entry) {
+          return (
+            <div
+              key={key}
+              className={cn(
+                "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+                active === key ? "border-ash-500" : "border-transparent",
+              )}
+              data-guide={`task-${task.id}`}
+              data-active={active === key || undefined}
+              onFocusCapture={() => onActivate(key)}
+            >
+              <ShapeTaskField
+                task={task}
+                entry={entry}
+                states={shapesOf(task)}
+                shapes={shapes}
+                session={session}
+                canWrite={canWrite}
+                required={required}
+                missing={showMissing && problem?.code === "required"}
+                toolKey={toolKeys.get(task.id)}
+                active={active === key}
+                text={(name) => (typeof name === "string" ? name : "…")}
+              />
+            </div>
+          );
+        }
         const state = slots.get(key);
         const status = state?.server?.status;
         const row = state?.server ? mine.get(state.server.id) : undefined;
@@ -361,10 +408,4 @@ export function AnnotateSection({
       )}
     </section>
   );
-}
-
-function taskOf(section: Section, state: SlotState): Task {
-  const task = section.tasks.find((t) => t.id === state.info.taskId);
-  if (!task) throw new Error(`no task ${state.info.taskId}`);
-  return task;
 }

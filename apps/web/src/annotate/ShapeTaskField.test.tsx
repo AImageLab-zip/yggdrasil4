@@ -1,0 +1,229 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { geometryTypes } from "@yggdrasil/annotation-geometry";
+import { uuidv7 } from "@yggdrasil/crypto";
+import { PluginRegistry } from "@yggdrasil/plugin-api";
+import type { Selector, Task } from "@yggdrasil/specs";
+import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
+import { type ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { messages } from "../i18n/index.ts";
+import { AnnotateSection } from "./AnnotateSection.tsx";
+import type { OpenedAnnotation } from "./api.ts";
+import { AnnotationSession, type Backend } from "./session.ts";
+import { useWorkspaceShapes } from "./shapes.ts";
+import type { Section } from "./tasks.ts";
+
+afterEach(cleanup);
+
+const registry = new PluginRegistry();
+for (const type of geometryTypes) registry.registerAnnotationType(type);
+
+const tasks: Task[] = [
+  {
+    id: "landmarks",
+    name: "Landmarks",
+    type: "ygg.geometry.point@1",
+    level: "series",
+    modality: "ct",
+    required: true,
+    config: {
+      labels: [
+        { id: "centre", name: "Lesion centre", color: "#E5484D" },
+        { id: "spine", name: "Spine", color: "#30A46C" },
+      ],
+    },
+  },
+];
+const seriesId = uuidv7();
+const READER = uuidv7();
+const section: Section = { level: "series", target: { kind: "series", id: seriesId }, tasks };
+const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
+const point = (x: number): Selector => ({
+  space: "patient-LPS",
+  frameOfReference: "series",
+  geometry: { type: "Point", coordinates: [x, 2, 3] },
+});
+
+function backend() {
+  const stamp = () => new Date().toISOString();
+  return {
+    create: vi.fn<Backend["create"]>(async (_info, id, body, status) => ({
+      id,
+      revision: 1,
+      status,
+      body,
+      updatedAt: stamp(),
+    })),
+    revise: vi.fn<Backend["revise"]>(async (_info, server, body, status) => ({
+      ...server,
+      revision: server.revision + 1,
+      status,
+      body,
+      updatedAt: stamp(),
+    })),
+    submit: vi.fn<Backend["submit"]>(async (server) => ({ ...server, status: "submitted" })),
+    remove: vi.fn<Backend["remove"]>(async () => {}),
+    fetchMine: vi.fn<Backend["fetchMine"]>(async () => null),
+    saveLocal: vi.fn<Backend["saveLocal"]>(async () => {}),
+    deleteLocal: vi.fn<Backend["deleteLocal"]>(async () => {}),
+  } satisfies Backend;
+}
+
+/** The section with its shapes, and the layer the viewers would get. */
+function renderShapes(
+  session: AnnotationSession,
+  undo: UndoStack,
+  { annotations = [], review = false }: { annotations?: OpenedAnnotation[]; review?: boolean } = {},
+) {
+  const layer: { current?: ShapeLayer } = {};
+  const Host = () => {
+    const shapes = useWorkspaceShapes({
+      session,
+      manifest,
+      registry,
+      annotations,
+      userId: READER,
+      review,
+      canWrite: true,
+      seriesId,
+      image: undefined,
+      onImage: () => {},
+      undo,
+    });
+    layer.current = shapes.layer;
+    return (
+      <AnnotateSection
+        projectId={uuidv7()}
+        section={section}
+        heading="Series · CT"
+        slots={session.getSnapshot()}
+        session={session}
+        registry={registry}
+        context={{ items: tasks, path: { series: seriesId }, answer: () => undefined }}
+        mine={new Map()}
+        canWrite
+        active={undefined}
+        onActivate={() => {}}
+        onChange={() => {}}
+        onSubmitted={() => {}}
+        shapes={shapes}
+        toolKeys={new Map([["landmarks", "p"]])}
+      />
+    );
+  };
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages}>
+        <Host />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { ...view, layer };
+}
+
+describe("geometry tasks in the panel", () => {
+  it("arm the tool with a label, list the shapes drawn, delete and undo them, and submit", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const undo = new UndoStack();
+    const { layer, container } = renderShapes(session, undo);
+    const user = userEvent.setup();
+
+    // Required and empty: Submit says why.
+    expect(screen.getByText("No shapes yet.")).toBeTruthy();
+    expect(layer.current?.tool).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Spine" }));
+    expect(layer.current?.tool).toMatchObject({
+      taskId: "landmarks",
+      geometry: "Point",
+      level: "series",
+      labelId: "spine",
+      color: "#30A46C",
+    });
+    expect(layer.current?.series).toBe(seriesId);
+    await expectNoAxeViolations();
+
+    // The viewer reports two points: two annotations, listed and drawn with the label's colour.
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(2)));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    expect(screen.getByText("Spine 1")).toBeTruthy();
+    expect(layer.current?.shapes.map((shape) => shape.selector)).toEqual([point(1), point(2)]);
+    expect(layer.current?.shapes[0]).toMatchObject({ color: "#30A46C", editable: true, own: true });
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(api.create.mock.calls[0]?.[2]).toEqual({ body: { label: "spine" }, selector: point(1) });
+
+    // A move from the viewer, then a deletion from the panel; both undo.
+    const first = layer.current?.shapes[0]?.key ?? "";
+    act(() => layer.current?.change(first, point(7)));
+    expect(layer.current?.shapes[0]?.selector).toEqual(point(7));
+    const items = container.querySelectorAll('[data-guide="shape-item"]');
+    await user.click(
+      within(items[1] as HTMLElement).getByRole("button", { name: "Delete Spine 2" }),
+    );
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    act(() => {
+      undo.undo();
+    });
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    expect(layer.current?.shapes.map((shape) => shape.selector)).toEqual([point(7), point(2)]);
+    act(() => {
+      undo.undo();
+    });
+    expect(layer.current?.shapes[0]?.selector).toEqual(point(1));
+    await expectNoAxeViolations();
+
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(screen.getAllByText("Submitted")).toHaveLength(2), {
+      timeout: 5000,
+    });
+    session.dispose();
+  });
+});
+
+describe("others' shapes", () => {
+  /** A saved shape of `author`'s with `status`. */
+  const saved = (author: string, status: string, x: number): OpenedAnnotation =>
+    ({
+      row: {
+        id: uuidv7(),
+        task: "landmarks@1",
+        target: { kind: "series", id: seriesId },
+        status,
+        deletedAt: null,
+        provenance: { actor: { kind: "user", id: author }, method: "manual" },
+      },
+      body: { label: "centre" },
+      payload: { body: { label: "centre" }, selector: point(x) },
+    }) as never;
+
+  it("show submitted work to reviewers only, never others' drafts, and never as editable", () => {
+    const other = uuidv7();
+    const annotations = [
+      saved(other, "submitted", 1),
+      saved(other, "draft", 2),
+      saved(READER, "accepted", 3),
+    ];
+    const session = new AnnotationSession(backend());
+    const annotating = renderShapes(session, new UndoStack(), { annotations });
+    // Annotating: the reader's own saved shapes only (here, outside the session: read-only).
+    expect(annotating.layer.current?.shapes.map((shape) => [shape.selector, shape.own])).toEqual([
+      [point(3), true],
+    ]);
+    expect(annotating.layer.current?.tool).toBeNull();
+    cleanup();
+    const reviewing = renderShapes(session, new UndoStack(), { annotations, review: true });
+    const shapes = reviewing.layer.current?.shapes ?? [];
+    expect(shapes.map((shape) => [shape.selector, shape.own, shape.editable])).toEqual([
+      [point(1), false, false],
+      [point(3), true, false],
+    ]);
+    expect(shapes[0]?.color).toBe("#E5484D");
+    // Review mode draws nothing.
+    expect(reviewing.layer.current?.series).toBeNull();
+    session.dispose();
+  });
+});

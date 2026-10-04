@@ -2,13 +2,16 @@
  * Which tasks the panel shows (spec §12): for the open item, the tasks of each level on its path
  * (patient, study, series, and an image of the series), in manifest order, series- and
  * asset-level tasks only for the series' modality entry. Region-level tasks annotate what a
- * reader draws, so they come with the drawing tools (WP-27, WP-28), not here.
+ * reader draws, so they come with the drawing tools, not here.
+ *
+ * Geometry tasks (types with a `shape`) have one slot per shape the reader drew, from the server
+ * and from drafts kept on the device; other tasks have one slot per target.
  */
 import type { TargetPath } from "@yggdrasil/plugin-api";
 import type { Manifest, Task } from "@yggdrasil/specs";
 import type { Located } from "../workspace/worklist.ts";
 import type { Target } from "./api.ts";
-import { type SlotInfo, slotKey } from "./session.ts";
+import { type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts";
 
 export type SectionLevel = "patient" | "study" | "series" | "asset";
 
@@ -59,15 +62,75 @@ export function hasAssetTasks(manifest: Manifest, modality: string | undefined):
   return manifest.tasks.some((task) => task.level === "asset" && task.modality === modality);
 }
 
-export function slotsOf(manifest: Manifest, sections: readonly Section[]): SlotInfo[] {
+/** Whether a task's annotations are shapes (its type has a `shape`). */
+export type IsShape = (task: Task) => boolean;
+
+const infoOf = (manifest: Manifest, task: Task, target: Target, shape?: string): SlotInfo => ({
+  taskId: task.id,
+  taskRef: `${task.id}@${manifest.manifestVersion}`,
+  type: task.type,
+  target,
+  ...(shape !== undefined && { shape }),
+});
+
+/** The slots of the sections' tasks other than geometry tasks: one per task and target. */
+export function slotsOf(
+  manifest: Manifest,
+  sections: readonly Section[],
+  isShape: IsShape = () => false,
+): SlotInfo[] {
   return sections.flatMap((section) =>
-    section.tasks.map((task) => ({
-      taskId: task.id,
-      taskRef: `${task.id}@${manifest.manifestVersion}`,
-      type: task.type,
-      target: section.target,
-    })),
+    section.tasks
+      .filter((task) => !isShape(task))
+      .map((task) => infoOf(manifest, task, section.target)),
   );
 }
+
+/** A shape of the reader's on the server: its task, target and ID. */
+export interface ShapeRef {
+  readonly taskId: string;
+  readonly targetId: string;
+  readonly id: string;
+}
+
+/**
+ * The slots of the sections' geometry tasks: one per shape of the reader's on the server
+ * (`mine`), and one per shape only drafted on this device.
+ */
+export function shapeSlotsOf(
+  manifest: Manifest,
+  sections: readonly Section[],
+  isShape: IsShape,
+  mine: readonly ShapeRef[],
+  drafts: readonly LocalDraft[],
+): SlotInfo[] {
+  const infos: SlotInfo[] = [];
+  const seen = new Set<string>();
+  for (const section of sections) {
+    for (const task of section.tasks.filter(isShape)) {
+      const on = (taskId: string, targetId: string) =>
+        taskId === task.id && targetId === section.target.id;
+      const ids = [
+        ...mine.filter((ref) => on(ref.taskId, ref.targetId)).map((ref) => ref.id),
+        ...drafts.filter((draft) => on(draft.taskId, draft.target.id)).map((draft) => draft.id),
+      ];
+      for (const id of ids) {
+        const key = shapeKey(task.id, section.target.id, id);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        infos.push(infoOf(manifest, task, section.target, id));
+      }
+    }
+  }
+  return infos;
+}
+
+/** The slot info of a new shape of `task` on `target`. */
+export const newShapeInfo = (
+  manifest: Manifest,
+  task: Task,
+  target: Target,
+  id: string,
+): SlotInfo & { readonly shape: string } => ({ ...infoOf(manifest, task, target), shape: id });
 
 export const keyOf = (section: Section, task: Task) => slotKey(task.id, section.target.id);

@@ -502,6 +502,44 @@ async def test_one_live_annotation_per_task_target_and_reader(lab: Lab) -> None:
     await lab.annotate(lab.annotator.http, "finding", "series", tree.series[0])
 
 
+async def test_several_shapes_per_reader(lab: Lab) -> None:
+    tree = await lab.tree()
+    series = tree.series[0]
+    # A geometry annotation is one shape: a reader draws as many as the target needs.
+    shapes = [
+        await lab.annotate(lab.annotator.http, "lesion", "series", series, status="submitted")
+        for _ in range(2)
+    ]
+    assert len({shape["id"] for shape in shapes}) == 2
+    # Readers, not shapes, complete a task and leave others' queues.
+    lesion = {**next(task for task in TASKS if task["id"] == "lesion")}
+    lesion |= {"required": True, "readers": 2}
+    tasks = [lesion if task["id"] == "lesion" else task for task in TASKS]
+    published = await lab.publish(3, tasks)
+    assert published.status_code == 201, published.text
+
+    async def lesion_progress() -> tuple[int, int]:
+        progress = (await lab.annotator.http.get(f"{lab.url}/annotations/progress")).json()
+        found = next(task for task in progress["tasks"] if task["task"] == "lesion")
+        return found["completed"], found["byStatus"]["submitted"]
+
+    assert await lesion_progress() == (0, 2)
+    queued = (await lab.other.http.get(f"{lab.url}/annotations/next")).json()["item"]
+    while queued and queued["target"]["id"] != series:
+        queued = (
+            await lab.other.http.get(
+                f"{lab.url}/annotations/next", params={"after": queued["after"]}
+            )
+        ).json()["item"]
+    assert queued is not None and "lesion" in queued["tasks"]
+    await lab.annotate(lab.other.http, "lesion", "series", series, status="submitted", version=3)
+    assert await lesion_progress() == (1, 3)
+    # Other types keep one live annotation per reader.
+    await lab.annotate(lab.annotator.http, "finding", "series", series, version=3)
+    twice = await lab.create(lab.annotator.http, "finding", "series", series, version=3)
+    assert (twice.status_code, problem_type(twice)) == (409, "annotation-exists")
+
+
 async def test_site_scoping(lab: Lab) -> None:
     mine, theirs = await lab.tree(site=1), await lab.tree(site=0)
     scoped = lab.scoped.http

@@ -80,7 +80,13 @@ export function CheatSheet({
                 <FormattedMessage {...messages.none} />
               </p>
             )}
-            <div className="flex max-h-[60dvh] flex-col gap-4 overflow-auto">
+            {/* A long list scrolls; keyboard users scroll it once it has the focus. */}
+            <section
+              aria-label={intl.formatMessage(messages.title)}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable.
+              tabIndex={0}
+              className="flex max-h-[60dvh] flex-col gap-4 overflow-auto rounded-control outline-none focus-visible:focus-ring"
+            >
               {groups(list).map(([group, items]) => (
                 <section key={group} className="flex flex-col gap-1.5">
                   <h3 className="text-xs font-semibold text-fg-muted">{group}</h3>
@@ -105,7 +111,7 @@ export function CheatSheet({
                   </dl>
                 </section>
               ))}
-            </div>
+            </section>
             <div className="flex justify-end">
               <Button onPress={close}>
                 <FormattedMessage {...messages.close} />

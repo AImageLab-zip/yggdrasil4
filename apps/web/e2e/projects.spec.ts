@@ -14,7 +14,15 @@ import {
   SEED_TITLE,
   signInSeeded,
 } from "./seeded.ts";
-import { enableViewerHooks, instrumentPlaintext, leaks, viewerHook } from "./viewer.ts";
+import {
+  type DrawnShape,
+  drawnShapes,
+  enableViewerHooks,
+  instrumentPlaintext,
+  leaks,
+  viewerHook,
+  volumeHook,
+} from "./viewer.ts";
 
 // Seeded accounts sign in here; one at a time (seeded.ts).
 test.describe.configure({ mode: "serial" });
@@ -518,6 +526,9 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
   await expect(tasks).toBeHidden();
 });
 
+/** The seed's geometry tasks (WP-27). */
+const SHAPE_TASKS = ["landmarks", "lesion-box", "lesion-outline"];
+
 /** Unlocks the keys again on the page that asks (a reload, a new tab), without trusting it. */
 async function unlockAgain(page: Page, email: string): Promise<void> {
   await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode(email));
@@ -543,7 +554,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   browser,
 }) => {
   test.setTimeout(180_000);
-  await clearAdaAnnotations(["finding", "description"]);
+  await clearAdaAnnotations(["finding", "description", ...SHAPE_TASKS]);
   const context = await browser.newContext();
   let page = await context.newPage();
   await signInSeeded(page, ADA);
@@ -643,4 +654,211 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   );
   await expectNoViolations(bruno);
   await reviewer.close();
+});
+
+type Point3 = [number, number, number];
+
+/** Expects `actual` within `tolerance` of `expected`, coordinate by coordinate. */
+function expectNear(actual: readonly number[], expected: readonly number[], tolerance: number) {
+  expect(actual).toHaveLength(expected.length);
+  for (const [i, value] of expected.entries()) {
+    expect(Math.abs((actual[i] ?? Number.NaN) - value), `${actual} near ${expected}`).toBeLessThan(
+      tolerance,
+    );
+  }
+}
+
+/** The shapes over `view` once there are `count` of them. */
+async function shapesOn(page: Page, view: string, count: number) {
+  await expect
+    .poll(async () => (await drawnShapes(page, view)).shapes.length, { timeout: 15_000 })
+    .toBe(count);
+  return drawnShapes(page, view);
+}
+
+const byTask = (shapes: readonly DrawnShape[], task: string) => {
+  const found = shapes.find((shape) => shape.task === task);
+  if (!found) throw new Error(`no ${task} shape`);
+  return found;
+};
+
+test("Ada draws, edits and undoes points and boxes on the CT volume and a polygon on a photo; reloads give the same geometry", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  await clearAdaAnnotations(["finding", "description", ...SHAPE_TASKS]);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(enableViewerHooks);
+  await page.addInitScript(instrumentPlaintext);
+  await signInSeeded(page, ADA);
+  await openCtSeries(page);
+  const mpr = page.locator('[data-guide="volume-viewer"]');
+  await expect(mpr).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
+  const ct = volumeHook(page, await seriesId(page));
+  const panel = page.locator('[data-guide="workspace-task-panel"]');
+  const section = panel.locator('[data-guide="task-section-series"]');
+  const saveState = section.locator('[data-guide="save-state"]');
+  const landmarks = panel.locator('[data-guide="task-landmarks"]');
+  const boxes = panel.locator('[data-guide="task-lesion-box"]');
+  // The required finding first, so the section can be submitted at the end.
+  await panel.locator('[data-guide="item-summary"] h2').click();
+  await page.keyboard.press("1");
+  await expect(panel.getByRole("radio", { name: "Normal" })).toBeChecked();
+  await expectNoViolations(page);
+
+  // A point (landmark): pick its label, click the axial view. It is stored in patient LPS.
+  const centre = await ct.focalPoint("axial");
+  const at = (dx: number, dy: number): Point3 => [centre[0] + dx, centre[1] + dy, centre[2]];
+  const client = (world: Point3) => ct.clientPoint("axial", world);
+  await landmarks.getByRole("radio", { name: "Lesion centre" }).click();
+  const [px, py] = await client(at(20, -15));
+  await page.mouse.click(px, py);
+  let axial = await shapesOn(page, "axial", 1);
+  const point = byTask(axial.shapes, "landmarks");
+  expect(point.selector).toMatchObject({ space: "patient-LPS", frameOfReference: "series" });
+  expectNear(point.selector.geometry.coordinates as number[], at(20, -15), 1.5);
+  await expect(landmarks.locator('[data-guide="shape-item"]')).toHaveCount(1);
+
+  // A box: O arms the box tool; a drag draws it, flat on the axial slice.
+  await page.keyboard.press("o");
+  await expect(boxes.getByRole("radio", { name: "Lesion" })).toBeChecked();
+  const [x0, y0] = await client(at(-30, -30));
+  const [x1, y1] = await client(at(-10, 10));
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x1, y1, { steps: 6 });
+  await page.mouse.up();
+  axial = await shapesOn(page, "axial", 2);
+  const box = byTask(axial.shapes, "lesion-box").selector.geometry;
+  expectNear(box.min ?? [], [centre[0] - 30, centre[1] - 30, centre[2]], 1.5);
+  expectNear(box.max ?? [], [centre[0] - 10, centre[1] + 10, centre[2]], 1.5);
+  expect(box.min?.[2]).toBe(box.max?.[2]);
+  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
+
+  // Undo takes the box away, redo draws it again.
+  await page.keyboard.press("Control+z");
+  await shapesOn(page, "axial", 1);
+  await page.keyboard.press("Control+Shift+z");
+  axial = await shapesOn(page, "axial", 2);
+  expect(byTask(axial.shapes, "lesion-box").selector.geometry).toEqual(box);
+
+  // Escape puts the tool down; then the point can be dragged elsewhere, and the move undone.
+  await page.keyboard.press("Escape");
+  await expect(boxes.getByRole("radio", { name: "Lesion" })).not.toBeChecked();
+  const moved = await client(at(25, -5));
+  await page.mouse.move(px, py);
+  await page.mouse.down();
+  await page.mouse.move(moved[0], moved[1], { steps: 6 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => {
+      const shapes = (await drawnShapes(page, "axial")).shapes;
+      return (byTask(shapes, "landmarks").selector.geometry.coordinates as number[])[0];
+    })
+    .toBeCloseTo(centre[0] + 25, 0);
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => byTask((await drawnShapes(page, "axial")).shapes, "landmarks").selector)
+    .toEqual(point.selector);
+
+  // Deleting from the panel (Delete on the selected shape), and undoing that.
+  await boxes.locator('[data-guide="shape-select"]').click();
+  await page.locator('[data-guide="workspace-viewer"]').hover();
+  await page.keyboard.press("Delete");
+  await shapesOn(page, "axial", 1);
+  await expect(boxes.locator('[data-guide="shape-item"]')).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  axial = await shapesOn(page, "axial", 2);
+  expect(byTask(axial.shapes, "lesion-box").selector.geometry).toEqual(box);
+  await expect(saveState).toHaveText("All changes saved.", { timeout: 15_000 });
+  await expect(boxes.locator('[data-guide="annotation-status"]')).toHaveText("Draft");
+  await expectNoViolations(page);
+
+  // Draw → save → reload: the same selectors, drawn at the same places.
+  const saved = axial.shapes.map(({ task, selector }) => ({ task, selector }));
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(mpr).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
+  axial = await shapesOn(page, "axial", 2);
+  expect(axial.shapes.map(({ task, selector }) => ({ task, selector }))).toEqual(
+    expect.arrayContaining(saved),
+  );
+  const reloaded = byTask(axial.shapes, "landmarks");
+  const drawnAt = await client(reloaded.selector.geometry.coordinates as Point3);
+  expectNear(
+    [
+      axial.origin[0] + (reloaded.points[0]?.[0] ?? 0),
+      axial.origin[1] + (reloaded.points[0]?.[1] ?? 0),
+    ],
+    drawnAt,
+    1,
+  );
+  expectNear(drawnAt, [px, py], 1);
+
+  // Submitting the section submits the shapes with the finding.
+  await section.locator('[data-guide="submit-tasks"]').click();
+  await expect(section.locator('[data-guide="annotation-status"]')).toHaveText([
+    "Submitted",
+    "Submitted",
+    "Submitted",
+  ]);
+
+  // The photo (2D): a polygon in pixel coordinates on its one image, closed with Enter.
+  await expand(page, "SEED-002");
+  const rows = page.locator('[data-guide="worklist-tree"]').getByRole("row");
+  const patientRow = (await rows.allInnerTexts()).findIndex((text) => text.includes("SEED-002"));
+  await rows
+    .nth(patientRow + 1)
+    .getByRole("button")
+    .click();
+  await worklistRow(page, "Synthetic lesion photo").click();
+  await openViewer(page);
+  const photo = viewerHook(page, await seriesId(page));
+  const outline = panel.locator('[data-guide="task-lesion-outline"]');
+  await expect(outline).toBeVisible();
+  await page.locator('[data-guide="workspace-viewer"]').hover();
+  await page.keyboard.press("g");
+  await expect(outline.getByRole("radio", { name: "Lesion" })).toBeChecked();
+  const vertices: [number, number][] = [
+    [100, 70],
+    [160, 75],
+    [150, 120],
+    [105, 125],
+  ];
+  for (const vertex of vertices) {
+    const [x, y] = await photo.clientPointOfImage(vertex);
+    await page.mouse.click(x, y);
+  }
+  await page.keyboard.press("Enter");
+  let drawn = await shapesOn(page, "stack", 1);
+  const polygon = drawn.shapes[0]?.selector;
+  expect(polygon).toMatchObject({ space: "pixel", geometry: { type: "Polygon" } });
+  const ring = (polygon?.geometry.coordinates as [number, number][][] | undefined)?.[0] ?? [];
+  expect(ring).toHaveLength(5);
+  expect(ring[4]).toEqual(ring[0]);
+  for (const [i, vertex] of vertices.entries()) expectNear(ring[i] ?? [], vertex, 0.75);
+  const imageSection = panel.locator('[data-guide="task-section-asset"]');
+  await expect(imageSection.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
+    timeout: 15_000,
+  });
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await openViewer(page);
+  drawn = await shapesOn(page, "stack", 1);
+  expect(drawn.shapes[0]?.selector).toEqual(polygon);
+  const first = await photo.clientPointOfImage(ring[0] ?? [0, 0]);
+  expectNear(
+    [
+      drawn.origin[0] + (drawn.shapes[0]?.points[0]?.[0] ?? 0),
+      drawn.origin[1] + (drawn.shapes[0]?.points[0]?.[1] ?? 0),
+    ],
+    first,
+    1,
+  );
+  await expectNoViolations(page);
+  // Shapes and images stay in memory: no plaintext Blob or object URL.
+  expect(await leaks(page)).toEqual([]);
+  await context.close();
+  await clearAdaAnnotations(["finding", "description", ...SHAPE_TASKS]);
 });

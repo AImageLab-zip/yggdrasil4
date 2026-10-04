@@ -7,6 +7,10 @@
  *
  * The session is the page's, not the panel's: the task panel can unmount (a phone's sheet) while
  * saves go on. It knows nothing of the network or the keys; a `Backend` does the writes.
+ *
+ * Shapes (geometry tasks) are slots too, one per annotation: a reader draws several on a target.
+ * Their value is the whole payload (body and selector); clearing one deletes the annotation and
+ * the slot.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { AnnotationStatus, Target } from "./api.ts";
@@ -29,6 +33,11 @@ export interface SlotInfo {
   readonly taskRef: string;
   readonly type: string;
   readonly target: Target;
+  /**
+   * A shape's slot: the annotation it started as. A target has one slot per task otherwise, and
+   * one per shape for geometry tasks; the slot's value is then the payload, not the body.
+   */
+  readonly shape?: string;
 }
 
 export type ConflictReason =
@@ -80,8 +89,8 @@ export interface Backend {
   ): Promise<ServerAnnotation>;
   submit(server: ServerAnnotation): Promise<ServerAnnotation>;
   remove(server: ServerAnnotation): Promise<void>;
-  /** The reader's live annotation of the slot as the server has it now, or null. */
-  fetchMine(info: SlotInfo): Promise<ServerAnnotation | null>;
+  /** The reader's live annotation of the slot (a shape's: annotation `id`) as the server has it now, or null. */
+  fetchMine(info: SlotInfo, id: string): Promise<ServerAnnotation | null>;
   saveLocal(id: string, text: string): Promise<void>;
   deleteLocal(id: string): Promise<void>;
 }
@@ -165,6 +174,13 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 export const slotKey = (taskId: string, targetId: string) => `${taskId}|${targetId}`;
+/** A shape's slot key: its task, target and first annotation ID. */
+export const shapeKey = (taskId: string, targetId: string, id: string) =>
+  `${taskId}|${targetId}|${id}`;
+export const keyOfSlot = (info: SlotInfo) =>
+  info.shape === undefined
+    ? slotKey(info.taskId, info.target.id)
+    : shapeKey(info.taskId, info.target.id, info.shape);
 
 export interface SessionTiming {
   /** Delay before a change is kept on the device. */
@@ -244,14 +260,18 @@ export class AnnotationSession {
     drafts: readonly LocalDraft[],
   ): void {
     for (const info of infos) {
-      const key = slotKey(info.taskId, info.target.id);
+      const key = keyOfSlot(info);
       const server = mine.get(key) ?? null;
       const existing = this.slots.get(key);
       if (existing) {
         this.refresh(key, existing, server);
         continue;
       }
-      const own = drafts.filter((d) => d.taskId === info.taskId && d.target.id === info.target.id);
+      const own = drafts.filter((d) =>
+        info.shape === undefined
+          ? d.taskId === info.taskId && d.target.id === info.target.id
+          : d.id === info.shape,
+      );
       const draft = newest(own);
       const state = this.initial(info, server, draft);
       this.set(key, state);
@@ -270,7 +290,7 @@ export class AnnotationSession {
   ): SlotState {
     const clean: SlotState = {
       info,
-      id: server?.id ?? uuidv7(),
+      id: server?.id ?? info.shape ?? uuidv7(),
       value: server?.body,
       server,
       dirty: false,
@@ -301,10 +321,50 @@ export class AnnotationSession {
     this.set(key, { ...state, id: server.id, server, value: server.body, recovered: false });
   }
 
+  /**
+   * A shape the reader drew: a new slot (`info.shape` is its annotation ID) holding `payload`,
+   * saved like any change. Returns its key.
+   */
+  add(info: SlotInfo & { readonly shape: string }, payload: object): string {
+    const key = keyOfSlot(info);
+    this.set(key, {
+      info,
+      id: info.shape,
+      value: payload,
+      server: null,
+      dirty: true,
+      local: false,
+      saving: false,
+    });
+    this.scheduleLocal(key);
+    this.scheduleServer(key);
+    return key;
+  }
+
+  /** Forgets a shape's slot and its device draft (it was deleted, or never saved). */
+  private drop(key: string, id: string): void {
+    clearTimeout(this.localTimers.get(key));
+    this.localTimers.delete(key);
+    clearTimeout(this.serverTimers.get(key));
+    this.serverTimers.delete(key);
+    this.retries.delete(key);
+    const slots = new Map(this.slots);
+    slots.delete(key);
+    this.slots = slots;
+    this.snapshot = slots;
+    for (const listener of this.listeners) listener();
+    void this.backend.deleteLocal(id).catch(() => {});
+  }
+
   /** The reader changed a slot's value. */
   change(key: string, value: unknown): void {
     const state = this.slots.get(key);
     if (!state || !editable(state)) return;
+    // A shape deleted before it reached the server: nothing to tell the server.
+    if (state.info.shape !== undefined && value === undefined && !state.server && !state.saving) {
+      this.drop(key, state.id);
+      return;
+    }
     const dirty = !sameValue(value, state.server?.body);
     this.set(key, { ...state, value, dirty, recovered: false, error: undefined });
     this.scheduleLocal(key);
@@ -386,6 +446,14 @@ export class AnnotationSession {
       if (value === undefined || value === null || typeof value !== "object") {
         if (state.server && !FINAL.has(state.server.status))
           await this.backend.remove(state.server);
+        if (info.shape !== undefined) {
+          // A deleted shape leaves the session, unless the reader drew it back meanwhile.
+          const now = this.slots.get(key);
+          if (now?.value === undefined) {
+            this.drop(key, state.id);
+            return;
+          }
+        }
         server = null;
         // The deleted annotation's ID stays taken: a new answer is a new annotation.
         id = state.server ? uuidv7() : state.id;
@@ -439,7 +507,7 @@ export class AnnotationSession {
     if (!before) return;
     let server: ServerAnnotation | null;
     try {
-      server = await this.backend.fetchMine(before.info);
+      server = await this.backend.fetchMine(before.info, before.id);
     } catch {
       this.update(key, { saving: false, error: "offline" });
       this.scheduleServer(key, this.timing.retryMs);

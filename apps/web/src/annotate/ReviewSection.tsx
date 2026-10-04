@@ -12,8 +12,8 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
-import { statusMessages, statusTones } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
+import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
 const messages = defineMessages({

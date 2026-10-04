@@ -13,16 +13,20 @@ import {
   type HangingSeries,
   HangingView,
   type SequenceName,
+  ShapeLayerContext,
+  UndoStack,
   ViewerSlot,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import type { NextItem } from "../annotate/api.ts";
+import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
 import { apiBackend } from "../annotate/backend.ts";
 import { AnnotationSession } from "../annotate/session.ts";
+import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
+import { hasAssetTasks } from "../annotate/tasks.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
@@ -422,6 +426,44 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
   const onScreen = asset ?? item;
+
+  // Shapes: the reader's drawings on the open series, shared by the viewers and the task panel.
+  const [undo] = useState(() => new UndoStack());
+  const permissions = project.membership?.permissions ?? [];
+  const canWrite = project.status === "active" && permissions.includes("annotations.write");
+  const patientId = located.patient?.id;
+  const annotations = useQuery({
+    ...patientAnnotationsQuery(project.id, patientId ?? ""),
+    enabled: patientId !== undefined,
+  });
+  const series = located.series;
+  const followsViewer =
+    series !== undefined && manifest !== undefined && hasAssetTasks(manifest, series.modality);
+  // The viewer's image becomes the panel's (asset-level tasks), a moment after scrolling stops.
+  const imageTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(imageTimer.current), []);
+  const onImage = (seriesId: string, assetId: string) => {
+    clearTimeout(imageTimer.current);
+    if (!followsViewer || seriesId !== series?.id || assetId === asset) return;
+    imageTimer.current = setTimeout(
+      () => void navigate({ search: { item, asset: assetId }, replace: true }),
+      250,
+    );
+  };
+  const shapes = useWorkspaceShapes({
+    session,
+    manifest,
+    registry,
+    annotations: annotations.data,
+    userId,
+    review: mode === "review",
+    canWrite,
+    seriesId: series?.id,
+    image: series ? asset : undefined,
+    onImage,
+    undo,
+  });
+
   const openQueued = (next: NextItem) => {
     setQueued({ after: next.after, target: next.target.id });
     const id = next.seriesId ?? next.studyId ?? next.patientId;
@@ -458,29 +500,34 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   }
 
   return (
-    <WorkspaceShell
-      header={<TopBar project={project} index={index.data} located={located} />}
-      worklist={worklist}
-      taskPanel={
-        <TaskPanel
-          project={project}
-          userId={userId}
-          manifest={manifest}
-          registry={registry}
-          item={open}
-          summary={<ItemSummary located={located} />}
-          session={session}
-          mode={mode}
-          onModeChange={setMode}
-          onOpen={openQueued}
-          queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-          onAsset={(id) => void navigate({ search: { item, asset: id } })}
-        />
-      }
-      undoScope={`${item ?? ""}|${asset ?? ""}`}
-    >
-      <ViewerArea projectId={project.id} index={index.data} located={located} entries={entries} />
-    </WorkspaceShell>
+    <ShapeLayerContext.Provider value={shapes.layer}>
+      <WorkspaceShell
+        header={<TopBar project={project} index={index.data} located={located} />}
+        worklist={worklist}
+        taskPanel={
+          <TaskPanel
+            project={project}
+            userId={userId}
+            manifest={manifest}
+            registry={registry}
+            item={open}
+            summary={<ItemSummary located={located} />}
+            session={session}
+            mode={mode}
+            onModeChange={setMode}
+            onOpen={openQueued}
+            queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+            onAsset={(id) => void navigate({ search: { item, asset: id } })}
+            shapes={shapes}
+          />
+        }
+        // Undo follows annotations by key, so it stays across the images of an item.
+        undoScope={item ?? ""}
+        undo={undo}
+      >
+        <ViewerArea projectId={project.id} index={index.data} located={located} entries={entries} />
+      </WorkspaceShell>
+    </ShapeLayerContext.Provider>
   );
 }
 

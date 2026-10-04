@@ -21,6 +21,14 @@ export {
 } from "./hanging.tsx";
 export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
 export {
+  type DrawingTool,
+  geometryOf,
+  type Shape,
+  type ShapeLayer,
+  ShapeLayerContext,
+  useShapeLayer,
+} from "./shapes.ts";
+export {
   eventKeys,
   isApplePlatform,
   type KeyCombo,

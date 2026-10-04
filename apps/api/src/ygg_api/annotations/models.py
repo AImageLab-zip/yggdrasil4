@@ -13,6 +13,8 @@ body and the selector.
   update of a stored revision.
 
 One live annotation per task, target and reader (user or processor): partial unique indexes.
+Geometry types are the exception: each of their annotations is one shape, and a reader draws as
+many as the target needs (`tasks.SEVERAL`).
 """
 
 import uuid
@@ -37,6 +39,9 @@ from sqlalchemy.types import Uuid
 
 from ygg_api.data.models import KeyMode, ScopedRow
 from ygg_api.db import Base, enum_column, one_of
+
+SINGLE_PREDICATE = "type NOT LIKE 'ygg.geometry.%'"
+"""Annotations of the types a reader has one of per task and target (`tasks.SEVERAL`)."""
 
 
 class AnnotationStatus(StrEnum):
@@ -93,7 +98,9 @@ class Annotation(ScopedRow, Base):
             "target_id",
             "author_user_id",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL AND author_user_id IS NOT NULL"),
+            postgresql_where=text(
+                f"deleted_at IS NULL AND author_user_id IS NOT NULL AND {SINGLE_PREDICATE}"
+            ),
         ),
         Index(
             "uq_annotations_processor_reader",
@@ -101,7 +108,9 @@ class Annotation(ScopedRow, Base):
             "target_id",
             "author_processor",
             unique=True,
-            postgresql_where=text("deleted_at IS NULL AND author_processor IS NOT NULL"),
+            postgresql_where=text(
+                f"deleted_at IS NULL AND author_processor IS NOT NULL AND {SINGLE_PREDICATE}"
+            ),
         ),
         Index("ix_annotations_project_id_updated_at_id", "project_id", "updated_at", "id"),
         Index("ix_annotations_project_id_task_id", "project_id", "task_id"),

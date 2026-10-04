@@ -20,6 +20,7 @@ import {
   type ServerAnnotation,
   slotKey,
 } from "./session.ts";
+import type { WorkspaceShapes } from "./shapes.ts";
 import { type Section, slotsOf } from "./tasks.ts";
 
 afterEach(cleanup);
@@ -81,6 +82,27 @@ function backend() {
   } satisfies Backend;
 }
 
+/** A section without geometry tasks. */
+const noShapes: WorkspaceShapes = {
+  layer: {
+    shapes: [],
+    tool: null,
+    series: null,
+    selected: null,
+    select: () => {},
+    add: () => {},
+    change: () => {},
+    remove: () => {},
+    disarm: () => {},
+  },
+  tool: null,
+  tasks: new Map(),
+  arm: () => {},
+  disarm: () => {},
+  remove: () => {},
+  select: () => {},
+};
+
 function renderSection(session: AnnotationSession) {
   const Host = () => {
     const slots = useSyncExternalStore(
@@ -110,6 +132,8 @@ function renderSection(session: AnnotationSession) {
         onActivate={() => {}}
         onChange={(key, _task, value) => session.change(key, value)}
         onSubmitted={() => {}}
+        shapes={noShapes}
+        toolKeys={new Map()}
       />
     );
   };

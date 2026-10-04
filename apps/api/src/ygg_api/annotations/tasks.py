@@ -30,6 +30,16 @@ IDENTITY = ("type", "level", "modality", "regionOf")
 """The members that make a task what its annotations are about. A version that changes one of
 them for a task in use would orphan its annotations, as removing the task would."""
 
+SEVERAL_PREFIX = "ygg.geometry."
+"""Types whose annotations are one shape each (`ygg.geometry.*`): a reader may keep several live
+annotations of such a task on one target. Every other type has one per task, target and reader."""
+
+
+def several(type_ref: str) -> bool:
+    """Whether a reader may keep several live annotations of a task of this type on one target."""
+    return type_ref.startswith(SEVERAL_PREFIX)
+
+
 _CACHE_SIZE = 64
 _cache: OrderedDict[tuple[uuid.UUID, int], Json] = OrderedDict()
 

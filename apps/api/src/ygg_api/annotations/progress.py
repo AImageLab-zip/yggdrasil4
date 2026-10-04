@@ -5,7 +5,7 @@ Both read the current manifest and only plaintext columns, within the caller's s
 **The queue** walks targets in one order: patient (by ID, which is creation order), study
 ordinal and ID, series ID, asset ID, a patient before its studies and a study before its series.
 The next item is the first target of a required task that lacks the caller's annotation of that
-task and still needs readers (fewer live annotations by users than the task's `readers`). Tasks
+task and still needs readers (fewer users with live annotations than the task's `readers`). Tasks
 with a show-if condition are left out: their conditions read encrypted answers, so only clients
 know whether they apply. Region-level tasks are left out too: they annotate what a reader draws.
 """
@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import Integer, Select, and_, exists, func, literal, select, tuple_
+from sqlalchemy import Integer, Select, String, and_, cast, exists, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import Uuid
 
@@ -143,6 +143,10 @@ def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | 
     return None
 
 
+READER = func.coalesce(cast(Annotation.author_user_id, String), Annotation.author_processor)
+"""Who wrote an annotation: a user's ID or a processor's manifest ID."""
+
+
 # --- Progress ---------------------------------------------------------------------------------
 
 
@@ -181,11 +185,12 @@ async def progress(
             target_count = int(
                 await db.scalar(select(func.count()).select_from(targets.subquery())) or 0
             )
+        # Readers, not annotations: a reader may draw several shapes on one target.
         done = (
             in_scope(select(Annotation.target_id), Annotation, scope)
             .where(Annotation.task_id == task["id"], Annotation.status.in_(DONE))
             .group_by(Annotation.target_id)
-            .having(func.count() >= readers)
+            .having(func.count(func.distinct(READER)) >= readers)
         )
         completed = int(await db.scalar(select(func.count()).select_from(done.subquery())) or 0)
         result.append(
@@ -261,7 +266,7 @@ async def next_item(
             Annotation.deleted_at.is_(None),
         )
         readers = (
-            select(func.count())
+            select(func.count(func.distinct(Annotation.author_user_id)))
             .where(on_target, Annotation.author_user_id.is_not(None))
             .scalar_subquery()
         )

@@ -1,9 +1,10 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderEditor } from "@yggdrasil/plugin-api/testing";
+import { renderEditor, renderInput } from "@yggdrasil/plugin-api/testing";
+import type { GeometryPointConfig } from "@yggdrasil/specs";
 import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { describe, expect, test } from "vitest";
-import { point } from "../src/index.ts";
+import { box, point, polygon } from "../src/index.ts";
 
 const labels = [
   { id: "left", name: "Left", color: "#E5484D" },
@@ -69,4 +70,35 @@ describe("labels editor", () => {
     expect(screen.getByRole("button", { name: /^Remove/ })).toHaveProperty("disabled", true);
     await expectNoAxeViolations();
   });
+});
+
+describe("label input", () => {
+  test("shows and changes a shape's label, with each label's colour", async () => {
+    const user = userEvent.setup();
+    const onChange = renderInput(
+      polygon,
+      { labels: [labels[0], { id: "skin", name: "Skin", color: "#8E4EC6" }] },
+      { initial: { label: "left" } },
+    );
+    expect(screen.getByRole("radio", { name: "Left" })).toHaveProperty("checked", true);
+    await user.click(screen.getByRole("radio", { name: "Skin" }));
+    expect(onChange).toHaveBeenLastCalledWith({ label: "skin" });
+    await expectNoAxeViolations();
+  });
+});
+
+test("each geometry type draws one labelled shape of its geometry", () => {
+  expect([point, box, polygon].map((type) => type.shape?.geometry)).toEqual([
+    "Point",
+    "Box",
+    "Polygon",
+  ]);
+  const config: GeometryPointConfig = { labels: [labels[0], labels[1]] };
+  expect(point.shape?.labels(config)).toEqual([
+    { id: "left", name: "Left", color: "#E5484D" },
+    { id: "right", name: labels[1].name, color: "#FFB224" },
+  ]);
+  const body = box.shape?.body("right");
+  expect(body).toEqual({ label: "right" });
+  expect(body && box.shape?.label(body)).toBe("right");
 });

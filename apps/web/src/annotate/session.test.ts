@@ -10,6 +10,7 @@ import {
   type ServerAnnotation,
   type SlotInfo,
   sameValue,
+  shapeKey,
   slotKey,
 } from "./session.ts";
 
@@ -46,7 +47,10 @@ class FakeBackend implements Backend {
   async create(slot: SlotInfo, id: string, body: object, status: "draft" | "submitted") {
     this.calls.push(`create ${status}`);
     this.check();
-    if (this.mine(slot.taskId)) throw new SaveError("conflict", "annotation-exists");
+    // Shapes: one annotation each, several per reader.
+    if (slot.shape === undefined && this.mine(slot.taskId)) {
+      throw new SaveError("conflict", "annotation-exists");
+    }
     const created = { id, revision: 1, status, body, updatedAt: stamp() };
     this.server.set(id, created);
     this.tasks.set(id, slot.taskId);
@@ -87,8 +91,9 @@ class FakeBackend implements Backend {
     this.server.delete(base.id);
   }
 
-  async fetchMine(slot: SlotInfo) {
+  async fetchMine(slot: SlotInfo, id: string) {
     this.check();
+    if (slot.shape !== undefined) return this.server.get(id) ?? null;
     return this.mine(slot.taskId) ?? null;
   }
 
@@ -371,4 +376,83 @@ it("encodes drafts and compares values structurally", () => {
   expect(sameValue({ a: [1, 2], b: undefined }, { a: [1, 2] })).toBe(true);
   expect(sameValue({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
   expect(sameValue(undefined, null)).toBe(false);
+});
+
+describe("shapes", () => {
+  const target = { kind: "series" as const, id: uuidv7() };
+  const shape = (id: string): SlotInfo & { shape: string } => ({
+    taskId: "landmarks",
+    taskRef: "landmarks@1",
+    type: "ygg.geometry.point@1",
+    target,
+    shape: id,
+  });
+  const payload = (x: number) => ({
+    body: { label: "spine" },
+    selector: {
+      space: "patient-LPS",
+      frameOfReference: "series",
+      geometry: { type: "Point", coordinates: [x, 0, 0] },
+    },
+  });
+
+  it("keeps one slot and one annotation per shape, saving whole payloads", async () => {
+    const [a, b] = [uuidv7(), uuidv7()];
+    const first = session.add(shape(a), payload(1));
+    const second = session.add(shape(b), payload(2));
+    expect([first, second]).toEqual([
+      shapeKey("landmarks", target.id, a),
+      shapeKey("landmarks", target.id, b),
+    ]);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.server.get(a)?.body).toEqual(payload(1));
+    expect(backend.server.get(b)?.body).toEqual(payload(2));
+    expect(backend.local.size).toBe(0);
+
+    // A move is a new revision of that shape alone.
+    session.change(first, payload(5));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.server.get(a)).toMatchObject({ revision: 2, body: payload(5) });
+    expect(backend.server.get(b)?.revision).toBe(1);
+  });
+
+  it("deletes a saved shape on the server, then forgets its slot", async () => {
+    const id = uuidv7();
+    const key = session.add(shape(id), payload(1));
+    await vi.advanceTimersByTimeAsync(150);
+    session.change(key, undefined);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.calls).toEqual(["create draft", "remove"]);
+    expect(backend.server.size).toBe(0);
+    expect(session.get(key)).toBeUndefined();
+  });
+
+  it("forgets a shape deleted before it reached the server, and its device draft", async () => {
+    const id = uuidv7();
+    const key = session.add(shape(id), payload(1));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(backend.local.has(id)).toBe(true);
+    session.change(key, undefined);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(session.get(key)).toBeUndefined();
+    expect(backend.local.size).toBe(0);
+    expect(backend.calls).toEqual([]);
+  });
+
+  it("recovers a shape drafted on a device that never reached the server", async () => {
+    const id = uuidv7();
+    const draft: LocalDraft = {
+      id,
+      taskId: "landmarks",
+      target,
+      base: 0,
+      body: payload(3),
+      savedAt: stamp(),
+    };
+    session.load([shape(id)], new Map(), [draft]);
+    const key = shapeKey("landmarks", target.id, id);
+    expect(session.get(key)).toMatchObject({ recovered: true, dirty: true, value: payload(3) });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.server.get(id)?.body).toEqual(payload(3));
+  });
 });

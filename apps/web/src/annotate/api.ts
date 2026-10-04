@@ -6,6 +6,7 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
+import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
@@ -16,11 +17,13 @@ export type Target = Schemas["Target"];
 export type TaskProgress = Schemas["TaskProgress"];
 export type NextItem = Schemas["NextItem"];
 
-/** An annotation at its current revision, with its body decrypted when that worked. */
+/** An annotation at its current revision, with its payload decrypted when that worked. */
 export interface OpenedAnnotation {
   readonly row: Annotation;
   /** The payload's body; absent when the payload could not be opened (`error`). */
   readonly body?: object;
+  /** The whole payload: the body and, for shapes, the selector. */
+  readonly payload?: AnnotationPayload;
   readonly error?: string;
 }
 
@@ -60,7 +63,7 @@ export async function openAnnotations(
   return rows.map((row, i) => {
     const result = opened[i];
     if (!result || "error" in result) return { row, error: result?.error ?? "missing" };
-    return { row, body: result.payload.body };
+    return { row, body: result.payload.body, payload: result.payload };
   });
 }
 
@@ -94,6 +97,21 @@ export async function fetchMine(
   return opened ?? null;
 }
 
+/** Annotation `id` as the server has it now, opened; null once it is deleted or gone. */
+export async function fetchAnnotation(
+  projectId: string,
+  id: string,
+): Promise<OpenedAnnotation | null> {
+  const result = await api.GET("/v1/projects/{project_id}/annotations/{annotation_id}", {
+    params: { path: { project_id: projectId, annotation_id: id } },
+  });
+  if (result.response.status === 404) return null;
+  const row = unwrap(result);
+  if (row.deletedAt !== null) return null;
+  const [opened] = await openAnnotations(projectId, [row]);
+  return opened ?? null;
+}
+
 /** Progress per task of the current manifest, in the caller's site scope. */
 export const progressQuery = (projectId: string) =>
   queryOptions({
@@ -124,9 +142,9 @@ async function sealPayload(
   projectId: string,
   id: string,
   revision: number,
-  body: object,
+  payload: AnnotationPayload,
 ): Promise<Schemas["Payload"]> {
-  const plaintext = new TextEncoder().encode(JSON.stringify({ body }));
+  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
   const { epoch, sealed } = await keyWorker().sealSmall(
     projectId,
     { type: "annotation-payload", objectId: id, revision },
@@ -174,7 +192,8 @@ export interface WriteInput {
   readonly task: string;
   readonly type: string;
   readonly target: Target;
-  readonly body: object;
+  /** The body, and the selector of a shape. */
+  readonly payload: AnnotationPayload;
   readonly status: "draft" | "submitted";
 }
 
@@ -194,13 +213,13 @@ export async function createAnnotation(
           target: input.target,
           status: input.status,
           provenance: { method: "manual", derivedFrom: [] },
-          payload: await sealPayload(projectId, input.id, 1, input.body),
+          payload: await sealPayload(projectId, input.id, 1, input.payload),
           assets: [],
         },
       }),
     ),
   );
-  return { row, body: input.body };
+  return { row, body: input.payload.body, payload: input.payload };
 }
 
 export async function reviseAnnotation(
@@ -217,13 +236,13 @@ export async function reviseAnnotation(
           task: input.task,
           status: input.status,
           provenance: { method: "manual", derivedFrom: [] },
-          payload: await sealPayload(projectId, input.id, input.revision, input.body),
+          payload: await sealPayload(projectId, input.id, input.revision, input.payload),
           assets: [],
         },
       }),
     ),
   );
-  return { row, body: input.body };
+  return { row, body: input.payload.body, payload: input.payload };
 }
 
 /** Submits a draft (its author), or accepts or rejects an annotation (reviewers). */

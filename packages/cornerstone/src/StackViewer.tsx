@@ -18,14 +18,22 @@ import {
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
-import { ToolbarGroup, useShortcut, useUndo, useViewerCell } from "@yggdrasil/viewer-shell";
+import {
+  ToolbarGroup,
+  useShapeLayer,
+  useShortcut,
+  useUndo,
+  useViewerCell,
+} from "@yggdrasil/viewer-shell";
 import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
+import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
+import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
 import {
   edgeLabels,
   exifPresentation,
@@ -137,6 +145,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const [tool, setTool] = useState<Tool>("window-level");
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
+  const [shapeView, setShapeView] = useState<ShapeView | null>(null);
+  const drafts = useMemo(() => new Drafts(), []);
+  const layer = useShapeLayer();
+  /** The workspace's shapes as of the last render, for Cornerstone's event handlers. */
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
 
   const unsupportedAsset = assets.find(({ meta }) => !SUPPORTED.has(meta.mediaType));
 
@@ -250,9 +264,16 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       });
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);
+      /** Tells the workspace which image of the open series is on screen. */
+      const publish = () => {
+        const shapes = layerRef.current;
+        const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId;
+        if (assetId) shapes?.onImage?.(target.id, assetId);
+      };
       listen(host, Enums.Events.STACK_NEW_IMAGE, () => {
         present();
         update();
+        publish();
       });
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
@@ -269,6 +290,28 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       update();
       setStatus({ kind: "ready", modality });
       exposeViewer(target.id, viewport, imageIds, host);
+      const half = stackHalfSpacing(assets);
+      setShapeView({
+        name: "stack",
+        viewport,
+        half: () => half,
+        // Positions and orientations make world space the patient's; pictures have neither.
+        patient: assets.every(
+          ({ meta }) => meta.dicom?.imagePositionPatient && meta.dicom.imageOrientationPatient,
+        ),
+        image: () => {
+          const image = images[viewport.getCurrentImageIdIndex()];
+          const data = viewport.getImageData();
+          if (!image || !data) return null;
+          return {
+            assetId: image.assetId,
+            // Stack frames count from 1, selector frames from 0.
+            frame: image.frame ? image.frame - 1 : 0,
+            pixels: pixelFrame(data.origin, data.direction, data.spacing),
+          };
+        },
+      });
+      publish();
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
@@ -280,6 +323,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
+      setShapeView(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       exposeViewer(target.id, null, [], host);
       if (toolGroupRef.current) ToolGroupManager.destroyToolGroup(toolGroupRef.current);
@@ -301,6 +345,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const ready = status.kind === "ready";
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
+
+  // The workspace asks for an image of the open series (the task panel's choice): show it.
+  const requested = assets.some(({ id }) => id === layer?.image) ? layer?.image : undefined;
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!ready || !requested || !viewport) return;
+    const images = stackImages(assets);
+    if (images[viewport.getCurrentImageIdIndex()]?.assetId === requested) return;
+    const index = images.findIndex(({ assetId }) => assetId === requested);
+    if (index >= 0) void viewport.setImageIdIndex(index);
+  }, [ready, requested, assets]);
 
   const selectTool = (next: Tool) => {
     const toolGroupId = toolGroupRef.current;
@@ -492,6 +547,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
+      <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
+      <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {ready && <Overlays overlay={overlay} />}
       {ready && loadFailed && (
         <p

@@ -44,8 +44,10 @@ import {
   editable,
   type LocalDraft,
   type ServerAnnotation,
+  shapeKey,
   slotKey,
 } from "./session.ts";
+import type { WorkspaceShapes } from "./shapes.ts";
 import {
   hasAssetTasks,
   keyOf,
@@ -53,7 +55,9 @@ import {
   pathOf,
   type Section,
   type SectionLevel,
+  type ShapeRef,
   sectionsOf,
+  shapeSlotsOf,
   slotsOf,
 } from "./tasks.ts";
 
@@ -78,6 +82,20 @@ const messages = defineMessages({
   progress: { id: "tasks.progress", defaultMessage: "Progress" },
   shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
+  drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
+});
+
+const toolMessages = defineMessages({
+  Point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
+  Box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
+  Polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
+});
+
+/** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
+const TOOL_KEYS = { Point: "p", Box: "o", Polygon: "g" } as const;
+const labelShortcut = defineMessage<{ n: number; task: string }>({
+  id: "tasks.labelShortcut",
+  defaultMessage: "Label {n} of {task}",
 });
 
 const imageLabel = defineMessage<{ n: number; total: number }>({
@@ -123,6 +141,8 @@ export interface TaskPanelProps {
   /** The `after` of the queue item on screen, so "Next item" skips it. */
   queueAfter: string | undefined;
   onAsset: (assetId: string) => void;
+  /** Geometry tasks, the drawing tool and the reader's shapes (shared with the viewers). */
+  shapes: WorkspaceShapes;
 }
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
@@ -226,6 +246,7 @@ export function TaskPanel({
   onOpen,
   queueAfter,
   onAsset,
+  shapes,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -250,10 +271,6 @@ export function TaskPanel({
   );
 
   const sections = useMemo(() => (manifest ? sectionsOf(manifest, item) : []), [manifest, item]);
-  const slotInfos = useMemo(
-    () => (manifest ? slotsOf(manifest, sections) : []),
-    [manifest, sections],
-  );
   const annotations = useQuery({
     ...patientAnnotationsQuery(project.id, patientId ?? ""),
     enabled: patientId !== undefined,
@@ -268,19 +285,35 @@ export function TaskPanel({
     enabled: mode === "review" && permissions.includes("usage.read"),
   });
 
-  // The reader's own annotations, by slot and by ID.
+  // The reader's own annotations, by slot and by ID; shapes have a slot each.
+  const shapeTasks = shapes.tasks;
   const mine = useMemo(() => {
     const bySlot = new Map<string, ServerAnnotation>();
     const byId = new Map<string, OpenedAnnotation>();
+    const shapeRefs: ShapeRef[] = [];
     for (const opened of annotations.data ?? []) {
       const actor = opened.row.provenance.actor;
       if (actor.kind !== "user" || actor.id !== userId) continue;
       const taskId = opened.row.task.split("@")[0] ?? "";
-      bySlot.set(slotKey(taskId, opened.row.target.id), serverAnnotation(opened));
+      const targetId = opened.row.target.id;
+      if (shapeTasks.has(taskId)) {
+        bySlot.set(shapeKey(taskId, targetId, opened.row.id), serverAnnotation(opened, true));
+        shapeRefs.push({ taskId, targetId, id: opened.row.id });
+      } else {
+        bySlot.set(slotKey(taskId, targetId), serverAnnotation(opened));
+      }
       byId.set(opened.row.id, opened);
     }
-    return { bySlot, byId };
-  }, [annotations.data, userId]);
+    return { bySlot, byId, shapeRefs };
+  }, [annotations.data, userId, shapeTasks]);
+  const slotInfos = useMemo(() => {
+    if (!manifest) return [];
+    const isShape = (task: Task) => shapeTasks.has(task.id);
+    return [
+      ...slotsOf(manifest, sections, isShape),
+      ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data ?? []),
+    ];
+  }, [manifest, sections, shapeTasks, mine, drafts.data]);
 
   const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
   useEffect(() => {
@@ -328,8 +361,21 @@ export function TaskPanel({
   const activeConfig = active
     ? registry.annotationType(active.task.type)?.config.validate(active.task.config ?? {})
     : undefined;
-  const activeCount =
-    canWrite && mode === "annotate" && activeKeys && activeConfig?.ok
+  const drawing = canWrite && mode === "annotate";
+  // Digits pick the labels of a geometry task while its tool is armed or its field has focus.
+  const shapeTargets = sections.flatMap((section) =>
+    section.tasks
+      .filter((task) => shapeTasks.has(task.id))
+      .map((task) => ({ key: keyOf(section, task), task })),
+  );
+  const activeShape = drawing
+    ? (shapeTargets.find(({ task }) => task.id === shapes.tool?.taskId) ??
+      shapeTargets.find(({ key }) => key === focused))
+    : undefined;
+  const activeLabels = activeShape ? (shapeTasks.get(activeShape.task.id)?.labels ?? []) : [];
+  const activeCount = activeShape
+    ? Math.min(activeLabels.length, DIGITS.length)
+    : drawing && activeKeys && activeConfig?.ok
       ? activeKeys.count(activeConfig.value)
       : 0;
 
@@ -363,11 +409,58 @@ export function TaskPanel({
   };
 
   const pick = (index: number) => {
+    if (activeShape) {
+      const label = activeLabels[index];
+      if (label) shapes.arm(activeShape.task.id, label.id);
+      return;
+    }
     if (!active || !activeKeys || !activeConfig?.ok) return;
     const value = slots.get(active.key)?.value;
     change(active.key, active.task, activeKeys.pick(activeConfig.value, value as never, index));
   };
-  const activeName = active ? nameOf(active.task.name, placeholder) : "";
+  const activeTask = activeShape?.task ?? active?.task;
+  const activeName = activeTask ? nameOf(activeTask.name, placeholder) : "";
+
+  // Tool keys arm a geometry task of their kind: the armed one, else the first on screen. Pressed
+  // again, they put the tool down.
+  const toolTask = (geometry: keyof typeof TOOL_KEYS) => {
+    const ofKind = shapeTargets.filter(
+      ({ task }) => shapeTasks.get(task.id)?.type.shape.geometry === geometry,
+    );
+    return ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ?? ofKind[0];
+  };
+  const toolKeys = new Map<string, string>();
+  for (const { task } of shapeTargets) {
+    const geometry = shapeTasks.get(task.id)?.type.shape.geometry;
+    if (geometry && toolTask(geometry)?.task.id === task.id)
+      toolKeys.set(task.id, TOOL_KEYS[geometry]);
+  }
+  const toolShortcut = (geometry: keyof typeof TOOL_KEYS) => {
+    const target = drawing ? toolTask(geometry) : undefined;
+    if (!target) return null;
+    return {
+      id: `tasks.tool-${geometry.toLowerCase()}`,
+      keys: TOOL_KEYS[geometry],
+      label: intl.formatMessage(toolMessages[geometry]),
+      group: intl.formatMessage(messages.drawingGroup),
+      run: () => {
+        if (shapes.tool?.taskId === target.task.id) shapes.disarm();
+        else {
+          setFocused(target.key);
+          shapes.arm(target.task.id);
+        }
+      },
+    };
+  };
+  useShortcut(toolShortcut("Point"));
+  useShortcut(toolShortcut("Box"));
+  useShortcut(toolShortcut("Polygon"));
+  // A tool whose task left the screen is put down.
+  const armedTask = shapes.tool?.taskId;
+  const onScreen = shapeTargets.some(({ task }) => task.id === armedTask);
+  useEffect(() => {
+    if (armedTask !== undefined && !onScreen) shapes.disarm();
+  }, [armedTask, onScreen, shapes]);
 
   // The queue.
   const [queue, setQueue] = useState<{ busy: boolean; empty: boolean; error?: string }>({
@@ -539,10 +632,12 @@ export function TaskPanel({
             context={context}
             mine={mine.byId}
             canWrite={canWrite}
-            active={active?.key}
+            active={activeShape?.key ?? active?.key}
             onActivate={setFocused}
             onChange={change}
             onSubmitted={refresh}
+            shapes={shapes}
+            toolKeys={toolKeys}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>
@@ -565,7 +660,10 @@ export function TaskPanel({
         <DigitShortcut
           key={digit}
           digit={digit}
-          label={intl.formatMessage(optionShortcut, { n: index + 1, task: activeName })}
+          label={intl.formatMessage(activeShape ? labelShortcut : optionShortcut, {
+            n: index + 1,
+            task: activeName,
+          })}
           run={() => pick(index)}
         />
       ))}

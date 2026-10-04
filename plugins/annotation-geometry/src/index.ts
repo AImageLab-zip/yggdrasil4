@@ -6,12 +6,27 @@ import type {
   GeometryPointConfig,
   GeometryPolygonBody,
   GeometryPolygonConfig,
+  Name,
 } from "@yggdrasil/specs";
+import { LabelInput } from "./LabelInput.tsx";
 import { LabelsConfigEditor } from "./LabelsEditor.tsx";
 
+export { LabelInput } from "./LabelInput.tsx";
 export { LabelsConfigEditor, LabelsEditor, type LabelsEditorProps } from "./LabelsEditor.tsx";
 
-/** What the three types share: a labelled shape on a series or an asset (tools come in WP-27). */
+/** How a labelled shape is drawn: one label per annotation, coloured as its config says. */
+const drawn = (geometry: "Point" | "Box" | "Polygon") => ({
+  geometry,
+  labels: (config: { labels: readonly { id: string; name: Name; color: string }[] }) =>
+    config.labels.map(({ id, name, color }) => ({ id, name, color })),
+  body: (label: string) => ({ label }),
+  label: (body: { label: string }) => body.label,
+});
+
+/**
+ * What the three types share: one labelled shape per annotation, on a series or an asset. The
+ * viewers draw it from the selector; `input` shows and changes its label.
+ */
 const labelled = {
   version: "1.0.0",
   levels: ["series", "asset"],
@@ -25,6 +40,7 @@ const labelled = {
   },
   aggregation: "none",
   configEditor: LabelsConfigEditor,
+  input: LabelInput,
 } as const;
 
 /** `ygg.geometry.point@1`: labelled points or landmarks. */
@@ -35,6 +51,7 @@ export const point: AnnotationTypePlugin<GeometryPointBody, GeometryPointConfig>
   body: specsSchema("urn:ygg:schema:types:ygg.geometry.point:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.point:config:1"),
   selector: { required: true, geometry: "Point" },
+  shape: drawn("Point"),
 };
 
 /** `ygg.geometry.box@1`: labelled axis-aligned boxes. */
@@ -45,6 +62,7 @@ export const box: AnnotationTypePlugin<GeometryBoxBody, GeometryBoxConfig> = {
   body: specsSchema("urn:ygg:schema:types:ygg.geometry.box:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.box:config:1"),
   selector: { required: true, geometry: "Box" },
+  shape: drawn("Box"),
 };
 
 /** `ygg.geometry.polygon@1`: labelled polygons. */
@@ -55,6 +73,7 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   body: specsSchema("urn:ygg:schema:types:ygg.geometry.polygon:body:1"),
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.polygon:config:1"),
   selector: { required: true, geometry: "Polygon" },
+  shape: drawn("Polygon"),
 };
 
 export const geometryTypes = [point, box, polygon] as const;

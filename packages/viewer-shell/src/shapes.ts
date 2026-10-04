@@ -1,0 +1,74 @@
+/**
+ * Shapes in viewers (spec §6, §12): the host's geometry annotations, which viewers draw over their
+ * images and let the reader draw, edit and delete. The host (the workspace) owns the annotations,
+ * their autosave and undo; a viewer only converts between the screen and selectors, so the shell
+ * stays free of rendering libraries and of the API.
+ */
+import type { GeometryType } from "@yggdrasil/plugin-api";
+import type { Selector, Target } from "@yggdrasil/specs";
+import { createContext, useContext } from "react";
+
+/** One shape to draw: a geometry annotation, or one the reader is drawing. */
+export interface Shape {
+  /** Stable while the shape is on screen. */
+  readonly key: string;
+  /** The task the shape answers. */
+  readonly taskId: string;
+  /** What it lies on: the series, or one of its assets. */
+  readonly target: Target;
+  /** Where: a selector with `geometry` (`specs/annotation/selectors-v1`). */
+  readonly selector: Selector;
+  /** Its label's colour (`#RRGGBB`) and name. */
+  readonly color: string;
+  readonly label: string;
+  /** The reader may move, reshape and delete it. */
+  readonly editable: boolean;
+  /** The reader's own, as opposed to another reader's. */
+  readonly own: boolean;
+}
+
+/** The drawing tool the reader armed: a task and one of its labels. */
+export interface DrawingTool {
+  readonly taskId: string;
+  readonly geometry: GeometryType;
+  /** Whether new shapes go on the series (`series`) or the image drawn on (`asset`). */
+  readonly level: "series" | "asset";
+  readonly labelId: string;
+  readonly color: string;
+  readonly label: string;
+}
+
+/** What a viewer reports when the reader draws or edits. */
+export interface ShapeLayer {
+  /** The shapes of the series on screen and their assets; viewers keep those they show. */
+  readonly shapes: readonly Shape[];
+  /** The armed tool; null when the primary button belongs to the viewer's own tools. */
+  readonly tool: DrawingTool | null;
+  /** The series shapes may be drawn on (the open series); other viewers only show shapes. */
+  readonly series: string | null;
+  readonly selected: string | null;
+  select(key: string | null): void;
+  /** The reader drew a shape with the armed tool. */
+  add(target: Target, selector: Selector): void;
+  /** The reader finished moving or reshaping a shape. */
+  change(key: string, selector: Selector): void;
+  remove(key: string): void;
+  /** Gives the primary button back to the viewer's tools. */
+  disarm(): void;
+  /** The image the host wants shown (an asset of the open series), if any. */
+  readonly image?: string;
+  /** The viewer of the open series shows another image (asset ID). */
+  onImage?(seriesId: string, assetId: string): void;
+}
+
+export const ShapeLayerContext = createContext<ShapeLayer | null>(null);
+
+/** The workspace's shapes, or null where nothing provides them (viewers then draw none). */
+export function useShapeLayer(): ShapeLayer | null {
+  return useContext(ShapeLayerContext);
+}
+
+/** The geometry of a selector, if it has one. */
+export function geometryOf(selector: Selector): GeometryType | undefined {
+  return selector.geometry?.type;
+}

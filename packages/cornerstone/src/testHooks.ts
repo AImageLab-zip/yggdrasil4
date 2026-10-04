@@ -26,6 +26,8 @@ export interface ViewerHook {
   sampleWorld(world: [number, number, number]): Sample;
   /** What is displayed at the centre of pixel `[column, row]` of the current image's file. */
   sampleImage(pixel: [number, number]): Sample;
+  /** Where pixel `[column, row]` (continuous) of the current image is in the page (client pixels). */
+  clientPointOfImage(pixel: [number, number]): [number, number];
 }
 
 /** The hooks of a volume viewer: one entry per viewport, by its plane key. */
@@ -110,6 +112,13 @@ export function exposeViewer(
       const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);
       if (!world) throw new Error("no image displayed");
       return sampleWorld(world as [number, number, number]);
+    },
+    clientPointOfImage([column, row]) {
+      const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);
+      if (!world) throw new Error("no image displayed");
+      const [x = 0, y = 0] = viewport.worldToCanvas(world as Types.Point3);
+      const box = viewport.canvas.getBoundingClientRect();
+      return [box.left + x, box.top + y];
     },
   };
 }

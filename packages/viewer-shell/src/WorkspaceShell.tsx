@@ -71,6 +71,8 @@ export interface WorkspaceShellProps {
   onGuide?: () => void;
   /** The undo stack is cleared whenever this changes (for example, the item on screen). */
   undoScope?: string;
+  /** The page's own undo stack, when code outside the shell pushes to it too; else the shell's. */
+  undo?: UndoStack;
 }
 
 /** Undo and redo buttons, the toolbar's first group. */
@@ -150,11 +152,13 @@ export function WorkspaceShell({
   children,
   onGuide,
   undoScope,
+  undo: pageUndo,
 }: WorkspaceShellProps) {
   const intl = useIntl();
   const compact = useMediaQuery(COMPACT_QUERY);
   const [shortcuts] = useState(() => new ShortcutRegistry());
-  const [undo] = useState(() => new UndoStack());
+  const [ownUndo] = useState(() => new UndoStack());
+  const undo = pageUndo ?? ownUndo;
   const [focusMode, setFocusMode] = useState(false);
   const [worklistOpen, setWorklistOpen] = useState(true);
   const [tasksOpen, setTasksOpen] = useState(true);

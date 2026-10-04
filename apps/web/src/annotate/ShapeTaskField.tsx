@@ -1,0 +1,208 @@
+/**
+ * A geometry task in the task panel (spec §6, §12): its labels arm the drawing tool (digits pick
+ * them, its tool key arms the task), and the reader's shapes on the section's target are listed
+ * with their status, to select or delete them. The shapes themselves are drawn in the viewer.
+ */
+import type { Name, Task } from "@yggdrasil/specs";
+import { Badge, Button, cn, IconButton, Kbd, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import { Trash2 } from "lucide-react";
+import { defineMessage, defineMessages, useIntl } from "react-intl";
+import type { AnnotationSession, SlotState } from "./session.ts";
+import { editable } from "./session.ts";
+import { labelOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
+import { statusMessages, statusTones } from "./status.ts";
+
+const messages = defineMessages({
+  hint: {
+    id: "shapes.hint",
+    defaultMessage: "Pick a label, then draw on the image. Esc puts the tool down.",
+  },
+  missing: { id: "shapes.missing", defaultMessage: "Draw at least one shape." },
+  none: { id: "shapes.none", defaultMessage: "No shapes yet." },
+  changed: {
+    id: "shapes.conflict.changed",
+    defaultMessage: "This shape was changed in another tab or on another device.",
+  },
+  accepted: {
+    id: "shapes.conflict.accepted",
+    defaultMessage: "A reviewer accepted this shape, so it can no longer change.",
+  },
+  deleted: {
+    id: "shapes.conflict.deleted",
+    defaultMessage: "This shape was deleted in another tab or on another device.",
+  },
+  keepMine: { id: "shapes.keepMine", defaultMessage: "Keep mine" },
+  useSaved: { id: "shapes.useSaved", defaultMessage: "Use the saved one" },
+});
+const shapeName = defineMessage<{ label: string; n: number }>({
+  id: "shapes.item",
+  defaultMessage: "{label} {n}",
+});
+const deleteShape = defineMessage<{ name: string }>({
+  id: "shapes.deleteItem",
+  defaultMessage: "Delete {name}",
+});
+
+/** Number keys reach ten labels: 1–9, then 0. */
+const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
+
+export interface ShapeTaskFieldProps {
+  task: Task;
+  entry: ShapeTask;
+  /** The reader's shapes of the task on the section's target, by slot key. */
+  states: readonly (readonly [string, SlotState])[];
+  shapes: WorkspaceShapes;
+  session: AnnotationSession;
+  canWrite: boolean;
+  required: boolean;
+  /** Says why the task is not answered (no shapes), once the reader tried to submit. */
+  missing: boolean;
+  /** The key that arms the task's tool. */
+  toolKey?: string;
+  /** Digits pick this task's labels. */
+  active: boolean;
+  text: (name: Name) => string;
+}
+
+export function ShapeTaskField({
+  task,
+  entry,
+  states,
+  shapes,
+  session,
+  canWrite,
+  required,
+  missing,
+  toolKey,
+  active,
+  text,
+}: ShapeTaskFieldProps) {
+  const intl = useIntl();
+  const armed = shapes.tool?.taskId === task.id ? shapes.tool.labelId : null;
+  const selected = shapes.layer.selected;
+  const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  return (
+    <div className="flex flex-col gap-2">
+      <ToggleButtonGroup
+        label={text(task.name)}
+        isRequired={required}
+        description={canWrite ? intl.formatMessage(messages.hint) : undefined}
+        errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
+        selectionMode="single"
+        selectedKeys={armed ? [armed] : []}
+        isDisabled={!canWrite}
+        onSelectionChange={(keys) => {
+          const [key] = [...keys];
+          if (key === undefined) shapes.disarm();
+          else shapes.arm(task.id, String(key));
+        }}
+        data-guide="shape-labels"
+      >
+        {entry.labels.map((label, index) => (
+          <ToggleButton
+            key={label.id}
+            id={label.id}
+            className="gap-1.5 px-2 text-xs"
+            data-guide={`shape-label-${label.id}`}
+          >
+            <span
+              aria-hidden
+              className="inline-block size-2.5 rounded-full"
+              style={{ backgroundColor: label.color }}
+            />
+            {text(label.name)}
+            {active && digit(index) && (
+              <Kbd aria-hidden className="ms-1">
+                {digit(index)}
+              </Kbd>
+            )}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {toolKey && canWrite && (
+        <p className="text-xs text-fg-muted">
+          <Kbd aria-hidden>{toolKey.toUpperCase()}</Kbd> {entry.type.name}
+        </p>
+      )}
+      {states.length === 0 ? (
+        <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
+      ) : (
+        <ul className="flex flex-col gap-1" data-guide="shape-list">
+          {states.map(([key, state], n) => {
+            const label = labels.get(labelOf(entry, state.value) ?? "");
+            const name = intl.formatMessage(shapeName, {
+              label: label ? text(label.name) : "?",
+              n: n + 1,
+            });
+            const status = state.server?.status;
+            const isSelected = selected === key;
+            return (
+              <li
+                key={key}
+                className={cn(
+                  "flex flex-col gap-1 rounded-control border px-2 py-1",
+                  isSelected ? "border-ash-500" : "border-line",
+                )}
+                data-guide="shape-item"
+                data-selected={isSelected || undefined}
+              >
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-control text-start text-sm outline-none focus-visible:focus-ring"
+                    aria-pressed={isSelected}
+                    onClick={() => shapes.select(isSelected ? null : key)}
+                    data-guide="shape-select"
+                  >
+                    <span
+                      aria-hidden
+                      className="inline-block size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: label?.color }}
+                    />
+                    <span className="truncate">{name}</span>
+                  </button>
+                  {status && (
+                    <Badge tone={statusTones[status]} data-guide="annotation-status">
+                      {intl.formatMessage(statusMessages[status])}
+                    </Badge>
+                  )}
+                  {canWrite && (
+                    <IconButton
+                      icon={Trash2}
+                      label={intl.formatMessage(deleteShape, { name })}
+                      onPress={() => shapes.remove(key)}
+                      isDisabled={!editable(state)}
+                      data-guide="shape-delete"
+                    />
+                  )}
+                </div>
+                {state.conflict && (
+                  <div
+                    className="flex flex-col gap-1 rounded-control border border-warn/40 bg-warn/10 p-2"
+                    data-guide="annotation-conflict"
+                  >
+                    <p className="text-xs">{intl.formatMessage(messages[state.conflict.reason])}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {state.conflict.reason !== "accepted" && (
+                        <Button
+                          variant="primary"
+                          onPress={() => session.resolve(key, "mine")}
+                          data-guide="keep-mine"
+                        >
+                          {intl.formatMessage(messages.keepMine)}
+                        </Button>
+                      )}
+                      <Button onPress={() => session.resolve(key, "theirs")} data-guide="use-saved">
+                        {intl.formatMessage(messages.useSaved)}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

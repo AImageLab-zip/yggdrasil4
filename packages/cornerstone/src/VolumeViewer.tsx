@@ -38,6 +38,7 @@ import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { add, dicomVolume, dot, scaled, sub, type Vec3 } from "./geometry.ts";
+import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
 import StackViewer from "./StackViewer.tsx";
 import { edgeLabels, NEAREST_FROM, scaleBar, type WindowPreset, windowPresets } from "./stack.ts";
 import { exposeVolume } from "./testHooks.ts";
@@ -223,6 +224,8 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   const [loadFailed, setLoadFailed] = useState(false);
   /** Every slice is in; DICOM slices keep streaming in after the views appear. */
   const [complete, setComplete] = useState(false);
+  const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
+  const drafts = useMemo(() => new Drafts(), []);
 
   useEffect(() => {
     let closed = false;
@@ -445,6 +448,25 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       rendering?.render();
       for (const key of viewports.keys()) update(key);
       setStatus({ kind: "ready", modality: volume.modality });
+      setShapeViews(
+        new Map(
+          [...viewports].map(([key, viewport]): [string, ShapeView] => [
+            key,
+            {
+              name: key,
+              viewport,
+              image: () => null,
+              patient: true,
+              half: () => {
+                const data = viewport.getImageData();
+                const normal = viewport.getCamera().viewPlaneNormal;
+                if (!data || !normal) return 0.5;
+                return utilities.getSpacingInNormalDirection(data, normal) / 2;
+              },
+            },
+          ]),
+        ),
+      );
       exposeVolume(target.id, rendering ? new Map([...viewports, ["3d", rendering]]) : viewports);
       void volume.loaded.then(() => {
         if (!closed) setComplete(true);
@@ -460,6 +482,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
+      setShapeViews(new Map());
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       leave();
       exposeVolume(target.id, null);
@@ -742,9 +765,16 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
             className="absolute inset-0 [&_canvas]:cursor-crosshair"
             data-guide="volume-canvas"
           />
+          <ShapeOverlay
+            view={shapeViews.get(key) ?? null}
+            seriesId={target.id}
+            assets={assets}
+            drafts={drafts}
+          />
           {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
         </section>
       ))}
+      <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {threeD && (
         <section
           aria-label={intl.formatMessage(messages.rendering)}

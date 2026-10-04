@@ -56,7 +56,45 @@ export function viewerHook(page: Page, id: string) {
       await call<void>("render");
       return call<Sample>("sampleImage", pixel);
     },
+    /** Where pixel `[column, row]` of the current image is in the page, for mouse events. */
+    clientPointOfImage: (pixel: Point) => call<Point>("clientPointOfImage", pixel),
   };
+}
+
+/** A shape the overlay of a view draws (`ShapeOverlay.tsx`), as its test attributes give it. */
+export interface DrawnShape {
+  readonly key: string;
+  readonly task: string;
+  readonly geometry: string;
+  readonly label: string;
+  /** Its handles in the view's canvas (CSS pixels): the point, a box's corners, a polygon's vertices. */
+  readonly points: Point[];
+  /** The selector, plaintext (only while the viewer hooks are enabled). */
+  readonly selector: {
+    space: string;
+    frame?: number;
+    geometry: { type: string; coordinates?: unknown; min?: number[]; max?: number[] };
+  };
+}
+
+/** The shapes drawn over `view` (`axial`, `stack`, …), with the canvas' place in the page. */
+export async function drawnShapes(page: Page, view: string) {
+  return page.evaluate((view) => {
+    const svg = document.querySelector(`[data-guide="shape-overlay"][data-view="${view}"]`);
+    const box = svg?.getBoundingClientRect();
+    const shapes = [...(svg?.querySelectorAll('[data-guide="shape"]') ?? [])].map((g) => ({
+      key: g.getAttribute("data-key") ?? "",
+      task: g.getAttribute("data-task") ?? "",
+      geometry: g.getAttribute("data-geometry") ?? "",
+      label: g.getAttribute("data-label") ?? "",
+      points: (g.getAttribute("data-points") ?? "")
+        .split(" ")
+        .filter(Boolean)
+        .map((pair) => pair.split(",").map(Number) as [number, number]),
+      selector: JSON.parse(g.getAttribute("data-selector") ?? "null"),
+    }));
+    return { origin: [box?.left ?? 0, box?.top ?? 0] as [number, number], shapes };
+  }, view) as Promise<{ origin: Point; shapes: DrawnShape[] }>;
 }
 
 type Point3 = [number, number, number];

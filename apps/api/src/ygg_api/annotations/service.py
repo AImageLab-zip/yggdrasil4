@@ -305,8 +305,12 @@ class Author:
     processor_version: str | None = None
 
 
-async def check_reader_free(db: AsyncSession, task_id: str, target: Target, author: Author) -> None:
-    """One live annotation per task, target and reader."""
+async def check_reader_free(
+    db: AsyncSession, task_id: str, type_: str, target: Target, author: Author
+) -> None:
+    """One live annotation per task, target and reader, except for shapes (`tasks.several`)."""
+    if tasks.several(type_):
+        return
     query = select(func.count()).where(
         Annotation.task_id == task_id,
         Annotation.target_id == target.id,
@@ -378,7 +382,7 @@ async def insert(
     task = await check_task(db, scope.project, task_ref, type_, target, placement)
     await check_assets(db, scope, placement, content.assets)
     await check_derived_from(db, scope, content.derived_from)
-    await check_reader_free(db, task["id"], target, author)
+    await check_reader_free(db, task["id"], type_, target, author)
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,

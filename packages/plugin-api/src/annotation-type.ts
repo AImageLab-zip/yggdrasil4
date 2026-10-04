@@ -55,8 +55,30 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
   readonly input?: ComponentType<InputProps<Body, Config>>;
   /** Wizard editor for the task config (WP-13b, WP-16). */
   readonly configEditor?: ComponentType<ConfigEditorProps<Config>>;
-  /** Draws saved annotations in a viewer (WP-27, WP-28). */
-  readonly overlay?: OverlayRenderer<Body, Config>;
+  /**
+   * Drawing (WP-27): each annotation of the type is one shape, drawn in viewers with the tool of
+   * its selector geometry and carrying one label. Viewers draw saved shapes from their selectors,
+   * so a type needs no rendering code of its own.
+   */
+  readonly shape?: ShapeTool<Body, Config>;
+}
+
+/** How a shape type's annotations are drawn and labelled. */
+export interface ShapeTool<Body, Config> {
+  /** The selector geometry each annotation carries; it picks the drawing tool. */
+  readonly geometry: GeometryType;
+  /** The labels a shape may carry, in config order, with their colours (`#RRGGBB`). */
+  readonly labels: (config: Config) => readonly ShapeLabel[];
+  /** The body of a new shape with label `label` (a label ID). */
+  readonly body: (label: string) => Body;
+  /** The label ID of a body. */
+  readonly label: (body: Body) => string;
+}
+
+export interface ShapeLabel {
+  readonly id: string;
+  readonly name: Name;
+  readonly color: string;
 }
 
 /** The IDs a task config defines for bodies to use, and those a body uses (manifest rule 6). */
@@ -138,21 +160,4 @@ export interface ConfigEditorProps<Config> {
   readonly value: Config;
   readonly onChange: (value: Config) => void;
   readonly text: TextLookup;
-}
-
-/** A saved annotation as an overlay shows it. */
-export interface OverlayItem<Body> {
-  readonly id: string;
-  readonly body: Body;
-  readonly selector?: Selector;
-  /** The reader's own annotation, as opposed to another reader's. */
-  readonly own: boolean;
-}
-
-/**
- * Draws annotations into a viewer. The core assumes no rendering library, so the viewport is the
- * viewer's own handle; `mount` returns a function that removes what it drew.
- */
-export interface OverlayRenderer<Body, Config> {
-  mount(viewport: unknown, config: Config, items: readonly OverlayItem<Body>[]): () => void;
 }

@@ -65,6 +65,40 @@
       "modality": "ct",
       "config": { "multiline": true, "maxLength": 500 },
       "showIf": { "op": "eq", "ref": "finding", "value": "lesion" }
+    },
+    {
+      "id": "landmarks",
+      "name": "Landmarks",
+      "type": "ygg.geometry.point@1",
+      "level": "series",
+      "modality": "ct",
+      "config": {
+        "labels": [
+          { "id": "lesion-centre", "name": "Lesion centre", "color": "#E5484D" },
+          { "id": "spine", "name": "Spine", "color": "#30A46C" }
+        ]
+      }
+    },
+    {
+      "id": "lesion-box",
+      "name": "Lesion extent",
+      "type": "ygg.geometry.box@1",
+      "level": "series",
+      "modality": "ct",
+      "config": { "labels": [{ "id": "lesion", "name": "Lesion", "color": "#FFB224" }] }
+    },
+    {
+      "id": "lesion-outline",
+      "name": "Lesion outline",
+      "type": "ygg.geometry.polygon@1",
+      "level": "asset",
+      "modality": "photo",
+      "config": {
+        "labels": [
+          { "id": "lesion", "name": "Lesion", "color": "#0091FF" },
+          { "id": "skin", "name": "Healthy skin", "color": "#8E4EC6" }
+        ]
+      }
     }
   ]
 }
