@@ -7,7 +7,7 @@ Memberships and keys are in ``members`` and ``epochs``.
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Query, Response
 from pydantic import Field, model_validator
@@ -281,6 +281,34 @@ async def update_project(
     await db.commit()
     await db.refresh(project)
     return ProjectOut.of(project, access.membership)
+
+
+class Declarations(ApiModel):
+    """What a project admin declares before keying a project (spec §7, §8)."""
+
+    anonymization: Literal[True]
+    """Only properly anonymized data will be distributed through the project (spec §7)."""
+    unrecoverable_data: Literal[True]
+    """The data cannot be recovered by anyone if every admin loses access (spec §8)."""
+
+
+@router.post("/{project_id}/declarations", status_code=204)
+async def declare(
+    body: Declarations,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT)],
+    auth: CurrentAuth,
+    db: Session,
+) -> Response:
+    """Record the admin's declarations as a `project.declare` audit event."""
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_DECLARE,
+        actor_id=auth.user.id,
+        object_id=access.project.id,
+        project_id=access.project.id,
+    )
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{project_id}/audit")

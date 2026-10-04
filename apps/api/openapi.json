@@ -342,6 +342,30 @@
         "title": "CreateProject",
         "type": "object"
       },
+      "Declarations": {
+        "additionalProperties": false,
+        "description": "What a project admin declares before keying a project (spec \u00a77, \u00a78).",
+        "properties": {
+          "anonymization": {
+            "const": true,
+            "description": "Only properly anonymized data will be distributed through the project (spec \u00a77).",
+            "title": "Anonymization",
+            "type": "boolean"
+          },
+          "unrecoverableData": {
+            "const": true,
+            "description": "The data cannot be recovered by anyone if every admin loses access (spec \u00a78).",
+            "title": "Unrecoverabledata",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "anonymization",
+          "unrecoverableData"
+        ],
+        "title": "Declarations",
+        "type": "object"
+      },
       "DeviceSession": {
         "additionalProperties": false,
         "properties": {
@@ -4464,6 +4488,63 @@
           }
         },
         "summary": "List Project Events",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/declarations": {
+      "post": {
+        "description": "Record the admin's declarations as a `project.declare` audit event.",
+        "operationId": "projects_declare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Declarations"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Declare",
         "tags": [
           "projects"
         ]

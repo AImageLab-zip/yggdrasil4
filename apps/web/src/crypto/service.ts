@@ -14,7 +14,9 @@
  * stay here; the page gets operations on small objects, never a key.
  *
  * Admins (§13, §14.3): records are signed on the verified head and replayed before they leave,
- * so the page can only submit what the log accepts. The worker also owns the wrap policy: a
+ * so the page can only submit what the log accepts. Setting a project up starts its log (the
+ * creator's `genesis` record) and creates epoch 1; drafts made before that are kept encrypted
+ * under the draft-store key (§10.2, `drafts.ts`). The worker also owns the wrap policy: a
  * member key is wrapped without asking only for a pending invitation whose keys this client has
  * never seen; every other key needs the admin's confirmation of the safety code.
  */
@@ -22,8 +24,10 @@ import {
   addSlot,
   adminSet,
   createKeyBundle,
+  createProjectEpoch,
   decodeRecord,
   deriveObjectKey,
+  draftStoreKey,
   type EpochKey,
   type EpochWrap,
   epochSecret,
@@ -54,6 +58,7 @@ import {
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
+import { type DraftStore, draftStore } from "./drafts.ts";
 import { RpcError } from "./rpc.ts";
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
@@ -111,7 +116,10 @@ export type LogStatus =
     };
 
 /** Records an admin's page has the worker sign as they are; the others have their own operation. */
-export type AdminRecordBody = Extract<RecordBody, { readonly type: "invitation" | "role-change" }>;
+export type AdminRecordBody = Extract<
+  RecordBody,
+  { readonly type: "invitation" | "role-change" | "manifest" }
+>;
 
 /** A record signed by the unlocked identity on the verified head, as the API takes it. */
 export interface SignedByMe extends SignedRecordBytes {
@@ -152,11 +160,15 @@ export interface Admission {
   readonly wrap: { readonly epoch: number; readonly key: Uint8Array };
 }
 
-/** The next epoch (§12.5): its record, the chain entry and a wrap per recipient. */
-export interface Rotation {
+/** Epoch 1 of a project (§12.1): its record and a wrap per recipient. */
+export interface FirstEpoch {
   readonly record: SignedByMe;
-  readonly chain: Uint8Array;
   readonly wraps: readonly { readonly recipientId: string; readonly key: Uint8Array }[];
+}
+
+/** The next epoch (§12.5): its record, the chain entry and a wrap per recipient. */
+export interface Rotation extends FirstEpoch {
+  readonly chain: Uint8Array;
 }
 
 /**
@@ -336,6 +348,7 @@ export function createKeyService() {
   let passkey: PasskeyOutput | undefined;
   let draft: SetupDraft | undefined;
   let trust: { readonly key: Uint8Array; readonly store: TrustStore } | undefined;
+  let drafts: { readonly key: Uint8Array; readonly store: DraftStore } | undefined;
   const projects = new Map<string, ProjectKeys>();
   /** The last sync of each project (`serialized`). */
   const syncing = new Map<string, Promise<unknown>>();
@@ -347,6 +360,8 @@ export function createKeyService() {
     syncing.clear();
     trust?.key.fill(0);
     trust = undefined;
+    drafts?.key.fill(0);
+    drafts = undefined;
   }
 
   /** The trust store of the unlocked identity. */
@@ -357,6 +372,16 @@ export function createKeyService() {
       trust = { key, store: trustStore(key, userId) };
     }
     return trust.store;
+  }
+
+  /** The draft store of the unlocked identity. */
+  async function requireDrafts(): Promise<DraftStore> {
+    const { identity, userId } = requireUnlocked();
+    if (!drafts) {
+      const key = await draftStoreKey(identity, userId);
+      drafts = { key, store: draftStore(key, userId) };
+    }
+    return drafts.store;
   }
 
   /** The project's verified log and keys; refuses projects whose log raised an alert. */
@@ -793,7 +818,65 @@ export function createKeyService() {
       return safetyCodeWith(other);
     },
 
-    /** Signs an invitation or a role change on the verified head. */
+    /**
+     * Starts the project's log: the creator's `genesis` record over their identity keys. Refused
+     * once this browser has verified a log of the project.
+     */
+    async signGenesis(projectId: string): Promise<SignedByMe> {
+      const { identity, userId } = requireUnlocked();
+      if (projects.has(projectId) || (await (await requireTrust()).project(projectId))) {
+        throw keyError("record-refused", "the project's log has started");
+      }
+      const record = {
+        type: "genesis",
+        x25519: identity.x25519.publicKey,
+        ed25519: identity.ed25519.publicKey,
+        projectId,
+        seq: 1,
+        previous: new Uint8Array(32),
+        signer: userId,
+      } as const;
+      return { ...signRecord(identity.ed25519.privateKey, record), signer: userId };
+    },
+
+    /** Keys the project: epoch 1 signed on the verified head and wrapped to the log's members. */
+    async createFirstEpoch(projectId: string): Promise<FirstEpoch> {
+      const { state } = requireProject(projectId).trust;
+      if (state.epoch !== 0) throw keyError("record-refused", "the project is keyed already");
+      const key = createProjectEpoch();
+      try {
+        const epoch = await signOnHead(projectId, state, {
+          type: "epoch",
+          epoch: key.epoch,
+          publicKey: key.publicKey,
+        });
+        const wraps = await Promise.all(
+          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
+            recipientId,
+            key: await wrapEpochKeyFor(projectId, key, x25519),
+          })),
+        );
+        return { record: epoch.signed, wraps };
+      } finally {
+        key.privateKey.fill(0);
+      }
+    },
+
+    /** The draft stored for `id` by this identity, or null. */
+    async loadDraft(id: string): Promise<string | null> {
+      return (await requireDrafts()).read(id);
+    },
+
+    /** Stores `text` as the draft for `id`, encrypted under the draft-store key. */
+    async saveDraft(id: string, text: string): Promise<void> {
+      await (await requireDrafts()).write(id, text);
+    },
+
+    async deleteDraft(id: string): Promise<void> {
+      await (await requireDrafts()).remove(id);
+    },
+
+    /** Signs an invitation, a role change or a manifest version on the verified head. */
     async signLogRecord(projectId: string, body: AdminRecordBody): Promise<SignedByMe> {
       return (await signOnHead(projectId, requireProject(projectId).trust.state, body)).signed;
     },

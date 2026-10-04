@@ -1,0 +1,185 @@
+import { readFileSync } from "node:fs";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expectNoViolations } from "./axe.ts";
+import { FreshProject } from "./fresh.ts";
+import { setUpKeys, signInWithOtp, uniqueEmail, unlockWithRecoveryCode } from "./helpers.ts";
+
+// The setup wizard (spec §11) on fresh project shells (`FreshProject.createShell`): every person
+// has a browser context of their own.
+
+const root = new URL("../../..", import.meta.url).pathname;
+const templateText = (id: string) => readFileSync(`${root}specs/templates/${id}.json`, "utf8");
+
+async function newPage(browser: Browser): Promise<Page> {
+  return (await browser.newContext()).newPage();
+}
+
+/** The shell's admin on a trusted browser, in the wizard. */
+async function openWizard(browser: Browser, project: FreshProject): Promise<Page> {
+  const page = await newPage(browser);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  const card = page.locator("li").filter({ hasText: project.title });
+  await card.locator('[data-guide="project-setup"]').click();
+  await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+  return page;
+}
+
+async function goToStep(page: Page, step: string, heading: string): Promise<void> {
+  await page.locator(`[data-guide="wizard-step-${step}"]`).click();
+  await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+}
+
+const memberRow = (page: Page, email: string) =>
+  page.getByRole("grid", { name: "Project members" }).getByRole("row").filter({ hasText: email });
+
+test("a shell becomes an active project with a signed first manifest", async ({ browser }) => {
+  const project = await FreshProject.createShell("wizard");
+  const page = await openWizard(browser, project);
+  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Shell");
+
+  // Basics: a starter template, then the settings and a site.
+  await page.getByRole("button", { name: "Start from a template" }).click();
+  await page.getByRole("menuitem", { name: "Clinical forms only" }).click();
+  await page.getByRole("textbox", { name: "Retention period (months)" }).fill("120");
+  await page.getByRole("textbox", { name: "Retention period (months)" }).press("Tab");
+  await page.getByRole("textbox", { name: "Ethics approval reference" }).fill("CE 2026/42");
+  await page.getByRole("textbox", { name: "New site" }).fill("Bologna");
+  await page.getByRole("button", { name: "Add site" }).click();
+  await expect(page.locator('[data-guide="wizard-site"]')).toHaveText("Bologna");
+  // The protocol is encrypted: it waits for the project key.
+  await expect(page.locator('[data-guide="wizard-private"]')).toContainText(
+    "Available once the project key exists",
+  );
+  await expectNoViolations(page);
+
+  // Declarations, then the key.
+  await goToStep(page, "keys", "Declarations and keys");
+  const create = page.getByRole("button", { name: "Create the project key" });
+  await expect(create).toBeDisabled();
+  // React Aria checkboxes: the label takes the click for the visually hidden input.
+  for (const name of [/only properly anonymized data/, /nobody can recover the data/]) {
+    await page.getByText(name).click();
+    await expect(page.getByRole("checkbox", { name })).toBeChecked();
+  }
+  await expectNoViolations(page);
+  await page.getByRole("button", { name: "Record declarations" }).click();
+  await expect(page.locator('[data-guide="declarations-recorded"]')).toContainText(
+    "Declarations recorded by you",
+  );
+  await create.click();
+  await expect(page.locator('[data-guide="project-keyed"]')).toHaveText(
+    "The project key exists (epoch 1).",
+  );
+  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Keyed");
+
+  // Now the protocol can be written, encrypted under epoch 1.
+  await goToStep(page, "basics", "Basics");
+  const protocol = page.locator('[data-guide="wizard-protocol"]');
+  await protocol.getByRole("textbox", { name: "Protocol" }).fill("Enrol adults with COPD.");
+  await protocol.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  // Members: a second admin, admitted by this admin's app once they have keys.
+  await goToStep(page, "members", "Members");
+  await expect(page.locator('[data-guide="wizard-admin-count"]')).toContainText("1 admin");
+  const email = uniqueEmail("second-admin");
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite a member" });
+  await dialog.getByRole("textbox", { name: "Email" }).fill(email);
+  await dialog.getByRole("button", { name: /Role$/ }).click();
+  await page.getByRole("option", { name: "Admin" }).click();
+  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(memberRow(page, email)).toContainText("Invited");
+  await expectNoViolations(page);
+
+  const second = await newPage(browser);
+  await signInWithOtp(second, email);
+  await setUpKeys(second);
+  await expect(
+    second.locator('[data-guide="invitation"]').filter({ hasText: project.title }),
+  ).toContainText("Awaiting key");
+
+  await page.reload();
+  await expect(memberRow(page, email)).toContainText("Active");
+  await expect(page.locator('[data-guide="wizard-active"]')).toBeVisible();
+  await expect(page.locator('[data-guide="project-status"]')).toHaveText("Active");
+
+  // Review and publish: the draft's exact bytes become version 1.
+  await goToStep(page, "review", "Review and publish");
+  await expect(page.locator('[data-guide="wizard-problems"]')).toContainText(
+    "The draft passes the checks",
+  );
+  const forms = JSON.parse(templateText("forms-only")) as Record<string, unknown>;
+  const expected = `${JSON.stringify(
+    {
+      manifestVersion: 1,
+      settings: { retentionMonths: 120, ethicsReference: "CE 2026/42" },
+      modalities: forms.modalities,
+      structure: forms.structure,
+      tasks: forms.tasks,
+    },
+    null,
+    2,
+  )}\n`;
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(expected);
+  await expectNoViolations(page);
+  await page.getByRole("button", { name: "Publish version 1" }).click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toHaveText(
+    "Version 1 of the manifest is published and signed.",
+  );
+  await expect(page.locator('[data-guide="project-active"]')).toBeVisible();
+  const published = await page.request.get(`/v1/projects/${project.id}/manifests/1`);
+  expect(((await published.json()) as { manifest: string }).manifest).toBe(expected);
+
+  // The declarations are in the audit chain.
+  await page.getByRole("link", { name: "Open the project" }).click();
+  await page.getByRole("tab", { name: "Audit" }).click();
+  const events = page.getByRole("grid", { name: "Audit events" });
+  await expect(events.getByRole("row").filter({ hasText: "project.declare" })).toContainText("You");
+});
+
+test("an imported manifest validates and exports byte for byte", async ({ browser }) => {
+  const project = await FreshProject.createShell("template");
+  const page = await openWizard(browser, project);
+  const fileInput = page.locator('input[type="file"]');
+
+  // Not a valid manifest: refused, and the draft stays as it was.
+  await fileInput.setInputFiles({
+    name: "broken.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"manifestVersion": 1}'),
+  });
+  await expect(page.getByRole("alert").filter({ hasText: "Not imported" })).toContainText(
+    "the file is not a valid manifest.",
+  );
+
+  // Tabs, no final newline and non-ASCII text survive the round trip.
+  const template = JSON.parse(templateText("dental-cbct")) as {
+    modalities: { name?: string }[];
+  };
+  const first = template.modalities[0];
+  if (first) first.name = "CBCT — arcata dentale";
+  const text = JSON.stringify(template, null, "\t");
+  await fileInput.setInputFiles({
+    name: "dental.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(text),
+  });
+  await expect(page.getByText("Manifest imported into the draft")).toBeVisible();
+
+  const exported = async () => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export template" }).click();
+    return readFileSync(await (await download).path());
+  };
+  expect((await exported()).equals(Buffer.from(text))).toBe(true);
+
+  // The draft is resumable: after a reload it is still there, unchanged.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();
+  await goToStep(page, "review", "Review and publish");
+  await expect(page.locator('[data-guide="manifest-json"]')).toHaveText(text);
+  expect((await exported()).equals(Buffer.from(text))).toBe(true);
+});

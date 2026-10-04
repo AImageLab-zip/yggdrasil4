@@ -77,7 +77,8 @@ export const keyReviewQuery = (projectId: string, member: Member) =>
     retry: false,
   });
 
-function signed(record: SignedByMe): Schemas["SignedRecord"] {
+/** A record the worker signed, as the API takes it. */
+export function signed(record: SignedByMe): Schemas["SignedRecord"] {
   return {
     record: toBase64(record.record),
     signature: toBase64(record.signature),
@@ -98,7 +99,7 @@ const STALE = new Set(["log-conflict", "epoch-conflict", "stale-epoch"]);
 const RETRIES = 2;
 
 /** Runs `submit` once the worker holds the latest log and keys, retrying lost races. */
-async function onLatestLog<T>(
+export async function onLatestLog<T>(
   queryClient: QueryClient,
   projectId: string,
   submit: () => Promise<T>,

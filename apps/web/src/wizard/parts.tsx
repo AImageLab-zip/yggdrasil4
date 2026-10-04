@@ -1,0 +1,89 @@
+/** Pieces the wizard's steps share: the wizard state, sections, failures and step names. */
+import type { ReactNode } from "react";
+import { defineMessages, type MessageDescriptor, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import type { Project } from "../projects/data.ts";
+import type { DraftProblem } from "./manifest.ts";
+import type { StepId } from "./steps.ts";
+
+/** What every step gets from the wizard frame. */
+export interface WizardState {
+  readonly project: Project;
+  /** The manifest draft as exact JSON text; the published one once there is a version. */
+  readonly text: string;
+  /** Replaces the draft (canonical text from `editManifest`, or an imported file's text). */
+  readonly setText: (text: string) => void;
+  readonly problems: readonly DraftProblem[];
+  /** The project has a published manifest: edits after publishing come later (WP-16b). */
+  readonly published: boolean;
+  /** The admin's declarations are recorded. */
+  readonly declared: boolean;
+}
+
+export const stepMessages = defineMessages({
+  basics: { id: "wizard.step.basics", defaultMessage: "Basics" },
+  keys: { id: "wizard.step.keys", defaultMessage: "Declarations and keys" },
+  structure: { id: "wizard.step.structure", defaultMessage: "Data structure" },
+  modalities: { id: "wizard.step.modalities", defaultMessage: "Modalities" },
+  tasks: { id: "wizard.step.tasks", defaultMessage: "Annotation tasks" },
+  processors: { id: "wizard.step.processors", defaultMessage: "Processors" },
+  members: { id: "wizard.step.members", defaultMessage: "Members" },
+  guides: { id: "wizard.step.guides", defaultMessage: "Guides" },
+  review: { id: "wizard.step.review", defaultMessage: "Review and publish" },
+}) satisfies Record<StepId, MessageDescriptor>;
+
+export function Failure({ error }: { error: unknown }) {
+  const intl = useIntl();
+  if (!error) return null;
+  return (
+    <p role="alert" className="text-sm text-error-fg">
+      {errorMessage(intl, error)}
+    </p>
+  );
+}
+
+export function Section({
+  title,
+  guide,
+  children,
+}: {
+  title: string;
+  guide: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-panel border border-line p-4"
+      data-guide={guide}
+      aria-label={title}
+    >
+      <h3 className="text-base font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+export function Notice({
+  tone = "info",
+  guide,
+  children,
+}: {
+  tone?: "info" | "warn" | "ok";
+  guide?: string;
+  children: ReactNode;
+}) {
+  const tones = {
+    info: "border-line bg-subtle",
+    warn: "border-warn/40 bg-warn/10 text-warn-fg",
+    ok: "border-ok/40 bg-ok/10 text-ok-fg",
+  };
+  return (
+    <p
+      role="status"
+      className={`rounded-panel border p-3 text-sm ${tones[tone]}`}
+      data-guide={guide}
+    >
+      {children}
+    </p>
+  );
+}

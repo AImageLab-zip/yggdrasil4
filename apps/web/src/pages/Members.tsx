@@ -336,7 +336,7 @@ function RoleField({ value, onChange }: { value: string; onChange: (role: string
   );
 }
 
-function InviteDialog({ projectId }: { projectId: string }) {
+export function InviteDialog({ projectId }: { projectId: string }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [isOpen, setOpen] = useState(false);
@@ -813,20 +813,42 @@ function MembersTable({
   );
 }
 
+/**
+ * The members of a project the user manages: notices, the table and its dialogs. The members page
+ * and the setup wizard's members step show it; the invite button is the caller's (`InviteDialog`).
+ */
+export function MembersPanel({ project }: { project: Project }) {
+  const intl = useIntl();
+  const projectId = project.id;
+  const members = useQuery(membersQuery(projectId));
+  const keys = useQuery(projectKeysQuery(projectId));
+  // Share the key with new invitees whenever an admin opens the panel.
+  const shared = useQuery({
+    ...autoAdmitQuery(projectId),
+    enabled: keys.isSuccess,
+    refetchOnMount: "always",
+  });
+  const current = members.data?.filter((member) => member.state !== "removed");
+  return (
+    <>
+      <KeyNotice keys={keys.data} />
+      <Failure error={keys.error ?? shared.error ?? members.error} />
+      {current && <ActivationNotice project={project} members={current} />}
+      {!current && !members.isError && (
+        <p role="status" className="text-sm text-fg-muted">
+          {intl.formatMessage(messages.loading)}
+        </p>
+      )}
+      {current && <MembersTable project={project} members={current} keys={keys.data} />}
+    </>
+  );
+}
+
 /** A project's members, for its admins: invite, roles, flags and sites, removal, key shares. */
 export function MembersPage() {
-  const intl = useIntl();
   const { projectId } = route.useParams();
   const project = useQuery(projectQuery(projectId));
   const manages = !!project.data?.membership?.permissions.includes("members.manage");
-  const members = useQuery({ ...membersQuery(projectId), enabled: manages });
-  const keys = useQuery({ ...projectKeysQuery(projectId), enabled: manages });
-  // Share the key with new invitees whenever an admin opens this page.
-  const shared = useQuery({
-    ...autoAdmitQuery(projectId),
-    enabled: manages && keys.isSuccess,
-    refetchOnMount: "always",
-  });
 
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
@@ -844,7 +866,6 @@ export function MembersPage() {
     );
   }
   const data = project.data;
-  const current = members.data?.filter((member) => member.state !== "removed");
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Link
@@ -870,23 +891,12 @@ export function MembersPage() {
         </div>
         {manages && <InviteDialog projectId={projectId} />}
       </header>
-      {!manages && (
+      {manages ? (
+        <MembersPanel project={data} />
+      ) : (
         <p role="alert" className="text-sm">
           <FormattedMessage {...messages.notAdmin} />
         </p>
-      )}
-      {manages && (
-        <>
-          <KeyNotice keys={keys.data} />
-          <Failure error={keys.error ?? shared.error ?? members.error} />
-          {current && <ActivationNotice project={data} members={current} />}
-          {!current && !members.isError && (
-            <p role="status" className="text-sm text-fg-muted">
-              {intl.formatMessage(messages.loading)}
-            </p>
-          )}
-          {current && <MembersTable project={data} members={current} keys={keys.data} />}
-        </>
       )}
     </div>
   );

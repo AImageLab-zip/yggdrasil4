@@ -1,0 +1,274 @@
+/**
+ * The manifest rules beyond JSON Schema (README "Rules beyond JSON Schema"), for clients: rules 1
+ * (unique IDs), 2 (references), 4 (bounds), 5 (versions) and 7 (encrypted text epochs). Rule 3
+ * needs the plugin descriptors and rule 6 the project's annotations; the server checks all of
+ * them (`ygg_api.projects.manifests`).
+ *
+ * Problems carry the same JSON pointers (into the manifest) and codes as the server's, so the
+ * shared fixtures in `fixtures/manifest-rules/` hold for both.
+ */
+import type { Condition, FormField, Manifest, Task } from "./generated/types.ts";
+
+export type ManifestRuleCode =
+  | "duplicate-id"
+  | "unknown-ref"
+  | "show-if-self"
+  | "show-if-cycle"
+  | "bounds"
+  | "version"
+  | "encrypted-epoch";
+
+export interface ManifestProblem {
+  /** JSON pointer into the manifest. */
+  readonly pointer: string;
+  readonly code: ManifestRuleCode;
+  /** English detail for logs; UIs map `code` to their own text. */
+  readonly detail: string;
+}
+
+export interface ManifestRuleContext {
+  /** The project's latest published version; 0 before the first. */
+  readonly latestVersion: number;
+  /** The project's current key epoch; 0 before it is keyed. */
+  readonly epoch: number;
+}
+
+type Path = readonly (string | number)[];
+
+const pointer = (path: Path): string =>
+  path.map((part) => `/${String(part).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+const problem = (path: Path, code: ManifestRuleCode, detail: string): ManifestProblem => ({
+  pointer: pointer(path),
+  code,
+  detail,
+});
+
+const OPTION_LISTS = ["options", "scale", "labels"] as const;
+const REGION_TYPE_PREFIXES = ["ygg.geometry.", "ygg.segmentation."];
+
+interface WithId {
+  readonly id: string;
+}
+
+function* unique(items: readonly WithId[], path: Path, what: string): Generator<ManifestProblem> {
+  const seen = new Set<string>();
+  for (const [index, item] of items.entries()) {
+    if (seen.has(item.id)) {
+      yield problem([...path, index, "id"], "duplicate-id", `Duplicate ${what} ID "${item.id}".`);
+    }
+    seen.add(item.id);
+  }
+}
+
+const ids = (items: readonly WithId[]): Set<string> => new Set(items.map((item) => item.id));
+
+function isWithIdList(value: unknown): value is WithId[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "object" && item !== null && "id" in item)
+  );
+}
+
+/** Unique option, level and label IDs, and the bounds of a task's or form field's config. */
+function* configured(item: Task | FormField, path: Path): Generator<ManifestProblem> {
+  const config = item.config ?? {};
+  for (const key of OPTION_LISTS) {
+    const list = config[key];
+    if (isWithIdList(list)) yield* unique(list, [...path, "config", key], key.slice(0, -1));
+  }
+  if (item.type === "ygg.classification.multi@1") {
+    const count = isWithIdList(config.options) ? config.options.length : 0;
+    const low = typeof config.minSelected === "number" ? config.minSelected : 0;
+    const high = typeof config.maxSelected === "number" ? config.maxSelected : count;
+    if (!(low <= high && high <= count)) {
+      yield problem(
+        [...path, "config"],
+        "bounds",
+        `Needs minSelected ≤ maxSelected ≤ ${count} options.`,
+      );
+    }
+  }
+  if (item.type === "ygg.value.number@1") {
+    const low = typeof config.minimum === "number" ? config.minimum : -Infinity;
+    const high = typeof config.maximum === "number" ? config.maximum : Infinity;
+    if (low > high) yield problem([...path, "config"], "bounds", "Needs minimum ≤ maximum.");
+  }
+}
+
+function* conditionRefs(condition: Condition, path: Path): Generator<[string, Path]> {
+  switch (condition.op) {
+    case "eq":
+    case "in":
+      yield [condition.ref, [...path, "ref"]];
+      return;
+    case "and":
+    case "or":
+      for (const [index, argument] of condition.args.entries()) {
+        yield* conditionRefs(argument, [...path, "args", index]);
+      }
+      return;
+    case "not":
+      yield* conditionRefs(condition.arg, [...path, "arg"]);
+  }
+}
+
+function reaches(edges: ReadonlyMap<string, Set<string>>, start: string, target: string): boolean {
+  const stack = [...(edges.get(start) ?? [])];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const node = stack.pop() as string;
+    if (node === target) return true;
+    if (!seen.has(node)) {
+      seen.add(node);
+      stack.push(...(edges.get(node) ?? []));
+    }
+  }
+  return false;
+}
+
+/** Show-if refs name another item of the same list, and the conditions form no cycle. */
+function* showIf(
+  items: readonly (Task | FormField)[],
+  path: Path,
+  what: string,
+): Generator<ManifestProblem> {
+  const known = ids(items);
+  const edges = new Map<string, Set<string>>();
+  for (const [index, item] of items.entries()) {
+    if (!item.showIf) continue;
+    for (const [ref, refPath] of conditionRefs(item.showIf, [...path, index, "showIf"])) {
+      if (ref === item.id) {
+        yield problem(refPath, "show-if-self", `A ${what} cannot depend on itself.`);
+      } else if (!known.has(ref)) {
+        yield problem(refPath, "unknown-ref", `No ${what} "${ref}".`);
+      } else {
+        const targets = edges.get(item.id) ?? new Set();
+        targets.add(ref);
+        edges.set(item.id, targets);
+      }
+    }
+  }
+  for (const [index, item] of items.entries()) {
+    if (reaches(edges, item.id, item.id)) {
+      yield problem(
+        [...path, index, "showIf"],
+        "show-if-cycle",
+        "Show-if conditions form a cycle.",
+      );
+    }
+  }
+}
+
+function isEncryptedText(value: object): value is { epoch: number } {
+  const keys = Object.keys(value).sort();
+  return keys.length === 3 && keys[0] === "enc" && keys[1] === "epoch" && keys[2] === "id";
+}
+
+function* encryptedEpochs(value: unknown, path: Path): Generator<[number, Path]> {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) yield* encryptedEpochs(item, [...path, index]);
+  } else if (typeof value === "object" && value !== null) {
+    if (isEncryptedText(value)) {
+      yield [value.epoch, path];
+      return;
+    }
+    for (const [key, item] of Object.entries(value)) yield* encryptedEpochs(item, [...path, key]);
+  }
+}
+
+/** The client-side manifest rules for a schema-valid `manifest`. */
+export function manifestRuleProblems(
+  manifest: Manifest,
+  { latestVersion, epoch }: ManifestRuleContext,
+): ManifestProblem[] {
+  const problems: ManifestProblem[] = [];
+  const add = (found: Iterable<ManifestProblem>) => problems.push(...found);
+  const { modalities, tasks } = manifest;
+  const structure = manifest.structure ?? {};
+  const timepoints = structure.timepoints ?? [];
+  const form = structure.clinicalForm ?? [];
+  const processors = manifest.processors ?? [];
+
+  // 5. Versions.
+  if (manifest.manifestVersion !== latestVersion + 1) {
+    add([problem(["manifestVersion"], "version", `Expected version ${latestVersion + 1}.`)]);
+  }
+
+  // 1. Unique IDs.
+  add(unique(modalities, ["modalities"], "modality entry"));
+  for (const [index, modality] of modalities.entries()) {
+    add(unique(modality.sequences ?? [], ["modalities", index, "sequences"], "sequence"));
+  }
+  add(unique(timepoints, ["structure", "timepoints"], "timepoint"));
+  add(unique(tasks, ["tasks"], "task"));
+  add(unique(form, ["structure", "clinicalForm"], "form field"));
+  add(unique(processors, ["processors"], "processor entry"));
+  for (const [index, task] of tasks.entries()) add(configured(task, ["tasks", index]));
+  for (const [index, field] of form.entries()) {
+    add(configured(field, ["structure", "clinicalForm", index]));
+  }
+
+  // 2. References.
+  const sequences = new Map(modalities.map((m) => [m.id, ids(m.sequences ?? [])]));
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  for (const [index, task] of tasks.entries()) {
+    if (task.modality !== undefined && !sequences.has(task.modality)) {
+      add([problem(["tasks", index, "modality"], "unknown-ref", "No such modality entry.")]);
+    }
+    if (task.regionOf !== undefined) {
+      const target = byId.get(task.regionOf);
+      const fits =
+        target !== undefined &&
+        (target.level === "series" || target.level === "asset") &&
+        (!target.type.startsWith("ygg.") ||
+          REGION_TYPE_PREFIXES.some((prefix) => target.type.startsWith(prefix)));
+      if (!fits) {
+        add([
+          problem(
+            ["tasks", index, "regionOf"],
+            "unknown-ref",
+            "regionOf must name a series- or asset-level geometry or segmentation task.",
+          ),
+        ]);
+      }
+    }
+  }
+  const timepointIds = ids(timepoints);
+  for (const [index, required] of (structure.requiredSeries ?? []).entries()) {
+    const path = ["structure", "requiredSeries", index];
+    const entry = sequences.get(required.modality);
+    if (entry === undefined) {
+      add([problem([...path, "modality"], "unknown-ref", "No such modality entry.")]);
+    } else if (required.sequence !== undefined && !entry.has(required.sequence)) {
+      add([problem([...path, "sequence"], "unknown-ref", "No such sequence in that entry.")]);
+    }
+    for (const [t, timepoint] of (required.timepoints ?? []).entries()) {
+      if (!timepointIds.has(timepoint)) {
+        add([problem([...path, "timepoints", t], "unknown-ref", "No such timepoint.")]);
+      }
+    }
+  }
+  for (const [index, processor] of processors.entries()) {
+    for (const [o, output] of (processor.outputs ?? []).entries()) {
+      if (!byId.has(output.task)) {
+        add([problem(["processors", index, "outputs", o, "task"], "unknown-ref", "No such task.")]);
+      }
+    }
+  }
+  for (const taskId of Object.keys(manifest.guides?.tasks ?? {})) {
+    if (!byId.has(taskId)) {
+      add([problem(["guides", "tasks", taskId], "unknown-ref", "No such task.")]);
+    }
+  }
+  add(showIf(tasks, ["tasks"], "task"));
+  add(showIf(form, ["structure", "clinicalForm"], "form field"));
+
+  // 7. Encrypted text needs a key the project has.
+  for (const [used, path] of encryptedEpochs(manifest, [])) {
+    if (used > epoch) {
+      add([problem([...path, "epoch"], "encrypted-epoch", `The project is at epoch ${epoch}.`)]);
+    }
+  }
+  return problems;
+}

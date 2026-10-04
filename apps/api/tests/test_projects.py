@@ -122,6 +122,40 @@ async def test_admin_updates_public_and_encrypted_fields(
     ]
 
 
+async def test_admin_declares_before_keying(
+    new_project: NewProject,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    setup = await new_project(genesis=False)
+    url = f"{setup.url}/declarations"
+    both = {"anonymization": True, "unrecoverableData": True}
+    for partial in ({"anonymization": True}, {**both, "unrecoverableData": False}, {}):
+        assert (await setup.admin.post(url, json=partial)).status_code == 422
+    declared = await setup.admin.post(url, json=both)
+    assert declared.status_code == 204, declared.text
+
+    events = (await setup.admin.get(f"{setup.url}/audit")).json()
+    assert [(e["action"], e["actorId"]) for e in events] == [
+        ("project.create", events[0]["actorId"]),
+        ("project.declare", str(setup.admin_id)),
+    ]
+    assert events[1]["objectId"] == str(setup.id)
+
+    viewer, signed_in = await sign_in()
+    async with sessionmaker() as db:
+        db.add(
+            Membership(
+                project_id=setup.id,
+                user_id=uuid.UUID(signed_in["user"]["id"]),
+                role="viewer",
+                state=MembershipState.ACTIVE,
+            )
+        )
+        await db.commit()
+    assert (await viewer.post(url, json=both)).status_code == 403
+
+
 async def test_viewers_read_but_do_not_edit(
     new_project: NewProject,
     sign_in: SignIn,

@@ -1,0 +1,139 @@
+{
+  "rule": 1,
+  "description": "An ordinal scale repeats a level ID.",
+  "latestVersion": 0,
+  "epoch": 1,
+  "manifest": {
+    "manifestVersion": 1,
+    "modalities": [
+      {
+        "id": "forms",
+        "plugin": "ygg.forms@1"
+      }
+    ],
+    "structure": {
+      "timepoints": [
+        {
+          "id": "enrolment",
+          "name": "Enrolment"
+        },
+        {
+          "id": "month-6",
+          "name": "6 months"
+        }
+      ],
+      "clinicalForm": [
+        {
+          "id": "age",
+          "name": "Age",
+          "type": "ygg.value.number@1",
+          "config": {
+            "unit": "a",
+            "minimum": 18,
+            "maximum": 120,
+            "integer": true
+          },
+          "required": true
+        },
+        {
+          "id": "smoker",
+          "name": "Smoker",
+          "type": "ygg.classification.boolean@1",
+          "required": true
+        },
+        {
+          "id": "pack-years",
+          "name": "Pack-years",
+          "type": "ygg.value.number@1",
+          "config": {
+            "minimum": 0
+          },
+          "showIf": {
+            "op": "eq",
+            "ref": "smoker",
+            "value": true
+          }
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "symptoms",
+        "name": "Symptoms",
+        "type": "ygg.classification.multi@1",
+        "level": "study",
+        "config": {
+          "options": [
+            {
+              "id": "cough",
+              "name": "Cough"
+            },
+            {
+              "id": "dyspnoea",
+              "name": "Dyspnoea"
+            },
+            {
+              "id": "fatigue",
+              "name": "Fatigue"
+            },
+            {
+              "id": "fever",
+              "name": "Fever"
+            }
+          ]
+        }
+      },
+      {
+        "id": "qol",
+        "name": "Quality of life",
+        "type": "ygg.classification.ordinal@1",
+        "level": "study",
+        "config": {
+          "scale": [
+            {
+              "id": "1",
+              "name": "Very poor"
+            },
+            {
+              "id": "2",
+              "name": "Poor"
+            },
+            {
+              "id": "3",
+              "name": "Fair"
+            },
+            {
+              "id": "4",
+              "name": "Good"
+            },
+            {
+              "id": "5",
+              "name": "Very good"
+            },
+            {
+              "id": "3",
+              "name": "Again"
+            }
+          ]
+        },
+        "required": true
+      },
+      {
+        "id": "comments",
+        "name": "Comments",
+        "type": "ygg.value.text@1",
+        "level": "study",
+        "config": {
+          "multiline": true,
+          "maxLength": 2000
+        }
+      }
+    ]
+  },
+  "problems": [
+    {
+      "pointer": "/tasks/1/config/scale/5/id",
+      "code": "duplicate-id"
+    }
+  ]
+}

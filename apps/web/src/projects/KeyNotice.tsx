@@ -40,7 +40,7 @@ export const alertMessages = defineMessages({
 
 /** A log alert, or the wait for the project key. */
 export function KeyNotice({ keys }: { keys: ProjectKeys | undefined }) {
-  if (!keys) return null;
+  if (!keys?.log) return null;
   if (keys.log.alert) {
     return (
       <div

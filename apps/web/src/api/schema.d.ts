@@ -519,6 +519,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/declarations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Declare
+         * @description Record the admin's declarations as a `project.declare` audit event.
+         */
+        post: operations["projects_declare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/epochs": {
         parameters: {
             query?: never;
@@ -1180,6 +1200,24 @@ export interface components {
             summary: string;
             /** Title */
             title: string;
+        };
+        /**
+         * Declarations
+         * @description What a project admin declares before keying a project (spec §7, §8).
+         */
+        Declarations: {
+            /**
+             * Anonymization
+             * @description Only properly anonymized data will be distributed through the project (spec §7).
+             * @constant
+             */
+            anonymization: true;
+            /**
+             * Unrecoverabledata
+             * @description The data cannot be recovered by anyone if every admin loses access (spec §8).
+             * @constant
+             */
+            unrecoverableData: true;
         };
         /** DeviceSession */
         DeviceSession: {
@@ -3577,6 +3615,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuditEventOut"][];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_declare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Declarations"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

@@ -124,7 +124,8 @@ async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes
 }
 
 export interface ProjectKeys {
-  readonly log: LogStatus;
+  /** Null while the project's log has not started: a shell before its genesis record. */
+  readonly log: LogStatus | null;
   /** Epochs whose keys the worker holds; empty before the project is keyed or wrapped to us. */
   readonly epochs: readonly number[];
 }
@@ -139,7 +140,10 @@ export const projectKeysQuery = (projectId: string) =>
     queryFn: async (): Promise<ProjectKeys> => {
       const worker = keyWorker();
       const after = await worker.logCursor(projectId);
-      const log = await worker.syncLog(projectId, after, await fetchLog(projectId, after));
+      const entries = await fetchLog(projectId, after);
+      // Nothing to verify or pin yet: the creator has not posted the genesis record.
+      if (after === 0 && entries.length === 0) return { log: null, epochs: [] };
+      const log = await worker.syncLog(projectId, after, entries);
       if (log.alert || log.epoch === 0) return { log, epochs: [] };
       let wrap: Schemas["EpochWrap"];
       try {

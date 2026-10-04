@@ -1,0 +1,236 @@
+{
+  "rule": 2,
+  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output and a guide name missing tasks.",
+  "latestVersion": 0,
+  "epoch": 1,
+  "manifest": {
+    "manifestVersion": 1,
+    "settings": {
+      "retentionMonths": 120
+    },
+    "modalities": [
+      {
+        "id": "mri",
+        "plugin": "ygg.volume@1",
+        "name": "Brain MRI",
+        "formats": ["dicom", "nifti"],
+        "sequences": [
+          {
+            "id": "T1",
+            "name": "T1"
+          },
+          {
+            "id": "T1c",
+            "name": "T1 post-contrast"
+          },
+          {
+            "id": "T2",
+            "name": "T2"
+          },
+          {
+            "id": "FLAIR",
+            "name": "FLAIR"
+          }
+        ],
+        "deid": {
+          "profile": "ps3.15-basic",
+          "options": ["retain-long-modified-dates", "retain-patient-chars"]
+        },
+        "layout": "mpr"
+      }
+    ],
+    "structure": {
+      "timepoints": [
+        {
+          "id": "baseline",
+          "name": "Baseline"
+        },
+        {
+          "id": "follow-up",
+          "name": "Follow-up"
+        }
+      ],
+      "requiredSeries": [
+        {
+          "modality": "mri",
+          "sequence": "T1"
+        },
+        {
+          "modality": "mri",
+          "sequence": "T1c"
+        },
+        {
+          "modality": "mri",
+          "sequence": "T2"
+        },
+        {
+          "modality": "mri",
+          "sequence": "FLAIR"
+        },
+        {
+          "modality": "mri",
+          "sequence": "DWI"
+        },
+        {
+          "modality": "mri",
+          "timepoints": ["baseline", "surgery"]
+        },
+        {
+          "modality": "pet"
+        }
+      ],
+      "clinicalForm": [
+        {
+          "id": "age",
+          "name": "Age at diagnosis",
+          "type": "ygg.value.number@1",
+          "config": {
+            "unit": "a",
+            "minimum": 0,
+            "maximum": 120,
+            "integer": true
+          },
+          "required": true
+        },
+        {
+          "id": "idh",
+          "name": "IDH status",
+          "type": "ygg.classification.single@1",
+          "config": {
+            "options": [
+              {
+                "id": "wildtype",
+                "name": "Wild type"
+              },
+              {
+                "id": "mutant",
+                "name": "Mutant"
+              },
+              {
+                "id": "unknown",
+                "name": "Unknown"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "tumor-seg",
+        "name": "Tumour segmentation",
+        "type": "ygg.segmentation.labelmap@1",
+        "level": "series",
+        "modality": "ct",
+        "config": {
+          "labels": [
+            {
+              "id": "core",
+              "name": "Necrotic core",
+              "color": "#E5484D"
+            },
+            {
+              "id": "edema",
+              "name": "Edema",
+              "color": "#0091FF"
+            },
+            {
+              "id": "enhancing",
+              "name": "Enhancing tumour",
+              "color": "#FFB224"
+            }
+          ]
+        },
+        "required": true,
+        "readers": 2,
+        "review": "adjudicator"
+      },
+      {
+        "id": "grade",
+        "name": "Grade",
+        "type": "ygg.classification.single@1",
+        "level": "patient",
+        "config": {
+          "options": [
+            {
+              "id": "LGG",
+              "name": "Low-grade glioma"
+            },
+            {
+              "id": "HGG",
+              "name": "High-grade glioma"
+            }
+          ]
+        },
+        "required": true
+      },
+      {
+        "id": "region",
+        "name": "Region grade",
+        "type": "ygg.classification.boolean@1",
+        "level": "region",
+        "regionOf": "grade"
+      },
+      {
+        "id": "region-missing",
+        "name": "Region of nothing",
+        "type": "ygg.classification.boolean@1",
+        "level": "region",
+        "regionOf": "absent"
+      }
+    ],
+    "guides": {
+      "tasks": {
+        "tumor-seg": "Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim.",
+        "nope": "Text"
+      }
+    },
+    "processors": [
+      {
+        "id": "seg",
+        "trigger": "manual",
+        "access": "per-job",
+        "outputs": [
+          {
+            "output": "mask",
+            "task": "absent"
+          }
+        ]
+      }
+    ]
+  },
+  "problems": [
+    {
+      "pointer": "/guides/tasks/nope",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/processors/0/outputs/0/task",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/structure/requiredSeries/4/sequence",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/structure/requiredSeries/5/timepoints/1",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/structure/requiredSeries/6/modality",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/0/modality",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/2/regionOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/3/regionOf",
+      "code": "unknown-ref"
+    }
+  ]
+}

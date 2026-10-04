@@ -49,6 +49,7 @@ class AuditAction(StrEnum):
     PROJECT_UPDATE = "project.update"
     PROJECT_GENESIS = "project.genesis"
     PROJECT_EPOCH = "project.epoch"
+    PROJECT_DECLARE = "project.declare"
     MEMBER_INVITE = "member.invite"
     MEMBER_KEY = "member.key"
     MEMBER_ROLE = "member.role"

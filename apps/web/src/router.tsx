@@ -16,6 +16,7 @@ import { meQuery } from "./auth/session.ts";
 import { KeyGate } from "./keys/KeyGate.tsx";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
+import { isStep, type StepId } from "./wizard/steps.ts";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -89,6 +90,8 @@ const membersRoute = createRoute({
 const projectSetupRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/setup",
+  validateSearch: (search: Record<string, unknown>): { step?: StepId } =>
+    isStep(search.step) ? { step: search.step } : {},
   component: lazyRouteComponent(() => import("./pages/ProjectSetup.tsx"), "ProjectSetupPage"),
 });
 

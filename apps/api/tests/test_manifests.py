@@ -12,7 +12,7 @@ from signing import Identity
 from test_projects import problem_type
 
 from ygg_api import contracts
-from ygg_api.projects.manifests import rule_problems
+from ygg_api.projects.manifests import rule_problems, schema_problems
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SPECS = REPOSITORY / "specs"
@@ -149,95 +149,22 @@ def test_rule_3_plugin_ids() -> None:
     }
 
 
-def test_rules_beyond_json_schema() -> None:
-    document = manifest(2)
-    tasks = document["tasks"]
-    tasks.append(dict(tasks[1]))  # Duplicate task ID "grade".
-    tasks[0]["modality"] = "ct"
-    tasks[0]["config"]["labels"].append({"id": "core", "name": "Again", "color": "#000000"})
-    tasks.append(
-        {
-            "id": "sites",
-            "name": "Sites",
-            "type": "ygg.classification.multi@1",
-            "level": "patient",
-            "config": {
-                "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
-                "minSelected": 2,
-                "maxSelected": 3,
-            },
-            "showIf": {"op": "eq", "ref": "sites", "value": "a"},
-        }
-    )
-    tasks.append(
-        {
-            "id": "x",
-            "name": "X",
-            "type": "ygg.classification.boolean@1",
-            "level": "patient",
-            "showIf": {
-                "op": "and",
-                "args": [
-                    {"op": "eq", "ref": "y", "value": True},
-                    {"op": "not", "arg": {"op": "eq", "ref": "missing", "value": 1}},
-                ],
-            },
-        }
-    )
-    tasks.append(
-        {
-            "id": "y",
-            "name": "Y",
-            "type": "ygg.classification.boolean@1",
-            "level": "patient",
-            "showIf": {"op": "eq", "ref": "x", "value": True},
-        }
-    )
-    tasks.append(
-        {
-            "id": "region",
-            "name": "Region grade",
-            "type": "ygg.classification.boolean@1",
-            "level": "region",
-            "regionOf": "grade",
-        }
-    )
-    structure = document["structure"]
-    structure["clinicalForm"][0]["config"]["minimum"] = 200
-    structure["requiredSeries"].append({"modality": "mri", "sequence": "DWI"})
-    structure["requiredSeries"].append({"modality": "mri", "timepoints": ["surgery"]})
-    structure["timepoints"].append({"id": "baseline", "name": "Twice"})
-    document["guides"]["tasks"]["nope"] = "Text"
-    document["processors"] = [
-        {
-            "id": "seg",
-            "trigger": "manual",
-            "access": "per-job",
-            "outputs": [{"output": "mask", "task": "absent"}],
-        }
-    ]
-    document["settings"]["ethicsReference"] = {"enc": "AAAA", "id": "x", "epoch": 3}
+RULE_FIXTURES = sorted(SPECS.glob("fixtures/manifest-rules/*.json"))
 
-    found = {(p.pointer, p.code) for p in rule_problems(document, latest_version=0, epoch=2)}
-    assert found == {
-        ("/manifest/manifestVersion", "version"),
-        ("/manifest/structure/timepoints/2/id", "duplicate-id"),
-        ("/manifest/tasks/2/id", "duplicate-id"),
-        ("/manifest/tasks/0/config/labels/3/id", "duplicate-id"),
-        ("/manifest/tasks/3/config", "bounds"),
-        ("/manifest/structure/clinicalForm/0/config", "bounds"),
-        ("/manifest/tasks/0/modality", "unknown-ref"),
-        ("/manifest/tasks/6/regionOf", "unknown-ref"),
-        ("/manifest/structure/requiredSeries/4/sequence", "unknown-ref"),
-        ("/manifest/structure/requiredSeries/5/timepoints/0", "unknown-ref"),
-        ("/manifest/processors/0/outputs/0/task", "unknown-ref"),
-        ("/manifest/guides/tasks/nope", "unknown-ref"),
-        ("/manifest/tasks/3/showIf/ref", "show-if-self"),
-        ("/manifest/tasks/4/showIf/args/1/arg/ref", "unknown-ref"),
-        ("/manifest/tasks/4/showIf", "show-if-cycle"),
-        ("/manifest/tasks/5/showIf", "show-if-cycle"),
-        ("/manifest/settings/ethicsReference/epoch", "encrypted-epoch"),
+
+@pytest.mark.parametrize("path", RULE_FIXTURES, ids=[p.name for p in RULE_FIXTURES])
+def test_rules_beyond_json_schema(path: Path) -> None:
+    """The shared rule fixtures, which specs/tests/rules.test.ts runs against the TS rules."""
+    fixture = json.loads(path.read_text(encoding="utf-8"))
+    assert path.name.startswith(f"{fixture['rule']}-")
+    assert schema_problems(fixture["manifest"]) == []
+    found = {
+        (p.pointer.removeprefix("/manifest"), p.code)
+        for p in rule_problems(
+            fixture["manifest"], latest_version=fixture["latestVersion"], epoch=fixture["epoch"]
+        )
     }
+    assert found == {(p["pointer"], p["code"]) for p in fixture["problems"]}
 
 
 async def test_publish_versions_with_exact_bytes(new_project: NewProject) -> None:

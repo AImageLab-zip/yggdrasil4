@@ -70,6 +70,10 @@ const messages = defineMessages({
   notText: { id: "project.notText", defaultMessage: "The decrypted value is not text." },
   logTitle: { id: "project.logTitle", defaultMessage: "Signed history" },
   verifying: { id: "project.verifying", defaultMessage: "Verifying the signed history…" },
+  noLog: {
+    id: "project.noLog",
+    defaultMessage: "No signed history yet: the project's creator starts it when setting it up.",
+  },
   recoveryTitle: { id: "project.recoveryTitle", defaultMessage: "Recovery: re-share only" },
   recoveryText: {
     id: "project.recoveryText",
@@ -229,7 +233,13 @@ function LogSummary({ keys }: { keys: UseQueryResult<ProjectKeys> }) {
   const log = keys.data?.log;
   let body: ReactNode;
   if (keys.isError) body = <Failure error={keys.error} />;
-  else if (!log) {
+  else if (log === null) {
+    body = (
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.noLog} />
+      </p>
+    );
+  } else if (!log) {
     body = (
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.verifying} />

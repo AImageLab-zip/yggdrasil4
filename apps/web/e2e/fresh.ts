@@ -1,10 +1,11 @@
 /**
  * Fresh keyed projects for tests that change members, so they never touch `seed-demo`.
  *
- * `freshProject` creates an admin, a project shell (`ygg-admin create-project`), its genesis
- * record, epoch 1 and a `deid-uid` secret, all from Node with `@yggdrasil/crypto` as a browser
- * would. The admin's identity has a recovery code, so a browser signs in as the same admin with
- * `unlockWithRecoveryCode`. `Account` sets up keys for someone who never opens a browser.
+ * `FreshProject.create` creates an admin, a project shell (`ygg-admin create-project`), its
+ * genesis record, epoch 1 and a `deid-uid` secret, all from Node with `@yggdrasil/crypto` as a
+ * browser would; `createShell` stops at the shell, for the setup wizard. The admin's identity
+ * has a recovery code, so a browser signs in as the same admin with `unlockWithRecoveryCode`.
+ * `Account` sets up keys for someone who never opens a browser.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -90,6 +91,13 @@ export class FreshProject {
   }
 
   static async create(label: string): Promise<FreshProject> {
+    const project = await FreshProject.createShell(label);
+    await project.key();
+    return project;
+  }
+
+  /** A project shell whose admin has keys, as a superadmin creates it: no log, no epoch. */
+  static async createShell(label: string): Promise<FreshProject> {
     const admin = await Account.create(uniqueEmail(`${label}-admin`));
     const suffix = randomUUID().slice(0, 8);
     const title = `E2E ${label} ${suffix}`;
@@ -102,9 +110,7 @@ export class FreshProject {
       "--admin-email",
       admin.email,
     );
-    const project = new FreshProject(id, title, admin);
-    await project.key();
-    return project;
+    return new FreshProject(id, title, admin);
   }
 
   private get params() {

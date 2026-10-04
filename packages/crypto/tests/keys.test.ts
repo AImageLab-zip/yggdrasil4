@@ -12,6 +12,7 @@ import {
   createProjectEpoch,
   decodeRecord,
   deriveObjectKey,
+  draftStoreKey,
   type EpochWrap,
   encodeRecord,
   epochSecret,
@@ -548,18 +549,21 @@ describe("safety codes", () => {
   });
 });
 
-describe("trust-store key", () => {
-  test("is HKDF of the identity secret, bound to the user", async () => {
+describe("local store keys", () => {
+  test.each([
+    ["YGG1 trust-store", trustStoreKey],
+    ["YGG1 draft-store", draftStoreKey],
+  ])("%s is HKDF of the identity secret, bound to the user", async (label, derive) => {
     const identity = generateIdentity();
     const userId = uuidv7();
     const secret = new Uint8Array([...identity.x25519.privateKey, ...identity.ed25519.privateKey]);
     const info = new Uint8Array([
-      ...new TextEncoder().encode("YGG1 trust-store"),
+      ...new TextEncoder().encode(label),
       ...fromHex(userId.replaceAll("-", "")),
     ]);
     const expected = new Uint8Array(hkdfSync("sha256", secret, new Uint8Array(), info, 32));
-    expect(toHex(await trustStoreKey(identity, userId))).toBe(toHex(expected));
-    expect(toHex(await trustStoreKey(identity, uuidv7()))).not.toBe(toHex(expected));
+    expect(toHex(await derive(identity, userId))).toBe(toHex(expected));
+    expect(toHex(await derive(identity, uuidv7()))).not.toBe(toHex(expected));
     // The identity's private keys are left intact.
     expect(toHex(identity.x25519.privateKey)).toBe(toHex(secret.subarray(0, 32)));
   });

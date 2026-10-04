@@ -59,15 +59,30 @@ export function samePublicKeys(a: IdentityPublicKeys, b: IdentityPublicKeys): bo
 }
 
 const TRUST_STORE_LABEL = ascii("YGG1 trust-store");
+const DRAFT_STORE_LABEL = ascii("YGG1 draft-store");
 
-/** The key of a client's local trust state (§10.1), for `trust-store` small objects. */
-export async function trustStoreKey(identity: Identity, userId: string): Promise<Uint8Array> {
+/** HKDF of the identity secret for one of a client's local stores (§10.1, §10.2). */
+async function localStoreKey(
+  identity: Identity,
+  label: Uint8Array,
+  userId: string,
+): Promise<Uint8Array> {
   const secret = identitySecret(identity);
   try {
-    return await hkdf(secret, new Uint8Array(), concat(TRUST_STORE_LABEL, uuidToBytes(userId)));
+    return await hkdf(secret, new Uint8Array(), concat(label, uuidToBytes(userId)));
   } finally {
     secret.fill(0);
   }
+}
+
+/** The key of a client's local trust state (§10.1), for `trust-store` small objects. */
+export function trustStoreKey(identity: Identity, userId: string): Promise<Uint8Array> {
+  return localStoreKey(identity, TRUST_STORE_LABEL, userId);
+}
+
+/** The key of a client's local drafts (§10.2), for `draft-store` small objects. */
+export function draftStoreKey(identity: Identity, userId: string): Promise<Uint8Array> {
+  return localStoreKey(identity, DRAFT_STORE_LABEL, userId);
 }
 
 /** Ed25519 signature with a 32-byte seed. */

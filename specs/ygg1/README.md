@@ -135,6 +135,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
 | `key-slot-device` | the AAD of a device slot, which uses AES-GCM rather than the AEAD (§11.2) | the slot ID |
 | `trust-store` | a client's local trust state, under the trust-store key (§10.1) | the project ID for a project's log state, the user ID for state across projects |
+| `draft-store` | a client's local draft, under the draft-store key (§10.2) | the ID of what the draft is for (a project's manifest draft: the project ID) |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
 
@@ -228,6 +229,17 @@ entry = smallObject(key = TK, plaintext = state, type = "trust-store", objectId,
 ```
 
 The plaintext format is the client's own; it never leaves the device. A new identity derives a new `TK`, so its client starts from first contact again.
+
+### 10.2 Draft-store key
+
+Work in progress that has no epoch key yet, such as the manifest draft of a project being set up, is kept on the device under a second key derived from the identity:
+
+```
+DK = HKDF(ikm = identity secret, salt = empty, info = "YGG1 draft-store" ‖ userId)
+entry = smallObject(key = DK, plaintext = draft, type = "draft-store", objectId, revision = 0)
+```
+
+As with §10.1, the plaintext format is the client's own and never leaves the device, and a new identity starts without drafts.
 
 ## 11. Key bundles
 

@@ -37,6 +37,7 @@ export {
 export { Ygg1Error, type Ygg1ErrorCode } from "./errors.ts";
 export { keyId, openKey, publicKeyOf, type SealContext, sealKey } from "./hpke.ts";
 export {
+  draftStoreKey,
   generateIdentity,
   type Identity,
   type IdentityPublicKeys,
