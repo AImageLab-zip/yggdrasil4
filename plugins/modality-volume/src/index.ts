@@ -1,10 +1,18 @@
-import { StackViewer } from "@yggdrasil/cornerstone";
+import { StackViewer, VolumeViewer } from "@yggdrasil/cornerstone";
 import { acceptRules } from "@yggdrasil/ingest/accept";
-import type { DeidCatalog, ModalityPlugin } from "@yggdrasil/plugin-api";
+import type { DeidCatalog, HangingProtocol, ModalityPlugin } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
 import deid from "../deid.json" with { type: "json" };
 import descriptor from "../descriptor.json" with { type: "json" };
 import { VOLUME_INGEST } from "./ingest.ts";
+
+/** One plane per cell, the four sequences of a brain MRI study, navigation linked (spec §5). */
+const BRAIN_MRI: HangingProtocol = {
+  rows: 2,
+  columns: 2,
+  linked: true,
+  cells: ["t1", "t1c", "t2", "flair"].map((sequence) => ({ sequence, layout: "plane" })),
+};
 
 /** `ygg.volume@1`: CT, MRI, CBCT and PET/CT volumes from DICOM, NIfTI and NRRD (spec §5). */
 export const volume: ModalityPlugin = {
@@ -16,5 +24,9 @@ export const volume: ModalityPlugin = {
       type: "module",
       name: "ygg.volume ingest",
     }),
-  viewers: { stack: StackViewer },
+  viewers: { mpr: VolumeViewer, stack: StackViewer, plane: VolumeViewer, "mpr-3d": VolumeViewer },
+  hangingProtocols: {
+    single: { rows: 1, columns: 1, cells: [{}] },
+    "t1-t1c-t2-flair": BRAIN_MRI,
+  },
 };

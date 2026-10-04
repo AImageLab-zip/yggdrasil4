@@ -1,0 +1,853 @@
+/**
+ * The volume viewer (spec §5, §12): a series as one volume (`specs/geometry/volume-v1.md`), shown
+ * in the `mpr` layout as axial, sagittal and coronal views with synchronized crosshairs and
+ * window/level, or in the `plane` layout as one view whose plane can change (hanging protocol
+ * cells). Patient-orientation letters, a millimetre scale bar, window presets, nearest-neighbour
+ * sampling once voxels are big, and linked navigation with the other cells of a protocol. A DICOM
+ * series that is not one regular volume is shown as a stack instead.
+ *
+ * Loaded lazily (`lazy.tsx`) with Cornerstone.
+ */
+import {
+  Enums,
+  eventTarget,
+  setVolumesForViewports,
+  type Types,
+  utilities,
+  type VolumeViewport,
+} from "@cornerstonejs/core";
+import {
+  CrosshairsTool,
+  SynchronizerManager,
+  synchronizers,
+  ToolGroupManager,
+  Enums as ToolsEnums,
+} from "@cornerstonejs/tools";
+import type { ViewerProps } from "@yggdrasil/plugin-api";
+import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
+import {
+  ToolbarGroup,
+  useShortcut,
+  useUndo,
+  useViewerCell,
+  type WorldPoint,
+} from "@yggdrasil/viewer-shell";
+import { Contrast, Crosshair, Hand, RotateCcw, SunMedium, ZoomIn } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
+import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { renderingEngine, startCornerstone } from "./engine.ts";
+import { add, dicomVolume, dot, scaled, sub, type Vec3 } from "./geometry.ts";
+import StackViewer from "./StackViewer.tsx";
+import { edgeLabels, NEAREST_FROM, scaleBar, type WindowPreset, windowPresets } from "./stack.ts";
+import { exposeVolume } from "./testHooks.ts";
+import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
+
+const messages = defineMessages({
+  group: { id: "volumeViewer.group", defaultMessage: "Volume viewer" },
+  tools: { id: "volumeViewer.tools", defaultMessage: "Volume tools" },
+  crosshairs: { id: "volumeViewer.crosshairs", defaultMessage: "Crosshairs" },
+  windowLevel: { id: "volumeViewer.windowLevel", defaultMessage: "Window/level" },
+  pan: { id: "volumeViewer.pan", defaultMessage: "Pan" },
+  zoom: { id: "volumeViewer.zoom", defaultMessage: "Zoom" },
+  planes: { id: "volumeViewer.planes", defaultMessage: "Plane" },
+  rendering: { id: "volumeViewer.rendering", defaultMessage: "3D" },
+  window: { id: "volumeViewer.window", defaultMessage: "Window presets" },
+  imageWindow: { id: "volumeViewer.imageWindow", defaultMessage: "Image default" },
+  reset: { id: "volumeViewer.reset", defaultMessage: "Reset the view" },
+  previous: { id: "volumeViewer.previous", defaultMessage: "Previous slice" },
+  next: { id: "volumeViewer.next", defaultMessage: "Next slice" },
+  loading: { id: "volumeViewer.loading", defaultMessage: "Decrypting the volume…" },
+  streaming: { id: "volumeViewer.streaming", defaultMessage: "Loading the other slices…" },
+  failed: { id: "volumeViewer.failed", defaultMessage: "The volume could not be shown." },
+  someFailed: {
+    id: "volumeViewer.someFailed",
+    defaultMessage: "Some slices of this volume could not be loaded.",
+  },
+  unsupported: {
+    id: "volumeViewer.unsupported",
+    defaultMessage: "This file uses a variant of its format that the viewer does not read.",
+  },
+  sheared: {
+    id: "volumeViewer.sheared",
+    defaultMessage: "The axes of this volume are not orthogonal, so it cannot be shown.",
+  },
+  asStack: {
+    id: "volumeViewer.asStack",
+    defaultMessage: "Not a regular volume: shown image by image.",
+  },
+});
+
+const planeNames = defineMessages({
+  axial: { id: "volumeViewer.plane.axial", defaultMessage: "Axial" },
+  sagittal: { id: "volumeViewer.plane.sagittal", defaultMessage: "Sagittal" },
+  coronal: { id: "volumeViewer.plane.coronal", defaultMessage: "Coronal" },
+});
+
+const presetNames = defineMessages({
+  "soft-tissue": { id: "volumeViewer.preset.softTissue", defaultMessage: "Soft tissue" },
+  lung: { id: "volumeViewer.preset.lung", defaultMessage: "Lung" },
+  bone: { id: "volumeViewer.preset.bone", defaultMessage: "Bone" },
+  brain: { id: "volumeViewer.preset.brain", defaultMessage: "Brain" },
+});
+
+const position = defineMessage<{ index: number; count: number }>({
+  id: "volumeViewer.position",
+  defaultMessage: "Slice {index} of {count}",
+});
+const windowValue = defineMessage<{ width: number; center: number }>({
+  id: "volumeViewer.windowValue",
+  defaultMessage: "W {width} L {center}",
+});
+const scaleValue = defineMessage<{ mm: number }>({
+  id: "volumeViewer.scale",
+  defaultMessage: "{mm} mm",
+});
+const windowChange = defineMessage<{ preset: string }>({
+  id: "volumeViewer.windowChange",
+  defaultMessage: "Window: {preset}",
+});
+
+const PLANES = ["axial", "sagittal", "coronal"] as const;
+type Plane = (typeof PLANES)[number];
+
+/** Each plane's colour: its label, and its reference line in the other views. */
+const PLANE_COLORS: Record<Plane, string> = {
+  axial: "rgb(229, 72, 77)",
+  sagittal: "rgb(255, 178, 36)",
+  coronal: "rgb(48, 164, 108)",
+};
+
+type Tool = "crosshairs" | "window-level" | "pan" | "zoom";
+
+const TOOL_NAMES: Record<Tool, string> = {
+  crosshairs: CrosshairsTool.toolName,
+  "window-level": "WindowLevel",
+  pan: "Pan",
+  zoom: "Zoom",
+};
+
+interface Overlay {
+  readonly plane: Plane;
+  readonly index: number;
+  readonly count: number;
+  readonly voi?: { width: number; center: number };
+  readonly scale?: { mm: number; pixels: number };
+  readonly edges?: ReturnType<typeof edgeLabels>;
+}
+
+type Status =
+  | { kind: "loading" }
+  | { kind: "ready"; modality?: string }
+  | { kind: "error"; message: "failed" | "unsupported" | "sheared" };
+
+/** One viewer's Cornerstone state, while it is open. */
+interface Session {
+  readonly volume: Volume;
+  /** By key: the three planes (`mpr`), or `plane` (`plane`). */
+  readonly viewports: ReadonlyMap<string, VolumeViewport>;
+  /** The volume rendering of `mpr-3d`. */
+  readonly rendering?: Types.IVolumeViewport;
+  readonly toolGroupId: string;
+  /** The viewport the keyboard scrolls: the last one pointed at. */
+  current: string;
+}
+
+interface ViewState {
+  readonly cameras?: readonly Types.ICamera[];
+  readonly renderingCamera?: Types.ICamera;
+  readonly vois: readonly (Types.VOIRange | undefined)[];
+}
+
+let viewers = 0;
+
+export default function VolumeViewer(props: ViewerProps) {
+  const intl = useIntl();
+  const { assets } = props;
+  const layout = useMemo(
+    () => (assets[0]?.meta.format === "dicom" ? dicomVolume(assets) : undefined),
+    [assets],
+  );
+  // A series that is not one volume (or only one slice) is shown slice by slice (§3).
+  if (layout && (!layout.ok || layout.geometry.dimensions[2] < 2)) {
+    return (
+      <>
+        <StackViewer {...props} />
+        <p
+          className="pointer-events-none absolute inset-x-0 top-8 text-center text-xs text-white/85 [text-shadow:0_0_2px_black]"
+          data-guide="volume-as-stack"
+        >
+          {intl.formatMessage(messages.asStack)}
+        </p>
+      </>
+    );
+  }
+  return <VolumeViews {...props} />;
+}
+
+function errorOf(code: VolumeErrorCode | undefined): "failed" | "unsupported" | "sheared" {
+  if (code === "unsupported") return "unsupported";
+  if (code === "geometry") return "sheared";
+  return "failed";
+}
+
+/** Moves a viewport along its normal so that its plane contains `point`. */
+function sliceThrough(viewport: VolumeViewport, point: WorldPoint): void {
+  const { focalPoint, position, viewPlaneNormal } = viewport.getCamera();
+  if (!focalPoint || !position || !viewPlaneNormal) return;
+  const along = dot(sub(point, focalPoint), viewPlaneNormal);
+  if (Math.abs(along) < 1e-3) return;
+  const shift = scaled(viewPlaneNormal, along);
+  viewport.setCamera({
+    focalPoint: [...add(focalPoint, shift)] as Types.Point3,
+    position: [...add(position, shift)] as Types.Point3,
+  });
+  viewport.render();
+}
+
+function VolumeViews({ target, layout, assets, read }: ViewerProps) {
+  const intl = useIntl();
+  const { active, link } = useViewerCell();
+  const { stack: undo } = useUndo();
+  const mpr = layout !== "plane";
+  /** `mpr-3d`: the three planes and a volume rendering. */
+  const threeD = layout === "mpr-3d";
+  const keys: readonly string[] = mpr ? PLANES : ["plane"];
+  const elements = useRef(new Map<string, HTMLDivElement>());
+  const renderingElement = useRef<HTMLDivElement>(null);
+  const session = useRef<Session | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [overlays, setOverlays] = useState<Readonly<Record<string, Overlay>>>({});
+  const [tool, setTool] = useState<Tool>(mpr ? "crosshairs" : "window-level");
+  const [plane, setPlane] = useState<Plane>("axial");
+  const [loadFailed, setLoadFailed] = useState(false);
+  /** Every slice is in; DICOM slices keep streaming in after the views appear. */
+  const [complete, setComplete] = useState(false);
+
+  useEffect(() => {
+    let closed = false;
+    const id = ++viewers;
+    const toolGroupId = `ygg-volume-${id}-tools`;
+    const syncId = `ygg-volume-${id}-voi`;
+    const renderingId = `ygg-volume-${id}-3d`;
+    const renderingToolsId = `${renderingId}-tools`;
+    const viewportIds = new Map(keys.map((key) => [key, `ygg-volume-${id}-${key}`]));
+    const listeners: [EventTarget, string, EventListener][] = [];
+    const listen = (on: EventTarget, type: string, listener: EventListener) => {
+      on.addEventListener(type, listener);
+      listeners.push([on, type, listener]);
+    };
+    let volume: Volume | undefined;
+    let leave = () => {};
+
+    (async () => {
+      await startCornerstone();
+      if (closed) return;
+      volume = await loadVolume(assets, read);
+      if (closed) {
+        volume.release();
+        return;
+      }
+      const engine = renderingEngine();
+      const viewports = new Map<string, VolumeViewport>();
+      for (const [key, viewportId] of viewportIds) {
+        const element = elements.current.get(key);
+        if (!element) throw new Error(`no element for ${key}`);
+        engine.enableElement({
+          viewportId,
+          element,
+          type: Enums.ViewportType.ORTHOGRAPHIC,
+          defaultOptions: {
+            background: [0, 0, 0],
+            orientation: (key === "plane" ? "axial" : key) as Enums.OrientationAxis,
+          },
+        });
+        // Cornerstone makes the element focusable and cancels every key typed into it; the
+        // viewer's keys are the shell's shortcuts (spec §12).
+        element.removeAttribute("tabindex");
+        viewports.set(key, engine.getViewport(viewportId) as VolumeViewport);
+      }
+      let rendering: Types.IVolumeViewport | undefined;
+      if (threeD) {
+        const element = renderingElement.current;
+        if (!element) throw new Error("no element for the volume rendering");
+        engine.enableElement({
+          viewportId: renderingId,
+          element,
+          type: Enums.ViewportType.VOLUME_3D,
+          defaultOptions: { background: [0, 0, 0], orientation: Enums.OrientationAxis.CORONAL },
+        });
+        element.removeAttribute("tabindex");
+        rendering = engine.getViewport(renderingId) as Types.IVolumeViewport;
+      }
+      await setVolumesForViewports(
+        engine,
+        [{ volumeId: volume.volumeId }],
+        [...viewportIds.values(), ...(rendering ? [renderingId] : [])],
+      );
+      if (closed) return;
+      if (rendering) {
+        rendering.setProperties({ preset: volume.modality === "CT" ? "CT-Bone" : "MR-Default" });
+        const renderingTools = ToolGroupManager.createToolGroup(renderingToolsId);
+        if (!renderingTools) throw new Error(`tool group ${renderingToolsId} exists`);
+        for (const name of ["TrackballRotate", "Pan", "Zoom"]) renderingTools.addTool(name);
+        renderingTools.addViewport(renderingId, engine.id);
+        const { MouseBindings } = ToolsEnums;
+        renderingTools.setToolActive("TrackballRotate", {
+          bindings: [{ mouseButton: MouseBindings.Primary }],
+        });
+        renderingTools.setToolActive("Pan", {
+          bindings: [{ mouseButton: MouseBindings.Auxiliary }],
+        });
+        renderingTools.setToolActive("Zoom", {
+          bindings: [{ mouseButton: MouseBindings.Secondary }],
+        });
+        listen(rendering.element, "contextmenu", (event) => event.preventDefault());
+      }
+      const { range } = volume;
+      for (const viewport of viewports.values()) {
+        if (range) viewport.setProperties({ voiRange: range });
+        // Each view is a thin slab through the volume. Composited, the slab's one sample is not
+        // fully opaque (the slice shows dimmer, by how the clipping planes fall); its maximum is
+        // the slice's value itself.
+        viewport.setBlendMode(Enums.BlendModes.MAXIMUM_INTENSITY_BLEND);
+      }
+      session.current = { volume, viewports, rendering, toolGroupId, current: keys[0] ?? "plane" };
+
+      const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
+      if (!toolGroup) throw new Error(`tool group ${toolGroupId} exists`);
+      const planeOf = (viewportId: string) =>
+        [...viewportIds].find(([, value]) => value === viewportId)?.[0] as Plane | undefined;
+      if (mpr) {
+        toolGroup.addTool(CrosshairsTool.toolName, {
+          getReferenceLineColor: (viewportId: string) =>
+            PLANE_COLORS[planeOf(viewportId) ?? "axial"],
+          getReferenceLineSlabThicknessControlsOn: () => false,
+        });
+      }
+      for (const name of ["WindowLevel", "Pan", "Zoom", "StackScroll"]) toolGroup.addTool(name);
+      for (const viewportId of viewportIds.values()) toolGroup.addViewport(viewportId, engine.id);
+      const { MouseBindings } = ToolsEnums;
+      toolGroup.setToolActive(TOOL_NAMES[mpr ? "crosshairs" : "window-level"], {
+        bindings: [{ mouseButton: MouseBindings.Primary }],
+      });
+      toolGroup.setToolActive("Pan", { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
+      toolGroup.setToolActive("Zoom", { bindings: [{ mouseButton: MouseBindings.Secondary }] });
+      toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
+      if (viewports.size > 1) {
+        const voiSync = synchronizers.createVOISynchronizer(syncId, {
+          syncInvertState: false,
+          syncColormap: false,
+        });
+        for (const viewportId of viewportIds.values()) {
+          voiSync.add({ renderingEngineId: engine.id, viewportId });
+        }
+      }
+
+      // Linked navigation: where the user moves this viewer, the other cells follow; where they
+      // move, this viewer follows without echoing it back.
+      let following = false;
+      const slices = new Map<string, number>();
+      const sliceOf = (viewport: VolumeViewport) => {
+        const { focalPoint, viewPlaneNormal } = viewport.getCamera();
+        return focalPoint && viewPlaneNormal ? dot(focalPoint, viewPlaneNormal) : 0;
+      };
+      const joined = link?.join((point) => {
+        following = true;
+        try {
+          for (const viewport of viewports.values()) sliceThrough(viewport, point);
+        } finally {
+          following = false;
+        }
+        for (const [key, viewport] of viewports) slices.set(key, sliceOf(viewport));
+      });
+      leave = () => joined?.leave();
+
+      // The smallest voxel side, for the switch to nearest-neighbour sampling.
+      const spacing = Math.min(
+        ...(viewports.values().next().value?.getImageData()?.spacing ?? [1]),
+      );
+      const update = (key: string) => {
+        const viewport = viewports.get(key);
+        if (!viewport) return;
+        const camera = viewport.getCamera();
+        // World millimetres per CSS pixel along the canvas' vertical.
+        const [a, b] = [viewport.canvasToWorld([0, 0]), viewport.canvasToWorld([0, 1])];
+        const mmPerPixel = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        const interpolationType =
+          spacing / mmPerPixel >= NEAREST_FROM
+            ? Enums.InterpolationType.NEAREST
+            : Enums.InterpolationType.LINEAR;
+        if (viewport.getProperties()?.interpolationType !== interpolationType) {
+          viewport.setProperties({ interpolationType });
+          viewport.render();
+        }
+        const range = viewport.getProperties()?.voiRange;
+        const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
+        const element = elements.current.get(key);
+        setOverlays((previous) => ({
+          ...previous,
+          [key]: {
+            plane: key === "plane" ? (previous[key]?.plane ?? "axial") : (key as Plane),
+            index: viewport.getSliceIndex(),
+            count: viewport.getNumberOfSlices(),
+            voi: window && {
+              width: Math.round(window.windowWidth),
+              center: Math.round(window.windowCenter),
+            },
+            scale: scaleBar(mmPerPixel, (element?.clientWidth ?? 0) / 4),
+            edges:
+              camera.viewUp && camera.viewPlaneNormal
+                ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
+                : undefined,
+          },
+        }));
+      };
+
+      for (const [key, viewport] of viewports) {
+        const element = viewport.element;
+        // The secondary button zooms.
+        listen(element, "contextmenu", (event) => event.preventDefault());
+        // The tools cancel mousedown, which would leave the focus where it was (say, in the
+        // worklist, which keeps the arrow keys): pressing the image releases it.
+        listen(element, "pointerdown", () => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          if (session.current) session.current.current = key;
+        });
+        listen(element, "pointerenter", () => {
+          if (session.current) session.current.current = key;
+        });
+        listen(element, Enums.Events.CAMERA_MODIFIED, () => {
+          update(key);
+          if (following || mpr || !joined) return;
+          const slice = sliceOf(viewport);
+          if (Math.abs(slice - (slices.get(key) ?? slice)) > 1e-3) {
+            const { focalPoint } = viewport.getCamera();
+            if (focalPoint) joined.navigate(focalPoint);
+          }
+          slices.set(key, slice);
+        });
+        listen(element, Enums.Events.VOI_MODIFIED, () => update(key));
+        slices.set(key, sliceOf(viewport));
+      }
+      listen(eventTarget, ToolsEnums.Events.CROSSHAIR_TOOL_CENTER_CHANGED, ((
+        event: CustomEvent<{ toolGroupId: string; toolCenter: Types.Point3 }>,
+      ) => {
+        if (event.detail.toolGroupId !== toolGroupId || following || !joined) return;
+        joined.navigate(event.detail.toolCenter);
+      }) as EventListener);
+      listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
+        const imageId = String(event.detail?.imageId ?? "");
+        if (assets.some(({ id }) => imageId.startsWith(`ygg:${id}`))) setLoadFailed(true);
+      }) as EventListener);
+
+      for (const viewport of viewports.values()) viewport.render();
+      rendering?.render();
+      for (const key of viewports.keys()) update(key);
+      setStatus({ kind: "ready", modality: volume.modality });
+      exposeVolume(target.id, rendering ? new Map([...viewports, ["3d", rendering]]) : viewports);
+      void volume.loaded.then(() => {
+        if (!closed) setComplete(true);
+      });
+    })().catch((error: unknown) => {
+      if (closed) return;
+      console.error(error);
+      setStatus({
+        kind: "error",
+        message: errorOf(error instanceof VolumeLoadError ? error.code : undefined),
+      });
+    });
+
+    return () => {
+      closed = true;
+      for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
+      leave();
+      exposeVolume(target.id, null);
+      session.current = null;
+      void startCornerstone().then(() => {
+        SynchronizerManager.destroySynchronizer(syncId);
+        for (const group of [toolGroupId, renderingToolsId]) {
+          if (ToolGroupManager.getToolGroup(group)) ToolGroupManager.destroyToolGroup(group);
+        }
+        const engine = renderingEngine();
+        for (const viewportId of [...viewportIds.values(), renderingId]) {
+          if (engine.getViewport(viewportId)) engine.disableElement(viewportId);
+        }
+        volume?.release();
+      });
+    };
+  }, [target.id, assets, read, layout, link]);
+
+  const ready = status.kind === "ready";
+  const controls = ready && active;
+
+  const selectTool = (next: Tool) => {
+    const current = session.current;
+    const toolGroup = current ? ToolGroupManager.getToolGroup(current.toolGroupId) : undefined;
+    if (!toolGroup) return;
+    const primary = { mouseButton: ToolsEnums.MouseBindings.Primary };
+    // Only the primary button changes hands: pan and zoom keep their own buttons. Crosshairs stay
+    // drawn, but only move with their own tool.
+    if (tool === "crosshairs") toolGroup.setToolEnabled(TOOL_NAMES.crosshairs);
+    else toolGroup.setToolPassive(TOOL_NAMES[tool], { removeAllBindings: [primary] });
+    toolGroup.setToolActive(TOOL_NAMES[next], { bindings: [primary] });
+    setTool(next);
+  };
+
+  /** Applies a view change to every viewport and records it on the undo stack. */
+  const change = (
+    label: string,
+    apply: (viewport: VolumeViewport) => void,
+    { camera = false } = {},
+  ) => {
+    const current = session.current;
+    if (!current) return;
+    const viewports = [...current.viewports.values()];
+    const { rendering } = current;
+    const capture = (): ViewState => ({
+      cameras: camera ? viewports.map((viewport) => viewport.getCamera()) : undefined,
+      renderingCamera: camera ? rendering?.getCamera() : undefined,
+      vois: viewports.map((viewport) => viewport.getProperties()?.voiRange),
+    });
+    const restore = (state: ViewState) => {
+      if (session.current !== current) return;
+      viewports.forEach((viewport, index) => {
+        const savedCamera = state.cameras?.[index];
+        const voiRange = state.vois[index];
+        if (savedCamera) viewport.setCamera(savedCamera);
+        if (voiRange) viewport.setProperties({ voiRange });
+        viewport.render();
+      });
+      if (rendering && state.renderingCamera) {
+        rendering.setCamera(state.renderingCamera);
+        rendering.render();
+      }
+    };
+    const before = capture();
+    for (const viewport of viewports) {
+      apply(viewport);
+      viewport.render();
+    }
+    const after = capture();
+    undo.push({ label, undo: () => restore(before), redo: () => restore(after) });
+  };
+
+  const applyPreset = (preset: WindowPreset | null) => {
+    const name = preset
+      ? intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])
+      : intl.formatMessage(messages.imageWindow);
+    const range = session.current?.volume.range;
+    change(intl.formatMessage(windowChange, { preset: name }), (viewport) => {
+      if (preset) {
+        viewport.setProperties({
+          voiRange: utilities.windowLevel.toLowHighRange(preset.width, preset.center),
+        });
+      } else if (range) viewport.setProperties({ voiRange: range });
+      else viewport.resetProperties();
+    });
+  };
+
+  const resetView = () =>
+    change(
+      intl.formatMessage(messages.reset),
+      (viewport) => {
+        if (viewport === firstViewport()) session.current?.rendering?.resetCamera();
+        viewport.resetCamera();
+        const range = session.current?.volume.range;
+        if (range) viewport.setProperties({ voiRange: range });
+        else viewport.resetProperties();
+      },
+      { camera: true },
+    );
+
+  const firstViewport = () => session.current?.viewports.values().next().value;
+
+  const showPlane = (next: Plane) => {
+    const viewport = session.current?.viewports.get("plane");
+    if (!viewport) return;
+    viewport.setOrientation(next as Enums.OrientationAxis);
+    viewport.render();
+    setPlane(next);
+    setOverlays((previous) => {
+      const overlay = previous.plane;
+      return overlay ? { ...previous, plane: { ...overlay, plane: next } } : previous;
+    });
+  };
+
+  const step = (delta: number) => {
+    const current = session.current;
+    const viewport = current?.viewports.get(current.current);
+    // The class's declared type misses members of the viewport union `scroll` takes.
+    const scrollable = viewport as unknown as Parameters<typeof utilities.scroll>[0] | undefined;
+    if (scrollable) void utilities.scroll(scrollable, { delta });
+  };
+
+  const group = intl.formatMessage(messages.group);
+  const shortcut = (id: string, keys: string, label: string, run: () => void) =>
+    controls ? { id: `volume.${id}`, keys, label, group, run } : null;
+  useShortcut(
+    mpr
+      ? shortcut("crosshairs", "x", intl.formatMessage(messages.crosshairs), () =>
+          selectTool("crosshairs"),
+        )
+      : null,
+  );
+  useShortcut(
+    shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
+      selectTool("window-level"),
+    ),
+  );
+  useShortcut(shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")));
+  useShortcut(shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom")));
+  useShortcut(shortcut("reset", "r", intl.formatMessage(messages.reset), resetView));
+  useShortcut(
+    shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1)),
+  );
+  useShortcut(shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)));
+  useShortcut(
+    mpr
+      ? null
+      : shortcut("axial", "a", intl.formatMessage(planeNames.axial), () => showPlane("axial")),
+  );
+  useShortcut(
+    mpr
+      ? null
+      : shortcut("sagittal", "s", intl.formatMessage(planeNames.sagittal), () =>
+          showPlane("sagittal"),
+        ),
+  );
+  useShortcut(
+    mpr
+      ? null
+      : shortcut("coronal", "c", intl.formatMessage(planeNames.coronal), () =>
+          showPlane("coronal"),
+        ),
+  );
+
+  const presets = windowPresets(status.kind === "ready" ? status.modality : undefined);
+  const tools: [Tool, typeof Contrast, keyof typeof messages][] = [
+    ...(mpr
+      ? [["crosshairs", Crosshair, "crosshairs"] as [Tool, typeof Contrast, "crosshairs"]]
+      : []),
+    ["window-level", Contrast, "windowLevel"],
+    ["pan", Hand, "pan"],
+    ["zoom", ZoomIn, "zoom"],
+  ];
+
+  return (
+    <div
+      className={
+        mpr
+          ? "absolute inset-0 grid grid-cols-2 grid-rows-2 gap-px bg-bark-900"
+          : "absolute inset-0 grid"
+      }
+      data-guide="volume-viewer"
+      data-layout={layout}
+      data-state={status.kind}
+      data-loaded={complete}
+    >
+      {controls && (
+        <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="volume-tools">
+          <ToggleButtonGroup
+            aria-label={intl.formatMessage(messages.tools)}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[tool]}
+            onSelectionChange={(selected) => {
+              const [next] = selected;
+              if (typeof next === "string" && next !== tool) selectTool(next as Tool);
+            }}
+            className="flex"
+          >
+            {tools.map(([id, Icon, label]) => (
+              <ToggleButton
+                key={id}
+                id={id}
+                aria-label={intl.formatMessage(messages[label])}
+                className="px-2"
+                data-guide={`volume-tool-${id}`}
+              >
+                <Icon aria-hidden className="size-4" />
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          {!mpr && (
+            <ToggleButtonGroup
+              aria-label={intl.formatMessage(messages.planes)}
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[plane]}
+              onSelectionChange={(selected) => {
+                const [next] = selected;
+                if (typeof next === "string" && next !== plane) showPlane(next as Plane);
+              }}
+              className="flex"
+              data-guide="volume-planes"
+            >
+              {PLANES.map((id) => (
+                <ToggleButton key={id} id={id} className="px-2 text-xs">
+                  {intl.formatMessage(planeNames[id])}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          )}
+          <MenuTrigger>
+            <RACButton
+              aria-label={intl.formatMessage(messages.window)}
+              className="inline-flex size-9 items-center justify-center rounded-control text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring"
+              data-guide="volume-window"
+            >
+              <SunMedium aria-hidden className="size-4" />
+            </RACButton>
+            <Menu
+              aria-label={intl.formatMessage(messages.window)}
+              onAction={(key) => applyPreset(presets.find(({ id }) => id === key) ?? null)}
+            >
+              <MenuItem id="image">{intl.formatMessage(messages.imageWindow)}</MenuItem>
+              {presets.map((preset) => (
+                <MenuItem key={preset.id} id={preset.id}>
+                  {intl.formatMessage(presetNames[preset.id as keyof typeof presetNames])}
+                </MenuItem>
+              ))}
+            </Menu>
+          </MenuTrigger>
+          <IconButton
+            icon={RotateCcw}
+            label={intl.formatMessage(messages.reset)}
+            onPress={resetView}
+            data-guide="volume-reset"
+          />
+        </ToolbarGroup>
+      )}
+      {keys.map((key) => (
+        <section
+          key={key}
+          aria-label={intl.formatMessage(
+            planeNames[overlays[key]?.plane ?? (key === "plane" ? plane : (key as Plane))],
+          )}
+          className={
+            mpr && !threeD && key === "axial"
+              ? "relative row-span-2 min-h-0 min-w-0 bg-black"
+              : "relative min-h-0 min-w-0 bg-black"
+          }
+          data-guide={`volume-${key}`}
+        >
+          {/* Cornerstone draws into this element and sets its inline cursor; over the image the
+              cursor is a crosshair (spec §12). */}
+          <div
+            ref={(element) => {
+              if (element) elements.current.set(key, element);
+              else elements.current.delete(key);
+            }}
+            className="absolute inset-0 [&_canvas]:cursor-crosshair"
+            data-guide="volume-canvas"
+          />
+          {ready && overlays[key] && <Overlays overlay={overlays[key]} />}
+        </section>
+      ))}
+      {threeD && (
+        <section
+          aria-label={intl.formatMessage(messages.rendering)}
+          className="relative min-h-0 min-w-0 bg-black"
+          data-guide="volume-3d"
+        >
+          <div
+            ref={renderingElement}
+            className="absolute inset-0 [&_canvas]:cursor-grab"
+            data-guide="volume-canvas"
+          />
+          {ready && (
+            <p className="pointer-events-none absolute end-2 top-2 font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]">
+              {intl.formatMessage(messages.rendering)}
+            </p>
+          )}
+        </section>
+      )}
+      {ready && loadFailed && (
+        <p
+          role="alert"
+          className="absolute inset-x-0 top-0 bg-surface px-3 py-1 text-sm text-warn-fg"
+          data-guide="volume-load-failed"
+        >
+          {intl.formatMessage(messages.someFailed)}
+        </p>
+      )}
+      {ready && !complete && (
+        <p
+          role="status"
+          className="pointer-events-none absolute inset-x-0 bottom-8 text-center text-xs text-white/85 [text-shadow:0_0_2px_black]"
+          data-guide="volume-streaming"
+        >
+          {intl.formatMessage(messages.streaming)}
+        </p>
+      )}
+      {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
+      {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+    </div>
+  );
+}
+
+function Overlays({ overlay }: { overlay: Overlay }) {
+  const intl = useIntl();
+  const { plane, index, count, voi, scale, edges } = overlay;
+  const text =
+    "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
+  return (
+    <>
+      <p
+        className={`${text} end-2 top-2`}
+        style={{ color: PLANE_COLORS[plane] }}
+        data-guide="volume-plane"
+      >
+        {intl.formatMessage(planeNames[plane])}
+      </p>
+      <p className={`${text} start-2 bottom-2`} data-guide="volume-position">
+        {intl.formatMessage(position, { index: index + 1, count })}
+      </p>
+      {voi && (
+        <p className={`${text} end-2 bottom-2`} data-guide="volume-voi">
+          {intl.formatMessage(windowValue, voi)}
+        </p>
+      )}
+      {scale && (
+        <div
+          className={`${text} bottom-8 end-2 flex flex-col items-end gap-0.5`}
+          data-guide="volume-scale"
+        >
+          <span>{intl.formatMessage(scaleValue, { mm: scale.mm })}</span>
+          <span
+            className="block h-1.5 border-x border-b border-white/85"
+            style={{ width: `${scale.pixels}px` }}
+          />
+        </div>
+      )}
+      {edges &&
+        (
+          [
+            ["top", "left-1/2 top-2 -translate-x-1/2"],
+            ["bottom", "left-1/2 bottom-2 -translate-x-1/2"],
+            ["left", "top-1/2 left-2 -translate-y-1/2"],
+            ["right", "top-1/2 right-2 -translate-y-1/2"],
+          ] as const
+        ).map(([edge, place]) => (
+          <span
+            key={edge}
+            className={`${text} ${place} text-sm`}
+            data-guide={`volume-orientation-${edge}`}
+          >
+            {edges[edge]}
+          </span>
+        ))}
+    </>
+  );
+}
+
+function Note({ children, alert = false }: { children: string; alert?: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+      <p role={alert ? "alert" : "status"} className="max-w-sm text-sm text-fg-muted">
+        {children}
+      </p>
+    </div>
+  );
+}

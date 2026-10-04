@@ -13,6 +13,7 @@
 import { cache, Enums, imageLoader, metaData, type Types, utilities } from "@cornerstonejs/core";
 import { prefetchPart10Instance, wadouri } from "@cornerstonejs/dicom-image-loader";
 import { Enums as MetadataEnums, utilities as metadataUtilities } from "@cornerstonejs/metadata";
+import type { AssetMeta } from "@yggdrasil/specs";
 import { type DecodedImage, decodeImage } from "./decode.ts";
 import type { StackImage } from "./stack.ts";
 
@@ -23,6 +24,11 @@ export interface ImageSource {
   /** `application/dicom`, `image/png` or `image/jpeg`. */
   readonly mediaType: string;
   readonly read: () => Promise<Uint8Array<ArrayBuffer>>;
+  /**
+   * The instance's placement from its asset metadata: until the instance is downloaded, the
+   * loader describes its image plane from it, so a volume can be laid out first (WP-19).
+   */
+  readonly dicom?: AssetMeta["dicom"];
 }
 
 export const baseImageId = (assetId: string) => `${SCHEME}:${assetId}`;
@@ -36,6 +42,8 @@ const assetOf = (imageId: string) => imageId.slice(SCHEME.length + 1).replace(/\
 const sources = new Map<string, ImageSource>();
 /** Part 10 instances registered with the metadata store, by asset. */
 const instances = new Map<string, Promise<void>>();
+/** Assets whose Part 10 instance is in the metadata store. */
+const naturalized = new Set<string>();
 /** Pixel and plane metadata of decoded PNG and JPEG images, by image ID. */
 const pictures = new Map<string, Record<string, unknown>>();
 
@@ -51,8 +59,9 @@ export function registerSource(assetId: string, source: ImageSource): void {
 export function releaseAsset(assetId: string, imageIds: readonly string[]): void {
   sources.delete(assetId);
   instances.delete(assetId);
+  naturalized.delete(assetId);
   for (const imageId of imageIds) {
-    if (cache.getImageLoadObject(imageId)) cache.removeImageLoadObject(imageId, { force: true });
+    uncacheImage(imageId);
     pictures.delete(imageId);
   }
   metadataUtilities.clearTypedCacheData(
@@ -61,10 +70,18 @@ export function releaseAsset(assetId: string, imageIds: readonly string[]): void
   );
 }
 
+/** Drops an image from Cornerstone's cache, loaded or pending, if it is there. */
+export function uncacheImage(imageId: string): void {
+  if (cache.getImageLoadObject(imageId) || cache.getImage(imageId)) {
+    cache.removeImageLoadObject(imageId, { force: true });
+  }
+}
+
 /** Forgets every asset (the keys locked). */
 export function releaseAll(): void {
   sources.clear();
   instances.clear();
+  naturalized.clear();
   pictures.clear();
   metadataUtilities.clearCacheData();
 }
@@ -76,7 +93,7 @@ function source(assetId: string): ImageSource {
 }
 
 /** Registers the instance's Part 10 buffer once (again after `releaseAsset`). */
-function prefetchInstance(assetId: string): Promise<void> {
+export function prefetchInstance(assetId: string): Promise<void> {
   let pending = instances.get(assetId);
   if (!pending) {
     pending = (async () => {
@@ -87,6 +104,7 @@ function prefetchInstance(assetId: string): Promise<void> {
           ? part10.buffer
           : part10.slice().buffer;
       await prefetchPart10Instance(baseImageId(assetId), buffer);
+      if (sources.has(assetId)) naturalized.add(assetId);
     })();
     instances.set(assetId, pending);
     pending.catch(() => instances.delete(assetId));
@@ -166,6 +184,29 @@ function pictureImage(imageId: string, { width, height, pixels, samples }: Decod
   } as unknown as Types.IImage;
 }
 
+/**
+ * The image plane of a DICOM instance not yet downloaded, from its asset metadata: what a volume
+ * needs to sort its slices and space them (`specs/geometry/volume-v1.md` §3). Once the instance is
+ * in the metadata store, its own data set answers instead.
+ */
+function plannedPlane(assetId: string): Record<string, unknown> | undefined {
+  const dicom = sources.get(assetId)?.dicom;
+  const { imagePositionPatient, imageOrientationPatient, rows, columns } = dicom ?? {};
+  if (naturalized.has(assetId) || !imagePositionPatient || !imageOrientationPatient) return;
+  const [rowSpacing = 1, columnSpacing = 1] = dicom?.pixelSpacing ?? [];
+  return {
+    imagePositionPatient,
+    imageOrientationPatient,
+    rowCosines: imageOrientationPatient.slice(0, 3),
+    columnCosines: imageOrientationPatient.slice(3),
+    pixelSpacing: [rowSpacing, columnSpacing],
+    rowPixelSpacing: rowSpacing,
+    columnPixelSpacing: columnSpacing,
+    rows,
+    columns,
+  };
+}
+
 /** Registers the scheme and the pictures' metadata provider; once per page. */
 export function registerYggLoader(): void {
   imageLoader.registerImageLoader(SCHEME, (imageId, options) => {
@@ -174,9 +215,12 @@ export function registerYggLoader(): void {
       mediaType === "application/dicom" ? loadDicom(imageId, options ?? {}) : loadPicture(imageId);
     return { promise };
   });
-  metaData.addProvider(
-    (type: string, imageId: string) =>
-      imageId.startsWith(`${SCHEME}:`) ? pictures.get(imageId)?.[type] : undefined,
-    10_000,
-  );
+  metaData.addProvider((type: string, imageId: string) => {
+    if (!imageId.startsWith(`${SCHEME}:`)) return undefined;
+    if (type === Enums.MetadataModules.IMAGE_PLANE && !imageId.includes("?")) {
+      const planned = plannedPlane(assetOf(imageId));
+      if (planned) return planned;
+    }
+    return pictures.get(imageId)?.[type];
+  }, 10_000);
 }

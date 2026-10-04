@@ -18,7 +18,7 @@ import {
 import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
-import { ToolbarGroup, useShortcut, useUndo } from "@yggdrasil/viewer-shell";
+import { ToolbarGroup, useShortcut, useUndo, useViewerCell } from "@yggdrasil/viewer-shell";
 import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
@@ -128,6 +128,7 @@ let viewports = 0;
 export default function StackViewer({ target, assets, read }: ViewerProps) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
+  const { active } = useViewerCell();
   const element = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<StackViewport | null>(null);
   const toolGroupRef = useRef<string | null>(null);
@@ -298,6 +299,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   }, [target.id, assets, read, unsupportedAsset]);
 
   const ready = status.kind === "ready";
+  // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
+  const controls = ready && active;
 
   const selectTool = (next: Tool) => {
     const toolGroupId = toolGroupRef.current;
@@ -378,33 +381,39 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     run,
   });
   useShortcut(
-    ready
+    controls
       ? shortcut("window-level", "w", intl.formatMessage(messages.windowLevel), () =>
           selectTool("window-level"),
         )
       : null,
   );
   useShortcut(
-    ready ? shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")) : null,
+    controls
+      ? shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan"))
+      : null,
   );
   useShortcut(
-    ready
+    controls
       ? shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom"))
       : null,
   );
   useShortcut(
-    ready
+    controls
       ? shortcut("magnify", "m", intl.formatMessage(messages.magnify), () => selectTool("magnify"))
       : null,
   );
-  useShortcut(ready ? shortcut("reset", "r", intl.formatMessage(messages.reset), resetView) : null);
   useShortcut(
-    ready
+    controls ? shortcut("reset", "r", intl.formatMessage(messages.reset), resetView) : null,
+  );
+  useShortcut(
+    controls
       ? shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1))
       : null,
   );
   useShortcut(
-    ready ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)) : null,
+    controls
+      ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1))
+      : null,
   );
 
   if (unsupportedAsset) {
@@ -423,7 +432,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
   return (
     <div className="absolute inset-0" data-guide="stack-viewer" data-state={status.kind}>
-      {ready && (
+      {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="stack-tools">
           <ToggleButtonGroup
             aria-label={intl.formatMessage(messages.tools)}

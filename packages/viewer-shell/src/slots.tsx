@@ -11,6 +11,7 @@ import { Group, ToggleButtonGroup } from "react-aria-components";
 import { createPortal } from "react-dom";
 import { defineMessages, useIntl } from "react-intl";
 import { useShell } from "./context.ts";
+import { useViewerCell } from "./hanging.tsx";
 
 const messages = defineMessages({
   layouts: { id: "viewerShell.layouts", defaultMessage: "Layout" },
@@ -87,10 +88,12 @@ export interface ViewerSlotProps {
 
 /**
  * Renders a modality plugin's viewer for `target`. With more than one layout available, a toolbar
- * group switches between them; otherwise the manifest's layout (or the first) is used.
+ * group switches between them; otherwise the manifest's layout (or the first) is used. In a cell
+ * of a hanging protocol, the layout is the protocol's and there is no switch.
  */
 export function ViewerSlot({ plugin, target, data, layout: preferred, fallback }: ViewerSlotProps) {
   const intl = useIntl();
+  const { shared } = useViewerCell();
   const layouts = viewerLayouts(plugin);
   const [chosen, setChosen] = useState<string>();
   const layout = [chosen, preferred, layouts[0]].find(
@@ -100,7 +103,7 @@ export function ViewerSlot({ plugin, target, data, layout: preferred, fallback }
   if (layout === undefined || !Viewer) return fallback;
   return (
     <>
-      {layouts.length > 1 && (
+      {layouts.length > 1 && !shared && (
         <ToolbarGroup label={intl.formatMessage(messages.layouts)} data-guide="viewer-layouts">
           <ToggleButtonGroup
             aria-label={intl.formatMessage(messages.layouts)}

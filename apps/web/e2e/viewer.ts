@@ -28,9 +28,10 @@ export function enableViewerHooks(): void {
   (globalThis as { __yggViewers?: object }).__yggViewers = {};
 }
 
-/** The hooks of the stack viewer showing series `id`. */
-export function viewerHook(page: Page, id: string) {
-  const call = <T>(method: string, ...args: unknown[]) =>
+/** Calls `method` of the hooks the viewer of series `id` registered. */
+const hookCaller =
+  (page: Page, id: string) =>
+  <T>(method: string, ...args: unknown[]) =>
     page.evaluate(
       async ([id, method, args]) => {
         const hooks = (globalThis as { __yggViewers?: Record<string, Record<string, unknown>> })
@@ -42,6 +43,10 @@ export function viewerHook(page: Page, id: string) {
       },
       [id, method, args] as const,
     ) as Promise<T>;
+
+/** The hooks of the stack viewer showing series `id`. */
+export function viewerHook(page: Page, id: string) {
+  const call = hookCaller(page, id);
   return {
     render: () => call<void>("render"),
     interpolation: () => call<string>("interpolation"),
@@ -51,6 +56,26 @@ export function viewerHook(page: Page, id: string) {
       await call<void>("render");
       return call<Sample>("sampleImage", pixel);
     },
+  };
+}
+
+type Point3 = [number, number, number];
+
+/** The hooks of the volume viewer showing series `id`, by viewport (`axial`, …, or `plane`). */
+export function volumeHook(page: Page, id: string) {
+  const call = hookCaller(page, id);
+  return {
+    render: () => call<void>("render"),
+    /** What is displayed at a world position (LPS mm) projected on `plane`, after a render. */
+    sampleWorld: async (plane: string, world: Point3) => {
+      await call<void>("render");
+      return call<Sample>("sampleWorld", plane, world);
+    },
+    /** Where a world position projects in the page, for mouse events. */
+    clientPoint: (plane: string, world: Point3) => call<Point>("clientPoint", plane, world),
+    focalPoint: (plane: string) => call<Point3>("focalPoint", plane),
+    viewPlaneNormal: (plane: string) => call<Point3>("viewPlaneNormal", plane),
+    voi: (plane: string) => call<{ lower: number; upper: number }>("voi", plane),
   };
 }
 

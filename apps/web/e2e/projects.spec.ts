@@ -345,6 +345,17 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await expect(page.locator('[data-guide="undo"]')).toBeDisabled();
   await expect(page.locator('[data-guide="redo"]')).toBeDisabled();
 
+  // The manifest's layout for CT is MPR (WP-24): three planes of the volume.
+  const mpr = page.locator('[data-guide="volume-viewer"]');
+  await expect(mpr).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+  await expect(mpr.locator('[data-guide="volume-plane"]')).toHaveText([
+    "Axial",
+    "Sagittal",
+    "Coronal",
+  ]);
+  await expect(mpr.locator('[data-guide="volume-voi"]').first()).toHaveText("W 400 L 40");
+  await page.locator('[data-guide="viewer-layouts"]').getByRole("radio", { name: "stack" }).click();
+
   // The stack viewer (WP-23) shows the decrypted CT; pixel checks under the DICOM window
   // (centre 40, width 400). The middle image (8 of 16) is slice 7, z = −5 mm.
   const viewer = await openViewer(page);

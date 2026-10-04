@@ -1,1 +1,1 @@
-export { purgeViewers, StackViewer } from "./lazy.tsx";
+export { purgeViewers, StackViewer, VolumeViewer } from "./lazy.tsx";

@@ -24,8 +24,34 @@ export interface ModalityPlugin {
   readonly ingest?: () => Worker;
   /** Viewer components by layout ID from `descriptor.layouts` (WP-20, WP-23). */
   readonly viewers?: Readonly<Record<string, ComponentType<ViewerProps>>>;
+  /** Hanging protocols by ID from `descriptor.hangingProtocols` (WP-24). */
+  readonly hangingProtocols?: Readonly<Record<string, HangingProtocol>>;
   /** Format adapters for export. Export is Phase 2; nothing implements this yet. */
   readonly exporters?: readonly never[];
+}
+
+/**
+ * A hanging protocol (spec §5): a grid of viewers and the rules that assign a study's series to
+ * its cells. The viewer shell lays it out (`HangingView`); a manifest entry names the default.
+ */
+export interface HangingProtocol {
+  readonly rows: number;
+  readonly columns: number;
+  /** The cells, row by row. */
+  readonly cells: readonly HangingCell[];
+  /** Navigating in one cell moves the others to the same patient position. */
+  readonly linked?: boolean;
+}
+
+export interface HangingCell {
+  /**
+   * The manifest sequence this cell shows, matched against each sequence's ID and name, ignoring
+   * case and punctuation. Cells left empty then take the study's other series, in manifest
+   * sequence order.
+   */
+  readonly sequence?: string;
+  /** The cell's viewer layout; the manifest entry's default when absent. */
+  readonly layout?: string;
 }
 
 /** De-identification profiles and options as the wizard shows them (spec §7). English text. */

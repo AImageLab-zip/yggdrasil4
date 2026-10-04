@@ -4,21 +4,15 @@
  * length and the window presets. No Cornerstone import, so they run in unit tests.
  */
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
+import { cross, dot, type Vec3 } from "./geometry.ts";
 
-export type Vec3 = readonly [number, number, number];
+export type { Vec3 };
 
 /** One image of a stack: an asset, and a frame (1-based) of a multi-frame DICOM instance. */
 export interface StackImage {
   readonly assetId: string;
   readonly frame?: number;
 }
-
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
 
 /**
  * The images of a series in display order. DICOM instances are sorted by their position along

@@ -1,0 +1,425 @@
+/**
+ * NIfTI-1, NIfTI-2 and NRRD volumes read into their canonical geometry
+ * (`specs/geometry/volume-v1.md` §4, §5) and voxels. Runs in `volume.worker.ts`; plaintext stays in
+ * memory (streams, never a Blob). No Cornerstone import.
+ */
+import type { VolumeGeometry } from "@yggdrasil/specs";
+import { norm, orthonormal, scaled, type Vec3 } from "./geometry.ts";
+
+/** Voxel arrays Cornerstone's local volumes take; other types are converted to float32. */
+export type Scalars = Uint8Array | Int8Array | Int16Array | Uint16Array | Float32Array;
+
+export interface VolumeData {
+  readonly geometry: VolumeGeometry;
+  /** The first 3D volume's voxels, i fastest. */
+  readonly scalars: Scalars;
+}
+
+export type VolumeFileErrorCode =
+  /** Not a readable file of the format. */
+  | "format"
+  /** Valid, but outside what the viewer reads (datatype, encoding, space). */
+  | "unsupported"
+  /** The axes are sheared: not a v1 geometry (§4.3). */
+  | "geometry";
+
+export class VolumeFileError extends Error {
+  constructor(
+    readonly code: VolumeFileErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "VolumeFileError";
+  }
+}
+
+const fail = (code: VolumeFileErrorCode, message: string) => new VolumeFileError(code, message);
+
+/** RAS ↔ LPS (§4). */
+const flip = (v: Vec3): Vec3 => [-v[0], -v[1], v[2]];
+
+/** Reads a NIfTI (`.nii` or `.nii.gz`) or attached NRRD file. */
+export async function readVolumeFile(file: Uint8Array, format: string): Promise<VolumeData> {
+  if (format === "nifti") return readNifti(isGzip(file) ? await gunzip(file) : file);
+  if (format === "nrrd") return readNrrd(file);
+  throw fail("unsupported", `no volume reader for ${format}`);
+}
+
+// --- NIfTI (§4) ---------------------------------------------------------------------------------
+
+interface NiftiHeader {
+  readonly dims: readonly number[];
+  readonly datatype: number;
+  readonly pixdim: readonly number[];
+  readonly voxOffset: number;
+  readonly sclSlope: number;
+  readonly sclInter: number;
+  readonly xyztUnits: number;
+  readonly qformCode: number;
+  readonly sformCode: number;
+  readonly quatern: Vec3;
+  readonly qoffset: Vec3;
+  /** srow_x, srow_y, srow_z. */
+  readonly srow: readonly (readonly number[])[];
+}
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+function nifti1(view: DataView, little: boolean): NiftiHeader {
+  const f32 = (at: number) => view.getFloat32(at, little);
+  const vec = (at: number): Vec3 => [f32(at), f32(at + 4), f32(at + 8)];
+  return {
+    dims: range(8).map((i) => view.getInt16(40 + 2 * i, little)),
+    datatype: view.getInt16(70, little),
+    pixdim: range(8).map((i) => f32(76 + 4 * i)),
+    voxOffset: f32(108),
+    sclSlope: f32(112),
+    sclInter: f32(116),
+    xyztUnits: view.getUint8(123),
+    qformCode: view.getInt16(252, little),
+    sformCode: view.getInt16(254, little),
+    quatern: vec(256),
+    qoffset: vec(268),
+    srow: [280, 296, 312].map((at) => range(4).map((i) => f32(at + 4 * i))),
+  };
+}
+
+function nifti2(view: DataView, little: boolean): NiftiHeader {
+  const f64 = (at: number) => view.getFloat64(at, little);
+  const i64 = (at: number) => Number(view.getBigInt64(at, little));
+  const vec = (at: number): Vec3 => [f64(at), f64(at + 8), f64(at + 16)];
+  return {
+    dims: range(8).map((i) => i64(16 + 8 * i)),
+    datatype: view.getInt16(12, little),
+    pixdim: range(8).map((i) => f64(104 + 8 * i)),
+    voxOffset: i64(168),
+    sclSlope: f64(176),
+    sclInter: f64(184),
+    xyztUnits: view.getInt32(500, little),
+    qformCode: view.getInt32(344, little),
+    sformCode: view.getInt32(348, little),
+    quatern: vec(352),
+    qoffset: vec(376),
+    srow: [400, 432, 464].map((at) => range(4).map((i) => f64(at + 8 * i))),
+  };
+}
+
+/** The rotation of a NIfTI quaternion (b, c, d), as columns. */
+function quaternionColumns([b, c, d]: Vec3): [Vec3, Vec3, Vec3] {
+  let a2 = 1 - (b * b + c * c + d * d);
+  let [qb, qc, qd] = [b, c, d];
+  if (a2 < 1e-7) {
+    // A 180° rotation: (b, c, d) is normalised and a is 0 (nifti1_io).
+    const length = Math.hypot(b, c, d);
+    [qb, qc, qd] = [b / length, c / length, d / length];
+    a2 = 0;
+  }
+  const a = Math.sqrt(a2);
+  return [
+    [a * a + qb * qb - qc * qc - qd * qd, 2 * (qb * qc + a * qd), 2 * (qb * qd - a * qc)],
+    [2 * (qb * qc - a * qd), a * a + qc * qc - qb * qb - qd * qd, 2 * (qc * qd + a * qb)],
+    [2 * (qb * qd + a * qc), 2 * (qc * qd - a * qb), a * a + qd * qd - qc * qc - qb * qb],
+  ];
+}
+
+/** The voxel-to-RAS affine's columns and offset, in millimetres (§4.1, §4.2). */
+function niftiAffine(h: NiftiHeader): { columns: [Vec3, Vec3, Vec3]; offset: Vec3 } {
+  const positive = (value: number | undefined) => (value && value > 0 ? value : 1);
+  let columns: [Vec3, Vec3, Vec3];
+  let offset: Vec3;
+  if (h.sformCode > 0) {
+    const [x = [], y = [], z = []] = h.srow;
+    const column = (c: number): Vec3 => [x[c] ?? 0, y[c] ?? 0, z[c] ?? 0];
+    columns = [column(0), column(1), column(2)];
+    offset = column(3);
+  } else if (h.qformCode > 0) {
+    const qfac = (h.pixdim[0] ?? 0) < 0 ? -1 : 1;
+    const [r0, r1, r2] = quaternionColumns(h.quatern);
+    columns = [
+      scaled(r0, positive(h.pixdim[1])),
+      scaled(r1, positive(h.pixdim[2])),
+      scaled(r2, positive(h.pixdim[3]) * qfac),
+    ];
+    offset = h.qoffset;
+  } else {
+    const [, dx, dy, dz] = h.pixdim.map(positive);
+    columns = [
+      [dx ?? 1, 0, 0],
+      [0, dy ?? 1, 0],
+      [0, 0, dz ?? 1],
+    ];
+    offset = [0, 0, 0];
+  }
+  const units = h.xyztUnits & 0x07;
+  const toMm = units === 1 ? 1000 : units === 3 ? 0.001 : 1;
+  return {
+    columns: [scaled(columns[0], toMm), scaled(columns[1], toMm), scaled(columns[2], toMm)],
+    offset: scaled(offset, toMm),
+  };
+}
+
+/** NIfTI datatype codes and how each is read. */
+const NIFTI_TYPES = new Map<number, ScalarType>([
+  [2, "uint8"],
+  [4, "int16"],
+  [8, "int32"],
+  [16, "float32"],
+  [64, "float64"],
+  [256, "int8"],
+  [512, "uint16"],
+  [768, "uint32"],
+  [1024, "int64"],
+  [1280, "uint64"],
+]);
+
+function readNifti(file: Uint8Array): VolumeData {
+  if (file.length < 348) throw fail("format", "too short for a NIfTI header");
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const little = [348, 540].includes(view.getInt32(0, true));
+  const size = view.getInt32(0, little);
+  if (size !== 348 && size !== 540) throw fail("format", "not a NIfTI header");
+  if (file.length < size) throw fail("format", "too short for a NIfTI-2 header");
+  const header = size === 348 ? nifti1(view, little) : nifti2(view, little);
+  const rank = header.dims[0] ?? 0;
+  if (rank < 1 || rank > 7) throw fail("format", "invalid dim[0]");
+  const dimensions = [1, 2, 3].map((axis) => (axis <= rank ? (header.dims[axis] ?? 0) : 1));
+  if (!dimensions.every((n) => Number.isSafeInteger(n) && n >= 1)) {
+    throw fail("format", "invalid dimensions");
+  }
+  const type = NIFTI_TYPES.get(header.datatype);
+  if (!type) throw fail("unsupported", `NIfTI datatype ${header.datatype}`);
+
+  const { columns, offset } = niftiAffine(header);
+  const geometry = geometryOf(dimensions, columns, offset, flip);
+  const slope = header.sclSlope;
+  const scale = Number.isFinite(slope) && slope !== 0 ? { slope, inter: header.sclInter } : null;
+  const raw = voxels(file, header.voxOffset, count(dimensions), type, little);
+  return { geometry, scalars: toScalars(raw, scale) };
+}
+
+// --- NRRD (§5) ----------------------------------------------------------------------------------
+
+/** NRRD type names (Teem's spellings) and how each is read. */
+const NRRD_TYPES = new Map<string, ScalarType>(
+  (
+    [
+      ["int8", "signed char,int8,int8_t"],
+      ["uint8", "uchar,unsigned char,uint8,uint8_t"],
+      ["int16", "short,short int,signed short,signed short int,int16,int16_t"],
+      ["uint16", "ushort,unsigned short,unsigned short int,uint16,uint16_t"],
+      ["int32", "int,signed int,int32,int32_t"],
+      ["uint32", "uint,unsigned int,uint32,uint32_t"],
+      [
+        "int64",
+        "longlong,long long,long long int,signed long long,signed long long int,int64,int64_t",
+      ],
+      ["uint64", "ulonglong,unsigned long long,unsigned long long int,uint64,uint64_t"],
+      ["float32", "float"],
+      ["float64", "double"],
+    ] as const
+  ).flatMap(([type, names]) => names.split(",").map((name) => [name, type] as const)),
+);
+
+const SPACES = new Map<string, (v: Vec3) => Vec3>([
+  ["right-anterior-superior", flip],
+  ["ras", flip],
+  ["left-posterior-superior", (v) => v],
+  ["lps", (v) => v],
+]);
+
+function nrrdHeader(file: Uint8Array): { fields: Map<string, string>; dataAt: number } {
+  const fields = new Map<string, string>();
+  const decoder = new TextDecoder("latin1");
+  let at = 0;
+  for (let line = 0; at < file.length; line++) {
+    const newline = file.indexOf(0x0a, at);
+    if (newline === -1) break;
+    const text = decoder.decode(file.subarray(at, newline)).replace(/\r$/, "");
+    at = newline + 1;
+    if (line === 0) {
+      if (!/^NRRD000[1-9]$/.test(text)) throw fail("format", "not an NRRD file");
+    } else if (text === "") {
+      return { fields, dataAt: at };
+    } else if (!text.startsWith("#") && !/^[^:]*:=/.test(text)) {
+      const colon = text.indexOf(": ");
+      if (colon <= 0) throw fail("format", "not an NRRD header line");
+      fields.set(text.slice(0, colon).toLowerCase().replaceAll(" ", ""), text.slice(colon + 2));
+    }
+  }
+  throw fail("format", "the NRRD has no data");
+}
+
+/** `(x,y,z)` vectors of an NRRD field; `none` is not a vector. */
+function nrrdVectors(value: string | undefined, field: string): Vec3[] {
+  const vectors = [...(value ?? "").matchAll(/\(([^)]*)\)|none/g)].map(([whole, inner]) => {
+    if (inner === undefined)
+      throw fail("unsupported", `${field}: an axis is not spatial (${whole})`);
+    const v = inner.split(",").map(Number);
+    if (v.length !== 3 || !v.every(Number.isFinite)) throw fail("format", `invalid ${field}`);
+    return v as unknown as Vec3;
+  });
+  return vectors;
+}
+
+async function readNrrd(file: Uint8Array): Promise<VolumeData> {
+  const { fields, dataAt } = nrrdHeader(file);
+  if (fields.has("datafile")) throw fail("unsupported", "a detached NRRD");
+  const toLps = SPACES.get((fields.get("space") ?? "").trim().toLowerCase());
+  if (!toLps) throw fail("unsupported", "only RAS and LPS spaces are read (§5)");
+  const dimensions = (fields.get("sizes") ?? "").trim().split(/\s+/).map(Number);
+  if (fields.get("dimension")?.trim() !== "3" || dimensions.length !== 3) {
+    throw fail("unsupported", "only 3D NRRD volumes are read");
+  }
+  if (!dimensions.every((n) => Number.isSafeInteger(n) && n >= 1)) {
+    throw fail("format", "invalid sizes");
+  }
+  const type = NRRD_TYPES.get((fields.get("type") ?? "").trim().toLowerCase().replace(/\s+/g, " "));
+  if (!type) throw fail("unsupported", `NRRD type ${fields.get("type")}`);
+  const directions = nrrdVectors(fields.get("spacedirections"), "space directions");
+  if (directions.length !== 3) throw fail("format", "space directions must have three vectors");
+  const [origin = [0, 0, 0]] = fields.has("spaceorigin")
+    ? nrrdVectors(fields.get("spaceorigin"), "space origin")
+    : [];
+  const geometry = geometryOf(dimensions, directions as [Vec3, Vec3, Vec3], origin, toLps);
+
+  const little = (fields.get("endian") ?? "little").trim().toLowerCase() !== "big";
+  const n = count(dimensions);
+  const data = file.subarray(dataAt);
+  const encoding = (fields.get("encoding") ?? "").trim().toLowerCase();
+  let raw: NumericArray;
+  if (encoding === "raw") raw = voxels(data, 0, n, type, little);
+  else if (encoding === "gzip" || encoding === "gz") {
+    raw = voxels(await gunzip(data), 0, n, type, little);
+  } else if (["text", "txt", "ascii"].includes(encoding)) {
+    const values = new TextDecoder("latin1").decode(data).trim().split(/\s+/).map(Number);
+    if (values.length < n || !values.slice(0, n).every(Number.isFinite)) {
+      throw fail("format", "the text data is truncated");
+    }
+    raw = Float64Array.from(values.slice(0, n));
+  } else throw fail("unsupported", `NRRD encoding ${encoding}`);
+  return { geometry, scalars: toScalars(raw, null) };
+}
+
+// --- Shared -------------------------------------------------------------------------------------
+
+/** Spacing, direction and origin from the axes' world vectors (§4.3); `toLps` maps a vector. */
+function geometryOf(
+  dimensions: readonly number[],
+  columns: readonly [Vec3, Vec3, Vec3],
+  origin: Vec3,
+  toLps: (v: Vec3) => Vec3,
+): VolumeGeometry {
+  const spacing = columns.map(norm);
+  if (!spacing.every((s) => s > 0 && Number.isFinite(s))) throw fail("format", "zero spacing");
+  const direction = columns.map((column, axis) => toLps(scaled(column, 1 / (spacing[axis] ?? 1))));
+  if (!orthonormal(direction)) throw fail("geometry", "the axes are not orthogonal");
+  const [d0, d1, d2] = direction as [Vec3, Vec3, Vec3];
+  return {
+    dimensions: [dimensions[0] ?? 1, dimensions[1] ?? 1, dimensions[2] ?? 1],
+    spacing: [spacing[0] ?? 1, spacing[1] ?? 1, spacing[2] ?? 1],
+    origin: [...toLps(origin)],
+    direction: [[...d0], [...d1], [...d2]],
+  };
+}
+
+type ScalarType =
+  | "int8"
+  | "uint8"
+  | "int16"
+  | "uint16"
+  | "int32"
+  | "uint32"
+  | "int64"
+  | "uint64"
+  | "float32"
+  | "float64";
+
+type NumericArray =
+  | Scalars
+  | Int32Array
+  | Uint32Array
+  | Float64Array
+  | BigInt64Array
+  | BigUint64Array;
+
+const ARRAYS = {
+  int8: Int8Array,
+  uint8: Uint8Array,
+  int16: Int16Array,
+  uint16: Uint16Array,
+  int32: Int32Array,
+  uint32: Uint32Array,
+  int64: BigInt64Array,
+  uint64: BigUint64Array,
+  float32: Float32Array,
+  float64: Float64Array,
+} as const;
+
+const count = (dimensions: readonly number[]) => dimensions.reduce((a, b) => a * b, 1);
+
+const hostLittle = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/** `n` voxels of `type` at byte `at`, copied into an aligned array in the host's byte order. */
+function voxels(
+  file: Uint8Array,
+  at: number,
+  n: number,
+  type: ScalarType,
+  little: boolean,
+): NumericArray {
+  const ArrayType = ARRAYS[type];
+  const size = ArrayType.BYTES_PER_ELEMENT;
+  if (!Number.isSafeInteger(at) || at < 0 || file.length < at + n * size) {
+    throw fail("format", "the voxel data is truncated");
+  }
+  const bytes = file.slice(at, at + n * size);
+  if (size > 1 && little !== hostLittle) {
+    for (let i = 0; i < bytes.length; i += size) bytes.subarray(i, i + size).reverse();
+  }
+  return new ArrayType(bytes.buffer);
+}
+
+/** The voxels as an array Cornerstone takes; scaled or wider types become float32. */
+function toScalars(raw: NumericArray, scale: { slope: number; inter: number } | null): Scalars {
+  const identity = !scale || (scale.slope === 1 && scale.inter === 0);
+  if (
+    identity &&
+    (raw instanceof Uint8Array ||
+      raw instanceof Int8Array ||
+      raw instanceof Int16Array ||
+      raw instanceof Uint16Array ||
+      raw instanceof Float32Array)
+  ) {
+    return raw;
+  }
+  const { slope, inter } = scale ?? { slope: 1, inter: 0 };
+  const out = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = Number(raw[i] ?? 0) * slope + inter;
+  return out;
+}
+
+const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+  const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      controller.enqueue(bytes.slice());
+      controller.close();
+    },
+  })
+    .pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    parts.push(read.value);
+    length += read.value.length;
+  }
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}

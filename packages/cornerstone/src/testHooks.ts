@@ -3,7 +3,7 @@
  * script) gets each open stack viewer under its series ID; without it this module does nothing.
  * The hooks read only what the page already rendered.
  */
-import { Enums, type StackViewport } from "@cornerstonejs/core";
+import { Enums, type StackViewport, type Types } from "@cornerstonejs/core";
 
 export interface Sample {
   /** CSS pixels on the viewport canvas. */
@@ -28,8 +28,22 @@ export interface ViewerHook {
   sampleImage(pixel: [number, number]): Sample;
 }
 
+/** The hooks of a volume viewer: one entry per viewport, by its plane key. */
+export interface VolumeHook {
+  readonly planes: readonly string[];
+  /** Renders every viewport again and waits until they are drawn. */
+  render(): Promise<void>;
+  /** What is displayed at a world position (LPS mm) projected on a viewport. */
+  sampleWorld(plane: string, world: [number, number, number]): Sample;
+  /** Where a world position projects in the page (client pixels), for mouse events. */
+  clientPoint(plane: string, world: [number, number, number]): [number, number];
+  focalPoint(plane: string): [number, number, number];
+  viewPlaneNormal(plane: string): [number, number, number];
+  voi(plane: string): { lower: number; upper: number } | undefined;
+}
+
 declare global {
-  var __yggViewers: Record<string, ViewerHook> | undefined;
+  var __yggViewers: Record<string, ViewerHook | VolumeHook> | undefined;
 }
 
 function drawn(element: HTMLElement): Promise<void> {
@@ -46,6 +60,20 @@ function drawn(element: HTMLElement): Promise<void> {
   });
 }
 
+/** What a viewport's canvas displays at CSS pixel `canvas`. */
+function sampleCanvas(target: HTMLCanvasElement, canvas: [number, number]): Sample {
+  const scale = target.width / target.clientWidth;
+  const context = target.getContext("2d");
+  if (!context) throw new Error("the viewport canvas has no 2D context");
+  const [r = 0, g = 0, b = 0] = context.getImageData(
+    Math.floor(canvas[0] * scale),
+    Math.floor(canvas[1] * scale),
+    1,
+    1,
+  ).data;
+  return { canvas, size: [target.clientWidth, target.clientHeight], rgb: [r, g, b] };
+}
+
 export function exposeViewer(
   id: string,
   viewport: StackViewport | null,
@@ -58,21 +86,8 @@ export function exposeViewer(
     delete hooks[id];
     return;
   }
-  const sample = (canvas: [number, number]): Sample => {
-    const target = viewport.canvas;
-    const scale = target.width / target.clientWidth;
-    const context = target.getContext("2d");
-    if (!context) throw new Error("the viewport canvas has no 2D context");
-    const [r = 0, g = 0, b = 0] = context.getImageData(
-      Math.floor(canvas[0] * scale),
-      Math.floor(canvas[1] * scale),
-      1,
-      1,
-    ).data;
-    return { canvas, size: [target.clientWidth, target.clientHeight], rgb: [r, g, b] };
-  };
   const sampleWorld = (world: [number, number, number]) =>
-    sample(viewport.worldToCanvas(world) as [number, number]);
+    sampleCanvas(viewport.canvas, viewport.worldToCanvas(world) as [number, number]);
   hooks[id] = {
     count: imageIds.length,
     index: () => viewport.getCurrentImageIdIndex(),
@@ -96,5 +111,45 @@ export function exposeViewer(
       if (!world) throw new Error("no image displayed");
       return sampleWorld(world as [number, number, number]);
     },
+  };
+}
+
+export function exposeVolume(
+  id: string,
+  viewports: ReadonlyMap<string, Types.IVolumeViewport> | null,
+): void {
+  const hooks = globalThis.__yggViewers;
+  if (!hooks) return;
+  if (!viewports) {
+    delete hooks[id];
+    return;
+  }
+  const get = (plane: string) => {
+    const viewport = viewports.get(plane);
+    if (!viewport) throw new Error(`no ${plane} viewport`);
+    return viewport;
+  };
+  const point = (value: Types.Point3 | undefined) =>
+    [...(value ?? [0, 0, 0])] as [number, number, number];
+  hooks[id] = {
+    planes: [...viewports.keys()],
+    async render() {
+      const done = [...viewports.values()].map(({ element }) => drawn(element));
+      for (const viewport of viewports.values()) viewport.render();
+      await Promise.all(done);
+    },
+    sampleWorld(plane, world) {
+      const viewport = get(plane);
+      return sampleCanvas(viewport.canvas, viewport.worldToCanvas(world) as [number, number]);
+    },
+    clientPoint(plane, world) {
+      const viewport = get(plane);
+      const [x = 0, y = 0] = viewport.worldToCanvas(world);
+      const box = viewport.canvas.getBoundingClientRect();
+      return [box.left + x, box.top + y];
+    },
+    focalPoint: (plane) => point(get(plane).getCamera().focalPoint),
+    viewPlaneNormal: (plane) => point(get(plane).getCamera().viewPlaneNormal),
+    voi: (plane) => get(plane).getProperties()?.voiRange,
   };
 }

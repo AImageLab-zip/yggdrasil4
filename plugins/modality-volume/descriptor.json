@@ -35,7 +35,7 @@
       "clean-descriptors"
     ]
   },
-  "layouts": ["mpr", "stack", "mpr-3d"],
+  "layouts": ["mpr", "stack", "plane", "mpr-3d"],
   "hangingProtocols": ["single", "t1-t1c-t2-flair"],
   "supportsSequences": true,
   "annotationTypes": [

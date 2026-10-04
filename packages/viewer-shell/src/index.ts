@@ -7,6 +7,18 @@ export {
   useShortcutList,
   useUndo,
 } from "./context.ts";
+export {
+  assignSeries,
+  type HangingSeries,
+  HangingView,
+  type HangingViewProps,
+  hangingProtocols,
+  NavigationLink,
+  type SequenceName,
+  useViewerCell,
+  type ViewerCell,
+  type WorldPoint,
+} from "./hanging.tsx";
 export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
 export {
   eventKeys,

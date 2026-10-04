@@ -1,7 +1,7 @@
 /**
  * Cornerstone3D for this page, started once (docs/spikes/cs3d-loaders.md): core, the DICOM image
- * loader with its decode worker, the tools, the `ygg:` image loader and one rendering engine that
- * every viewport shares. This module and everything that imports Cornerstone load lazily, with
+ * loader with its decode worker, the tools, the `ygg:` image loader, the streaming volume loader
+ * and one rendering engine that every viewport shares. This module and everything that imports Cornerstone load lazily, with
  * the viewer chunk.
  *
  * Cache policy: decoded images are kept in Cornerstone's cache up to `CACHE_BYTES`; a viewer
@@ -10,18 +10,23 @@
  */
 import {
   cache,
+  cornerstoneStreamingImageVolumeLoader,
   getRenderingEngine,
   init as initCore,
   RenderingEngine,
   Settings,
+  type Types,
+  volumeLoader,
 } from "@cornerstonejs/core";
 import { init as initDicomLoader } from "@cornerstonejs/dicom-image-loader";
 import {
   addTool,
+  CrosshairsTool,
   init as initTools,
   MagnifyTool,
   PanTool,
   StackScrollTool,
+  TrackballRotateTool,
   WindowLevelTool,
   ZoomTool,
 } from "@cornerstonejs/tools";
@@ -44,10 +49,22 @@ export function startCornerstone(): Promise<void> {
     // The tools draw their cursors as SVG object URLs, which a CSP without `blob:` refuses; the
     // viewer shows a crosshair cursor itself (spec §12).
     Settings.getRuntimeSettings().set("useCursors", false);
-    for (const tool of [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, MagnifyTool]) {
+    for (const tool of [
+      WindowLevelTool,
+      PanTool,
+      ZoomTool,
+      StackScrollTool,
+      MagnifyTool,
+      CrosshairsTool,
+      TrackballRotateTool,
+    ]) {
       addTool(tool);
     }
     registerYggLoader();
+    volumeLoader.registerVolumeLoader(
+      "cornerstoneStreamingImageVolume",
+      cornerstoneStreamingImageVolumeLoader as unknown as Types.VolumeLoaderFn,
+    );
     cache.setMaxCacheSize(CACHE_BYTES);
     new RenderingEngine(ENGINE_ID);
   })();

@@ -1,6 +1,7 @@
 /**
- * The light entry of `@yggdrasil/cornerstone`: plugins register `StackViewer` at load time, and
- * Cornerstone (several megabytes, docs/spikes/cs3d-loaders.md) loads only when a viewer mounts.
+ * The light entry of `@yggdrasil/cornerstone`: plugins register `StackViewer` and `VolumeViewer`
+ * at load time, and Cornerstone (several megabytes, docs/spikes/cs3d-loaders.md) loads only when
+ * a viewer mounts.
  */
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { lazy, Suspense } from "react";
@@ -18,18 +19,37 @@ const LazyStackViewer = lazy(() => {
   return import("./StackViewer.tsx");
 });
 
-/** The stack viewer for DICOM series and PNG or JPEG pictures (WP-23). */
-export function StackViewer(props: ViewerProps) {
+const LazyVolumeViewer = lazy(() => {
+  engine ??= import("./engine.ts");
+  return import("./VolumeViewer.tsx");
+});
+
+function Loading() {
   const intl = useIntl();
   return (
-    <Suspense
-      fallback={
-        <p role="status" className="p-6 text-center text-sm text-fg-muted">
-          {intl.formatMessage(messages.loading)}
-        </p>
-      }
-    >
+    <p role="status" className="p-6 text-center text-sm text-fg-muted">
+      {intl.formatMessage(messages.loading)}
+    </p>
+  );
+}
+
+/** The stack viewer for DICOM series and PNG or JPEG pictures (WP-23). */
+export function StackViewer(props: ViewerProps) {
+  return (
+    <Suspense fallback={<Loading />}>
       <LazyStackViewer {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * The volume viewer for DICOM, NIfTI and NRRD volumes (WP-24): layout `mpr` (three planes with
+ * crosshairs) or `plane` (one plane, for hanging protocol cells).
+ */
+export function VolumeViewer(props: ViewerProps) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <LazyVolumeViewer {...props} />
     </Suspense>
   );
 }

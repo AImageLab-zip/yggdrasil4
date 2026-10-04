@@ -40,7 +40,7 @@ const MANIFEST = JSON.stringify({
       name: "CT",
       formats: ["dicom"],
       deid: { profile: "ps3.15-basic" },
-      layout: "mpr",
+      layout: "stack",
     },
     {
       id: "photo",

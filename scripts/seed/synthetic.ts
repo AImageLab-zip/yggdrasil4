@@ -138,16 +138,56 @@ export interface CtSeriesOptions {
   readonly studyDate?: string;
   /** Burned In Annotation: YES. */
   readonly burnedIn?: boolean;
+  /** The acquisition plane (axial): the images' row and column directions. */
+  readonly plane?: CtPlane;
+}
+
+export type CtPlane = "axial" | "coronal" | "sagittal";
+
+/** Row and column directions (LPS) of each acquisition plane, as a scanner would store them. */
+const PLANES: Record<CtPlane, readonly [Vec3, Vec3]> = {
+  axial: [
+    [1, 0, 0],
+    [0, 1, 0],
+  ],
+  coronal: [
+    [1, 0, 0],
+    [0, 0, -1],
+  ],
+  sagittal: [
+    [0, 1, 0],
+    [0, 0, -1],
+  ],
+};
+
+type Vec3 = readonly [number, number, number];
+
+/**
+ * The LPS position (mm) of pixel (x, y) of slice `slice` of a {@link ctSeries}: 4 mm pixels and
+ * 5 mm slices, centred on the origin. Slices advance along the row direction × the column one.
+ */
+export function ctPosition(
+  x: number,
+  y: number,
+  slice: number,
+  { size = 64, slices = 16, plane = "axial" }: Pick<CtSeriesOptions, "size" | "slices" | "plane">,
+): Vec3 {
+  const [r, c] = PLANES[plane];
+  const n = [r[1] * c[2] - r[2] * c[1], r[2] * c[0] - r[0] * c[2], r[0] * c[1] - r[1] * c[0]];
+  const [u, v, w] = [(x - (size - 1) / 2) * 4, (y - (size - 1) / 2) * 4, (slice - slices / 2) * 5];
+  return [0, 1, 2].map(
+    (i) => u * (r[i] ?? 0) + v * (c[i] ?? 0) + w * (n[i] ?? 0),
+  ) as unknown as Vec3;
 }
 
 /**
  * A CT series of a cylindrical phantom: an elliptic body of soft tissue, a bright "spine" and a
  * spherical lesion, in Hounsfield units stored as unsigned 12-bit values with intercept -1024.
- * Pixel (x, y) of slice s lies at LPS
+ * Pixel (x, y) of slice s lies at {@link ctPosition}: for the default axial plane, LPS
  * ((x − (size − 1) / 2) · 4, (y − (size − 1) / 2) · 4, (s − slices / 2) · 5) mm.
  */
 export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSeries {
-  const { size = 64, slices = 16, encoding, modality = "CT" } = options;
+  const { size = 64, slices = 16, encoding, modality = "CT", plane = "axial" } = options;
   const value = options.value ?? ((x, y, slice) => ctValue(x, y, slice, size, slices));
   const sopClass = SOP_CLASSES[modality];
   const studyUid = options.studyUid ?? newUid();
@@ -158,7 +198,8 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
   const files: Uint8Array[] = [];
   for (let slice = 0; slice < slices; slice++) {
     const instanceUid = newUid();
-    const z = (slice - slices / 2) * thickness;
+    const [ix, iy, iz] = ctPosition(0, 0, slice, { size, slices, plane });
+    const [r, c] = PLANES[plane];
     const pixels = new Uint8Array(size * size * 2);
     const view = new DataView(pixels.buffer);
     for (let y = 0; y < size; y++) {
@@ -174,7 +215,6 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       text(0x0002_0010, "UI", encoding?.transferSyntax ?? EXPLICIT_VR_LITTLE_ENDIAN),
       text(0x0002_0012, "UI", IMPLEMENTATION_UID),
     ]);
-    const origin = -((size - 1) * spacing) / 2;
     const dataset = encodeElements([
       text(0x0008_0016, "UI", sopClass),
       text(0x0008_0018, "UI", instanceUid),
@@ -189,10 +229,10 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       text(0x0020_000e, "UI", seriesUid),
       text(0x0020_0011, "IS", "1"),
       text(0x0020_0013, "IS", String(slice + 1)),
-      text(0x0020_0032, "DS", `${origin}\\${origin}\\${z}`),
-      text(0x0020_0037, "DS", "1\\0\\0\\0\\1\\0"),
+      text(0x0020_0032, "DS", `${ix}\\${iy}\\${iz}`),
+      text(0x0020_0037, "DS", [...r, ...c].join("\\")),
       text(0x0020_0052, "UI", frameUid),
-      text(0x0020_1041, "DS", String(z)),
+      text(0x0020_1041, "DS", String((slice - slices / 2) * thickness)),
       uint16(0x0028_0002, 1),
       text(0x0028_0004, "CS", "MONOCHROME2"),
       uint16(0x0028_0010, size),
@@ -322,6 +362,29 @@ function orientationValue(x: number, y: number, z: number): number {
   if (cube(0, 0, 35)) return ORIENTATION_PHANTOM.superior;
   if (Math.abs(x) < 50 && Math.abs(y) < 60 && Math.abs(z) < 70) return ORIENTATION_PHANTOM.body;
   return 0;
+}
+
+/** The {@link ORIENTATION_PHANTOM} value at an LPS position (mm). */
+export function orientationPhantomValue([x, y, z]: Vec3): number {
+  return orientationValue(-x, -y, z);
+}
+
+/**
+ * The orientation phantom as a DICOM series acquired in `plane` (64 × 64 pixels of 4 mm, 32
+ * slices of 5 mm, values in Hounsfield units): whatever the plane, a viewer that places the images
+ * correctly shows the same markers at the same patient positions.
+ */
+export function orientationCt(
+  pseudonym: string,
+  plane: CtPlane = "axial",
+  options: Omit<CtSeriesOptions, "value" | "plane" | "size" | "slices"> = {},
+): CtSeries {
+  const geometry = { size: 64, slices: 32, plane };
+  return ctSeries(pseudonym, {
+    ...options,
+    ...geometry,
+    value: (x, y, slice) => orientationPhantomValue(ctPosition(x, y, slice, geometry)),
+  });
 }
 
 /**

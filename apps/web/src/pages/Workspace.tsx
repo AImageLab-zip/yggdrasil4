@@ -6,21 +6,28 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
-import type { Manifest } from "@yggdrasil/specs";
+import type { Manifest, ManifestModality } from "@yggdrasil/specs";
 import { ProgressBar } from "@yggdrasil/ui";
-import { ViewerSlot, WorkspaceShell } from "@yggdrasil/viewer-shell";
+import {
+  type HangingSeries,
+  HangingView,
+  type SequenceName,
+  ViewerSlot,
+  WorkspaceShell,
+} from "@yggdrasil/viewer-shell";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
-import type { ProjectIndex } from "../data/projectIndex.ts";
+import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { registry } from "../plugins.ts";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { manifestQuery } from "../wizard/setup.ts";
+import { openedManifestQuery } from "../wizard/text.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate, progress } from "../workspace/worklist.ts";
 
@@ -37,7 +44,7 @@ const messages = defineMessages({
   progress: { id: "workspace.progress", defaultMessage: "Patients complete" },
   selectSeries: {
     id: "workspace.selectSeries",
-    defaultMessage: "Select a series in the worklist.",
+    defaultMessage: "Select a study or a series in the worklist.",
   },
   noViewer: {
     id: "workspace.noViewer",
@@ -73,17 +80,19 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
   defaultMessage: "This app has no modality plugin {plugin}.",
 });
 
-/** The manifest's default layout of each modality entry, by entry ID. */
-function useLayouts(project: Project): ReadonlyMap<string, string> {
+/** The published manifest's modality entries, by ID, with their names decrypted. */
+function useEntries(project: Project): ReadonlyMap<string, ManifestModality> {
   const version = project.manifestVersion ?? 0;
   const published = useQuery({ ...manifestQuery(project.id, version), enabled: version > 0 });
-  const text = published.data?.manifest;
+  const opened = useQuery({
+    ...openedManifestQuery(project.id, version, published.data?.manifest ?? ""),
+    enabled: published.data !== undefined,
+  });
+  const text = opened.data?.text;
   return useMemo(() => {
     if (text === undefined) return new Map();
     const manifest = JSON.parse(text) as Manifest;
-    return new Map(
-      manifest.modalities.flatMap((entry) => (entry.layout ? [[entry.id, entry.layout]] : [])),
-    );
+    return new Map(manifest.modalities.map((entry) => [entry.id, entry]));
   }, [text]);
 }
 
@@ -100,14 +109,27 @@ function CanvasNote({ children, alert = false }: { children: ReactNode; alert?: 
 
 function ViewerArea({
   projectId,
+  index,
   located,
-  layouts,
+  entries,
 }: {
   projectId: string;
+  index: ProjectIndex | undefined;
   located: Located;
-  layouts: ReadonlyMap<string, string>;
+  entries: ReadonlyMap<string, ManifestModality>;
 }) {
-  const { series } = located;
+  const { series, study } = located;
+  if (!series && study && index) {
+    return (
+      <StudyViewer
+        key={study.id}
+        projectId={projectId}
+        index={index}
+        study={study}
+        entries={entries}
+      />
+    );
+  }
   if (!series) {
     return (
       <CanvasNote>
@@ -129,7 +151,73 @@ function ViewerArea({
       projectId={projectId}
       seriesId={series.id}
       plugin={plugin}
-      layout={layouts.get(series.modality)}
+      layout={entries.get(series.modality)?.layout}
+    />
+  );
+}
+
+/**
+ * A study laid out by the hanging protocol of its first modality entry (in manifest order) that
+ * has series in it (spec §5): its series of that entry, assigned to cells by sequence.
+ */
+function StudyViewer({
+  projectId,
+  index,
+  study,
+  entries,
+}: {
+  projectId: string;
+  index: ProjectIndex;
+  study: StudyEntry;
+  entries: ReadonlyMap<string, ManifestModality>;
+}) {
+  const all = useMemo(() => index.seriesOf(study.id), [index, study.id]);
+  const entry = [...entries.values()].find(({ id }) => all.some((s) => s.modality === id));
+  const plugin = entry && registry.modality(entry.plugin);
+  // A name this member could not decrypt shows as its ID.
+  const sequences = useMemo(
+    (): SequenceName[] =>
+      (entry?.sequences ?? []).map(({ id, name }) => ({
+        id,
+        name: typeof name === "string" ? name : id,
+      })),
+    [entry],
+  );
+  const series = useMemo(
+    (): HangingSeries[] =>
+      all
+        .filter((s) => s.modality === entry?.id)
+        .map(({ id, meta }) => ({
+          id,
+          sequence: meta.sequence,
+          label:
+            sequences.find(({ id: sequence }) => sequence === meta.sequence)?.name ??
+            meta.description ??
+            id,
+        })),
+    [all, entry, sequences],
+  );
+  const select = (
+    <CanvasNote>
+      <FormattedMessage {...messages.selectSeries} />
+    </CanvasNote>
+  );
+  if (!entry || !plugin) return select;
+  return (
+    <HangingView
+      plugin={plugin}
+      protocol={entry.hangingProtocol}
+      series={series}
+      sequences={sequences}
+      renderSeries={(item, layout) => (
+        <SeriesViewer
+          projectId={projectId}
+          seriesId={item.id}
+          plugin={plugin}
+          layout={layout ?? entry.layout}
+        />
+      )}
+      fallback={select}
     />
   );
 }
@@ -296,7 +384,7 @@ function Workspace({ project }: { project: Project }) {
   const navigate = route.useNavigate();
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
-  const layouts = useLayouts(project);
+  const entries = useEntries(project);
   const [view, setView] = useState<WorklistView | null>(null);
   const located = index.data ? locate(index.data, item) : {};
 
@@ -336,7 +424,7 @@ function Workspace({ project }: { project: Project }) {
       taskPanel={<ItemSummary located={located} />}
       undoScope={item}
     >
-      <ViewerArea projectId={project.id} located={located} layouts={layouts} />
+      <ViewerArea projectId={project.id} index={index.data} located={located} entries={entries} />
     </WorkspaceShell>
   );
 }

@@ -23,6 +23,8 @@ export type {
   DeidChoice,
   DescribedSeries,
   FileProbe,
+  HangingCell,
+  HangingProtocol,
   IngestContext,
   IngestPipeline,
   ModalityPlugin,

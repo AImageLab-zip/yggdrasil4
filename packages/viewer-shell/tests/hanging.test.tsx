@@ -1,0 +1,217 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { HangingProtocol, ModalityPlugin, ViewerProps } from "@yggdrasil/plugin-api";
+import { Button } from "@yggdrasil/ui";
+import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
+import { useEffect, useRef, useState } from "react";
+import { IntlProvider } from "react-intl";
+import { describe, expect, test } from "vitest";
+import {
+  assignSeries,
+  type HangingSeries,
+  HangingView,
+  NavigationLink,
+  ToolbarGroup,
+  useShortcut,
+  useViewerCell,
+  ViewerSlot,
+  WorkspaceShell,
+  type WorldPoint,
+} from "../src/index.ts";
+
+const SEQUENCES = [
+  { id: "T1", name: "T1 weighted" },
+  { id: "T1c", name: "T1 post-contrast" },
+  { id: "T2", name: "T2" },
+  { id: "FLAIR", name: "T2-FLAIR" },
+];
+
+const QUAD: HangingProtocol = {
+  rows: 2,
+  columns: 2,
+  linked: true,
+  cells: ["t1", "t1c", "t2", "flair"].map((sequence) => ({ sequence, layout: "plane" })),
+};
+
+const series = (...items: [string, string | undefined][]): HangingSeries[] =>
+  items.map(([id, sequence]) => ({ id, sequence, label: sequence ?? id }));
+
+describe("assignSeries", () => {
+  test("matches cells to sequences by ID or name, ignoring case and punctuation", () => {
+    const assigned = assignSeries(
+      QUAD,
+      series(["a", "FLAIR"], ["b", "T2"], ["c", "T1c"], ["d", "T1"]),
+      SEQUENCES,
+    );
+    expect(assigned.map((item) => item?.id)).toEqual(["d", "c", "b", "a"]);
+    const byName: HangingProtocol = { ...QUAD, cells: [{ sequence: "t2 flair" }] };
+    expect(assignSeries(byName, series(["a", "T2"], ["b", "FLAIR"]), SEQUENCES)[0]?.id).toBe("b");
+  });
+
+  test("fills cells left empty with the other series, in manifest sequence order", () => {
+    const other = [
+      { id: "T1w", name: "T1w" },
+      { id: "Gd", name: "Gadolinium" },
+      { id: "T2w", name: "T2w" },
+    ];
+    // No rule matches: the grid takes the series in the manifest's order.
+    const assigned = assignSeries(
+      QUAD,
+      series(["x", "T2w"], ["y", undefined], ["z", "T1w"], ["w", "Gd"]),
+      other,
+    );
+    expect(assigned.map((item) => item?.id)).toEqual(["z", "w", "x", "y"]);
+    // A missing sequence leaves its cell empty when nothing else remains.
+    expect(
+      assignSeries(QUAD, series(["a", "T1"], ["b", "T2"]), SEQUENCES).map((item) => item?.id),
+    ).toEqual(["a", undefined, "b", undefined]);
+  });
+});
+
+test("a navigation link reaches every other member until it leaves", () => {
+  const link = new NavigationLink();
+  const seen: [string, WorldPoint][] = [];
+  const a = link.join((point) => seen.push(["a", point]));
+  const b = link.join((point) => seen.push(["b", point]));
+  link.join((point) => seen.push(["c", point]));
+  a.navigate([1, 2, 3]);
+  b.leave();
+  a.navigate([4, 5, 6]);
+  expect(seen).toEqual([
+    ["b", [1, 2, 3]],
+    ["c", [1, 2, 3]],
+    ["c", [4, 5, 6]],
+  ]);
+});
+
+/** A viewer that follows and moves the cells' shared position, with a tool and a key. */
+function CellViewer({ target, layout }: ViewerProps) {
+  const { active, link } = useViewerCell();
+  const [at, setAt] = useState("start");
+  const navigate = useRef<(point: WorldPoint) => void>(undefined);
+  useEffect(() => {
+    if (!link) return;
+    const joined = link.join((point) => setAt(point.join(",")));
+    navigate.current = joined.navigate;
+    return joined.leave;
+  }, [link]);
+  const move = () => {
+    setAt("moved");
+    navigate.current?.([1, 2, 3]);
+  };
+  // The same ID in every cell: only the active cell may register it.
+  useShortcut(
+    active ? { id: "cell.move", keys: "m", label: "Move", group: "Cells", run: move } : null,
+  );
+  return (
+    <>
+      {active && (
+        <ToolbarGroup label="Cell tools" data-guide="cell-tools">
+          <Button onPress={move}>Move {target.id}</Button>
+        </ToolbarGroup>
+      )}
+      <p>
+        {layout} viewer of {target.id} at {at}
+      </p>
+    </>
+  );
+}
+
+const plugin: ModalityPlugin = {
+  descriptor: {
+    id: "test.volume",
+    version: "1.0.0",
+    name: "Volumes",
+    category: "volumetric-radiology",
+    coordinateSpaces: ["voxel"],
+    formats: [{ id: "raw", name: "Raw" }],
+    layouts: ["mpr", "plane"],
+    hangingProtocols: ["single", "quad"],
+    annotationTypes: [],
+  },
+  viewers: { mpr: CellViewer, plane: CellViewer },
+  hangingProtocols: { single: { rows: 1, columns: 1, cells: [{}] }, quad: QUAD },
+};
+
+function Study({ protocol }: { protocol?: string }) {
+  return (
+    <IntlProvider locale="en">
+      <WorkspaceShell header="Demo" worklist="Patients" taskPanel="Tasks">
+        <HangingView
+          plugin={plugin}
+          protocol={protocol}
+          series={series(["s-flair", "FLAIR"], ["s-t1", "T1"], ["s-t2", "T2"], ["s-t1c", "T1c"])}
+          sequences={SEQUENCES}
+          renderSeries={(item, layout) => (
+            <ViewerSlot
+              plugin={plugin}
+              target={{ kind: "series", id: item.id }}
+              data={{ assets: [], read: () => Promise.reject(new Error("none")) }}
+              layout={layout ?? "mpr"}
+              fallback="none"
+            />
+          )}
+          fallback="no protocol"
+        />
+      </WorkspaceShell>
+    </IntlProvider>
+  );
+}
+
+describe("HangingView", () => {
+  test("lays out the manifest's protocol: cells by sequence, one active, navigation linked", async () => {
+    render(<Study protocol="quad" />);
+    const cells = screen
+      .getAllByRole("region")
+      .filter((cell) => cell.dataset.guide === "hanging-cell");
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      "plane viewer of s-t1 at startT1",
+      "plane viewer of s-t1c at startT1c",
+      "plane viewer of s-t2 at startT2",
+      "plane viewer of s-flair at startFLAIR",
+    ]);
+    // No layout switch inside a protocol's cells; one set of tools, the active cell's.
+    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
+    expect(document.querySelectorAll('[data-guide="cell-tools"]')).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Move s-t1" })).toBeDefined();
+
+    // Moving the active cell moves the others, not itself.
+    await userEvent.click(screen.getByRole("button", { name: "Move s-t1" }));
+    expect(cells.map((cell) => cell.querySelector("p")?.textContent)).toEqual([
+      "plane viewer of s-t1 at moved",
+      "plane viewer of s-t1c at 1,2,3",
+      "plane viewer of s-t2 at 1,2,3",
+      "plane viewer of s-flair at 1,2,3",
+    ]);
+
+    // Another cell becomes active from its label; its viewer gets the tools and the key.
+    const t2 = cells[2];
+    if (!t2) throw new Error("no T2 cell");
+    await userEvent.click(within(t2).getByRole("button", { name: "T2: use the tools here" }));
+    expect(t2.dataset.active).toBe("true");
+    expect(cells[0]?.dataset.active).toBe("false");
+    expect(screen.queryByRole("button", { name: "Move s-t1" })).toBeNull();
+    await act(async () => {
+      await userEvent.keyboard("m");
+    });
+    expect(cells[0]?.querySelector("p")?.textContent).toBe("plane viewer of s-t1 at 1,2,3");
+    expect(t2.querySelector("p")?.textContent).toBe("plane viewer of s-t2 at moved");
+    await expectNoAxeViolations();
+  });
+
+  test("switches protocols; the single protocol shows the first sequence alone", async () => {
+    render(<Study />);
+    // Without a manifest choice, the descriptor's first protocol.
+    const protocols = screen.getByRole("radiogroup", { name: "Hanging protocol" });
+    expect(
+      within(protocols).getByRole("radio", { name: "single" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    const main = screen.getByRole("main");
+    expect(main.textContent).toContain("mpr viewer of s-t1 at start");
+    // Alone, the viewer keeps its layout switch and needs no cell label.
+    expect(screen.getByRole("radiogroup", { name: "Layout" })).toBeDefined();
+    expect(main.querySelector('[data-guide="hanging-cell-label"]')).toBeNull();
+    await userEvent.click(within(protocols).getByRole("radio", { name: "quad" }));
+    expect(main.querySelectorAll('[data-guide="hanging-cell"]')).toHaveLength(4);
+  });
+});
