@@ -1,0 +1,151 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { type Draft, freshId, readDraft, renamed, renameRefs } from "./model.ts";
+import { hasEncryptedText, mapManifestText } from "./text.ts";
+
+const templateText = (id: string) =>
+  readFileSync(new URL(`../../../../specs/templates/${id}.json`, import.meta.url), "utf8");
+
+const draft = (): Draft =>
+  readDraft(
+    JSON.stringify({
+      manifestVersion: 1,
+      modalities: [{ id: "mri", plugin: "ygg.volume@1", sequences: [{ id: "T1", name: "T1" }] }],
+      structure: {
+        timepoints: [
+          { id: "baseline", name: "Baseline" },
+          { id: "follow-up", name: "Follow-up" },
+        ],
+        requiredSeries: [{ modality: "mri", sequence: "T1", timepoints: ["baseline"] }],
+        clinicalForm: [
+          { id: "smoker", name: "Smoker", type: "ygg.classification.boolean@1" },
+          {
+            id: "packs",
+            name: "Packs",
+            type: "ygg.value.number@1",
+            showIf: { op: "eq", ref: "smoker", value: true },
+          },
+        ],
+      },
+      tasks: [
+        {
+          id: "seg",
+          name: "Seg",
+          type: "ygg.segmentation.labelmap@1",
+          level: "series",
+          modality: "mri",
+        },
+        { id: "size", name: "Size", type: "ygg.value.number@1", level: "region", regionOf: "seg" },
+        {
+          id: "grade",
+          name: "Grade",
+          type: "ygg.value.text@1",
+          level: "patient",
+          showIf: {
+            op: "not",
+            arg: {
+              op: "and",
+              args: [
+                { op: "eq", ref: "seg", value: "x" },
+                { op: "in", ref: "size", values: [1] },
+              ],
+            },
+          },
+        },
+      ],
+      guides: { tasks: { seg: "Outline it." } },
+    }),
+  );
+
+describe("draft model", () => {
+  it("finds fresh IDs and single in-place renames", () => {
+    expect(freshId("volume", ["mri"])).toBe("volume");
+    expect(freshId("volume", ["volume", "volume-2"])).toBe("volume-3");
+    expect(renamed([{ id: "a" }, { id: "b" }], [{ id: "a" }, { id: "c" }])).toEqual(["b", "c"]);
+    expect(renamed([{ id: "a" }, { id: "b" }], [{ id: "b" }, { id: "a" }])).toBeUndefined();
+    expect(renamed([{ id: "a" }], [{ id: "a" }, { id: "b" }])).toBeUndefined();
+  });
+
+  it("renames follow every reference", () => {
+    const d = draft();
+    renameRefs(d, "modality", ["mri"], "mri", "brain");
+    renameRefs(d, "timepoint", ["baseline", "follow-up"], "baseline", "t0");
+    renameRefs(d, { sequenceOf: "brain" }, ["T1"], "T1", "t1w");
+    renameRefs(d, "task", ["seg", "size", "grade"], "seg", "tumour");
+    renameRefs(d, "field", ["smoker", "packs"], "smoker", "smokes");
+    expect(d.structure?.requiredSeries).toEqual([
+      { modality: "brain", sequence: "t1w", timepoints: ["t0"] },
+    ]);
+    expect(d.tasks[0]?.modality).toBe("brain");
+    expect(d.tasks[1]?.regionOf).toBe("tumour");
+    expect(JSON.stringify(d.tasks[2]?.showIf)).toBe(
+      JSON.stringify({
+        op: "not",
+        arg: {
+          op: "and",
+          args: [
+            { op: "eq", ref: "tumour", value: "x" },
+            { op: "in", ref: "size", values: [1] },
+          ],
+        },
+      }),
+    );
+    expect(d.guides?.tasks).toEqual({ tumour: "Outline it." });
+    expect(d.structure?.clinicalForm?.[1]?.showIf).toEqual({
+      op: "eq",
+      ref: "smokes",
+      value: true,
+    });
+  });
+
+  it("references stay put while an ID is typed through another item's ID", () => {
+    const d = draft();
+    // "size" → "seg" collides with the other task: its references do not move.
+    renameRefs(d, "task", ["seg", "size", "grade"], "size", "seg");
+    expect(JSON.stringify(d.tasks[2]?.showIf)).toContain('"ref":"size"');
+    // Nor do references to an ID two items share.
+    renameRefs(d, "task", ["seg", "seg", "grade"], "seg", "segx");
+    expect(d.tasks[1]?.regionOf).toBe("seg");
+  });
+});
+
+describe("manifest text", () => {
+  it("covers every name and guideline, and nothing else", async () => {
+    const text = templateText("brain-tumour-mri");
+    const seen: unknown[] = [];
+    const mapped = await mapManifestText(text, async (value) => {
+      seen.push(value);
+      return { enc: "AAAA", id: "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77", epoch: 1 };
+    });
+    expect(seen).toEqual([
+      "Brain MRI",
+      "T1",
+      "T1 post-contrast",
+      "T2",
+      "FLAIR",
+      "Baseline",
+      "Follow-up",
+      "Age at diagnosis",
+      "IDH status",
+      "Wild type",
+      "Mutant",
+      "Unknown",
+      "Tumour segmentation",
+      "Necrotic core",
+      "Edema",
+      "Enhancing tumour",
+      "Grade",
+      "Low-grade glioma",
+      "High-grade glioma",
+      "Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim.",
+    ]);
+    expect(hasEncryptedText(text)).toBe(false);
+    expect(hasEncryptedText(mapped)).toBe(true);
+    // IDs, units and colours stay plaintext.
+    const manifest = JSON.parse(mapped);
+    expect(manifest.modalities[0].id).toBe("mri");
+    expect(manifest.structure.clinicalForm[0].config.unit).toBe("a");
+    expect(manifest.tasks[0].config.labels[0]).toMatchObject({ id: "core", color: "#E5484D" });
+  });
+});

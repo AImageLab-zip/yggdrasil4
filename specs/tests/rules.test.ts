@@ -1,5 +1,6 @@
 // The manifest rule fixtures (`fixtures/manifest-rules/`), which the API's pytest suite runs
-// against the server's rules with the same expected problems.
+// against the server's rules with the same expected problems. Rule 3 needs the plugin registry:
+// `pluginRuleProblems` in `@yggdrasil/plugin-api` runs its fixtures in the web app's tests.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ interface RuleFixture {
 }
 
 const fixtures = readdirSync(dir)
-  .filter((file) => file.endsWith(".json"))
+  .filter((file) => file.endsWith(".json") && !file.startsWith("3-"))
   .sort()
   .map((file) => ({
     file,

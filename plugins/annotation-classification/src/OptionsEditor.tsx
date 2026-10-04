@@ -53,14 +53,27 @@ export interface OptionsEditorProps {
   /** The schema's `minItems`: removing stops there. */
   min: number;
   text: TextLookup;
+  /** New rows get the ID `<idPrefix>-N`; `option` by default. */
+  idPrefix?: string;
+  /** The add button's text; "Add" by default. */
+  addLabel?: string;
 }
 
 /**
  * Edits an ordered option list: name and ID per row, reordering, adding and removing. Fields it
- * does not edit (ontology code, guideline) are kept. IDs are checked here so mistakes show at the
+ * does not edit (ontology code, guideline) are kept. The wizard also edits timepoints and
+ * sequences with it, which are the same `{ id, name }` rows. IDs are checked here so mistakes show at the
  * row; the host still validates the whole config.
  */
-export function OptionsEditor({ label, options, onChange, min, text }: OptionsEditorProps) {
+export function OptionsEditor({
+  label,
+  options,
+  onChange,
+  min,
+  text,
+  idPrefix = "option",
+  addLabel,
+}: OptionsEditorProps) {
   const intl = useIntl();
   const update = (index: number, change: Partial<Option>) =>
     onChange(options.map((option, i) => (i === index ? { ...option, ...change } : option)));
@@ -73,8 +86,8 @@ export function OptionsEditor({ label, options, onChange, min, text }: OptionsEd
   const add = () => {
     const used = new Set(options.map((o) => o.id));
     let n = options.length + 1;
-    while (used.has(`option-${n}`)) n++;
-    onChange([...options, { id: `option-${n}`, name: "" }]);
+    while (used.has(`${idPrefix}-${n}`)) n++;
+    onChange([...options, { id: `${idPrefix}-${n}`, name: "" }]);
   };
   const idError = (index: number, id: string) => {
     if (!LOCAL_ID.test(id)) return intl.formatMessage(messages.idInvalid);
@@ -141,7 +154,7 @@ export function OptionsEditor({ label, options, onChange, min, text }: OptionsEd
       <p className="text-xs text-fg-muted">{intl.formatMessage(messages.idHelp)}</p>
       <Button onPress={add} className="self-start">
         <Plus aria-hidden />
-        {intl.formatMessage(messages.add)}
+        {addLabel ?? intl.formatMessage(messages.add)}
       </Button>
     </fieldset>
   );

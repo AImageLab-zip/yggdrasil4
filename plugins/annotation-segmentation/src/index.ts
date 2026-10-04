@@ -1,3 +1,4 @@
+import { LabelsConfigEditor } from "@yggdrasil/annotation-geometry";
 import { type AnnotationTypePlugin, type PayloadProblem, specsSchema } from "@yggdrasil/plugin-api";
 import type { SegmentationLabelmapBody, SegmentationLabelmapConfig } from "@yggdrasil/specs";
 
@@ -32,6 +33,7 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       return problems;
     },
     aggregation: "staple",
+    configEditor: LabelsConfigEditor,
   };
 
 export const segmentationTypes = [labelmap] as const;

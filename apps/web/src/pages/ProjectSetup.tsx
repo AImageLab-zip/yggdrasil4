@@ -19,13 +19,17 @@ import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { draftQuery, saveDraft } from "../wizard/draft.ts";
 import { KeysStep } from "../wizard/KeysStep.tsx";
 import { MembersStep } from "../wizard/MembersStep.tsx";
+import { ModalitiesStep } from "../wizard/ModalitiesStep.tsx";
 import { checkManifest, emptyManifest, stepOf } from "../wizard/manifest.ts";
 import { PlaceholderStep } from "../wizard/PlaceholderStep.tsx";
 import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
+import { StructureStep } from "../wizard/StructureStep.tsx";
 import { declarationsQuery, manifestQuery } from "../wizard/setup.ts";
 import { PLACEHOLDER_STEPS, STEPS, type StepId } from "../wizard/steps.ts";
+import { TasksStep } from "../wizard/TasksStep.tsx";
 import { TemplateActions } from "../wizard/TemplateActions.tsx";
+import { hasEncryptedText, openedManifestQuery } from "../wizard/text.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/setup");
 
@@ -133,6 +137,12 @@ function StepBody({ wizard, step }: { wizard: WizardState; step: StepId }) {
       return <BasicsStep wizard={wizard} />;
     case "keys":
       return <KeysStep wizard={wizard} />;
+    case "structure":
+      return <StructureStep wizard={wizard} />;
+    case "modalities":
+      return <ModalitiesStep wizard={wizard} />;
+    case "tasks":
+      return <TasksStep wizard={wizard} />;
     case "members":
       return <MembersStep wizard={wizard} />;
     case "review":
@@ -186,28 +196,40 @@ function Wizard({ project, step }: { project: Project; step: StepId }) {
     ...manifestQuery(project.id, project.manifestVersion ?? 0),
     enabled: published,
   });
+  const exact = publishedText.data?.manifest;
+  // Members read a published manifest with its encrypted names and guidelines opened.
+  const opened = useQuery({
+    ...openedManifestQuery(project.id, project.manifestVersion ?? 0, exact ?? ""),
+    enabled: exact !== undefined,
+  });
   const declared = useQuery(declarationsQuery(project.id));
   const latestVersion = project.manifestVersion ?? 0;
   const text = published
-    ? (publishedText.data?.manifest ?? "")
-    : (draft.data ?? emptyManifest(latestVersion + 1));
+    ? (opened.data?.text ?? exact ?? "")
+    : (draft.data?.manifest ?? emptyManifest(latestVersion + 1));
+  const encryptText = published
+    ? (opened.data?.encrypted ?? hasEncryptedText(exact ?? ""))
+    : (draft.data?.encryptText ?? false);
   const problems = useMemo(
     () => (published ? [] : checkManifest(text, { latestVersion, epoch: project.epoch })),
     [published, text, latestVersion, project.epoch],
   );
 
+  const save = (manifest: string, encrypt: boolean) =>
+    saveDraft(queryClient, project.id, { manifest, encryptText: encrypt }).catch((error: unknown) =>
+      toasts.add({
+        title: intl.formatMessage(messages.saveFailed),
+        description: errorMessage(intl, error),
+        tone: "error",
+      }),
+    );
   const wizard: WizardState = {
     project,
     text,
-    setText: (next) => {
-      saveDraft(queryClient, project.id, next).catch((error: unknown) =>
-        toasts.add({
-          title: intl.formatMessage(messages.saveFailed),
-          description: errorMessage(intl, error),
-          tone: "error",
-        }),
-      );
-    },
+    exact: exact ?? text,
+    setText: (next) => save(next, encryptText),
+    encryptText,
+    setEncryptText: (on) => save(text, on),
     problems,
     published,
     declared: !!declared.data,

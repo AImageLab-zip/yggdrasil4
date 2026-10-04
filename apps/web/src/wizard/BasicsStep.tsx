@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
-import { Button, IconButton, NumberField, TextArea, TextField } from "@yggdrasil/ui";
+import { Button, Checkbox, IconButton, NumberField, TextArea, TextField } from "@yggdrasil/ui";
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
@@ -67,6 +67,21 @@ const messages = defineMessages({
     defaultMessage: "How long data is kept after the project ends; 1 to 1200 months.",
   },
   ethics: { id: "wizard.basics.ethics", defaultMessage: "Ethics approval reference" },
+  textTitle: { id: "wizard.basics.textTitle", defaultMessage: "Manifest text" },
+  textPlain: {
+    id: "wizard.basics.textPlain",
+    defaultMessage:
+      "By default the manifest is plaintext: the server and processors read the names of modalities, sequences, timepoints, fields, tasks, options and labels, and the guidelines.",
+  },
+  encryptText: {
+    id: "wizard.basics.encryptText",
+    defaultMessage: "Encrypt names and guidelines with the project key",
+  },
+  encryptTextHelp: {
+    id: "wizard.basics.encryptTextHelp",
+    defaultMessage:
+      "Encrypted when the manifest is published. The server, the admin console and processors with per-job access then see only IDs, so per-label progress shows IDs to them.",
+  },
   readOnly: {
     id: "wizard.basics.readOnly",
     defaultMessage: "The manifest is published; changing it after publishing is not available yet.",
@@ -378,6 +393,29 @@ function Settings({ wizard }: { wizard: WizardState }) {
   );
 }
 
+/** The project-level switch that encrypts the manifest's names and guidelines when published. */
+function ManifestText({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
+  return (
+    <Section title={intl.formatMessage(messages.textTitle)} guide="wizard-manifest-text">
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.textPlain} />
+      </p>
+      <Checkbox
+        isSelected={wizard.encryptText}
+        onChange={wizard.setEncryptText}
+        isDisabled={wizard.published}
+        data-guide="encrypt-text"
+      >
+        <FormattedMessage {...messages.encryptText} />
+      </Checkbox>
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.encryptTextHelp} />
+      </p>
+    </Section>
+  );
+}
+
 export function BasicsStep({ wizard }: { wizard: WizardState }) {
   return (
     <div className="flex flex-col gap-4">
@@ -385,6 +423,7 @@ export function BasicsStep({ wizard }: { wizard: WizardState }) {
       <PrivateDetails project={wizard.project} />
       <Sites project={wizard.project} />
       <Settings wizard={wizard} />
+      <ManifestText wizard={wizard} />
     </div>
   );
 }

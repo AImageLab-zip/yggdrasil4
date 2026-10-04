@@ -74,6 +74,8 @@ export function SelectItem<T extends object>({
 }: SelectItemProps<T>) {
   return (
     <ListBoxItem
+      // Type-to-select needs the text, which the wrapping render function hides from React Aria.
+      textValue={props.textValue ?? (typeof children === "string" ? children : undefined)}
       {...props}
       className={withClassName(
         className,

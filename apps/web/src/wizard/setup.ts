@@ -9,6 +9,7 @@ import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { type AuditEvent, auditQuery, projectKeysQuery } from "../projects/data.ts";
 import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
 import { deleteDraft } from "./draft.ts";
+import { sealManifestText } from "./text.ts";
 
 const path = (projectId: string) => ({ params: { path: { project_id: projectId } } });
 
@@ -70,13 +71,20 @@ export async function keyProject(queryClient: QueryClient, projectId: string): P
   ]);
 }
 
-/** Publishes `manifest` (exact JSON text) with a `manifest` record over its UTF-8 bytes. */
+/**
+ * Publishes `draft` (exact JSON text) with a `manifest` record over its UTF-8 bytes. With
+ * `encryptText`, its names and guidelines are first encrypted under the current epoch.
+ */
 export async function publish(
   queryClient: QueryClient,
   projectId: string,
-  manifest: string,
+  draft: string,
   version: number,
+  encryptText: boolean,
 ): Promise<void> {
+  // The worker needs the current epoch's key, which a cached read from before keying lacks.
+  if (encryptText) await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+  const manifest = encryptText ? await sealManifestText(projectId, draft) : draft;
   const bytes = new TextEncoder().encode(manifest);
   const sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   await onLatestLog(queryClient, projectId, async () => {

@@ -85,3 +85,4 @@ export {
   type ToggleButtonGroupProps,
   type ToggleButtonProps,
 } from "./components/ToggleButtonGroup.tsx";
+export { LABEL_PALETTE, nextLabelColor } from "./palette.ts";

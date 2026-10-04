@@ -7,6 +7,9 @@ import type {
   GeometryPolygonBody,
   GeometryPolygonConfig,
 } from "@yggdrasil/specs";
+import { LabelsConfigEditor } from "./LabelsEditor.tsx";
+
+export { LabelsConfigEditor, LabelsEditor, type LabelsEditorProps } from "./LabelsEditor.tsx";
 
 /** What the three types share: a labelled shape on a series or an asset (tools come in WP-27). */
 const labelled = {
@@ -17,6 +20,7 @@ const labelled = {
       ? []
       : [{ pointer: "/label", code: "unknown-label" }],
   aggregation: "none",
+  configEditor: LabelsConfigEditor,
 } as const;
 
 /** `ygg.geometry.point@1`: labelled points or landmarks. */

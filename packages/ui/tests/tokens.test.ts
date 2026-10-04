@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { LABEL_PALETTE, nextLabelColor } from "../src/palette.ts";
 
 // Resolves every colour token in tokens.css to its light and dark value, then checks the pairs the
 // components use against WCAG 2.2 AA: 4.5:1 for text, 3:1 for borders, indicators and focus rings.
@@ -96,4 +97,13 @@ test("the viewer surface and the label palette do not change with the theme", ()
   for (const name of ["bark-950", ...Array.from({ length: 12 }, (_, i) => `label-${i + 1}`)]) {
     expect(resolve(name, "light"), name).toBe(resolve(name, "dark"));
   }
+});
+
+test("LABEL_PALETTE matches the label tokens, in order", () => {
+  expect(LABEL_PALETTE.map((color) => color.toLowerCase())).toEqual(
+    Array.from({ length: 12 }, (_, i) => resolve(`label-${i + 1}`, "light")),
+  );
+  expect(nextLabelColor([])).toBe("#E5484D");
+  expect(nextLabelColor(["#e5484d", "#FFB224"])).toBe("#0091FF");
+  expect(nextLabelColor([...LABEL_PALETTE, "#000000"])).toBe("#0091FF");
 });

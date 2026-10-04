@@ -1,6 +1,5 @@
 /**
- * Steps a later version of the wizard fills in (structure, modalities, tasks: WP-16; processors:
- * WP-31; guides: WP-34). Until then their parts of the manifest come from a template or an
+ * Steps a later version of the wizard fills in (processors: WP-31; guides: WP-34). Until then their parts of the manifest come from a template or an
  * imported manifest; the step lists the problems the draft has there.
  */
 import { defineMessages, FormattedMessage } from "react-intl";

@@ -1,0 +1,469 @@
+/**
+ * Step 5, annotation tasks (spec §6, §11 step 5): a type from the catalog bound to a level and,
+ * at the series and asset levels, to a modality entry whose descriptor lists the type (region
+ * tasks name the geometry or segmentation task they refine); the type's config editor; required,
+ * readers, review workflow, auto-accept, show-if; and the task's written guideline.
+ */
+import type { AnnotationTypePlugin, TaskLevel } from "@yggdrasil/plugin-api";
+import { pluginRef } from "@yggdrasil/plugin-api";
+import { Button, Checkbox, NumberField, Select, SelectItem, TextArea } from "@yggdrasil/ui";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
+import { registry } from "../plugins.ts";
+import {
+  ConfigField,
+  conditionRefs,
+  IdField,
+  ItemCard,
+  initialConfig,
+  moveItem,
+  NameField,
+  RequiredField,
+  ShowIfField,
+  typeName,
+  useText,
+} from "./items.tsx";
+import { problemsAt } from "./manifest.ts";
+import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
+import { ProblemList } from "./ProblemList.tsx";
+import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+
+const messages = defineMessages({
+  tasksTitle: { id: "wizard.tasks.tasksTitle", defaultMessage: "Tasks" },
+  tasksText: {
+    id: "wizard.tasks.tasksText",
+    defaultMessage:
+      "Each task asks readers for one kind of annotation on one level of the data: the patient, a study, a series, an image, or a region drawn by another task.",
+  },
+  none: { id: "wizard.tasks.none", defaultMessage: "No task yet." },
+  noModalities: {
+    id: "wizard.tasks.noModalities",
+    defaultMessage: "Series and image tasks need a modality entry (step Modalities).",
+  },
+  level: { id: "wizard.tasks.level", defaultMessage: "Level" },
+  modality: { id: "wizard.tasks.modality", defaultMessage: "Modality" },
+  regionOf: { id: "wizard.tasks.regionOf", defaultMessage: "Regions of" },
+  readers: { id: "wizard.tasks.readers", defaultMessage: "Readers per item" },
+  readersText: {
+    id: "wizard.tasks.readersText",
+    defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
+  },
+  review: { id: "wizard.tasks.review", defaultMessage: "Review" },
+  autoAccept: {
+    id: "wizard.tasks.autoAccept",
+    defaultMessage: "Accept processor outputs without review",
+  },
+  guideline: { id: "wizard.tasks.guideline", defaultMessage: "Annotation guideline" },
+  guidelineText: {
+    id: "wizard.tasks.guidelineText",
+    defaultMessage: "Shown to readers with the task.",
+  },
+  encryptedGuideline: {
+    id: "wizard.tasks.encryptedGuideline",
+    defaultMessage: "This guideline is encrypted and cannot be edited here.",
+  },
+  taskType: { id: "wizard.tasks.taskType", defaultMessage: "Task type" },
+  addTask: { id: "wizard.tasks.addTask", defaultMessage: "Add task" },
+});
+
+const typeMessage = defineMessage<{ type: string }>({
+  id: "wizard.tasks.type",
+  defaultMessage: "Type: {type}",
+});
+
+const levelMessages: Readonly<Record<TaskLevel, MessageDescriptor>> = defineMessages({
+  patient: { id: "wizard.level.patient", defaultMessage: "Patient" },
+  study: { id: "wizard.level.study", defaultMessage: "Study" },
+  series: { id: "wizard.level.series", defaultMessage: "Series" },
+  asset: { id: "wizard.level.asset", defaultMessage: "Image" },
+  region: { id: "wizard.level.region", defaultMessage: "Region" },
+});
+
+const reviewMessages = defineMessages({
+  none: { id: "wizard.review.workflow.none", defaultMessage: "None" },
+  reviewer: { id: "wizard.review.workflow.reviewer", defaultMessage: "Reviewer" },
+  adjudicator: { id: "wizard.review.workflow.adjudicator", defaultMessage: "Adjudicator" },
+});
+
+const LEVELS: readonly TaskLevel[] = ["patient", "study", "series", "asset", "region"];
+
+/** How deep a level's targets are: a region is drawn on a series or an image. */
+const DEPTH: Readonly<Record<TaskLevel, number>> = {
+  patient: 0,
+  study: 1,
+  series: 2,
+  asset: 3,
+  region: 4,
+};
+const REVIEWS = ["none", "reviewer", "adjudicator"] as const;
+
+/** Types the catalog offers, in registration order. */
+const TYPES = registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
+
+/** Modality entries whose plugin lists the task type (entries of unknown plugins: any). */
+function entriesFor(draft: Draft, type: string) {
+  return draft.modalities.filter((entry) => {
+    const plugin = registry.modality(entry.plugin);
+    return !plugin || plugin.descriptor.annotationTypes.includes(type);
+  });
+}
+
+/** Tasks a region task may refine: series- or asset-level geometry or segmentation tasks. */
+function regionTargets(draft: Draft, self: string) {
+  return draft.tasks.filter(
+    (task) =>
+      task.id !== self &&
+      (task.level === "series" || task.level === "asset") &&
+      (!task.type.startsWith("ygg.") ||
+        task.type.startsWith("ygg.geometry.") ||
+        task.type.startsWith("ygg.segmentation.")),
+  );
+}
+
+/** Moves `task` to `level`, keeping its binding when it still fits and picking one otherwise. */
+function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
+  task.level = level;
+  if (level === "series" || level === "asset") {
+    delete task.regionOf;
+    const entries = entriesFor(draft, task.type);
+    if (!entries.some((e) => e.id === task.modality)) {
+      const first = entries[0];
+      if (first) task.modality = first.id;
+      else delete task.modality;
+    }
+  } else if (level === "region") {
+    delete task.modality;
+    const targets = regionTargets(draft, task.id);
+    if (!targets.some((t) => t.id === task.regionOf)) {
+      const first = targets[0];
+      if (first) task.regionOf = first.id;
+      else delete task.regionOf;
+    }
+  } else {
+    delete task.modality;
+    delete task.regionOf;
+  }
+}
+
+/** A new task's level: series with a fitting modality entry if it can, else patient, else any. */
+function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): TaskLevel {
+  const levels = type.levels;
+  if (levels.includes("series") && entriesFor(draft, ref).length > 0) return "series";
+  if (levels.includes("patient")) return "patient";
+  return levels[0] ?? "patient";
+}
+
+function TaskFields({
+  wizard,
+  draft,
+  task,
+  update,
+}: {
+  wizard: WizardState;
+  draft: Draft;
+  task: DraftTask;
+  update: (change: (task: DraftTask, draft: Draft) => void) => void;
+}) {
+  const intl = useIntl();
+  const text = useText();
+  const type = registry.annotationType(task.type);
+  const levels = type ? LEVELS.filter((level) => type.levels.includes(level)) : LEVELS;
+  const entries = entriesFor(draft, task.type);
+  const targets = regionTargets(draft, task.id);
+  const guideline = draft.guides?.tasks?.[task.id];
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-2">
+        <NameField
+          value={task.name}
+          onChange={(name) =>
+            update((t) => {
+              t.name = name;
+            })
+          }
+        />
+        <IdField
+          value={task.id}
+          onChange={(id) =>
+            update((t, d) => {
+              renameRefs(
+                d,
+                "task",
+                d.tasks.map((x) => x.id),
+                t.id,
+                id,
+              );
+              t.id = id;
+            })
+          }
+        />
+      </div>
+      <p className="text-sm text-fg-muted">
+        {intl.formatMessage(typeMessage, { type: typeName(task.type) })}
+      </p>
+      <div className="flex flex-wrap items-start gap-3" data-guide="task-binding">
+        <Select
+          label={intl.formatMessage(messages.level)}
+          value={task.level}
+          onChange={(key) => key !== null && update((t, d) => bind(d, t, key as TaskLevel))}
+          isRequired
+          className="min-w-32"
+        >
+          {levels.map((level) => (
+            <SelectItem key={level} id={level}>
+              {intl.formatMessage(levelMessages[level])}
+            </SelectItem>
+          ))}
+        </Select>
+        {(task.level === "series" || task.level === "asset") && (
+          <Select
+            label={intl.formatMessage(messages.modality)}
+            value={entries.some((e) => e.id === task.modality) ? (task.modality ?? null) : null}
+            onChange={(key) =>
+              key !== null &&
+              update((t) => {
+                t.modality = String(key);
+              })
+            }
+            isRequired
+            className="min-w-40"
+          >
+            {entries.map((entry) => (
+              <SelectItem key={entry.id} id={entry.id}>
+                {(entry.name === undefined ? "" : text(entry.name)) || entry.id}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+        {task.level === "region" && (
+          <Select
+            label={intl.formatMessage(messages.regionOf)}
+            value={targets.some((t) => t.id === task.regionOf) ? (task.regionOf ?? null) : null}
+            onChange={(key) =>
+              key !== null &&
+              update((t) => {
+                t.regionOf = String(key);
+              })
+            }
+            isRequired
+            className="min-w-40"
+          >
+            {targets.map((target) => (
+              <SelectItem key={target.id} id={target.id}>
+                {text(target.name) || target.id}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+      </div>
+      <ConfigField
+        item={task}
+        onChange={(config) =>
+          update((t) => {
+            t.config = config;
+          })
+        }
+      />
+      <div className="flex flex-wrap items-start gap-3" data-guide="task-workflow">
+        <NumberField
+          label={intl.formatMessage(messages.readers)}
+          description={intl.formatMessage(messages.readersText)}
+          value={task.readers ?? 1}
+          onChange={(readers) =>
+            update((t) => {
+              t.readers = Number.isNaN(readers) ? 1 : readers;
+            })
+          }
+          minValue={1}
+          maxValue={20}
+          step={1}
+          className="w-40"
+        />
+        <Select
+          label={intl.formatMessage(messages.review)}
+          value={task.review ?? "none"}
+          onChange={(key) =>
+            key !== null &&
+            update((t) => {
+              t.review = key as NonNullable<DraftTask["review"]>;
+            })
+          }
+          className="min-w-40"
+        >
+          {REVIEWS.map((review) => (
+            <SelectItem key={review} id={review}>
+              {intl.formatMessage(reviewMessages[review])}
+            </SelectItem>
+          ))}
+        </Select>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <RequiredField
+          value={task.required}
+          onChange={(on) =>
+            update((t) => {
+              t.required = on;
+            })
+          }
+        />
+        <Checkbox
+          isSelected={task.autoAccept === true}
+          onChange={(on) =>
+            update((t) => {
+              t.autoAccept = on;
+            })
+          }
+        >
+          <FormattedMessage {...messages.autoAccept} />
+        </Checkbox>
+      </div>
+      <ShowIfField
+        value={task.showIf}
+        refs={conditionRefs(
+          // Conditions read answers on the same target or an ancestor, never a deeper one.
+          draft.tasks.filter((other) => DEPTH[other.level] <= DEPTH[task.level]),
+          task.id,
+          text,
+        )}
+        onChange={(showIf) =>
+          update((t) => {
+            if (showIf) t.showIf = showIf;
+            else delete t.showIf;
+          })
+        }
+      />
+      <TextArea
+        label={intl.formatMessage(messages.guideline)}
+        description={intl.formatMessage(
+          guideline !== undefined && typeof guideline !== "string"
+            ? messages.encryptedGuideline
+            : messages.guidelineText,
+        )}
+        value={guideline === undefined ? "" : text(guideline)}
+        isDisabled={guideline !== undefined && typeof guideline !== "string"}
+        maxLength={20000}
+        onChange={(value) =>
+          update((t, d) => {
+            d.guides ??= {};
+            d.guides.tasks ??= {};
+            if (value) d.guides.tasks[t.id] = value;
+            else delete d.guides.tasks[t.id];
+          })
+        }
+      />
+      <ProblemList
+        problems={problemsAt(
+          wizard.problems,
+          `/guides/tasks/${task.id.replaceAll("~", "~0").replaceAll("/", "~1")}`,
+        )}
+      />
+    </>
+  );
+}
+
+export function TasksStep({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
+  const text = useText();
+  const { draft, edit } = useDraft(wizard);
+  const [type, setType] = useState(TYPES[0]?.ref ?? "");
+  const add = () =>
+    edit((d) => {
+      const plugin = registry.annotationType(type);
+      if (!plugin) return;
+      const config = initialConfig(type);
+      const task: DraftTask = {
+        id: freshId(
+          `task-${d.tasks.length + 1}`,
+          d.tasks.map((t) => t.id),
+        ),
+        name: "",
+        type,
+        level: "patient",
+        ...(config && { config }),
+      };
+      bind(d, task, firstLevel(d, plugin, type));
+      d.tasks.push(task);
+    });
+  return (
+    <ReadOnly wizard={wizard}>
+      <Section title={intl.formatMessage(messages.tasksTitle)} guide="wizard-task-list">
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.tasksText} />
+        </p>
+        {draft.modalities.length === 0 && (
+          <Notice>
+            <FormattedMessage {...messages.noModalities} />
+          </Notice>
+        )}
+        {draft.tasks.length === 0 ? (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.none} />
+          </p>
+        ) : (
+          <ol className="flex flex-col gap-3">
+            {draft.tasks.map((task, index) => (
+              <ItemCard
+                // Keyed by position: keying by the ID would remount a card while its ID is typed.
+                key={index}
+                title={text(task.name) || task.id}
+                guide={`task-${index}`}
+                index={index}
+                count={draft.tasks.length}
+                onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
+                onRemove={() =>
+                  edit((d) => {
+                    const [removed] = d.tasks.splice(index, 1);
+                    if (removed) dropRefs(d, "task", removed.id);
+                  })
+                }
+                problems={problemsAt(wizard.problems, `/tasks/${index}`)}
+              >
+                <TaskFields
+                  wizard={wizard}
+                  draft={draft}
+                  task={task}
+                  update={(change) =>
+                    edit((d) => {
+                      const target = d.tasks[index];
+                      if (target) change(target, d);
+                    })
+                  }
+                />
+              </ItemCard>
+            ))}
+          </ol>
+        )}
+        <div className="flex flex-wrap items-end gap-2" data-guide="add-task">
+          <Select
+            label={intl.formatMessage(messages.taskType)}
+            value={type}
+            onChange={(key) => key !== null && setType(String(key))}
+            className="min-w-48"
+          >
+            {TYPES.map(({ ref, type: plugin }) => (
+              <SelectItem key={ref} id={ref}>
+                {plugin.name}
+              </SelectItem>
+            ))}
+          </Select>
+          <Button onPress={add}>
+            <Plus aria-hidden />
+            <FormattedMessage {...messages.addTask} />
+          </Button>
+        </div>
+        <ProblemList
+          problems={problemsAt(wizard.problems, "/tasks").filter(
+            (p) => !/^\/tasks\/[0-9]/.test(p.pointer),
+          )}
+        />
+      </Section>
+    </ReadOnly>
+  );
+}

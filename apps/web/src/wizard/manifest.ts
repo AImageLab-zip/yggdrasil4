@@ -6,15 +6,18 @@
  * (two-space indent, members in schema order, a final newline).
  *
  * Checks: JSON, the manifest schema (`@yggdrasil/specs` standalone validators), then the client
- * manifest rules (`manifestRuleProblems`: rules 1, 2, 4, 5 and 7). The server checks them again,
- * with rule 3 (plugin IDs) and rule 6 (orphans), when the manifest is published.
+ * manifest rules (`manifestRuleProblems`: rules 1, 2, 4, 5 and 7; `pluginRuleProblems` with the
+ * built-in plugins: rule 3). The server checks them again, with rule 6 (orphans), when the
+ * manifest is published.
  */
+import { pluginRuleProblems } from "@yggdrasil/plugin-api";
 import {
   type Manifest,
   type ManifestRuleContext,
   manifestRuleProblems,
   validate,
 } from "@yggdrasil/specs";
+import { registry } from "../plugins.ts";
 import type { StepId } from "./steps.ts";
 
 export interface DraftProblem {
@@ -44,7 +47,8 @@ export function emptyManifest(version: number): string {
   return serialize({ manifestVersion: version, modalities: [], tasks: [] });
 }
 
-function serialize(manifest: Record<string, unknown>): string {
+/** The canonical text of `manifest`: two-space indent, top-level members in schema order. */
+export function serialize(manifest: Record<string, unknown>): string {
   const ordered: Record<string, unknown> = {};
   for (const key of ORDER) if (key in manifest) ordered[key] = manifest[key];
   for (const [key, value] of Object.entries(manifest)) if (!(key in ordered)) ordered[key] = value;
@@ -101,10 +105,11 @@ export function checkManifest(text: string, context: ManifestRuleContext): Draft
     }
     return problems;
   }
-  return manifestRuleProblems(checked.value as Manifest, context).map((problem) => ({
-    ...problem,
-    source: "rule",
-  }));
+  const manifest = checked.value as Manifest;
+  return [
+    ...manifestRuleProblems(manifest, context),
+    ...pluginRuleProblems(manifest, registry),
+  ].map((problem) => ({ ...problem, source: "rule" }));
 }
 
 const STEP_OF_MEMBER: Readonly<Record<string, StepId>> = {
@@ -120,4 +125,9 @@ const STEP_OF_MEMBER: Readonly<Record<string, StepId>> = {
 export function stepOf(pointer: string): StepId {
   const member = pointer.split("/")[1] ?? "";
   return STEP_OF_MEMBER[member.replaceAll("~1", "/").replaceAll("~0", "~")] ?? "review";
+}
+
+/** The problems at `pointer` or inside what it points at. */
+export function problemsAt(problems: readonly DraftProblem[], pointer: string): DraftProblem[] {
+  return problems.filter((p) => p.pointer === pointer || p.pointer.startsWith(`${pointer}/`));
 }

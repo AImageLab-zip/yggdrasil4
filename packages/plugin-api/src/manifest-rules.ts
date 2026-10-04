@@ -1,0 +1,96 @@
+/**
+ * Manifest rule 3, plugin IDs (specs/README.md, "Rules beyond JSON Schema"), for clients: it
+ * needs the plugins, which `@yggdrasil/specs` does not know. `manifestRuleProblems` there checks
+ * the other client rules. Problems carry the server's pointers and codes; the shared fixtures
+ * `specs/fixtures/manifest-rules/3-*.json` hold for both.
+ */
+import type { Manifest, ModalityDescriptor } from "@yggdrasil/specs";
+import type { PluginRegistry } from "./registry.ts";
+
+export interface PluginRuleProblem {
+  /** JSON pointer into the manifest. */
+  readonly pointer: string;
+  /** `plugin-id`: an ID the descriptor lacks; `unknown-plugin`: a `ygg` ref with no built-in. */
+  readonly code: "plugin-id" | "unknown-plugin";
+  /** English detail for logs; UIs map `code` to their own text. */
+  readonly detail: string;
+}
+
+/** The reserved namespace of built-in plugins: the registry must know every ref in it. */
+const BUILTIN = "ygg.";
+
+const pointer = (path: readonly (string | number)[]): string =>
+  path.map((part) => `/${String(part).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+
+/**
+ * Rule 3 for a schema-valid `manifest`: a modality entry's formats, de-identification profile and
+ * options, layout and hanging protocol come from its descriptor; series-, asset- and region-level
+ * tasks use types their modality's descriptor lists. Plugins and types outside the `ygg`
+ * namespace are left to their authors.
+ */
+export function pluginRuleProblems(
+  manifest: Manifest,
+  registry: PluginRegistry,
+): PluginRuleProblem[] {
+  const problems: PluginRuleProblem[] = [];
+  const add = (path: (string | number)[], code: PluginRuleProblem["code"], detail: string) =>
+    problems.push({ pointer: pointer(path), code, detail });
+
+  const byEntry = new Map<string, ModalityDescriptor>();
+  for (const [index, entry] of manifest.modalities.entries()) {
+    const path = ["modalities", index];
+    if (!entry.plugin.startsWith(BUILTIN)) continue;
+    const descriptor = registry.modality(entry.plugin)?.descriptor;
+    if (!descriptor) {
+      add([...path, "plugin"], "unknown-plugin", `No built-in plugin ${entry.plugin}.`);
+      continue;
+    }
+    if (!byEntry.has(entry.id)) byEntry.set(entry.id, descriptor);
+    const pick = (where: (string | number)[], value: string, choices: readonly string[]) => {
+      if (!choices.includes(value)) {
+        add([...path, ...where], "plugin-id", `${entry.plugin} has no ${where[0]} ${value}.`);
+      }
+    };
+    const formats = descriptor.formats.map((format) => format.id);
+    for (const [i, format] of (entry.formats ?? []).entries())
+      pick(["formats", i], format, formats);
+    if (entry.deid) {
+      pick(["deid", "profile"], entry.deid.profile, descriptor.deid?.profiles ?? []);
+      for (const [i, option] of (entry.deid.options ?? []).entries()) {
+        pick(["deid", "options", i], option, descriptor.deid?.options ?? []);
+      }
+    }
+    if (entry.layout !== undefined) pick(["layout"], entry.layout, descriptor.layouts ?? []);
+    if (entry.hangingProtocol !== undefined) {
+      pick(["hangingProtocol"], entry.hangingProtocol, descriptor.hangingProtocols ?? []);
+    }
+  }
+
+  const builtin = (path: (string | number)[], type: string): boolean => {
+    if (!type.startsWith(BUILTIN)) return false;
+    if (registry.annotationType(type)) return true;
+    add(path, "unknown-plugin", `No built-in annotation type ${type}.`);
+    return false;
+  };
+  const tasks = new Map(manifest.tasks.map((task) => [task.id, task]));
+  for (const [index, task] of manifest.tasks.entries()) {
+    const path = ["tasks", index, "type"];
+    if (!builtin(path, task.type)) continue;
+    // Patient- and study-level tasks fit every modality.
+    const entry =
+      task.level === "region"
+        ? tasks.get(task.regionOf ?? "")?.modality
+        : task.level === "series" || task.level === "asset"
+          ? task.modality
+          : undefined;
+    const descriptor = entry === undefined ? undefined : byEntry.get(entry);
+    if (descriptor && !descriptor.annotationTypes.includes(task.type)) {
+      add(path, "plugin-id", `${descriptor.id} viewers cannot use ${task.type}.`);
+    }
+  }
+  // Form fields fit every modality.
+  for (const [index, field] of (manifest.structure?.clinicalForm ?? []).entries()) {
+    builtin(["structure", "clinicalForm", index, "type"], field.type);
+  }
+  return problems;
+}

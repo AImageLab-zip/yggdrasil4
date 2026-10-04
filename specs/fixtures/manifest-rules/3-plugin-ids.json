@@ -1,0 +1,293 @@
+{
+  "rule": 3,
+  "description": "Formats, de-identification profile and options, layouts and hanging protocols come from the entry's descriptor; series-, asset- and region-level tasks use types their modality lists (a region task's modality is its regionOf task's); refs in the ygg namespace name built-ins. Third-party plugins and types are left alone, and patient- and study-level tasks and form fields fit every modality.",
+  "latestVersion": 0,
+  "epoch": 1,
+  "manifest": {
+    "manifestVersion": 1,
+    "settings": {
+      "retentionMonths": 120
+    },
+    "modalities": [
+      {
+        "id": "mri",
+        "plugin": "ygg.volume@1",
+        "name": "Brain MRI",
+        "formats": ["dicom", "png"],
+        "sequences": [
+          {
+            "id": "T1",
+            "name": "T1"
+          },
+          {
+            "id": "T1c",
+            "name": "T1 post-contrast"
+          },
+          {
+            "id": "T2",
+            "name": "T2"
+          },
+          {
+            "id": "FLAIR",
+            "name": "FLAIR"
+          }
+        ],
+        "deid": {
+          "profile": "strip-metadata",
+          "options": ["retain-patient-chars", "blur-faces"]
+        },
+        "layout": "single",
+        "hangingProtocol": "mammo-4up"
+      },
+      {
+        "id": "forms",
+        "plugin": "ygg.forms@1",
+        "layout": "single"
+      },
+      {
+        "id": "photo",
+        "plugin": "ygg.image2d@1",
+        "deid": {
+          "profile": "strip-metadata"
+        }
+      },
+      {
+        "id": "old",
+        "plugin": "ygg.volume@2"
+      },
+      {
+        "id": "scope",
+        "plugin": "org.example.scope@1",
+        "formats": ["svs"],
+        "layout": "x"
+      }
+    ],
+    "structure": {
+      "timepoints": [
+        {
+          "id": "baseline",
+          "name": "Baseline"
+        },
+        {
+          "id": "follow-up",
+          "name": "Follow-up"
+        }
+      ],
+      "requiredSeries": [
+        {
+          "modality": "mri",
+          "sequence": "T1"
+        },
+        {
+          "modality": "mri",
+          "sequence": "T1c"
+        },
+        {
+          "modality": "mri",
+          "sequence": "T2"
+        },
+        {
+          "modality": "mri",
+          "sequence": "FLAIR"
+        }
+      ],
+      "clinicalForm": [
+        {
+          "id": "age",
+          "name": "Age at diagnosis",
+          "type": "ygg.value.number@1",
+          "config": {
+            "unit": "a",
+            "minimum": 0,
+            "maximum": 120,
+            "integer": true
+          },
+          "required": true
+        },
+        {
+          "id": "idh",
+          "name": "IDH status",
+          "type": "ygg.classification.single@1",
+          "config": {
+            "options": [
+              {
+                "id": "wildtype",
+                "name": "Wild type"
+              },
+              {
+                "id": "mutant",
+                "name": "Mutant"
+              },
+              {
+                "id": "unknown",
+                "name": "Unknown"
+              }
+            ]
+          }
+        },
+        {
+          "id": "unknown",
+          "name": "Unknown",
+          "type": "ygg.value.date@1"
+        }
+      ]
+    },
+    "tasks": [
+      {
+        "id": "tumor-seg",
+        "name": "Tumour segmentation",
+        "type": "ygg.segmentation.labelmap@1",
+        "level": "series",
+        "modality": "mri",
+        "config": {
+          "labels": [
+            {
+              "id": "core",
+              "name": "Necrotic core",
+              "color": "#E5484D"
+            },
+            {
+              "id": "edema",
+              "name": "Edema",
+              "color": "#0091FF"
+            },
+            {
+              "id": "enhancing",
+              "name": "Enhancing tumour",
+              "color": "#FFB224"
+            }
+          ]
+        },
+        "required": true,
+        "readers": 2,
+        "review": "adjudicator"
+      },
+      {
+        "id": "grade",
+        "name": "Grade",
+        "type": "ygg.classification.single@1",
+        "level": "patient",
+        "config": {
+          "options": [
+            {
+              "id": "LGG",
+              "name": "Low-grade glioma"
+            },
+            {
+              "id": "HGG",
+              "name": "High-grade glioma"
+            }
+          ]
+        },
+        "required": true
+      },
+      {
+        "id": "form-seg",
+        "name": "On a form",
+        "type": "ygg.segmentation.labelmap@1",
+        "level": "series",
+        "modality": "forms",
+        "config": {
+          "labels": [
+            {
+              "id": "a",
+              "name": "A",
+              "color": "#000000"
+            }
+          ]
+        }
+      },
+      {
+        "id": "form-region",
+        "name": "Region of a form",
+        "type": "ygg.value.text@1",
+        "level": "region",
+        "regionOf": "form-seg"
+      },
+      {
+        "id": "future",
+        "name": "Future",
+        "type": "ygg.value.text@2",
+        "level": "patient"
+      },
+      {
+        "id": "ecog",
+        "name": "ECOG",
+        "type": "org.example.ecog@2",
+        "level": "series",
+        "modality": "mri"
+      },
+      {
+        "id": "scope-note",
+        "name": "Note",
+        "type": "ygg.value.text@1",
+        "level": "asset",
+        "modality": "scope"
+      },
+      {
+        "id": "photo-note",
+        "name": "Note",
+        "type": "ygg.value.text@1",
+        "level": "asset",
+        "modality": "photo"
+      },
+      {
+        "id": "study-note",
+        "name": "Note",
+        "type": "ygg.value.text@1",
+        "level": "study"
+      }
+    ],
+    "guides": {
+      "tasks": {
+        "tumor-seg": "Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim."
+      }
+    }
+  },
+  "problems": [
+    {
+      "pointer": "/modalities/0/deid/options/1",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/0/deid/profile",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/0/formats/1",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/0/hangingProtocol",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/0/layout",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/1/layout",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/modalities/3/plugin",
+      "code": "unknown-plugin"
+    },
+    {
+      "pointer": "/structure/clinicalForm/2/type",
+      "code": "unknown-plugin"
+    },
+    {
+      "pointer": "/tasks/2/type",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/tasks/3/type",
+      "code": "plugin-id"
+    },
+    {
+      "pointer": "/tasks/4/type",
+      "code": "unknown-plugin"
+    }
+  ]
+}

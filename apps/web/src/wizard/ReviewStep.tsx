@@ -28,6 +28,8 @@ const messages = defineMessages({
   key: { id: "wizard.review.key", defaultMessage: "Project key" },
   admins: { id: "wizard.review.admins", defaultMessage: "Admins" },
   content: { id: "wizard.review.content", defaultMessage: "Manifest" },
+  text: { id: "wizard.review.text", defaultMessage: "Names and guidelines" },
+  plaintext: { id: "wizard.review.plaintext", defaultMessage: "Plaintext" },
   none: { id: "wizard.review.none", defaultMessage: "None" },
   recorded: { id: "wizard.review.recorded", defaultMessage: "Recorded" },
   missing: { id: "wizard.review.missing", defaultMessage: "Missing" },
@@ -42,6 +44,11 @@ const messages = defineMessages({
     id: "wizard.review.jsonText",
     defaultMessage:
       "Published exactly as shown, as plaintext: the server and processors read it to route work. Export it as a reusable template.",
+  },
+  jsonEncrypted: {
+    id: "wizard.review.jsonEncrypted",
+    defaultMessage:
+      "Published as shown, except that names and guidelines are encrypted with the project key first (step Basics). The server and processors read the rest to route work. Export the draft as a reusable template.",
   },
   publishTitle: { id: "wizard.review.publishTitle", defaultMessage: "Publish" },
   keyFirst: {
@@ -136,6 +143,10 @@ function Summary({ wizard }: { wizard: WizardState }) {
       admins.length ? admins.map((m) => m.email).join(", ") : intl.formatMessage(messages.none),
     ],
     [
+      intl.formatMessage(messages.text),
+      intl.formatMessage(wizard.encryptText ? messages.encrypted : messages.plaintext),
+    ],
+    [
       intl.formatMessage(messages.content),
       intl.formatMessage(contentMessage, {
         modalities: count("modalities"),
@@ -214,7 +225,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const { project } = wizard;
   const version = (project.manifestVersion ?? 0) + 1;
   const send = useMutation({
-    mutationFn: () => publish(queryClient, project.id, wizard.text, version),
+    mutationFn: () => publish(queryClient, project.id, wizard.text, version, wizard.encryptText),
   });
   const refused = serverProblems(send.error);
   const ready = wizard.declared && project.epoch > 0;
@@ -292,7 +303,11 @@ export function ReviewStep({ wizard }: { wizard: WizardState }) {
       {!wizard.published && <Problems wizard={wizard} />}
       <Section title={intl.formatMessage(messages.jsonTitle)} guide="wizard-json">
         <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.jsonText} />
+          <FormattedMessage
+            {...(wizard.encryptText && !wizard.published
+              ? messages.jsonEncrypted
+              : messages.jsonText)}
+          />
         </p>
         <pre
           className="max-h-96 overflow-auto rounded-control border border-line bg-subtle p-3 font-mono text-xs"
@@ -301,7 +316,7 @@ export function ReviewStep({ wizard }: { wizard: WizardState }) {
           // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable content
           tabIndex={0}
         >
-          {wizard.text}
+          {wizard.exact}
         </pre>
       </Section>
       <Publish wizard={wizard} />
