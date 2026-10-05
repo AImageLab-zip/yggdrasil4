@@ -20,7 +20,8 @@ Everything is written from scratch; nothing is copied from Yggdrasil 3.
   - Tooling: pnpm workspaces (versions pinned in the `catalog:` of `pnpm-workspace.yaml`), TypeScript 7 (`tsc` for typechecking only), Biome (lint + format), Vitest, and Playwright from WP-07.
   - Internal packages export `src/index.ts` directly and have no per-package build step; Vite, Vitest and tsc consume the source.
   - Relative imports carry their `.ts` extension (`allowImportingTsExtensions`), so Node's type stripping can run scripts that import workspace packages (for example `make gen` and the seed script).
-  - TypeScript 7 ships no JS compiler API. A tool that needs it pins an older `typescript` in its own workspace package (openapi-typescript: 5.9 in `apps/api/package.json`, matching its peer range).
+  - TypeScript 7 ships no JS compiler API. A tool that needs it pins an older `typescript` in its own workspace package (openapi-typescript: 5.9 in `apps/api/package.json`, matching its peer range; `@astrojs/check`: 6.0.3 in `apps/landing/package.json`).
+  - Biome only parses the frontmatter of `.astro` files, so `biome.json` turns its unused-import and unused-variable rules off there; `astro check` covers the templates.
 - **Python.** A uv workspace (virtual root `pyproject.toml`), Python 3.14 for the API (stdlib `uuid.uuid7()`), ruff, mypy `--strict` and pytest. The processor SDK targets Python ≥3.10 (§12).
 - **One entry point.** The root `Makefile` covers `setup`, `dev-up`, `check`, `fmt` and so on. CI runs the same targets.
 - **Library APIs move fast.** Before using a library, read the installed version's types and docs (`node_modules`, site-packages) rather than relying on memory.
@@ -275,6 +276,14 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 
 - **Project requests and users** (WP-33b, spec §13, §16): the public form is the SPA route `/request` (`pages/RequestProject.tsx`), outside the signed-in guard and linked from the sign-in page (and later the landing page). The requester fills the form first; submitting sends a `verify-email` code, and the verified token goes with the request at once, so it rarely nears its hour. A token is kept for a resubmission only while it matches the typed address; `verification-invalid` drops it. The console adds `/admin/requests` (every request loaded, open ones shown by default), `/admin/requests/$requestId` (approve with slug, title, public summary and quotas; ask for details; decline), `/admin/users` (the server's email search, pages of 100) and `/admin/users/$userId` (suspend or reinstate, reset identity, memberships, passkeys, sign-in history). A superadmin's own account shows no actions. The reset dialog explains the re-share step: the account sets up new keys, then an admin of each project compares safety codes and shares the key again.
 
+- **Landing site and docs** (WP-35, `apps/landing`, spec §16, §17): one static Astro site. The landing page is `src/pages/index.astro` (Tailwind through `@yggdrasil/ui/styles.css`, no client script); the docs are Starlight under `/docs/` (`src/content/docs/docs/`), themed by mapping Starlight's variables onto the tokens (`src/styles/docs.css`, which imports `@yggdrasil/ui/tokens.css` and `fonts.css`), plus `/security/` (rendered from the root `SECURITY.md`), `/privacy/` and `/.well-known/security.txt`. Decided:
+  - **No tracking:** no cookies, no analytics, nothing loaded from third parties. Starlight's own theme and sidebar preferences stay in browser storage; the privacy notice says so.
+  - **Build-time settings** (`src/config.ts`): `YGG_SITE_URL`, `YGG_APP_URL` ("Request a hosted project" opens `${YGG_APP_URL}/request`), `YGG_SOURCE_URL` (same default as the web app), `YGG_STATUS_URL` (the footer omits Status while unset) and `YGG_SECURITY_CONTACT` (defaults to the repository's private vulnerability reporting). The landing site and the app are separate origins.
+  - **One source per asset:** the lockup draws `docs/brand/logo.svg` (an Astro SVG component, colours switched to `currentColor`), the favicon serves the same file, the security page renders `SECURITY.md`, and the citation box prints `CITATION.cff`.
+  - **`security.txt`** expires 180 days after the build (`SOURCE_DATE_EPOCH` when set, so reproducible builds agree).
+  - **English only, outside FormatJS:** the site is static content, not the app; Starlight translates its own interface strings.
+  - **The hero screenshot** is real: `apps/web/e2e/landing-screenshot.spec.ts` (skipped unless `YGG_LANDING_SCREENSHOT=1`) opens the seeded CT in the workspace and writes `public/screenshots/viewer.jpg`.
+
 ## 11. Imaging and viewers
 
 - The core never assumes a rendering library. Cornerstone3D 5.x (pinned) powers the radiology plugins through `packages/cornerstone`.
@@ -386,7 +395,8 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 
 - **Real services:** tests use Postgres, Garage and Mailpit from `deploy/compose.dev.yml`, locally and in CI. No SQLite, moto or mocked storage.
 - **E2E:** Playwright runs in headless Chrome. WebGL2 in CI needs `--enable-unsafe-swiftshader`. Read OTPs through the Mailpit API. Passkeys use a CDP virtual authenticator (`hasPrf: true`).
-- **Workflows:** `web`, `api`, `e2e` and `dco` run with path filters. The `web` workflow includes the `make gen` drift check.
+- **Workflows:** `web`, `api`, `e2e`, `landing` and `dco` run with path filters. The `web` workflow includes the `make gen` drift check.
+- **Landing site:** `pnpm --filter @yggdrasil/landing test` builds it and checks every same-site link, asset and `#fragment` in `dist/` (other links must be `https:`; they are not fetched). `… a11y` runs axe (WCAG 2.2 A/AA) on every built page in light, dark and at phone width. The `landing` workflow runs both.
 - **API tests** run over `https://test` (httpx withholds `Secure` cookies over http) and isolate tests by truncating tables, so code under test may commit and a test may run the worker.
 - **E2E:** the suite starts its own API (port 8180), worker and web server (port 5180) against the database `ygg_e2e` on the compose Postgres; tests create accounts with `ygg-admin create-user` and use fresh addresses.
 - **Merging:** a PR merges only when CI is green.

@@ -19,6 +19,7 @@ The full specification is in [docs/spec/yggdrasil-4-platform-specification.md](d
 | --- | --- |
 | `apps/api` | Python FastAPI server (metadata, wrapped keys, presigned URLs) |
 | `apps/web` | React + TypeScript single-page app |
+| `apps/landing` | Landing page and documentation site (Astro + Starlight) |
 | `packages/`, `plugins/`, `specs/`, `sdk/` | Shared libraries, plugins, public contracts and the processor SDK (built work package by work package) |
 | `deploy/` | Docker Compose files and service configuration |
 | `docs/` | Specification, architecture decisions and the implementation plan |

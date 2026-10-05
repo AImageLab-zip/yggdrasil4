@@ -1,0 +1,20 @@
+---
+/** Starlight's site title, replaced by the "Yggdrasil by AImageLab" lockup (spec §17). */
+import Lockup from "./Lockup.astro";
+
+const { siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title" aria-label="Yggdrasil by AImageLab, home">
+  <Lockup size="md" />
+</a>
+
+<style>
+  .site-title {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    text-decoration: none;
+    overflow: hidden;
+  }
+</style>

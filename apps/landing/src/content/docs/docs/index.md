@@ -1,0 +1,34 @@
+---
+title: Documentation
+description: Install Yggdrasil, understand its privacy model, read its contracts and write processors.
+---
+
+Yggdrasil is an open-source platform to collect, view, annotate, process and export 2D and 3D medical images. Browsers de-identify and encrypt every file before it is uploaded, so the server stores ciphertext plus a documented list of metadata.
+
+:::caution[Pre-release]
+Yggdrasil 4 is pre-release software. Until an external review of its cryptography has passed, use only public or synthetic data.
+:::
+
+## Start here
+
+- [Install with Docker Compose](/docs/install/): what an instance needs and how to run one.
+- [Privacy and security model](/docs/privacy-security/): what is encrypted, who holds the keys, and what the operator can still see.
+- [Specifications](/docs/specs/): the public contracts for manifests, annotations, plugins, processors and the YGG1 encryption format.
+- [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
+
+## Two ways to run it
+
+**Self-hosted.** One codebase, installed on your own machine with Docker Compose. Every feature is in the open-source release.
+
+**Hosted by AImageLab.** AImageLab hosts research projects on its infrastructure in Italy, on a non-profit, best-effort basis. Request a project from the [landing page](/#request).
+
+## Words used in these pages
+
+| Term | Meaning |
+| --- | --- |
+| Project | A study with its own members, key, manifest and data. |
+| Manifest | The versioned JSON document that decides a project's modalities, tasks, processors and guides. |
+| Member | A person with a role in a project: admin, annotator or viewer. Annotators may also be allowed to upload or review. |
+| Site | A contributing centre inside a project. Members can be limited to their own site's patients. |
+| Processor | An external program that claims jobs, decrypts its inputs and posts results. |
+| Superadmin | An operator of the instance. Superadmins manage projects and accounts but cannot read project data. |

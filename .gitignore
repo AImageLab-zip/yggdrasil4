@@ -30,3 +30,6 @@ test-results/
 
 # Pinned DICOM standard sources downloaded by `make gen` (packages/deid)
 packages/deid/.cache/
+
+# Astro (apps/landing): generated types
+.astro/

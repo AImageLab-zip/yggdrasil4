@@ -1,0 +1,57 @@
+---
+title: Specifications
+description: The public contracts of Yggdrasil 4, the formats other tools need to interoperate with it.
+---
+
+import { sourceFile } from "../../../config.ts";
+
+The contracts are JSON Schemas (draft 2020-12) and normative documents. They are the source of truth: Yggdrasil's own code is generated from them and tested against shared fixtures in TypeScript and Python. Version 1 was frozen on 4 October 2026 (tag `specs-v1.0.0`). Breaking changes need a new major version; additions are minor releases.
+
+Start with the <a href={sourceFile("specs/README.md")}>contracts overview</a>: identifiers, versioning, conventions, show-if conditions, encrypted manifest text and the rules every validator must check beyond JSON Schema.
+
+## Documents
+
+| Document | What it defines |
+| --- | --- |
+| <a href={sourceFile("specs/ygg1/README.md")}>YGG1 encryption format</a> | Object keys, the chunked asset container, small objects, HPKE key sealing, identity keys, key bundles, project epochs, the signed project log and safety codes. With test vectors. |
+| <a href={sourceFile("specs/processor/api-v1.md")}>Processor HTTP API v1</a> | How a processor registers, claims jobs, holds leases, reads its inputs, uploads outputs and posts results. |
+| <a href={sourceFile("specs/geometry/volume-v1.md")}>Volume geometry v1</a> | One canonical geometry per volumetric series from DICOM, NIfTI and NRRD, the coordinate spaces of selectors, and the labelmap layout. |
+
+## Schemas
+
+| Contract | Schema |
+| --- | --- |
+| Project manifest | <a href={sourceFile("specs/manifest/v1.schema.json")}>manifest/v1</a> |
+| Annotation envelope (visible to the server) | <a href={sourceFile("specs/annotation/envelope-v1.schema.json")}>annotation/envelope-v1</a> |
+| Annotation payload (encrypted body and selector) | <a href={sourceFile("specs/annotation/payload-v1.schema.json")}>annotation/payload-v1</a> |
+| Selectors | <a href={sourceFile("specs/annotation/selectors-v1.schema.json")}>annotation/selectors-v1</a> |
+| Annotation types: body and task configuration | <a href={sourceFile("specs/types/")}>types/</a> |
+| Modality descriptor | <a href={sourceFile("specs/modality/descriptor-v1.schema.json")}>modality/descriptor-v1</a> |
+| Processor descriptor | <a href={sourceFile("specs/processor/descriptor-v1.schema.json")}>processor/descriptor-v1</a> |
+| Processor API payloads | <a href={sourceFile("specs/processor/api/")}>processor/api/</a> |
+| Volume geometry and labelmaps | <a href={sourceFile("specs/geometry/volume-v1.schema.json")}>geometry/volume-v1</a> |
+| De-identification receipt | <a href={sourceFile("specs/deid/receipt-v1.schema.json")}>deid/receipt-v1</a> |
+| Entity metadata (the encrypted metadata of patients, studies, series and assets) | <a href={sourceFile("specs/data/entity-meta-v1.schema.json")}>data/entity-meta-v1</a> |
+| In-page guide tours | <a href={sourceFile("specs/guides/tour-v1.schema.json")}>guides/tour-v1</a> |
+| Shared definitions | <a href={sourceFile("specs/common/v1.schema.json")}>common/v1</a> |
+
+Starter project manifests are in <a href={sourceFile("specs/templates/")}>templates/</a>.
+
+## Plugins
+
+Modalities and annotation types are plugins. A modality plugin ingests, de-identifies, normalises and displays one kind of data, and declares itself with a modality descriptor. An annotation type defines a body schema and a task configuration schema. The built-in annotation types of version 1:
+
+| Type | Body |
+| --- | --- |
+| `ygg.classification.single@1`, `ygg.classification.multi@1` | One or several options |
+| `ygg.classification.boolean@1` | Yes or no |
+| `ygg.classification.ordinal@1` | One level of an ordered scale |
+| `ygg.value.text@1`, `ygg.value.number@1` | Free text, or a number with an optional unit |
+| `ygg.geometry.point@1`, `ygg.geometry.box@1`, `ygg.geometry.polygon@1` | A labelled shape, with its geometry in the selector |
+| `ygg.segmentation.labelmap@1` | A labelmap asset and its segments |
+
+## Validating documents
+
+- **TypeScript:** the `@yggdrasil/specs` package exports `validate(id, data)` and the generated types.
+- **Python:** load every schema into a `referencing.Registry` keyed by `$id` and validate with `jsonschema.Draft202012Validator`.
+- **Anything else:** any draft 2020-12 validator with ECMA-262 regular expressions.

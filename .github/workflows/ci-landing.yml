@@ -1,0 +1,57 @@
+name: landing
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "apps/landing/**"
+      - "packages/ui/**"
+      - "docs/brand/**"
+      - "SECURITY.md"
+      - "CITATION.cff"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - "biome.json"
+      - ".node-version"
+      - ".github/workflows/ci-landing.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/landing/**"
+      - "packages/ui/**"
+      - "docs/brand/**"
+      - "SECURITY.md"
+      - "CITATION.cff"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - "biome.json"
+      - ".node-version"
+      - ".github/workflows/ci-landing.yml"
+
+concurrency:
+  group: landing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci apps/landing
+      - run: pnpm --filter @yggdrasil/landing typecheck
+      # astro build, then the link checker over dist/.
+      - run: pnpm --filter @yggdrasil/landing test
+      - run: pnpm --filter @yggdrasil/landing exec playwright install --with-deps chromium
+      # axe on every built page: light, dark and phone width.
+      - run: pnpm --filter @yggdrasil/landing a11y

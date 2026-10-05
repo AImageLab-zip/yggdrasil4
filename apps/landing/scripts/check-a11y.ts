@@ -1,0 +1,102 @@
+/**
+ * axe over every page of the built site (`dist/`, after `astro build`), with the WCAG 2.2 A and AA
+ * rules, in the light and the dark theme, at desktop and phone widths. The pages are served from
+ * `dist/` by a small static server on 127.0.0.1, so nothing else is needed.
+ *
+ * Exits with status 1 and lists every violation.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, relative } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { chromium } from "@playwright/test";
+
+const dist = new URL("../dist/", import.meta.url).pathname;
+const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml",
+  ".wasm": "application/wasm",
+};
+
+function pages(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return pages(path);
+    if (!name.endsWith(".html")) return [];
+    const route = `/${relative(dist, path)}`;
+    return [route.endsWith("/index.html") ? route.slice(0, -"index.html".length) : route];
+  });
+}
+
+const routes = pages(dist).sort();
+if (routes.length === 0) {
+  console.error(`No HTML in ${dist}: run astro build first.`);
+  process.exit(1);
+}
+
+const server = createServer((request, response) => {
+  const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://x").pathname);
+  let file = join(dist, pathname);
+  if (pathname.endsWith("/")) file = join(file, "index.html");
+  if (!file.startsWith(dist) || !existsSync(file) || !statSync(file).isFile()) {
+    response.writeHead(404, { "Content-Type": TYPES[".html"] });
+    response.end(readFileSync(join(dist, "404.html")));
+    return;
+  }
+  response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+  response.end(readFileSync(file));
+});
+await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+const VARIANTS = [
+  { name: "light", colorScheme: "light", viewport: { width: 1280, height: 800 } },
+  { name: "dark", colorScheme: "dark", viewport: { width: 1280, height: 800 } },
+  { name: "phone", colorScheme: "light", viewport: { width: 390, height: 844 } },
+] as const;
+
+const browser = await chromium.launch();
+const problems: string[] = [];
+try {
+  for (const variant of VARIANTS) {
+    const context = await browser.newContext({
+      colorScheme: variant.colorScheme,
+      viewport: variant.viewport,
+    });
+    const page = await context.newPage();
+    for (const route of routes) {
+      await page.goto(`${origin}${route}`, { waitUntil: "networkidle" });
+      const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+      for (const v of violations) {
+        for (const node of v.nodes) {
+          const why = node.failureSummary?.split("\n").at(-1)?.trim();
+          problems.push(`${route} [${variant.name}] ${v.id}: ${why} @ ${node.html.slice(0, 160)}`);
+        }
+      }
+    }
+    await context.close();
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+if (problems.length > 0) {
+  console.error(`${problems.length} axe violation(s):\n${problems.join("\n")}`);
+  process.exit(1);
+}
+console.log(
+  `axe: ${routes.length} pages × ${VARIANTS.length} variants (${VARIANTS.map((v) => v.name).join(", ")}), no violations.`,
+);

@@ -1,0 +1,20 @@
+# Citation metadata (https://citation-file-format.github.io), shown by GitHub as "Cite this repository".
+cff-version: 1.2.0
+message: "If you use Yggdrasil in your research, please cite it as below."
+type: software
+title: "Yggdrasil by AImageLab"
+abstract: >-
+  An open-source platform to collect, view, annotate, process and export 2D and
+  3D medical images. Files are de-identified and end-to-end encrypted in the
+  browser, so the hosting operator stores only ciphertext.
+authors:
+  - name: "AImageLab, University of Modena and Reggio Emilia"
+    website: "https://aimagelab.unimore.it"
+repository-code: "https://github.com/lorenzobrg/yggdrasil4"
+license: AGPL-3.0-only
+keywords:
+  - medical imaging
+  - annotation
+  - DICOM
+  - end-to-end encryption
+  - de-identification

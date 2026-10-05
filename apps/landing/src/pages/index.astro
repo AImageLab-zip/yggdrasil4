@@ -1,0 +1,382 @@
+---
+/** The landing page (spec §16): what Yggdrasil does, how, its privacy model and who runs it. */
+import citation from "../../../../CITATION.cff?raw";
+import Lockup from "../components/Lockup.astro";
+import Section from "../components/Section.astro";
+import { requestUrl, sourceFile, sourceUrl } from "../config.ts";
+import { donate, funders, lab, partners, sponsors, team } from "../data/people.ts";
+import Landing from "../layouts/Landing.astro";
+
+const steps = [
+  {
+    name: "Collect",
+    text: "Drop files or folders. The browser groups them into patients, studies and series, removes identifying metadata, shows what it removed, then encrypts and uploads.",
+  },
+  {
+    name: "View",
+    text: "Volumes open in multiplanar views with crosshairs and hanging protocols; 2D images and forms open beside them. Decryption happens in the browser.",
+  },
+  {
+    name: "Annotate",
+    text: "The project's tasks sit next to the image: choices, scales, measurements, shapes and segmentations, each with its guideline. Reviewers accept or correct.",
+  },
+  {
+    name: "Process",
+    text: "External processors claim jobs over HTTPS, decrypt only the inputs they are granted, and post their results as proposals for people to review.",
+  },
+  {
+    name: "Export",
+    text: "Decrypted on the exporting member's machine into open formats such as DICOM SEG, NIfTI, nnU-Net and COCO, with a dataset card.",
+    planned: true,
+  },
+];
+
+const modalities = [
+  {
+    name: "Volumes",
+    detail: "CT, MRI, CBCT and PET/CT, from DICOM, NIfTI or NRRD",
+  },
+  {
+    name: "2D images",
+    detail: "DICOM projection radiography, PNG and JPEG",
+  },
+  {
+    name: "Forms",
+    detail: "Clinical forms for a patient or a visit, with or without images",
+  },
+];
+
+const annotationGroups = [
+  {
+    name: "Classification",
+    types: ["Single choice", "Multiple choice", "Yes or no", "Ordinal scale"],
+  },
+  { name: "Values", types: ["Free text", "Number with a unit"] },
+  { name: "Geometry", types: ["Point or landmark", "Box", "Polygon"] },
+  { name: "Segmentation", types: ["Labelmap"] },
+];
+
+const limits = [
+  "The operator sees sizes, counts, timing, modality types, task progress and the other metadata the specification lists, but not the content.",
+  "Identifying text burned into pixels, or a face in a head scan, is the uploader's to remove. The upload screen flags the known risks.",
+  "Site restrictions inside a project are enforced by the server. Every member of a project holds its key.",
+  "A removed member may keep data they had already opened.",
+  "The server delivers the web app, so a malicious operator could ship altered code. Self-hosting removes that trust.",
+  "If every admin of a project loses access to their keys, nobody can recover the data, AImageLab included.",
+];
+
+const linkClass =
+  "text-ash-700 underline underline-offset-2 hover:text-ash-800 rounded-control focus-visible:focus-ring";
+const primaryButton =
+  "inline-flex h-10 items-center rounded-control border border-ash-600 bg-ash-600 px-4 font-medium text-on-fill hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring";
+const secondaryButton =
+  "inline-flex h-10 items-center rounded-control border border-line-strong bg-surface px-4 font-medium text-fg hover:bg-subtle focus-visible:focus-ring";
+---
+
+<Landing
+  title="Yggdrasil by AImageLab: medical imaging, encrypted in the browser"
+  description="An open-source platform to collect, view, annotate and process medical images. Files are de-identified and encrypted in the browser, so the server stores data it cannot read."
+>
+  <section aria-labelledby="hero-title" class="border-b border-line bg-surface">
+    <div class="mx-auto grid max-w-6xl gap-10 px-6 py-14 lg:grid-cols-[2fr_3fr] lg:items-center">
+      <div class="flex flex-col gap-6">
+        <Lockup size="lg" />
+        <h1 id="hero-title" class="text-2xl font-semibold leading-tight">
+          Collect, view, annotate and process medical images, de-identified and encrypted in your
+          browser.
+        </h1>
+        <p class="text-fg-muted">
+          Yggdrasil is an open-source platform for imaging research projects. The server stores
+          ciphertext; only the members of a project can read its images and annotations.
+        </p>
+        <div class="flex flex-wrap gap-3">
+          <a href={requestUrl} class={primaryButton}>Request a hosted project</a>
+          <a href="/docs/install/" class={secondaryButton}>Self-host it</a>
+        </div>
+        <p class="rounded-panel border border-warn bg-warn/10 px-4 py-3 text-sm">
+          <strong class="font-semibold">Pre-release.</strong> Until an external cryptography review
+          has passed, use only public or synthetic data.
+        </p>
+      </div>
+      <figure class="flex flex-col gap-2">
+        <img
+          src="/screenshots/viewer.jpg"
+          width="1600"
+          height="1000"
+          alt="The Yggdrasil workspace: a worklist of patients and series on the left, a synthetic CT volume in axial, sagittal and coronal views with crosshairs in the middle, and the annotation task panel on the right."
+          class="h-auto w-full rounded-panel border border-line bg-bark-950"
+        />
+        <figcaption class="text-sm text-fg-muted">
+          The workspace, showing a synthetic CT phantom from the demo project.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <Section id="how-it-works" title="How it works">
+    <ol class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {
+        steps.map((step, index) => (
+          <li class="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4">
+            <p class="flex items-center gap-2 font-mono text-sm text-fg-muted">
+              <span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+              {step.planned && (
+                <span class="rounded-control border border-line-strong px-1.5 text-xs">Planned</span>
+              )}
+            </p>
+            <h3 class="text-lg font-semibold">{step.name}</h3>
+            <p class="text-sm text-fg-muted">{step.text}</p>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="mt-6 max-w-3xl text-fg-muted">
+      Every project is described by a versioned manifest: which modalities it accepts, which tasks
+      its annotators see, which processors run, and the guides that walk people through each page.
+    </p>
+  </Section>
+
+  <Section id="modalities" title="Modalities and annotation types" tone="surface">
+    <div class="grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="mb-3 text-lg font-semibold">Modalities</h3>
+        <dl class="grid gap-3">
+          {
+            modalities.map((m) => (
+              <div class="rounded-panel border border-line p-4">
+                <dt class="font-semibold">{m.name}</dt>
+                <dd class="text-sm text-fg-muted">{m.detail}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+      <div>
+        <h3 class="mb-3 text-lg font-semibold">Annotation types</h3>
+        <dl class="grid gap-3 sm:grid-cols-2">
+          {
+            annotationGroups.map((group) => (
+              <div class="rounded-panel border border-line p-4">
+                <dt class="font-semibold">{group.name}</dt>
+                <dd>
+                  <ul class="text-sm text-fg-muted">
+                    {group.types.map((type) => (
+                      <li>{type}</li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </div>
+    <p class="mt-6 max-w-3xl text-fg-muted">
+      Modalities and annotation types are plugins with a public contract, so new ones do not change
+      the core. Video, ultrasound, pathology and more annotation types are on the roadmap.
+    </p>
+  </Section>
+
+  <Section id="privacy" title="Privacy model">
+    <div class="grid gap-8 lg:grid-cols-2">
+      <div class="flex flex-col gap-4">
+        <p class="text-xl font-semibold">
+          Your files are de-identified and encrypted in your browser. We store data we cannot read.
+        </p>
+        <ul class="flex list-disc flex-col gap-2 ps-5 text-fg-muted">
+          <li>
+            Identifying metadata is removed on your device before anything is uploaded: DICOM
+            follows the PS3.15 Annex E profile, other formats lose their header text, embedded
+            metadata and original file names.
+          </li>
+          <li>
+            Each project has its own key. Only members' devices hold it, unlocked by a passkey, a
+            known device or a recovery code. Signing in with an email code never unlocks data.
+          </li>
+          <li>
+            Processors receive keys only for the inputs of their jobs, unless a project admin grants
+            more, which every member sees.
+          </li>
+          <li>
+            The encryption format is published with test vectors and uses audited libraries only.
+          </li>
+        </ul>
+        <p>
+          <a href="/docs/privacy-security/" class={linkClass}>Read the privacy and security model</a>
+        </p>
+      </div>
+      <div class="rounded-panel border border-line bg-surface p-5">
+        <h3 class="mb-3 text-lg font-semibold">The honest limits</h3>
+        <ul class="flex list-disc flex-col gap-2 ps-5 text-sm text-fg-muted">
+          {limits.map((limit) => <li>{limit}</li>)}
+        </ul>
+      </div>
+    </div>
+  </Section>
+
+  <Section id="request" title="Request a hosted project" tone="surface">
+    <div class="grid gap-8 lg:grid-cols-[3fr_2fr] lg:items-start">
+      <div class="flex flex-col gap-4 text-fg-muted">
+        <p>
+          AImageLab hosts research projects on its own infrastructure in Italy, in the EU. The
+          hosted service runs the same release as everyone else, with no closed features. It is
+          non-profit: there is no price list, and storage, members, processors and duration are
+          agreed for each project.
+        </p>
+        <p>
+          The service runs on a best-effort basis; maintenance and known risks are announced in
+          advance. Every project admin and uploader is responsible for the data they upload,
+          including its de-identification and its legal basis.
+        </p>
+        <p>
+          The form asks about you, your institution, the project, its modalities, data volume,
+          annotators, ethics approval and duration. Your email is verified with a code, and AImageLab
+          replies by email.
+        </p>
+      </div>
+      <div class="flex flex-col items-start gap-3 rounded-panel border border-line p-5">
+        <a href={requestUrl} class={primaryButton}>Request a hosted project</a>
+        <p class="text-sm text-fg-muted">
+          Prefer your own servers? <a href="/docs/install/" class={linkClass}>Self-host it</a> with
+          Docker Compose.
+        </p>
+      </div>
+    </div>
+  </Section>
+
+  <Section id="open-source" title="Open source">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <a href={sourceUrl} class="flex flex-col gap-1 rounded-panel border border-line bg-surface p-4 hover:border-line-strong focus-visible:focus-ring">
+        <span class="font-semibold">Source code</span>
+        <span class="text-sm text-fg-muted">AGPL-3.0 only. No CLA, no dual licensing.</span>
+      </a>
+      <a href="/docs/specs/" class="flex flex-col gap-1 rounded-panel border border-line bg-surface p-4 hover:border-line-strong focus-visible:focus-ring">
+        <span class="font-semibold">Specifications</span>
+        <span class="text-sm text-fg-muted">Manifest, annotations, plugins, processors and the YGG1 format.</span>
+      </a>
+      <a href="/docs/processor-sdk/" class="flex flex-col gap-1 rounded-panel border border-line bg-surface p-4 hover:border-line-strong focus-visible:focus-ring">
+        <span class="font-semibold">Processor SDK</span>
+        <span class="text-sm text-fg-muted">Run your model on a project's data in Python.</span>
+      </a>
+      <a href={sourceFile("CONTRIBUTING.md")} class="flex flex-col gap-1 rounded-panel border border-line bg-surface p-4 hover:border-line-strong focus-visible:focus-ring">
+        <span class="font-semibold">Contributing</span>
+        <span class="text-sm text-fg-muted">Contributions under the Developer Certificate of Origin.</span>
+      </a>
+    </div>
+  </Section>
+
+  <Section id="cite" title="Publications and how to cite" tone="surface">
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div class="flex flex-col gap-3 text-fg-muted">
+        <p>No paper describes Yggdrasil 4 yet. Until one does, cite the software.</p>
+        <p>
+          The citation metadata is in <a href={sourceFile("CITATION.cff")} class={linkClass}
+            >CITATION.cff</a
+          >; GitHub offers it in APA and BibTeX under "Cite this repository".
+        </p>
+      </div>
+      <pre
+        class="overflow-x-auto rounded-panel border border-line bg-canvas p-4 font-mono text-xs"
+        tabindex="0"
+        aria-label="CITATION.cff"><code>{citation}</code></pre>
+    </div>
+  </Section>
+
+  <Section id="team" title="Team, partners and sponsors">
+    <div class="grid gap-8 lg:grid-cols-2">
+      <div class="flex flex-col gap-3">
+        <h3 class="text-lg font-semibold">Team</h3>
+        <p class="text-fg-muted">
+          Yggdrasil is developed by <a href={lab.href} class={linkClass}>{lab.name}</a>.
+        </p>
+        <ul class="flex flex-col gap-1">
+          {
+            team.map((person) => (
+              <li>
+                {person.href ? (
+                  <a href={person.href} class={linkClass}>
+                    {person.name}
+                  </a>
+                ) : (
+                  person.name
+                )}
+                <span class="text-fg-muted">, {person.role}</span>
+              </li>
+            ))
+          }
+        </ul>
+        {
+          partners.length > 0 && (
+            <>
+              <h3 class="mt-4 text-lg font-semibold">Partners</h3>
+              <ul class="flex flex-wrap gap-4">
+                {partners.map((p) => (
+                  <li>
+                    <a href={p.href} class={linkClass}>
+                      {p.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+      </div>
+      <div class="flex flex-col gap-3">
+        <h3 class="text-lg font-semibold">Sponsors and funding</h3>
+        <p class="text-fg-muted">
+          Donations and sponsorships fund development and the hosted service. Sponsors at the
+          Supporter, Lab and Institution tiers are listed here and in the README, never inside the
+          annotation workspace, and sponsorship confers no control over the roadmap.
+        </p>
+        {
+          sponsors.length > 0 && (
+            <ul class="flex flex-wrap gap-4">
+              {sponsors.map((s) => (
+                <li>
+                  <a href={s.href} class={linkClass}>
+                    {s.name}
+                  </a>
+                  <span class="text-sm text-fg-muted"> ({s.tier})</span>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+        {
+          donate.length > 0 ? (
+            <ul class="flex flex-wrap gap-3">
+              {donate.map((d) => (
+                <li>
+                  <a href={d.href} class={secondaryButton}>
+                    {d.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="text-fg-muted">
+              To sponsor the project, contact <a href={lab.href} class={linkClass}>AImageLab</a>.
+            </p>
+          )
+        }
+        {
+          funders.length > 0 && (
+            <>
+              <h3 class="mt-4 text-lg font-semibold">Funded by</h3>
+              <ul class="flex flex-wrap gap-4">
+                {funders.map((f) => (
+                  <li>
+                    <a href={f.href} class={linkClass}>
+                      {f.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )
+        }
+      </div>
+    </div>
+  </Section>
+</Landing>

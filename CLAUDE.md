@@ -29,6 +29,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | --- | --- |
 | `apps/api` | FastAPI server, package `ygg_api` (uv workspace member) |
 | `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
+| `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
 | `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/` |
@@ -46,6 +47,8 @@ make gen        # regenerate code, YGG1 test vectors, de-identification rules (d
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
 pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)
+pnpm --filter @yggdrasil/landing dev    # landing page and docs on :4321 (build-time YGG_SITE_URL, YGG_APP_URL, … in apps/landing/src/config.ts)
+pnpm --filter @yggdrasil/landing test   # astro build + link checker; `… a11y` then runs axe on dist/ (both themes, phone width)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
 make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; recovery codes in .seed/)

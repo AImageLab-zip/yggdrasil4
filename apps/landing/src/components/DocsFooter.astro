@@ -1,0 +1,26 @@
+---
+/** Starlight's page footer, followed by the lockup and the licence (spec §16, §17). */
+import Default from "@astrojs/starlight/components/Footer.astro";
+import Lockup from "./Lockup.astro";
+import SiteFooterLinks from "./SiteFooterLinks.astro";
+---
+
+<Default />
+<div class="site-footer">
+  <Lockup size="sm" />
+  <SiteFooterLinks />
+</div>
+
+<style>
+  .site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    font-size: var(--sl-text-sm);
+  }
+</style>

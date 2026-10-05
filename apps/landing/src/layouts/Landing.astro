@@ -1,0 +1,75 @@
+---
+/**
+ * The landing page's document: one static page, no scripts, no cookies, no third-party requests.
+ * The theme follows the system (the tokens' light-dark()).
+ */
+import "../styles/landing.css";
+import Lockup from "../components/Lockup.astro";
+import SiteFooterLinks from "../components/SiteFooterLinks.astro";
+import { requestUrl } from "../config.ts";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const nav = [
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#privacy", label: "Privacy" },
+  { href: "#open-source", label: "Open source" },
+  { href: "/docs/", label: "Docs" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+  </head>
+  <body class="bg-canvas text-fg">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:focus-ring"
+      >Skip to content</a
+    >
+    <header class="border-b border-line bg-surface">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3">
+        <a href="/" class="rounded-control no-underline focus-visible:focus-ring" aria-label="Yggdrasil by AImageLab, home">
+          <Lockup size="md" />
+        </a>
+        <nav aria-label="Main" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          {
+            nav.map((item) => (
+              <a href={item.href} class="text-fg-muted hover:text-fg rounded-control focus-visible:focus-ring">
+                {item.label}
+              </a>
+            ))
+          }
+          <a
+            href={requestUrl}
+            class="inline-flex h-9 items-center rounded-control border border-ash-600 bg-ash-600 px-3 font-medium text-on-fill hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring"
+            >Request a hosted project</a
+          >
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="border-t border-line bg-surface">
+      <div class="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <Lockup size="sm" />
+        <SiteFooterLinks />
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+/* The landing page: the design system's Tailwind entry (tokens, fonts, token-only utilities). */
+@import "@yggdrasil/ui/styles.css";
+@source "..";
+
+@layer base {
+  body {
+    font-size: var(--ygg-text-16);
+    line-height: 1.6;
+  }
+}

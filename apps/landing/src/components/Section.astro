@@ -1,0 +1,22 @@
+---
+/** A landing page section: a landmark labelled by its heading. */
+interface Props {
+  id: string;
+  title: string;
+  /** `surface` alternates the background with the page's canvas. */
+  tone?: "canvas" | "surface";
+}
+
+const { id, title, tone = "canvas" } = Astro.props;
+---
+
+<section
+  id={id}
+  aria-labelledby={`${id}-title`}
+  class:list={["scroll-mt-4 border-b border-line", tone === "surface" ? "bg-surface" : "bg-canvas"]}
+>
+  <div class="mx-auto max-w-6xl px-6 py-14">
+    <h2 id={`${id}-title`} class="mb-6 text-xl font-semibold">{title}</h2>
+    <slot />
+  </div>
+</section>

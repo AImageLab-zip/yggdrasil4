@@ -1,0 +1,46 @@
+---
+/** The footer links of spec §16: docs, status page, security policy, privacy notice, plus the source. */
+import { sourceUrl, statusUrl } from "../config.ts";
+
+const links = [
+  { href: "/docs/", label: "Docs" },
+  ...(statusUrl ? [{ href: statusUrl, label: "Status" }] : []),
+  { href: "/security/", label: "Security policy" },
+  { href: "/privacy/", label: "Privacy notice" },
+  { href: sourceUrl, label: "Source code (AGPL-3.0)" },
+];
+---
+
+<nav aria-label="Site" class="footer-links">
+  <ul>
+    {
+      links.map((link) => (
+        <li>
+          <a href={link.href}>{link.label}</a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<style>
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    margin: 0;
+  }
+  a {
+    color: var(--ygg-fg-muted);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  a:hover {
+    color: var(--ygg-fg);
+  }
+</style>

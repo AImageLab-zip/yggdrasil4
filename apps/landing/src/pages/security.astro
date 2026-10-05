@@ -1,0 +1,29 @@
+---
+/**
+ * The security policy, rendered from the repository's SECURITY.md so it has one source. Its own
+ * title line is dropped: the page has one.
+ */
+import { createMarkdownProcessor } from "@astrojs/markdown-remark";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import policy from "../../../../SECURITY.md?raw";
+import { securityContact, sourceFile } from "../config.ts";
+
+const body = policy.replace(/^# .*\n/, "");
+const processor = await createMarkdownProcessor();
+const { code, metadata } = await processor.render(body);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Security policy",
+    description: "How to report a vulnerability in Yggdrasil privately.",
+    editUrl: sourceFile("SECURITY.md"),
+  }}
+  headings={metadata.headings}
+>
+  <p>
+    Report vulnerabilities privately at <a href={securityContact}>{securityContact}</a>. The same
+    contact is in <a href="/.well-known/security.txt">security.txt</a>.
+  </p>
+  <Fragment set:html={code} />
+</StarlightPage>

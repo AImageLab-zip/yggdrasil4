@@ -1,0 +1,101 @@
+---
+title: Processor SDK quickstart
+description: Run your own model on a project's data with the Python processor SDK.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { sourceFile, sourceUrl } from "../../../config.ts";
+
+A processor is a program outside the platform that annotates like a person does. It pulls jobs over HTTPS, so it needs no inbound ports; it decrypts only the inputs it was granted, encrypts everything it writes, and posts its results as proposals for the project's reviewers.
+
+The Python SDK (`yggdrasil-processor`, Python 3.10 or later) does the protocol and the cryptography. You write one function that takes a `Job`.
+
+## 1. Install
+
+<Code
+  lang="bash"
+  code={`git clone ${sourceUrl}
+pip install "./yggdrasil4/sdk/python-processor[volumes]"   # the volumes extra adds numpy, nibabel and pydicom`}
+/>
+
+## 2. Write the function
+
+```python title="threshold.py"
+from yggdrasil_processor import Job
+from yggdrasil_processor.volumes import labelmap_bytes, load_series
+
+
+def process(job: Job) -> None:
+    for series in job.targets_as("series"):
+        volume = load_series(series)  # an [i, j, k] numpy array on the canonical geometry
+        mask = (volume.data > job.parameters["threshold"]).astype("uint8")
+        job.log(f"{int(mask.sum())} voxels", progress=1.0)
+        job.add_labelmap("mask", series, labelmap_bytes(volume.geometry, mask), {1: "foreground"})
+```
+
+- `job.targets_as("series")` lists the series of the job, with their decrypted files and metadata.
+- `job.parameters` are validated against the descriptor's parameter schema, with defaults filled in.
+- `job.log(...)` sends an encrypted log line and the progress the project's members see.
+- `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK encrypts and uploads them, then posts the results.
+- An exception fails the job with its message, encrypted for the project's members. Long functions call `job.check()` to stop when the job is cancelled.
+
+## 3. Describe it
+
+A `descriptor.json` declares the processor's inputs, outputs, parameters, triggers and access. It follows the <a href={sourceFile("specs/processor/descriptor-v1.schema.json")}>processor descriptor schema</a>:
+
+```json title="descriptor.json"
+{
+  "id": "ygg.threshold",
+  "version": "1.0.0",
+  "name": "Threshold segmentation",
+  "description": "Labels every voxel above a threshold.",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [{ "id": "mask", "type": "ygg.segmentation.labelmap@1", "labels": ["foreground"] }],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": { "threshold": { "type": "number", "default": 300 } },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}
+```
+
+`per-job` access, the default, means the processor receives only the keys of each job's inputs.
+
+## 4. Register it
+
+1. Generate the processor's keys. The private keys are written with mode 0600; the public keys are printed.
+
+   ```bash
+   ygg-processor keygen --keys processor-keys.json
+   ```
+
+2. A project admin adds the processor to the project's manifest (setup, Processors step) with the descriptor file, publishes, then registers it under **Processors** with the descriptor and the public keys. The admin's browser signs the registration; the registration ID and a token are shown once.
+
+3. Check the registration and the project's signed log without claiming a job:
+
+   ```bash
+   export YGG_PROCESSOR_URL=https://yggdrasil.example.org   # the instance's API
+   export YGG_PROCESSOR_ID=<registration ID>
+   export YGG_PROCESSOR_TOKEN=<token>
+   ygg-processor check
+   ```
+
+## 5. Run it
+
+```bash
+ygg-processor run threshold:process
+```
+
+The runner claims jobs until it is stopped; `--once` exits after one job. The first SIGINT or SIGTERM lets the current job finish; a second one stops at once and the job returns to the queue when its lease expires.
+
+Before decrypting or sealing anything, the SDK replays the project's signed log, pins its root on first contact, and checks that the registration names these keys and the exact descriptor. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
+
+## More
+
+- The <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a> lists every setting, exit code and check.
+- <a href={sourceFile("sdk/python-processor/docker/Dockerfile")}>docker/Dockerfile</a> packages a processor as an image.
+- <a href={sourceFile("sdk/python-processor/examples/totalsegmentator/")}>examples/totalsegmentator</a> is the reference processor: whole-body CT segmentation with TotalSegmentator.
+- The <a href={sourceFile("specs/processor/api-v1.md")}>processor HTTP API</a> is the contract, for processors written in other languages.

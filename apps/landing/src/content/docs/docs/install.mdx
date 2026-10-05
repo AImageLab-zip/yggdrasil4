@@ -1,0 +1,96 @@
+---
+title: Install with Docker Compose
+description: What a Yggdrasil instance needs, how to configure it, and how to back it up and upgrade it.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import { sourceFile, sourceUrl } from "../../../config.ts";
+
+Yggdrasil runs on one machine with Docker Compose. The hosted service at AImageLab runs the same release, with no closed features.
+
+:::caution[Not released yet]
+The production Compose file, the container images and the reverse proxy with automatic TLS are not released yet. Until they are, run Yggdrasil from source for evaluation, as described in [Try it from source](#try-it-from-source), and use only public or synthetic data.
+:::
+
+## What an instance needs
+
+- **A machine** with Docker and Compose. Indicative minimum: 4 vCPU, 8 GB RAM, plus storage for the encrypted data.
+- **A domain name** with DNS records for the web app, the API and the object storage endpoint that browsers reach, and TLS certificates for them. Passkeys need HTTPS on a real hostname.
+- **An SMTP server.** Sign-in codes, invitations and replies to project requests are sent by email.
+- **Object storage** that speaks S3. The bundled option is [Garage](https://garagehq.deuxfleurs.fr); any S3-compatible service works. It stores only ciphertext.
+- **PostgreSQL 17** for metadata, wrapped keys and the audit log.
+
+## The services
+
+| Service | Role |
+| --- | --- |
+| API | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
+| Worker | Background jobs: emails, expired processor leases, session clean-up, deleted projects' storage. |
+| Web app | A static single-page app. It de-identifies, encrypts and decrypts in the browser. |
+| PostgreSQL | Projects, members, encrypted index rows and the audit log. |
+| Object storage | Encrypted files, uploaded and downloaded by browsers through presigned URLs. |
+
+## Configuration
+
+The API and the worker read `YGG_*` environment variables. The ones every instance sets:
+
+| Variable | Meaning |
+| --- | --- |
+| `YGG_DATABASE_URL` | PostgreSQL connection URI. |
+| `YGG_S3_ENDPOINT_URL` | Storage endpoint the API uses. |
+| `YGG_S3_PUBLIC_ENDPOINT_URL` | Storage endpoint browsers reach; presigned URLs point here. |
+| `YGG_S3_REGION`, `YGG_S3_BUCKET` | Region for request signing and the bucket holding all objects. |
+| `YGG_S3_ACCESS_KEY_ID`, `YGG_S3_SECRET_ACCESS_KEY` | Storage credentials. |
+| `YGG_WEB_ORIGINS` | Origins the web app is served from. The bucket's CORS rules allow them. |
+| `YGG_WEBAUTHN_RP_ID` | The registrable domain of the web app, for passkeys. |
+| `YGG_AUTH_PEPPER` | A random secret of at least 32 characters that keys the sign-in code hashes. |
+| `YGG_SMTP_HOST`, `YGG_SMTP_PORT`, `YGG_SMTP_SECURITY` | SMTP server and transport security (`starttls` or `tls`). |
+| `YGG_SMTP_USERNAME`, `YGG_SMTP_PASSWORD`, `YGG_SMTP_FROM` | SMTP credentials and the sender address. |
+
+Every setting, with its default, is documented in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>.
+
+After the database and the bucket exist, two commands prepare them:
+
+```bash
+ygg-admin storage-bootstrap   # bucket CORS rules for the web origins, multipart clean-up
+ygg-admin migrate             # database schema
+```
+
+## The first superadmin
+
+Superadmins approve project requests, set quotas and manage accounts. They cannot read project data unless a project admin adds them as members.
+
+```bash
+ygg-admin create-superadmin you@example.org
+```
+
+The account signs in with an email code, must register a passkey, and from then on signs in with the passkey. Prefer a hardware security key.
+
+## Backups
+
+Back up both halves: a `pg_dump` of the database, and a replica of the bucket.
+
+:::danger[Backups do not hold keys]
+Every file in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code.
+:::
+
+## Upgrades
+
+Take a backup, upgrade the API, worker and web app together, and run `ygg-admin migrate` before the new API serves requests.
+
+## Try it from source
+
+For evaluation on one machine, with synthetic data:
+
+<Code
+  lang="bash"
+  code={`git clone ${sourceUrl} yggdrasil && cd yggdrasil
+make setup     # Node 26, pnpm 12, uv and Docker are prerequisites
+make dev-up    # PostgreSQL, Garage and Mailpit on 127.0.0.1, then migrate
+make seed      # a demo project with synthetic CT, MR and photo data
+make dev-api   # the API on 127.0.0.1:8000
+make worker    # the background jobs
+make dev-web   # the web app on http://localhost:5173`}
+/>
+
+The development services use fixed credentials and a mail catcher (Mailpit on http://localhost:8025, where sign-in codes arrive). Never expose them to a network.

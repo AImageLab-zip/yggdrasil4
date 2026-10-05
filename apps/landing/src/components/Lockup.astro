@@ -1,0 +1,72 @@
+---
+/**
+ * The endorsed lockup "Yggdrasil by AImageLab" (spec §17), drawn from `docs/brand/logo.svg` so the
+ * mark has one source. Its colours become `currentColor` here, so the mark follows the theme's
+ * ash-600. The text is a brand mark, not translated copy.
+ */
+import Logo from "../../../../docs/brand/logo.svg";
+
+interface Props {
+  size?: "sm" | "md" | "lg";
+  class?: string;
+}
+
+const { size = "md", class: className } = Astro.props;
+const mark = { sm: 16, md: 24, lg: 40 }[size];
+---
+
+<span class:list={["lockup", size, className]}>
+  <Logo class="mark" width={mark} height={mark} aria-hidden="true" role="presentation" />
+  <span class="words">
+    <span class="name">Yggdrasil</span>
+    <span class="by">by AImageLab</span>
+  </span>
+</span>
+
+<style>
+  .lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--ygg-font-sans);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .mark {
+    flex-shrink: 0;
+    color: var(--ygg-ash-600);
+  }
+  .mark :global(g[stroke]) {
+    stroke: currentColor;
+  }
+  .mark :global(g[fill]) {
+    fill: currentColor;
+  }
+  .words {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+  .name {
+    font-weight: 600;
+    color: var(--ygg-fg);
+    font-size: var(--ygg-text-16);
+  }
+  .by {
+    font-weight: 400;
+    color: var(--ygg-fg-muted);
+    font-size: var(--ygg-text-12);
+  }
+  .sm .name {
+    font-size: var(--ygg-text-14);
+  }
+  .lg {
+    gap: 0.75rem;
+  }
+  .lg .name {
+    font-size: var(--ygg-text-32);
+  }
+  .lg .by {
+    font-size: var(--ygg-text-16);
+  }
+</style>

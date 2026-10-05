@@ -1,0 +1,45 @@
+/*
+ * The docs (Starlight) in the Yggdrasil design tokens: ash for links and accents, bark neutrals,
+ * IBM Plex. The bark scale already inverts between themes (50 is the page, 900 the strongest
+ * text, in both), so each Starlight variable maps to one token and Starlight's theme switch
+ * (`data-theme` on <html>) picks the light or dark value through the tokens' light-dark().
+ * Unlayered rules win over Starlight's `@layer starlight.*` defaults.
+ */
+@import "@yggdrasil/ui/tokens.css";
+@import "@yggdrasil/ui/fonts.css";
+
+:root,
+:root[data-theme="light"],
+::backdrop {
+  --sl-font: var(--ygg-font-sans);
+  --sl-font-mono: var(--ygg-font-mono);
+
+  --sl-color-white: var(--ygg-bark-900);
+  --sl-color-gray-1: var(--ygg-bark-800);
+  --sl-color-gray-2: var(--ygg-bark-700);
+  --sl-color-gray-3: var(--ygg-bark-600);
+  --sl-color-gray-4: var(--ygg-bark-500);
+  --sl-color-gray-5: var(--ygg-bark-200);
+  --sl-color-gray-6: var(--ygg-bark-100);
+  --sl-color-gray-7: var(--ygg-bark-50);
+  --sl-color-black: var(--ygg-surface);
+
+  --sl-color-accent-low: var(--ygg-ash-100);
+  --sl-color-accent: var(--ygg-ash-600);
+  --sl-color-accent-high: var(--ygg-ash-800);
+  --sl-color-text-accent: var(--ygg-ash-700);
+  --sl-color-text-invert: var(--ygg-on-fill);
+  --sl-color-bg-accent: var(--ygg-ash-600);
+  --sl-color-bg-nav: var(--ygg-canvas);
+  --sl-color-bg-sidebar: var(--ygg-canvas);
+  --sl-color-hairline-light: var(--ygg-line);
+  --sl-color-hairline: var(--ygg-line);
+  --sl-color-hairline-shade: var(--ygg-line);
+}
+
+/* The amber focus ring of the design system: 2 px amber around a 1 px near-black core. */
+:focus-visible {
+  outline: 2px solid var(--ygg-guide-amber);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--ygg-focus-core);
+}
