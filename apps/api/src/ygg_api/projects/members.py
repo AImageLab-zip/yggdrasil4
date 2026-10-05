@@ -32,6 +32,8 @@ from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.processors import registration
+from ygg_api.processors.models import Processor
 from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Flag, Permission, ProjectAccess, Role, allowed, flags_of
 from ygg_api.projects.models import (
@@ -398,15 +400,25 @@ async def remove(
     access: Annotated[ProjectAccess, allowed(Permission.MEMBERS_MANAGE, lock=True)],
     auth: CurrentAuth,
     db: Session,
-) -> MemberOut:
-    """Remove a member or revoke a pending invitation with a signed `removal` record.
+) -> MemberOut | registration.ProjectProcessor:
+    """Remove a member or a processor, or revoke a pending invitation, with a signed `removal`
+    record.
 
-    Removing a member who held keys needs the rotation in the same request: the removal record
-    first, then the `epoch` record signed on top of it, with wraps for the remaining members.
+    Removing a member who held keys, or a processor with full-project access, needs the rotation
+    in the same request: the removal record first, then the `epoch` record signed on top of it,
+    with wraps for the remaining recipients. A removed processor is revoked as well.
     """
     project = access.project
     record = _record(body.record, project, auth.user, "removal")
     subject = uuid.UUID(record.str_field("subjectId"))
+    processor = await db.scalar(
+        select(Processor).where(Processor.project_id == project.id, Processor.id == subject)
+    )
+    if processor is not None:
+        access.demand(Permission.PROCESSORS_MANAGE)
+        return await registration.remove(
+            db, project, body.record, record, body.rotation, processor, auth.user
+        )
     membership = await db.scalar(
         select(Membership).where(
             Membership.project_id == project.id,

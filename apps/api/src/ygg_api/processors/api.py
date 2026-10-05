@@ -1,0 +1,712 @@
+"""The processor half of `specs/processor/api-v1.md` §4 that WP-29 implements: context, log,
+claims, heartbeats, completion and failure (logs, uploads and results are WP-29b's).
+
+Processors authenticate with a bearer token scoped to one project and one processor, never with
+cookies, so these routes are exempt from the `Origin` check (architecture §7). A token that is
+missing, unknown, rotated or revoked answers 401 `invalid-token`; a token of another processor
+than the path's answers 403 `forbidden`; another processor's job is 404.
+
+**Leases.** A claim hands out the oldest queued job of the processor (`FOR UPDATE SKIP LOCKED`,
+so two claimants never get the same job) with a fresh lease ID, valid ``processor_lease_seconds``.
+Every later call names that lease: a call with another lease ID, or after the lease expired, or
+once the job was requeued or cancelled, answers 409 `lease-lost` (a heartbeat on a cancelled job
+answers its status instead, so the processor learns to stop). ``expiry.expire_leases`` requeues
+jobs whose lease expired and expires them at the third time.
+"""
+
+import asyncio
+import time
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Query, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import Field
+from sqlalchemy import ScalarResult, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.annotations import tasks
+from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus
+from ygg_api.annotations.routes import Provenance, provenance
+from ygg_api.annotations.service import Target as AnnotationTarget
+from ygg_api.auth.sessions import AppSettings
+from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Study
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.processors.models import (
+    LEASED,
+    InputKind,
+    Job,
+    JobInput,
+    JobStatus,
+    Processor,
+    ProcessorStatus,
+)
+from ygg_api.processors.registration import manifest_entry, token_hash
+from ygg_api.processors.schema import (
+    GrantedPayload,
+    JobOut,
+    JobTarget,
+    ProcessorOut,
+    SealedPayload,
+    is_none,
+    utc,
+)
+from ygg_api.projects import epochs
+from ygg_api.projects.log import SignedRecord
+from ygg_api.projects.models import KeyEpoch, LogRecord, Project, ProjectStatus
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes
+from ygg_api.settings import Settings
+from ygg_api.storage import AppStorage, Storage
+
+LOG_PAGE = 1000
+CLAIM_POLL_SECONDS = 0.5
+"""How often a waiting claim looks for a queued job again."""
+FORWARD: dict[JobStatus, frozenset[JobStatus]] = {
+    JobStatus.CLAIMED: frozenset({JobStatus.CLAIMED, JobStatus.RUNNING, JobStatus.UPLOADING}),
+    JobStatus.RUNNING: frozenset({JobStatus.RUNNING, JobStatus.UPLOADING}),
+    JobStatus.UPLOADING: frozenset({JobStatus.UPLOADING}),
+}
+"""The states a heartbeat may move a leased job to."""
+
+bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="processorToken",
+    description="A processor's token, scoped to one project and one processor.",
+)
+
+
+# --- Authentication ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Caller:
+    processor: Processor
+    project: Project
+
+
+def _invalid_token() -> ProblemError:
+    return ProblemError(
+        401,
+        "invalid-token",
+        "Missing, unknown, rotated or revoked processor token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def _caller(
+    processor_id: uuid.UUID,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    db: Session,
+) -> Caller:
+    if credentials is None:
+        raise _invalid_token()
+    row = (
+        await db.execute(
+            select(Processor, Project)
+            .join(Project, Project.id == Processor.project_id)
+            .where(Processor.token_hash == token_hash(credentials.credentials))
+        )
+    ).one_or_none()
+    if row is None:
+        raise _invalid_token()
+    processor, project = row
+    if processor.status is not ProcessorStatus.ACTIVE:
+        raise _invalid_token()
+    if processor.id != processor_id:
+        raise ProblemError(403, "forbidden", "The token belongs to another processor.")
+    if project.status is ProjectStatus.SUSPENDED:
+        raise ProblemError(409, "project-status", "The project is suspended.")
+    return Caller(processor, project)
+
+
+ProcessorCaller = Annotated[Caller, Depends(_caller)]
+
+
+# --- Bodies -----------------------------------------------------------------------------------
+
+
+class ManifestVersionDocument(ApiModel):
+    version: int
+    document: dict[str, Any]
+    """The manifest as published."""
+
+
+class EpochInfo(ApiModel):
+    epoch: int
+    public_key: Base64Bytes
+    """The epoch's X25519 public key; seal outputs to it after verifying `signed`."""
+    signed: SignedRecord
+    """The admin-signed `epoch` record that publishes `publicKey`."""
+
+
+class ContextOut(ApiModel):
+    """`urn:ygg:schema:processor:api:context:1`."""
+
+    processor: ProcessorOut
+    manifest: ManifestVersionDocument
+    epoch: EpochInfo
+    wrap: Annotated[epochs.EpochWrap | None, Field(exclude_if=is_none)] = None
+    """For full-project access: the processor's newest epoch key wrap and the chain."""
+
+
+class SignedLogEntry(ApiModel):
+    seq: int
+    type: str
+    signed: SignedRecord
+    created: datetime
+
+
+class SignedLogPage(ApiModel):
+    """`urn:ygg:schema:processor:api:signed-log:1`."""
+
+    entries: list[SignedLogEntry]
+    next: Annotated[int | None, Field(exclude_if=is_none)] = None
+    """Pass as `after` for the next page; absent on the last."""
+
+
+class ClaimRequest(ApiModel):
+    wait: Annotated[int, Field(ge=0, le=60)] = 30
+    """Seconds to hold the request open when no job is queued."""
+
+
+class GrantedKey(ApiModel):
+    epoch: int
+    grant: Base64Bytes
+    """The object key sealed to the processor by the triggering client (per-job access)."""
+
+
+class DerivedKey(ApiModel):
+    epoch: int
+    mode: Literal["derived"] = "derived"
+
+
+class SealedKey(ApiModel):
+    epoch: int
+    mode: Literal["sealed"] = "sealed"
+    sealed_key: Base64Bytes
+    """The object key sealed to the epoch's public key."""
+
+
+type KeyAccess = GrantedKey | DerivedKey | SealedKey
+
+
+class EntityObject(ApiModel):
+    kind: Literal["patient", "study", "series"]
+    id: uuid.UUID
+    parent: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """The patient of a study, the study of a series."""
+    modality: Annotated[str | None, Field(exclude_if=is_none)] = None
+    """The modality plugin of a series."""
+    meta: Base64Bytes
+    key: KeyAccess
+
+
+class AssetObject(ApiModel):
+    kind: Literal["asset"] = "asset"
+    id: uuid.UUID
+    parent: uuid.UUID
+    """The series holding the asset."""
+    size: int
+    sha256: str
+    chunk_size: int
+    url: str
+    """Presigned GET; it serves Range requests."""
+    url_expires: datetime
+    meta: Base64Bytes
+    key: KeyAccess
+
+
+class Envelope(ApiModel):
+    """`urn:ygg:schema:annotation:envelope:1` of the revision the job reads."""
+
+    id: uuid.UUID
+    task: str
+    type: str
+    target: AnnotationTarget
+    provenance: Provenance
+    status: AnnotationStatus
+    revision: int
+    created: datetime
+    modified: datetime
+
+
+class AnnotationObject(ApiModel):
+    kind: Literal["annotation"] = "annotation"
+    envelope: Envelope
+    payload: Base64Bytes
+    """The revision's `annotation-payload` small object."""
+    key: KeyAccess
+
+
+type InputObject = EntityObject | AssetObject | AnnotationObject
+
+
+class OutputTask(ApiModel):
+    output: str
+    task: str
+    """`task@manifestVersion`."""
+
+
+class LeaseOut(ApiModel):
+    """`urn:ygg:schema:processor:api:lease:1`."""
+
+    job: uuid.UUID
+    lease: uuid.UUID
+    expires: datetime
+    heartbeat_seconds: int
+    epoch: int
+    manifest_version: int
+    targets: list[JobTarget]
+    outputs: list[OutputTask]
+    parameters: Annotated[GrantedPayload | None, Field(exclude_if=is_none)] = None
+    objects: list[InputObject]
+
+
+class HeartbeatRequest(ApiModel):
+    lease: UUID7
+    status: Literal["running", "uploading"] | None = None
+    """Moves the job forward; absent leaves it."""
+
+
+class HeartbeatResponse(ApiModel):
+    status: JobStatus
+    expires: datetime
+
+
+class CompleteRequest(ApiModel):
+    lease: UUID7
+
+
+class JobError(ApiModel):
+    id: UUID7
+    content: SealedPayload
+    """A job log entry with level `error`, as a sealed `job-log` small object."""
+
+
+class FailRequest(ApiModel):
+    lease: UUID7
+    error: JobError | None = None
+
+
+# --- Context and log --------------------------------------------------------------------------
+
+
+async def _signed(db: AsyncSession, project_id: uuid.UUID, seq: int) -> SignedRecord:
+    row = await db.get_one(LogRecord, (project_id, seq))
+    return SignedRecord(record=row.record, signature=row.signature, signer=row.signer_id)
+
+
+router = APIRouter(prefix="/processors/{processor_id}", tags=["processor"])
+
+
+@router.get("/context")
+async def get_context(caller: ProcessorCaller, db: Session) -> ContextOut:
+    """The registration, the current manifest, the current epoch with its signed record and,
+    for full-project access, the epoch key wrap and chain."""
+    processor, project = caller.processor, caller.project
+    if project.manifest_version is None:
+        raise ProblemError(409, "no-manifest", "The project has no manifest.")
+    if project.epoch == 0:
+        raise ProblemError(409, "project-not-keyed", "The project has no key epoch yet.")
+    document = await tasks.manifest(db, project.id, project.manifest_version)
+    epoch = await db.get_one(KeyEpoch, (project.id, project.epoch))
+    wrap = await epochs.wrap_of(db, project.id, processor.id)
+    return ContextOut(
+        processor=ProcessorOut.of(processor),
+        manifest=ManifestVersionDocument(version=project.manifest_version, document=document),
+        epoch=EpochInfo(
+            epoch=epoch.epoch,
+            public_key=epoch.public_key,
+            signed=await _signed(db, project.id, epoch.log_seq),
+        ),
+        wrap=wrap,
+    )
+
+
+@router.get("/log")
+async def get_log(
+    caller: ProcessorCaller,
+    db: Session,
+    after: Annotated[int, Query(ge=0, description="Return records after this `seq`.")] = 0,
+) -> SignedLogPage:
+    """The project's signed log, so the processor follows admin changes from its pinned root."""
+    rows = list(
+        await db.scalars(
+            select(LogRecord)
+            .where(LogRecord.project_id == caller.project.id, LogRecord.seq > after)
+            .order_by(LogRecord.seq)
+            .limit(LOG_PAGE)
+        )
+    )
+    return SignedLogPage(
+        entries=[
+            SignedLogEntry(
+                seq=row.seq,
+                type=row.type,
+                signed=SignedRecord(
+                    record=row.record, signature=row.signature, signer=row.signer_id
+                ),
+                created=utc(row.created_at),
+            )
+            for row in rows
+        ],
+        next=rows[-1].seq if len(rows) == LOG_PAGE else None,
+    )
+
+
+# --- Leases -----------------------------------------------------------------------------------
+
+
+def _key(row_epoch: int, mode: KeyMode, sealed: bytes | None, given: JobInput) -> KeyAccess:
+    if given.grant is not None and given.epoch is not None:
+        return GrantedKey(epoch=given.epoch, grant=given.grant)
+    if mode is KeyMode.DERIVED:
+        return DerivedKey(epoch=row_epoch)
+    if sealed is None:
+        raise RuntimeError("A sealed row without its sealed key")
+    return SealedKey(epoch=row_epoch, sealed_key=sealed)
+
+
+async def lease_objects(
+    db: AsyncSession, project: Project, job: Job, storage: Storage, settings: Settings
+) -> list[InputObject]:
+    """Every input of the job that still exists, with its ciphertext, key access and, for
+    assets, a presigned GET."""
+    given = {
+        item.object_id: item
+        for item in await db.scalars(select(JobInput).where(JobInput.job_id == job.id))
+    }
+    by_kind: dict[InputKind, list[uuid.UUID]] = defaultdict(list)
+    for item in given.values():
+        by_kind[item.kind].append(item.object_id)
+    objects: list[InputObject] = []
+
+    entity_models: tuple[tuple[InputKind, type[Patient] | type[Study] | type[Series]], ...] = (
+        (InputKind.PATIENT, Patient),
+        (InputKind.STUDY, Study),
+        (InputKind.SERIES, Series),
+    )
+    for kind, model in entity_models:
+        if not by_kind[kind]:
+            continue
+        rows: ScalarResult[Patient | Study | Series] = await db.scalars(
+            select(model)
+            .where(
+                model.project_id == project.id,
+                model.id.in_(by_kind[kind]),
+                model.deleted_at.is_(None),
+            )
+            .order_by(model.id)
+        )
+        for row in rows:
+            parent = (
+                row.patient_id
+                if isinstance(row, Study)
+                else row.study_id
+                if isinstance(row, Series)
+                else None
+            )
+            objects.append(
+                EntityObject(
+                    kind=kind.value,
+                    id=row.id,
+                    parent=parent,
+                    modality=row.plugin if isinstance(row, Series) else None,
+                    meta=row.enc_meta,
+                    key=_key(row.epoch, row.key_mode, row.sealed_key, given[row.id]),
+                )
+            )
+
+    if by_kind[InputKind.ASSET]:
+        ttl = settings.processor_download_url_ttl_seconds
+        expires = datetime.now(UTC) + timedelta(seconds=ttl)
+        assets = await db.scalars(
+            select(Asset)
+            .where(
+                Asset.project_id == project.id,
+                Asset.id.in_(by_kind[InputKind.ASSET]),
+                Asset.state == AssetState.COMPLETE,
+                Asset.deleted_at.is_(None),
+            )
+            .order_by(Asset.id)
+        )
+        for asset in assets:
+            objects.append(
+                AssetObject(
+                    id=asset.id,
+                    parent=asset.series_id,
+                    size=asset.size,
+                    sha256=asset.sha256.hex(),
+                    chunk_size=asset.chunk_size,
+                    url=storage.presign_get(asset.object_key, expires_in=ttl),
+                    url_expires=expires,
+                    meta=asset.enc_meta,
+                    key=_key(asset.epoch, asset.key_mode, asset.sealed_key, given[asset.id]),
+                )
+            )
+
+    if by_kind[InputKind.ANNOTATION]:
+        annotations = {
+            annotation.id: annotation
+            for annotation in await db.scalars(
+                select(Annotation).where(
+                    Annotation.project_id == project.id,
+                    Annotation.id.in_(by_kind[InputKind.ANNOTATION]),
+                    Annotation.deleted_at.is_(None),
+                )
+            )
+        }
+        keys = [(row_id, given[row_id].revision) for row_id in annotations]
+        revisions = await db.scalars(
+            select(AnnotationRevision)
+            .where(tuple_(AnnotationRevision.annotation_id, AnnotationRevision.revision).in_(keys))
+            .order_by(AnnotationRevision.annotation_id)
+        )
+        for revision in revisions:
+            annotation = annotations[revision.annotation_id]
+            current = revision.revision == annotation.revision
+            objects.append(
+                AnnotationObject(
+                    envelope=Envelope(
+                        id=annotation.id,
+                        task=f"{annotation.task_id}@{revision.task_version}",
+                        type=annotation.type,
+                        target=AnnotationTarget(
+                            kind=annotation.target_kind, id=annotation.target_id
+                        ),
+                        provenance=provenance(annotation, revision),
+                        status=annotation.status if current else revision.status,
+                        revision=revision.revision,
+                        created=utc(annotation.created_at),
+                        modified=utc(revision.created_at),
+                    ),
+                    payload=revision.payload,
+                    key=_key(
+                        revision.epoch, revision.key_mode, revision.sealed_key, given[annotation.id]
+                    ),
+                )
+            )
+    return objects
+
+
+_RETRY = object()
+
+
+async def _try_claim(
+    db: AsyncSession,
+    processor_id: uuid.UUID,
+    project_id: uuid.UUID,
+    storage: Storage,
+    settings: Settings,
+) -> LeaseOut | object | None:
+    """Lease the processor's oldest queued job; None when there is none, ``_RETRY`` when the
+    job taken had nothing left to read (it is cancelled)."""
+    project = await db.scalar(
+        select(Project).where(Project.id == project_id).execution_options(populate_existing=True)
+    )
+    if project is None or project.status is not ProjectStatus.ACTIVE:
+        raise ProblemError(409, "project-status", "The project does not accept work now.")
+    processor = await db.scalar(
+        select(Processor)
+        .where(Processor.id == processor_id)
+        .execution_options(populate_existing=True)
+    )
+    if processor is None or processor.status is not ProcessorStatus.ACTIVE:
+        raise _invalid_token()
+    job = await db.scalar(
+        select(Job)
+        .where(Job.processor_id == processor_id, Job.status == JobStatus.QUEUED)
+        .order_by(Job.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if job is None:
+        await db.rollback()
+        return None
+    objects = await lease_objects(db, project, job, storage, settings)
+    if not objects:
+        # Everything it would read was deleted since it was queued.
+        job.status = JobStatus.CANCELLED
+        await audit.append(
+            db, audit.AuditAction.JOB_CANCEL, actor_id=None, object_id=job.id, project_id=project.id
+        )
+        await db.commit()
+        return _RETRY
+    lease_seconds = settings.processor_lease_seconds
+    job.status = JobStatus.CLAIMED
+    job.lease_id = uuid.uuid7()
+    job.lease_expires_at = datetime.now(UTC) + timedelta(seconds=lease_seconds)
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    entry = manifest_entry(document, processor.entry_id) or {}
+    outputs = [
+        OutputTask(output=b["output"], task=f"{b['task']}@{project.manifest_version}")
+        for b in entry.get("outputs", [])
+    ]
+    await audit.append(
+        db,
+        audit.AuditAction.JOB_CLAIM,
+        actor_id=processor_id,
+        object_id=job.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return LeaseOut(
+        job=job.id,
+        lease=job.lease_id,
+        expires=utc(job.lease_expires_at),
+        heartbeat_seconds=max(1, lease_seconds // 4),
+        epoch=project.epoch,
+        manifest_version=project.manifest_version or 0,
+        targets=[JobTarget.model_validate(target) for target in job.targets],
+        outputs=outputs,
+        parameters=GrantedPayload.model_validate(job.parameters) if job.parameters else None,
+        objects=objects,
+    )
+
+
+@router.post(
+    "/jobs:claim",
+    response_model=LeaseOut,
+    responses={204: {"description": "No job arrived within `wait` seconds."}},
+)
+async def claim(
+    caller: ProcessorCaller,
+    db: Session,
+    storage: AppStorage,
+    settings: AppSettings,
+    body: ClaimRequest | None = None,
+) -> LeaseOut | Response:
+    """Wait up to `wait` seconds for a queued job and lease it; 204 when none arrives.
+
+    Jobs are handed out oldest first, each to exactly one claimant.
+    """
+    processor_id, project_id = caller.processor.id, caller.project.id
+    deadline = time.monotonic() + (body or ClaimRequest()).wait
+    while True:
+        found = await _try_claim(db, processor_id, project_id, storage, settings)
+        if isinstance(found, LeaseOut):
+            return found
+        if found is _RETRY:
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return Response(status_code=204)
+        await asyncio.sleep(min(CLAIM_POLL_SECONDS, remaining))
+
+
+async def _leased(
+    db: AsyncSession,
+    caller: Caller,
+    job_id: uuid.UUID,
+    lease: uuid.UUID,
+    *,
+    ended: JobStatus | None = None,
+) -> Job:
+    """The caller's job under ``lease``, locked; also when it is already ``ended`` under it."""
+    job = await db.scalar(
+        select(Job)
+        .where(Job.id == job_id, Job.processor_id == caller.processor.id)
+        .with_for_update()
+    )
+    if job is None:
+        raise ProblemError(404, "not-found", "No such job.")
+    lost = ProblemError(
+        409, "lease-lost", "The lease expired or was replaced, or the job was cancelled."
+    )
+    if job.lease_id != lease:
+        raise lost
+    if ended is not None and job.status is ended:
+        return job
+    if job.status not in LEASED or job.lease_expires_at is None:
+        raise lost
+    if job.lease_expires_at <= datetime.now(UTC):
+        raise lost
+    return job
+
+
+@router.post("/jobs/{job_id}:heartbeat")
+async def heartbeat(
+    job_id: uuid.UUID,
+    body: HeartbeatRequest,
+    caller: ProcessorCaller,
+    db: Session,
+    settings: AppSettings,
+) -> HeartbeatResponse:
+    """Renew the lease, optionally moving the job to `running` or `uploading`. A cancelled job
+    answers `cancelled`: stop working on it."""
+    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.CANCELLED)
+    if job.status is JobStatus.CANCELLED:
+        expires = job.lease_expires_at or datetime.now(UTC)
+        return HeartbeatResponse(status=job.status, expires=utc(expires))
+    if body.status is not None:
+        if body.status not in FORWARD[job.status]:
+            raise ProblemError(
+                409, "job-status", f"A {job.status.value} job cannot move to {body.status}."
+            )
+        job.status = JobStatus(body.status)
+    job.lease_expires_at = datetime.now(UTC) + timedelta(seconds=settings.processor_lease_seconds)
+    await db.commit()
+    return HeartbeatResponse(status=job.status, expires=utc(job.lease_expires_at))
+
+
+@router.post("/jobs/{job_id}:complete")
+async def complete(
+    job_id: uuid.UUID, body: CompleteRequest, caller: ProcessorCaller, db: Session
+) -> JobOut:
+    """End a `running` or `uploading` job as `succeeded`; repeating it returns the job."""
+    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.SUCCEEDED)
+    if job.status is JobStatus.CLAIMED:
+        raise ProblemError(409, "job-status", "Report the job running before completing it.")
+    if job.status is not JobStatus.SUCCEEDED:
+        job.status = JobStatus.SUCCEEDED
+        await audit.append(
+            db,
+            audit.AuditAction.JOB_COMPLETE,
+            actor_id=caller.processor.id,
+            object_id=job.id,
+            project_id=caller.project.id,
+        )
+        await db.commit()
+        await db.refresh(job)
+    return JobOut.of(job)
+
+
+@router.post("/jobs/{job_id}:fail")
+async def fail(
+    job_id: uuid.UUID, body: FailRequest, caller: ProcessorCaller, db: Session
+) -> JobOut:
+    """End a leased job as `failed`, with optional sealed error details; repeating it returns
+    the job."""
+    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.FAILED)
+    if job.status is not JobStatus.FAILED:
+        if body.error is not None:
+            # A shared lock, so the epoch cannot rotate before this commits.
+            project = await db.scalar(
+                select(Project)
+                .where(Project.id == caller.project.id)
+                .with_for_update(read=True)
+                .execution_options(populate_existing=True)
+            )
+            if project is None or body.error.content.epoch != project.epoch:
+                raise ProblemError(
+                    409,
+                    "epoch-mismatch",
+                    "Seal to the current epoch: reload the context and seal again.",
+                )
+            job.error = body.error.model_dump(mode="json", by_alias=True)
+        job.status = JobStatus.FAILED
+        await audit.append(
+            db,
+            audit.AuditAction.JOB_FAIL,
+            actor_id=caller.processor.id,
+            object_id=job.id,
+            project_id=caller.project.id,
+        )
+        await db.commit()
+        await db.refresh(job)
+    return JobOut.of(job)

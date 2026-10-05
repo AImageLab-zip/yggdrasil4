@@ -18,6 +18,8 @@ from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
+from ygg_api.processors import api as processor_api
+from ygg_api.processors import job_routes, registration
 from ygg_api.projects import epochs, log, manifests, members, secrets
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
@@ -81,6 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         assets.router,
         progress.router,  # Before `annotations/{id}`, which would take its paths.
         annotations.router,
+        registration.router,
+        job_routes.router,
+        processor_api.router,
         projects.admin_router,
         audit.admin_router,
     ):
@@ -98,7 +103,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     # Inside the request-ID middleware, so refusals carry the ID; outside CORS, which answers
     # preflights (safe OPTIONS) itself.
-    app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.web_origins)
+    app.add_middleware(
+        OriginCheckMiddleware,
+        allowed_origins=settings.web_origins,
+        exempt_prefixes=("/v1/processors/",),
+    )
     # Added last, so it wraps CORS and tags preflight responses too.
     app.add_middleware(RequestIdMiddleware)
 

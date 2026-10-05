@@ -78,6 +78,19 @@ class AuditAction(StrEnum):
     ANNOTATION_ACCEPT = "annotation.accept"
     ANNOTATION_REJECT = "annotation.reject"
     ANNOTATION_DELETE = "annotation.delete"
+    PROCESSOR_REGISTER = "processor.register"
+    PROCESSOR_WRAP = "processor.wrap"
+    PROCESSOR_TOKEN = "processor.token"  # noqa: S105 (an action name)
+    PROCESSOR_REVOKE = "processor.revoke"
+    PROCESSOR_REMOVE = "processor.remove"
+    JOB_CREATE = "job.create"
+    JOB_GRANT = "job.grant"
+    JOB_CANCEL = "job.cancel"
+    JOB_CLAIM = "job.claim"
+    JOB_COMPLETE = "job.complete"
+    JOB_FAIL = "job.fail"
+    JOB_REQUEUE = "job.requeue"
+    JOB_EXPIRE = "job.expire"
     USER_IDENTITY_RESET = "user.identity-reset"
 
 

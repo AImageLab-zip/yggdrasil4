@@ -194,20 +194,18 @@ async def post_epoch(
     return EpochOut(epoch=row.epoch, public_key=row.public_key, log_seq=row.log_seq)
 
 
-@router.get("/wrap")
-async def get_wrap(
-    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)], db: Session
-) -> EpochWrap:
-    """The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4)."""
-    project_id = access.project.id
+async def wrap_of(
+    db: AsyncSession, project_id: uuid.UUID, recipient_id: uuid.UUID
+) -> EpochWrap | None:
+    """A recipient's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4)."""
     wrap = await db.scalar(
         select(KeyWrap)
-        .where(KeyWrap.project_id == project_id, KeyWrap.recipient_id == access.membership.user_id)
+        .where(KeyWrap.project_id == project_id, KeyWrap.recipient_id == recipient_id)
         .order_by(KeyWrap.epoch.desc())
         .limit(1)
     )
     if wrap is None:
-        raise ProblemError(404, "no-wrap", "No project key has been shared with you yet.")
+        return None
     epochs = await db.scalars(
         select(KeyEpoch)
         .where(
@@ -219,3 +217,14 @@ async def get_wrap(
     )
     chain = [ChainEntry(epoch=e.epoch - 1, key=e.chain) for e in epochs if e.chain is not None]
     return EpochWrap(epoch=wrap.epoch, key=wrap.key, chain=chain)
+
+
+@router.get("/wrap")
+async def get_wrap(
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_READ)], db: Session
+) -> EpochWrap:
+    """The caller's newest epoch key wrap and the chain entries below it (specs/ygg1 §12.4)."""
+    found = await wrap_of(db, access.project.id, access.membership.user_id)
+    if found is None:
+        raise ProblemError(404, "no-wrap", "No project key has been shared with you yet.")
+    return found

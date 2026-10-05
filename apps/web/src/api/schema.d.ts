@@ -373,6 +373,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Context
+         * @description The registration, the current manifest, the current epoch with its signed record and,
+         *     for full-project access, the epoch key wrap and chain.
+         */
+        get: operations["processor_get_context"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}:complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete
+         * @description End a `running` or `uploading` job as `succeeded`; repeating it returns the job.
+         */
+        post: operations["processor_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}:fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fail
+         * @description End a leased job as `failed`, with optional sealed error details; repeating it returns
+         *     the job.
+         */
+        post: operations["processor_fail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}:heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heartbeat
+         * @description Renew the lease, optionally moving the job to `running` or `uploading`. A cancelled job
+         *     answers `cancelled`: stop working on it.
+         */
+        post: operations["processor_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs:claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim
+         * @description Wait up to `wait` seconds for a queued job and lease it; 204 when none arrives.
+         *
+         *     Jobs are handed out oldest first, each to exactly one claimant.
+         */
+        post: operations["processor_claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Log
+         * @description The project's signed log, so the processor follows admin changes from its pinned root.
+         */
+        get: operations["processor_get_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects": {
         parameters: {
             query?: never;
@@ -740,6 +865,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description The project's jobs, newest first.
+         */
+        get: operations["jobs_list_jobs"];
+        put?: never;
+        /**
+         * Create Job
+         * @description Queue a job for a registered processor with its targets, parameters and key grants.
+         */
+        post: operations["jobs_create_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description A job with every object it may read.
+         */
+        get: operations["jobs_get_job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/jobs/{job_id}:cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Job
+         * @description Cancel a job that has not ended; its creator or an admin may. A processor holding its
+         *     lease learns it from its next heartbeat and must stop.
+         */
+        post: operations["jobs_cancel_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/log": {
         parameters: {
             query?: never;
@@ -932,6 +1122,97 @@ export interface paths {
         patch: operations["data_update_patient"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/processors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Processors
+         * @description The project's processors, oldest first, revoked ones included.
+         */
+        get: operations["processors_list_processors"];
+        put?: never;
+        /**
+         * Register
+         * @description Register a processor with its admin-signed `processor` record; the token is shown once.
+         *
+         *     The current manifest must enable the processor's entry with the same access. A processor
+         *     with full-project access then needs the current epoch key (``POST …/{id}/wrap``).
+         */
+        post: operations["processors_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/processors/{processor_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Processor */
+        get: operations["processors_get_processor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/processors/{processor_id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Token
+         * @description Replace the processor's token; the previous one stops working at once.
+         */
+        post: operations["processors_rotate_token"];
+        /**
+         * Revoke Token
+         * @description Revoke the processor: its token stops working at once and its open jobs are cancelled.
+         *
+         *     It stays in the signed log until an admin signs its removal, which a processor with
+         *     full-project access needs together with an epoch rotation.
+         */
+        delete: operations["processors_revoke_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/processors/{processor_id}/wrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wrap Key
+         * @description Share the current epoch key with a processor that has full-project access.
+         */
+        post: operations["processors_wrap_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/removals": {
         parameters: {
             query?: never;
@@ -943,10 +1224,12 @@ export interface paths {
         put?: never;
         /**
          * Remove
-         * @description Remove a member or revoke a pending invitation with a signed `removal` record.
+         * @description Remove a member or a processor, or revoke a pending invitation, with a signed `removal`
+         *     record.
          *
-         *     Removing a member who held keys needs the rotation in the same request: the removal record
-         *     first, then the `epoch` record signed on top of it, with wraps for the remaining members.
+         *     Removing a member who held keys, or a processor with full-project access, needs the rotation
+         *     in the same request: the removal record first, then the `epoch` record signed on top of it,
+         *     with wraps for the remaining recipients. A removed processor is revoked as well.
          */
         post: operations["members_remove"];
         delete?: never;
@@ -1204,6 +1487,22 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** AnnotationObject */
+        AnnotationObject: {
+            envelope: components["schemas"]["Envelope"];
+            key: components["schemas"]["KeyAccess"];
+            /**
+             * Kind
+             * @default annotation
+             * @constant
+             */
+            kind: "annotation";
+            /**
+             * Payload
+             * @description The revision's `annotation-payload` small object.
+             */
+            payload: string;
+        };
         /**
          * AnnotationOut
          * @description An annotation at its current revision. `id`, `task`, `type`, `target`, `provenance`,
@@ -1322,6 +1621,45 @@ export interface components {
              */
             size: number;
         };
+        /** AssetObject */
+        AssetObject: {
+            /** Chunksize */
+            chunkSize: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            key: components["schemas"]["KeyAccess"];
+            /**
+             * Kind
+             * @default asset
+             * @constant
+             */
+            kind: "asset";
+            /** Meta */
+            meta: string;
+            /**
+             * Parent
+             * Format: uuid
+             * @description The series holding the asset.
+             */
+            parent: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /**
+             * Url
+             * @description Presigned GET; it serves Range requests.
+             */
+            url: string;
+            /**
+             * Urlexpires
+             * Format: date-time
+             */
+            urlExpires: string;
+        };
         /** AssetOut */
         AssetOut: {
             /** Chunksize */
@@ -1439,6 +1777,34 @@ export interface components {
              */
             key: string;
         };
+        /** ClaimRequest */
+        ClaimRequest: {
+            /**
+             * Wait
+             * @description Seconds to hold the request open when no job is queued.
+             * @default 30
+             */
+            wait: number;
+        };
+        /** CompleteRequest */
+        CompleteRequest: {
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /**
+         * ContextOut
+         * @description `urn:ygg:schema:processor:api:context:1`.
+         */
+        ContextOut: {
+            epoch: components["schemas"]["EpochInfo"];
+            manifest: components["schemas"]["ManifestVersionDocument"];
+            processor: components["schemas"]["ProcessorOut"];
+            /** @description For full-project access: the processor's newest epoch key wrap and the chain. */
+            wrap?: components["schemas"]["EpochWrap"] | null;
+        };
         /** CreateProject */
         CreateProject: {
             /**
@@ -1477,6 +1843,24 @@ export interface components {
              * @constant
              */
             unrecoverableData: true;
+        };
+        /** DerivedKey */
+        DerivedKey: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Mode
+             * @default derived
+             * @constant
+             */
+            mode: "derived";
+        };
+        /** DescriptorRef */
+        DescriptorRef: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
         };
         /** DeviceSession */
         DeviceSession: {
@@ -1597,6 +1981,74 @@ export interface components {
              */
             id: string;
         };
+        /** EntityObject */
+        EntityObject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            key: components["schemas"]["KeyAccess"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "patient" | "study" | "series";
+            /** Meta */
+            meta: string;
+            /**
+             * Modality
+             * @description The modality plugin of a series.
+             */
+            modality?: string | null;
+            /**
+             * Parent
+             * @description The patient of a study, the study of a series.
+             */
+            parent?: string | null;
+        };
+        /**
+         * Envelope
+         * @description `urn:ygg:schema:annotation:envelope:1` of the revision the job reads.
+         */
+        Envelope: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Modified
+             * Format: date-time
+             */
+            modified: string;
+            provenance: components["schemas"]["Provenance"];
+            /** Revision */
+            revision: number;
+            status: components["schemas"]["AnnotationStatus"];
+            target: components["schemas"]["Target"];
+            /** Task */
+            task: string;
+            /** Type */
+            type: string;
+        };
+        /** EpochInfo */
+        EpochInfo: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Publickey
+             * @description The epoch's X25519 public key; seal outputs to it after verifying `signed`.
+             */
+            publicKey: string;
+            /** @description The admin-signed `epoch` record that publishes `publicKey`. */
+            signed: components["schemas"]["SignedRecord"];
+        };
         /** EpochKeyWrap */
         EpochKeyWrap: {
             /**
@@ -1640,6 +2092,71 @@ export interface components {
              */
             key: string;
         };
+        /** FailRequest */
+        FailRequest: {
+            error?: components["schemas"]["JobError"] | null;
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /** GrantedKey */
+        GrantedKey: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Grant
+             * @description The object key sealed to the processor by the triggering client (per-job access).
+             */
+            grant: string;
+        };
+        /**
+         * GrantedPayload
+         * @description An object a member's client encrypted for one job: a small object under a random key,
+         *     that key sealed to the processor (`object-key-grant`).
+         */
+        GrantedPayload: {
+            /** Ciphertext */
+            ciphertext: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+        };
+        /** HeartbeatRequest */
+        HeartbeatRequest: {
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /**
+             * Status
+             * @description Moves the job forward; absent leaves it.
+             */
+            status?: ("running" | "uploading") | null;
+        };
+        /** HeartbeatResponse */
+        HeartbeatResponse: {
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            status: components["schemas"]["JobStatus"];
+        };
+        /**
+         * InputKind
+         * @enum {string}
+         */
+        InputKind: "patient" | "study" | "series" | "asset" | "annotation";
+        InputObject: components["schemas"]["EntityObject"] | components["schemas"]["AssetObject"] | components["schemas"]["AnnotationObject"];
         /** InvalidParam */
         InvalidParam: {
             /**
@@ -1675,6 +2192,180 @@ export interface components {
             siteId?: string | null;
         };
         /**
+         * JobCreateRequest
+         * @description `urn:ygg:schema:processor:api:job-create-request:1`.
+         */
+        JobCreateRequest: {
+            /**
+             * Grants
+             * @description One per input object for per-job access; absent for full-project access.
+             */
+            grants?: components["schemas"]["KeyGrant"][] | null;
+            parameters?: components["schemas"]["GrantedPayload"] | null;
+            /**
+             * Processor
+             * Format: uuid
+             */
+            processor: string;
+            /** Targets */
+            targets: components["schemas"]["JobTarget"][];
+        };
+        /** JobDetail */
+        JobDetail: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Createdby
+             * Format: uuid
+             */
+            createdBy: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Inputs
+             * @description Every object the job may read.
+             */
+            inputs: components["schemas"]["JobInputOut"][];
+            /**
+             * Outputs
+             * @description Annotations and assets the job wrote (WP-29b).
+             */
+            outputs: string[];
+            /**
+             * Processor
+             * Format: uuid
+             */
+            processor: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            status: components["schemas"]["JobStatus"];
+            /** Targets */
+            targets: components["schemas"]["JobTarget"][];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+        };
+        /** JobError */
+        JobError: {
+            /** @description A job log entry with level `error`, as a sealed `job-log` small object. */
+            content: components["schemas"]["SealedPayload"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** JobInputOut */
+        JobInputOut: {
+            /**
+             * Granted
+             * @description Whether its key was granted to the processor (per-job access).
+             */
+            granted: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["InputKind"];
+            /**
+             * Revision
+             * @description For annotations, the revision the job reads.
+             */
+            revision: number | null;
+        };
+        /**
+         * JobOut
+         * @description A job (`urn:ygg:schema:processor:api:job:1`).
+         */
+        JobOut: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Outputs
+             * @description Annotations and assets the job wrote (WP-29b).
+             */
+            outputs: string[];
+            /**
+             * Processor
+             * Format: uuid
+             */
+            processor: string;
+            status: components["schemas"]["JobStatus"];
+            /** Targets */
+            targets: components["schemas"]["JobTarget"][];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+        };
+        /** JobPage */
+        JobPage: {
+            /** Items */
+            items: components["schemas"]["ProjectJob"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page (older jobs); null on the last.
+             */
+            next: string | null;
+        };
+        /**
+         * JobStatus
+         * @enum {string}
+         */
+        JobStatus: "queued" | "claimed" | "running" | "uploading" | "succeeded" | "failed" | "expired" | "cancelled";
+        /**
+         * JobTarget
+         * @description `Target` in specs/common.
+         */
+        JobTarget: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["TargetKind"];
+        };
+        KeyAccess: components["schemas"]["GrantedKey"] | components["schemas"]["DerivedKey"] | components["schemas"]["SealedKey"];
+        /** KeyGrant */
+        KeyGrant: {
+            /**
+             * Epoch
+             * @description The epoch of the object's current key, which the grant binds.
+             */
+            epoch: number;
+            /**
+             * Key
+             * @description The object's key HPKE-sealed to the processor (purpose `object-key-grant`).
+             */
+            key: string;
+            /**
+             * Object
+             * Format: uuid
+             */
+            object: string;
+        };
+        /**
          * KeyMode
          * @enum {string}
          */
@@ -1695,6 +2386,40 @@ export interface components {
             slots: components["schemas"]["Slot-Input"][];
             /** X25519 */
             x25519: string;
+        };
+        /**
+         * LeaseOut
+         * @description `urn:ygg:schema:processor:api:lease:1`.
+         */
+        LeaseOut: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /** Heartbeatseconds */
+            heartbeatSeconds: number;
+            /**
+             * Job
+             * Format: uuid
+             */
+            job: string;
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /** Manifestversion */
+            manifestVersion: number;
+            /** Objects */
+            objects: components["schemas"]["InputObject"][];
+            /** Outputs */
+            outputs: components["schemas"]["OutputTask"][];
+            parameters?: components["schemas"]["GrantedPayload"] | null;
+            /** Targets */
+            targets: components["schemas"]["JobTarget"][];
         };
         /** Liveness */
         Liveness: {
@@ -1781,6 +2506,18 @@ export interface components {
              * Format: uuid
              */
             signer: string;
+            /** Version */
+            version: number;
+        };
+        /** ManifestVersionDocument */
+        ManifestVersionDocument: {
+            /**
+             * Document
+             * @description The manifest as published.
+             */
+            document: {
+                [key: string]: unknown;
+            };
             /** Version */
             version: number;
         };
@@ -1976,6 +2713,16 @@ export interface components {
             /** Email */
             email: string;
             purpose: components["schemas"]["OtpPurpose"];
+        };
+        /** OutputTask */
+        OutputTask: {
+            /** Output */
+            output: string;
+            /**
+             * Task
+             * @description `task@manifestVersion`.
+             */
+            task: string;
         };
         /** PartUrl */
         PartUrl: {
@@ -2213,6 +2960,11 @@ export interface components {
              */
             type: string;
         };
+        /**
+         * ProcessorAccess
+         * @enum {string}
+         */
+        ProcessorAccess: "per-job" | "full-project";
         /** ProcessorActor */
         ProcessorActor: {
             /**
@@ -2228,6 +2980,61 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * ProcessorOut
+         * @description A registered processor (`urn:ygg:schema:processor:api:processor:1`).
+         */
+        ProcessorOut: {
+            access: components["schemas"]["ProcessorAccess"];
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            descriptor: components["schemas"]["DescriptorRef"];
+            /**
+             * Id
+             * Format: uuid
+             * @description The registration ID; the processor routes take it in their path.
+             */
+            id: string;
+            /**
+             * Processor
+             * @description The processor entry of the manifest.
+             */
+            processor: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            status: components["schemas"]["ProcessorStatus"];
+        };
+        /** ProcessorPublicKeys */
+        ProcessorPublicKeys: {
+            /** Ed25519 */
+            ed25519: string;
+            /** X25519 */
+            x25519: string;
+        };
+        /**
+         * ProcessorStatus
+         * @enum {string}
+         */
+        ProcessorStatus: "active" | "revoked";
+        /** ProcessorWrap */
+        ProcessorWrap: {
+            /**
+             * Epoch
+             * @description The current epoch.
+             */
+            epoch: number;
+            /**
+             * Key
+             * @description Its private key sealed to the processor's X25519 key (purpose `epoch-key`).
+             */
+            key: string;
+        };
         /** Progress */
         Progress: {
             /** Manifestversion */
@@ -2240,6 +3047,50 @@ export interface components {
             /** Email */
             email: string;
             keys: components["schemas"]["PublicKeys"];
+        };
+        /**
+         * ProjectJob
+         * @description A job as members list it: the contract's fields, its creator and site.
+         */
+        ProjectJob: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Createdby
+             * Format: uuid
+             */
+            createdBy: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Outputs
+             * @description Annotations and assets the job wrote (WP-29b).
+             */
+            outputs: string[];
+            /**
+             * Processor
+             * Format: uuid
+             */
+            processor: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            status: components["schemas"]["JobStatus"];
+            /** Targets */
+            targets: components["schemas"]["JobTarget"][];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
         };
         /** ProjectOut */
         ProjectOut: {
@@ -2277,6 +3128,51 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+        };
+        /**
+         * ProjectProcessor
+         * @description A processor as members list it: the contract's fields and what the UI needs.
+         */
+        ProjectProcessor: {
+            access: components["schemas"]["ProcessorAccess"];
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            descriptor: components["schemas"]["DescriptorRef"];
+            /**
+             * Descriptordocument
+             * @description The registered descriptor.
+             */
+            descriptorDocument: {
+                [key: string]: unknown;
+            };
+            /**
+             * Holdskey
+             * @description For full-project access, whether it holds the current epoch's key; always false for
+             *     per-job access.
+             */
+            holdsKey: boolean;
+            /**
+             * Id
+             * Format: uuid
+             * @description The registration ID; the processor routes take it in their path.
+             */
+            id: string;
+            /**
+             * Processor
+             * @description The processor entry of the manifest.
+             */
+            processor: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /** Revokedat */
+            revokedAt: string | null;
+            status: components["schemas"]["ProcessorStatus"];
         };
         /**
          * ProjectStatus
@@ -2396,6 +3292,37 @@ export interface components {
              */
             storage: "ok" | "unavailable";
         };
+        /**
+         * RegistrationRequest
+         * @description `urn:ygg:schema:processor:api:registration-request:1`.
+         */
+        RegistrationRequest: {
+            access: components["schemas"]["ProcessorAccess"];
+            /**
+             * Descriptor
+             * @description The processor descriptor (`urn:ygg:schema:processor:descriptor:1`).
+             */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Processor
+             * @description The processor entry of the manifest.
+             */
+            processor: string;
+            publicKeys: components["schemas"]["ProcessorPublicKeys"];
+            /** @description The admin-signed `processor` record. */
+            signed: components["schemas"]["SignedRecord"];
+        };
+        /** RegistrationResponse */
+        RegistrationResponse: {
+            processor: components["schemas"]["ProcessorOut"];
+            /**
+             * Token
+             * @description Shown only here; the server keeps its hash.
+             */
+            token: string;
+        };
         /** Removal */
         Removal: {
             /** @description The `removal` record: a member's user ID or a pending invitation's ID. */
@@ -2483,6 +3410,34 @@ export interface components {
              * @description One per member and per full-project processor of the replayed log, no more.
              */
             wraps: components["schemas"]["Wrap"][];
+        };
+        /** SealedKey */
+        SealedKey: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Mode
+             * @default sealed
+             * @constant
+             */
+            mode: "sealed";
+            /**
+             * Sealedkey
+             * @description The object key sealed to the epoch's public key.
+             */
+            sealedKey: string;
+        };
+        /**
+         * SealedPayload
+         * @description An object a processor wrote: a small object under a random key sealed to `pk_e`.
+         */
+        SealedPayload: {
+            /** Ciphertext */
+            ciphertext: string;
+            /** Epoch */
+            epoch: number;
+            /** Sealedkey */
+            sealedKey: string;
         };
         /** SecretOut */
         SecretOut: {
@@ -2604,6 +3559,32 @@ export interface components {
              */
             purpose: "sign-in";
             user: components["schemas"]["Me"];
+        };
+        /** SignedLogEntry */
+        SignedLogEntry: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /** Seq */
+            seq: number;
+            signed: components["schemas"]["SignedRecord"];
+            /** Type */
+            type: string;
+        };
+        /**
+         * SignedLogPage
+         * @description `urn:ygg:schema:processor:api:signed-log:1`.
+         */
+        SignedLogPage: {
+            /** Entries */
+            entries: components["schemas"]["SignedLogEntry"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page; absent on the last.
+             */
+            next?: number | null;
         };
         /**
          * SignedRecord
@@ -2875,6 +3856,14 @@ export interface components {
              * @description The task's ID in the current manifest.
              */
             task: string;
+        };
+        /** TokenResponse */
+        TokenResponse: {
+            /**
+             * Token
+             * @description The new token; the previous one stopped working.
+             */
+            token: string;
         };
         /**
          * UpdateProject
@@ -3721,6 +4710,275 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_get_context: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_fail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeartbeatResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaseOut"];
+                };
+            };
+            /** @description No job arrived within `wait` seconds. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_get_log: {
+        parameters: {
+            query?: {
+                /** @description Return records after this `seq`. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedLogPage"];
+                };
             };
             /** @description Client error */
             "4XX": {
@@ -4745,6 +6003,180 @@ export interface operations {
             };
         };
     };
+    jobs_list_jobs: {
+        parameters: {
+            query?: {
+                /** @description Only this processor's. */
+                processor?: string | null;
+                /** @description Only jobs in this state. */
+                status?: components["schemas"]["JobStatus"] | null;
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    jobs_create_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    jobs_get_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    jobs_cancel_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     projects_list_log: {
         parameters: {
             query?: {
@@ -5317,6 +6749,256 @@ export interface operations {
             };
         };
     };
+    processors_list_processors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProcessor"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_get_processor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProcessor"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_rotate_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_revoke_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processors_wrap_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessorWrap"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProcessor"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     members_remove: {
         parameters: {
             query?: never;
@@ -5338,7 +7020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemberOut"];
+                    "application/json": components["schemas"]["MemberOut"] | components["schemas"]["ProjectProcessor"];
                 };
             };
             /** @description Client error */

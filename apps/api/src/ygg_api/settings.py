@@ -64,6 +64,22 @@ class Settings(BaseSettings):
         "5 MiB to 5 GiB). With S3's 10,000 parts it also caps the size of one asset.",
     )
 
+    # --- Processors -----------------------------------------------------------------------
+    processor_lease_seconds: int = Field(
+        120,
+        ge=4,
+        le=3600,
+        description="How long a job's lease lasts without a heartbeat; processors are asked to "
+        "send one every quarter of it.",
+    )
+    processor_download_url_ttl_seconds: int = Field(
+        3600,
+        ge=60,
+        le=604800,
+        description="Lifetime of the presigned GET URLs a lease lists; the contract has no way "
+        "to renew them, so they outlast a typical job.",
+    )
+
     # --- HTTP -----------------------------------------------------------------------------
     web_origins: list[str] = Field(
         ["http://localhost:5173"],

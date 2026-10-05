@@ -204,7 +204,8 @@ def _utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC)
 
 
-def _provenance(row: Annotation, revision: AnnotationRevision) -> Provenance:
+def provenance(row: Annotation, revision: AnnotationRevision) -> Provenance:
+    """The envelope's provenance of ``revision``."""
     actor: UserActor | ProcessorActor
     if row.author_user_id is not None:
         actor = UserActor(id=row.author_user_id)
@@ -226,7 +227,7 @@ def _revision_fields(row: Annotation, revision: AnnotationRevision) -> dict[str,
         "revision": revision.revision,
         "task": f"{row.task_id}@{revision.task_version}",
         "status": revision.status,
-        "provenance": _provenance(row, revision),
+        "provenance": provenance(row, revision),
         "modified": _utc(revision.created_at),
         "payload": Payload.of(revision),
         "assets": list(revision.assets),

@@ -1,0 +1,327 @@
+"""Jobs as members create, cancel and list them (spec §10, `specs/processor/api-v1.md` §5).
+
+Triggers run in clients, because only clients can re-seal keys (architecture §12): the
+triggering member's client sends the targets, the parameters as a `GrantedPayload` and, for
+per-job access, one key grant per input object (``inputs.collect`` defines them). The server
+checks that the grants cover exactly those objects, each for the epoch of the object's current
+key, and that the parameters were sealed under the current epoch. It stores grants and
+parameters without being able to open them.
+
+Every job and its grants are audited (`job.create`, `job.grant`); the job's input list names
+each granted object, and every member can list jobs (site-scoped members, their site's).
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from pydantic import Field
+from sqlalchemy import insert, select
+
+from ygg_api import audit
+from ygg_api.annotations import tasks
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.processors import inputs
+from ygg_api.processors.models import (
+    FINAL,
+    InputKind,
+    Job,
+    JobInput,
+    JobStatus,
+    Processor,
+    ProcessorAccess,
+    ProcessorStatus,
+)
+from ygg_api.processors.registration import manifest_entry
+from ygg_api.processors.schema import Epoch, GrantedPayload, JobOut, JobTarget
+from ygg_api.projects import epochs
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import KeyWrap
+from ygg_api.schema import ApiModel
+
+MAX_TARGETS = 1000
+MAX_ERRORS = 100
+
+
+class KeyGrant(ApiModel):
+    object: uuid.UUID
+    epoch: Epoch
+    """The epoch of the object's current key, which the grant binds."""
+    key: epochs.SealedKey
+    """The object's key HPKE-sealed to the processor (purpose `object-key-grant`)."""
+
+
+class JobCreateRequest(ApiModel):
+    """`urn:ygg:schema:processor:api:job-create-request:1`."""
+
+    processor: uuid.UUID
+    targets: Annotated[list[JobTarget], Field(min_length=1, max_length=MAX_TARGETS)]
+    grants: Annotated[list[KeyGrant], Field(max_length=inputs.MAX_INPUTS)] | None = None
+    """One per input object for per-job access; absent for full-project access."""
+    parameters: GrantedPayload | None = None
+
+
+class ProjectJob(JobOut):
+    """A job as members list it: the contract's fields, its creator and site."""
+
+    created_by: uuid.UUID
+    site_id: uuid.UUID
+
+
+class JobInputOut(ApiModel):
+    kind: InputKind
+    id: uuid.UUID
+    revision: int | None
+    """For annotations, the revision the job reads."""
+    granted: bool
+    """Whether its key was granted to the processor (per-job access)."""
+
+
+class JobDetail(ProjectJob):
+    inputs: list[JobInputOut]
+    """Every object the job may read."""
+
+
+class JobPage(ApiModel):
+    items: list[ProjectJob]
+    next: str | None
+    """Pass as `after` for the next page (older jobs); null on the last."""
+
+
+def _project_job(row: Job) -> ProjectJob:
+    return ProjectJob(**JobOut.fields_of(row), created_by=row.created_by, site_id=row.site_id)
+
+
+def _grant_problem(slug: str, detail: str, pointers: list[str], status: int = 422) -> ProblemError:
+    errors = [InvalidParam(pointer=p, detail=detail, code=slug) for p in pointers[:MAX_ERRORS]]
+    return ProblemError(status, slug, detail, errors=errors)
+
+
+def _check_grants(
+    grants: list[KeyGrant], needed: list[inputs.InputRef]
+) -> dict[uuid.UUID, KeyGrant]:
+    """Grants for exactly the inputs, each for the epoch of the object's current key."""
+    by_object: dict[uuid.UUID, KeyGrant] = {}
+    duplicates = []
+    for index, grant in enumerate(grants):
+        if grant.object in by_object:
+            duplicates.append(f"/body/grants/{index}/object")
+        by_object[grant.object] = grant
+    if duplicates:
+        raise _grant_problem("duplicate-grant", "Grant each object once.", duplicates)
+    wanted = {ref.id: ref for ref in needed}
+    if missing := [str(ref.id) for ref in needed if ref.id not in by_object]:
+        raise _grant_problem(
+            "grants-missing",
+            f"Grant the key of every input object; {len(missing)} missing, the first: "
+            f"{', '.join(missing[:5])}.",
+            ["/body/grants"],
+        )
+    if extra := [
+        f"/body/grants/{index}/object"
+        for index, grant in enumerate(grants)
+        if grant.object not in wanted
+    ]:
+        raise _grant_problem(
+            "grant-unexpected", "Grant only the keys of the job's input objects.", extra
+        )
+    if stale := [
+        f"/body/grants/{index}/epoch"
+        for index, grant in enumerate(grants)
+        if grant.epoch != wanted[grant.object].epoch
+    ]:
+        raise _grant_problem(
+            "stale-grant",
+            "Grant each object's current key: the object was re-encrypted under another epoch.",
+            stale,
+            status=409,
+        )
+    return by_object
+
+
+router = APIRouter(prefix="/projects/{project_id}/jobs", tags=["jobs"])
+
+
+@router.post("", status_code=201)
+async def create_job(
+    body: JobCreateRequest,
+    access: Annotated[ProjectAccess, allowed(Permission.JOBS_RUN, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> JobOut:
+    """Queue a job for a registered processor with its targets, parameters and key grants."""
+    project = access.project
+    processor = await db.scalar(
+        select(Processor).where(Processor.id == body.processor, Processor.project_id == project.id)
+    )
+    if processor is None:
+        raise ProblemError(422, "unknown-processor", "The project has no such processor.")
+    if processor.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(409, "processor-revoked", "The processor was revoked.")
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    if manifest_entry(document, processor.entry_id) is None:
+        raise ProblemError(
+            409, "not-in-manifest", "The current manifest no longer enables this processor."
+        )
+    if len({(t.kind, t.id) for t in body.targets}) != len(body.targets):
+        raise ProblemError(422, "duplicate-target", "Name each target once.")
+    full = processor.access is ProcessorAccess.FULL_PROJECT
+    if full and body.grants is not None:
+        raise ProblemError(
+            422, "grants-not-allowed", "A processor with full-project access needs no grants."
+        )
+    if not full and body.grants is None:
+        raise ProblemError(
+            422, "grants-required", "Grant the processor the key of every input object."
+        )
+    if body.parameters is not None:
+        epochs.check_current(project, body.parameters.epoch)
+    if full and await db.get(KeyWrap, (project.id, processor.id, project.epoch)) is None:
+        raise ProblemError(
+            409, "processor-not-keyed", "Share the current epoch key with the processor first."
+        )
+
+    site, needed = await inputs.collect(db, access, processor.descriptor, body.targets)
+    grants = _check_grants(body.grants, needed) if body.grants is not None else {}
+    job = Job(
+        id=uuid.uuid7(),
+        project_id=project.id,
+        processor_id=processor.id,
+        created_by=auth.user.id,
+        site_id=site,
+        status=JobStatus.QUEUED,
+        targets=[target.model_dump(mode="json") for target in body.targets],
+        parameters=body.parameters.model_dump(mode="json", by_alias=True)
+        if body.parameters
+        else None,
+    )
+    db.add(job)
+    await db.flush()
+    if needed:
+        await db.execute(
+            insert(JobInput),
+            [
+                {
+                    "job_id": job.id,
+                    "object_id": ref.id,
+                    "kind": ref.kind,
+                    "revision": ref.revision,
+                    "epoch": grants[ref.id].epoch if grants else None,
+                    "grant": grants[ref.id].key if grants else None,
+                }
+                for ref in needed
+            ],
+        )
+    await audit.append(
+        db,
+        audit.AuditAction.JOB_CREATE,
+        actor_id=auth.user.id,
+        object_id=job.id,
+        project_id=project.id,
+    )
+    if grants:
+        await audit.append(
+            db,
+            audit.AuditAction.JOB_GRANT,
+            actor_id=auth.user.id,
+            object_id=job.id,
+            project_id=project.id,
+        )
+    await db.commit()
+    await db.refresh(job)
+    return JobOut.of(job)
+
+
+async def _job(db: Session, access: ProjectAccess, job_id: uuid.UUID, *, lock: bool = False) -> Job:
+    query = select(Job).where(Job.id == job_id, Job.project_id == access.project.id)
+    if access.site_scope is not None:
+        query = query.where(Job.site_id == access.site_scope)
+    if lock:
+        query = query.with_for_update()
+    row = await db.scalar(query)
+    if row is None:
+        raise ProblemError(404, "not-found", "No such job.")
+    return row
+
+
+@router.post("/{job_id}:cancel")
+async def cancel_job(
+    job_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    auth: CurrentAuth,
+    db: Session,
+) -> JobOut:
+    """Cancel a job that has not ended; its creator or an admin may. A processor holding its
+    lease learns it from its next heartbeat and must stop."""
+    job = await _job(db, access, job_id, lock=True)
+    access.demand(
+        Permission.JOBS_RUN if job.created_by == auth.user.id else Permission.PROCESSORS_MANAGE
+    )
+    if job.status in FINAL:
+        raise ProblemError(409, "job-final", f"The job already ended: {job.status.value}.")
+    job.status = JobStatus.CANCELLED
+    await audit.append(
+        db,
+        audit.AuditAction.JOB_CANCEL,
+        actor_id=auth.user.id,
+        object_id=job.id,
+        project_id=access.project.id,
+    )
+    await db.commit()
+    await db.refresh(job)
+    return JobOut.of(job)
+
+
+@router.get("")
+async def list_jobs(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+    processor: Annotated[uuid.UUID | None, Query(description="Only this processor's.")] = None,
+    status: Annotated[JobStatus | None, Query(description="Only jobs in this state.")] = None,
+    after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> JobPage:
+    """The project's jobs, newest first."""
+    query = select(Job).where(Job.project_id == access.project.id)
+    if access.site_scope is not None:
+        query = query.where(Job.site_id == access.site_scope)
+    if processor is not None:
+        query = query.where(Job.processor_id == processor)
+    if status is not None:
+        query = query.where(Job.status == status)
+    if after is not None:
+        query = query.where(Job.id < after)
+    rows = list(await db.scalars(query.order_by(Job.id.desc()).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return JobPage(
+        items=[_project_job(row) for row in rows],
+        next=str(rows[-1].id) if more else None,
+    )
+
+
+@router.get("/{job_id}")
+async def get_job(
+    job_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+) -> JobDetail:
+    """A job with every object it may read."""
+    job = await _job(db, access, job_id)
+    rows = await db.scalars(
+        select(JobInput).where(JobInput.job_id == job.id).order_by(JobInput.object_id)
+    )
+    return JobDetail(
+        **_project_job(job).model_dump(),
+        inputs=[
+            JobInputOut(
+                kind=row.kind,
+                id=row.object_id,
+                revision=row.revision,
+                granted=row.grant is not None,
+            )
+            for row in rows
+        ],
+    )

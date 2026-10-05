@@ -1,6 +1,6 @@
 # WP-29 · Processor API I: registration, jobs and leases
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1 — MVP *(may run alongside WP-19 to WP-24)*
 - **Depends on:** WP-10, WP-11
 - **Spec:** §2 (Processor role), §10 (processors), §13 (audit); `specs/processor/api-v1.md`; `docs/architecture.md` §4.6, §7, §12
@@ -46,4 +46,40 @@ Logs, output uploads and results (WP-29b); the SDK (WP-30); UI (WP-31).
 
 ## Handoff notes
 
-_To be written by the session that executes this WP._
+**What exists** (`apps/api/src/ygg_api/processors/`, migration `0008`)
+
+- **`models.py`:** `processors` (PK = the record's registration ID; project, `entry_id`, `descriptor` JSONB, `descriptor_sha256` from the record, both public keys, `access`, `status` `active | revoked`, `token_hash` (SHA-256, unique, null once revoked), `log_seq` → `signed_log`, `created_by`, `revoked_at`), `jobs` (server UUIDv7; processor, `created_by`, `site_id` (composite FK to sites), `status` of the eight states, `targets` JSONB, `parameters` (`GrantedPayload` JSONB), `lease_id`, `lease_expires_at`, `expiries`, `error` (`JobError` JSONB); a check keeps leased states leased) and `job_inputs` (PK `(job_id, object_id)`; `kind`, annotation `revision`, grant `epoch` + `grant` bytes, both null for full-project access). `LEASED`, `FINAL`.
+- **`schema.py`:** contract-shaped bodies shared by both halves: `JobTarget`, `GrantedPayload`, `SealedPayload`, `ProcessorOut` (`processor:1`), `JobOut` (`job:1`, `outputs` always `[]` until WP-29b), `utc()` (timestamps leave with `Z`).
+- **`registration.py`** (member routes, tag `processors`): `POST /v1/projects/{id}/processors` (admin, `processors.manage`, project lock: record CAS first, then record vs body, descriptor schema (`descriptor-invalid` with pointers), `no-manifest`, `not-in-manifest`, `access-mismatch` (request, entry and descriptor), `unsupported-trigger`, `invalid-binding`, `processor-quota` (active ones), `id-taken` (also a user's ID); 201 with the token once), `GET …/processors` and `GET …/processors/{pid}` (`project.read`; `ProjectProcessor`: contract fields + `descriptorDocument`, `holdsKey`, `revokedAt`), `POST …/processors/{pid}/wrap` (`{epoch, key}`: the current epoch key for a full-project processor; `stale-epoch`, `not-full-project`, `processor-revoked`), `POST …/processors/{pid}/token` (rotate), `DELETE …/processors/{pid}/token` (revoke: final, cancels open jobs). `revoke()` and `remove()` (the signed-removal branch).
+- **`POST …/removals`** now takes a processor as the subject (`members.remove` → `registration.remove`, also demands `processors.manage`): log append, rotation required for full-project access (`rotation-required`), revocation, its wraps deleted, audit `processor.remove`; answers `ProjectProcessor` (the route returns `MemberOut | ProjectProcessor`).
+- **`inputs.py`:** `collect(db, access, descriptor, targets)` → `(site, [InputRef])`, the definition of what a job reads (architecture §12); errors `invalid-target`, `unknown-target`, `mixed-sites`, `missing-annotation`, `too-many-inputs` (100,000).
+- **`job_routes.py`** (tag `jobs`): `POST /v1/projects/{id}/jobs` (`jobs.run`, project lock; `unknown-processor`, `processor-revoked`, `not-in-manifest`, `duplicate-target`, `grants-not-allowed` / `grants-required`, `stale-epoch` for parameters, `processor-not-keyed`, then `collect`, then grants: `duplicate-grant`, `grants-missing`, `grant-unexpected`, 409 `stale-grant`), `POST …/jobs/{jid}:cancel` (creator with `jobs.run`, others `processors.manage`; `job-final`), `GET …/jobs?processor=&status=&after=&limit=` (newest first, `next` cursor = last ID; site-scoped members see their site's), `GET …/jobs/{jid}` (`JobDetail` with every input and whether it was granted).
+- **`api.py`** (processor routes, tag `processor`, bearer scheme `processorToken`): `GET /v1/processors/{pid}/context`, `GET …/log?after=` (pages of 1000, `next`), `POST …/jobs:claim` (long poll, 204), `POST …/jobs/{jid}:heartbeat`, `…:complete`, `…:fail`. `lease_objects()` builds the lease's objects (entities, assets with presigned GETs, annotations with their envelope at the stored revision) with `GrantedKey | DerivedKey | SealedKey`. Suspended projects answer 409 `project-status`; claims need `active`.
+- **`expiry.py`:** `expire_leases(db)` and the periodic task `processors.expire_leases` (every minute, registered in `jobs.TASK_MODULES`).
+- **Elsewhere:** `OriginCheckMiddleware(exempt_prefixes=("/v1/processors/",))`; `epochs.wrap_of()` (shared by `GET …/wrap` and the context); `annotations.routes.provenance()` is public; settings `processor_lease_seconds` (120) and `processor_download_url_ttl_seconds` (3600); 13 audit actions (`processor.*`, `job.*`). Spec §4 gained the Processor row and the Job row's new columns; architecture §12 records the decisions.
+- **Tests:** `apps/api/tests/test_processors.py` (12), every processor-API request and response validated against `specs/processor/api/`: registration, rotation and revocation; registration checks; context, log replay with the SDK (`replay_log`, `verify_epoch_record`, `open_epoch_chain` of the context wrap, also after a rotation that must include the processor); the per-job lifecycle (grants and parameters opened with the processor's key, a ranged GET of the lease URL, forward-only heartbeats, idempotent complete); creation checks and permissions (flag, site scope, listing and paging); required annotations in the lease and full-project derived keys; three expiries (`queued`, `queued`, `expired`) with stale leases fenced; four concurrent claims with one winner; a claim waiting for a job created meanwhile; token scope (another processor, another project, rotated and revoked tokens mid-lease); cancel and fail (`epoch-mismatch`, stored error); removal of per-job and full-project processors.
+
+**Verification:** `make check` green (pytest 673; Vitest specs 300, crypto 181, plugin-api 29, ui 39, scripts 7, web 139, and the plugin and package suites). `make gen` regenerated `apps/api/openapi.json` and `apps/web/src/api/schema.d.ts`. `alembic check` clean at head `0008`. A worker run on the dev database registered and ran `processors.expire_leases` each minute.
+
+**Deviations and decisions**
+
+- **Wrap endpoint** for full-project processors: the frozen registration request has no wrap, so a second admin request shares the key (`POST …/processors/{id}/wrap`); jobs wait for it.
+- **Grant epochs** follow specs/ygg1 §6.1 (the object's epoch), not the literal "current epoch" of api-v1 §5, which would make objects written before a rotation ungrantable; parameters must use the current epoch.
+- **One `job.grant` audit event per job**, not one per object (a patient-level job can grant thousands of keys); the job detail lists each granted object.
+- **One site per job**, so site scoping applies to job listings.
+- **Another processor's job is 404**, as for non-members; the contract's 403 is used for a token on another processor's path.
+- **The server does not verify `descriptorSha256`** (the request carries parsed JSON).
+
+**Follow-ups**
+
+- **WP-29b:** logs, uploads, results and `outputs` on `JobOut` (currently `[]`); results may check `job.status` in `LEASED` through `_leased()`; derived assets need the processor's own slot path; replace `ygg-admin dev-processor-result`.
+- **WP-30 (SDK):** replay the log from seq 1 and pin the root; check its own `processor` record and `descriptorSha256` against its descriptor file; open `context.wrap` with `open_epoch_chain`; heartbeat every `heartbeatSeconds`; stop on `cancelled`; on 409 `lease-lost` drop the job; on `epoch-mismatch` reload the context.
+- **WP-31 (UI):** registration needs the admin's client to sign the `processor` record (worker `signLogRecord`), then, for full-project access, wrap the current epoch key (`/wrap`) and add the processor to the rotation recipients (the worker's replay already lists it); triggers build grants for exactly `inputs.collect`'s objects (mirror it client-side, or retry on `grants-missing`/`grant-unexpected`, whose errors name the objects); show the full-project badge.
+- **WP-32/37:** Procrastinate keeps finished job rows; the per-minute expiry task adds about 1,440 a day. Add a retention cleanup (for example Procrastinate's `remove_old_jobs`) for all tasks.
+- **G2 review:** the descriptor members see is the server's copy; only the processor verifies it against the signed hash.
+
+**Gotchas**
+
+- API tests must run from the repository root (`uv run pytest apps/api/tests/…`), which reads `deploy/dev.env`.
+- OpenAPI component names must be unique across modules: a second `Target` or `PublicKeys` model renames both to module-qualified names and breaks the web typecheck (hence `JobTarget`, `ProcessorPublicKeys`).
+- A waiting claim rolls its session back between polls, which expires loaded ORM objects: capture IDs before the loop.

@@ -1,0 +1,433 @@
+"""Registering processors, their tokens and keys: the member half of `specs/processor/api-v1.md`.
+
+An admin's client signs a `processor` record (specs/ygg1 §13.3) committing to the registration
+ID it chose, the manifest entry, the SHA-256 of the descriptor's exact bytes, the processor's
+two public keys and its access mode. The server appends it to the log, checks it against the
+request and the current manifest, and returns a bearer token once. The request carries the
+descriptor as parsed JSON, so the server cannot recompute the hash of its exact bytes: the
+processor checks its own descriptor against the record, and clients check what they display.
+
+A processor with full-project access is a recipient of epoch keys like a member. Its admin's
+client wraps the current epoch key to it (``POST …/processors/{id}/wrap``) right after
+registering, and every later rotation must wrap to it until a signed `removal` takes it out of
+the log, in the same request as the rotation that removal requires.
+
+Revoking the token (``DELETE …/token``) stops the processor at once, without a signature, and
+cancels its open jobs; the signed removal is what takes it out of the log.
+"""
+
+import hashlib
+import secrets
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Response
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit, contracts
+from ygg_api.annotations import tasks
+from ygg_api.auth.models import User
+from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.processors.models import (
+    FINAL,
+    Job,
+    JobStatus,
+    Processor,
+    ProcessorAccess,
+    ProcessorStatus,
+)
+from ygg_api.processors.schema import Epoch, LocalId, ProcessorOut
+from ygg_api.projects import epochs, log
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.projects.models import KeyWrap, Project
+from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from yggdrasil_processor.crypto import Record
+
+DESCRIPTOR = "urn:ygg:schema:processor:descriptor:1"
+TOKEN_PREFIX = "yggp_"  # noqa: S105 (not a secret: makes leaked tokens easy to recognize)
+MAX_ERRORS = 100
+
+PublicKey = Annotated[Base64Bytes, byte_length(32, 32)]
+
+
+def new_token() -> str:
+    """An opaque bearer token: 48 URL-safe characters, 256 random bits."""
+    return TOKEN_PREFIX + secrets.token_urlsafe(32)
+
+
+def token_hash(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+class ProcessorPublicKeys(ApiModel):
+    x25519: PublicKey
+    ed25519: PublicKey
+
+
+class RegistrationRequest(ApiModel):
+    """`urn:ygg:schema:processor:api:registration-request:1`."""
+
+    processor: LocalId
+    """The processor entry of the manifest."""
+    descriptor: dict[str, Any]
+    """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`)."""
+    public_keys: ProcessorPublicKeys
+    access: ProcessorAccess
+    signed: log.SignedRecord
+    """The admin-signed `processor` record."""
+
+
+class RegistrationResponse(ApiModel):
+    processor: ProcessorOut
+    token: str
+    """Shown only here; the server keeps its hash."""
+
+
+class TokenResponse(ApiModel):
+    token: str
+    """The new token; the previous one stopped working."""
+
+
+class ProcessorWrap(ApiModel):
+    epoch: Epoch
+    """The current epoch."""
+    key: epochs.SealedKey
+    """Its private key sealed to the processor's X25519 key (purpose `epoch-key`)."""
+
+
+class ProjectProcessor(ProcessorOut):
+    """A processor as members list it: the contract's fields and what the UI needs."""
+
+    descriptor_document: dict[str, Any]
+    """The registered descriptor."""
+    holds_key: bool
+    """For full-project access, whether it holds the current epoch's key; always false for
+    per-job access."""
+    revoked_at: datetime | None
+
+
+async def project_processor(db: AsyncSession, row: Processor, project: Project) -> ProjectProcessor:
+    holds = False
+    if row.access is ProcessorAccess.FULL_PROJECT and project.epoch:
+        holds = await db.get(KeyWrap, (project.id, row.id, project.epoch)) is not None
+    return ProjectProcessor(
+        **ProcessorOut.fields_of(row),
+        descriptor_document=row.descriptor,
+        holds_key=holds,
+        revoked_at=row.revoked_at,
+    )
+
+
+def _descriptor_problems(descriptor: dict[str, Any]) -> list[InvalidParam]:
+    found = contracts.validator(DESCRIPTOR).iter_errors(descriptor)
+    return [
+        InvalidParam(
+            pointer="/body/descriptor" + "".join(f"/{part}" for part in error.absolute_path),
+            detail=error.message,
+            code=str(error.validator),
+        )
+        for error in found
+    ][:MAX_ERRORS]
+
+
+def manifest_entry(document: Any, entry_id: str) -> dict[str, Any] | None:
+    """The manifest's processor entry with this ID."""
+    for entry in (document or {}).get("processors", []):
+        if entry["id"] == entry_id:
+            found: dict[str, Any] = entry
+            return found
+    return None
+
+
+def _check_entry(document: Any, body: RegistrationRequest) -> None:
+    """The manifest enables the processor with the same access, a trigger the descriptor
+    supports, and bindings from the descriptor's outputs to tasks of the same type."""
+    entry = manifest_entry(document, body.processor)
+    if entry is None:
+        raise ProblemError(
+            422, "not-in-manifest", f"The manifest has no processor entry {body.processor!r}."
+        )
+    descriptor = body.descriptor
+    if not entry["access"] == body.access == descriptor["access"]:
+        raise ProblemError(
+            422,
+            "access-mismatch",
+            "The request, the manifest entry and the descriptor must name the same access.",
+        )
+    if entry["trigger"] not in descriptor["triggers"]:
+        raise ProblemError(
+            422, "unsupported-trigger", f"The processor does not support {entry['trigger']!r}."
+        )
+    outputs = {output["id"]: output for output in descriptor["outputs"]}
+    types = {task["id"]: task["type"] for task in document.get("tasks", [])}
+    for binding in entry.get("outputs", []):
+        output = outputs.get(binding["output"])
+        if output is None or types.get(binding["task"]) != output["type"]:
+            raise ProblemError(
+                422,
+                "invalid-binding",
+                f"The manifest binds output {binding['output']!r} to task {binding['task']!r}: "
+                "the descriptor must define that output with the task's type.",
+            )
+
+
+def _check_record(record: Record, body: RegistrationRequest) -> uuid.UUID:
+    if (
+        record.str_field("entryId") != body.processor
+        or record.bytes_field("x25519") != body.public_keys.x25519
+        or record.bytes_field("ed25519") != body.public_keys.ed25519
+        or record.str_field("access") != body.access
+    ):
+        raise ProblemError(
+            422,
+            "record-rejected",
+            "The record must name the request's entry, public keys and access.",
+        )
+    # Record decoding already refuses IDs that are not UUIDv7.
+    return uuid.UUID(record.str_field("processorId"))
+
+
+async def _processor(db: AsyncSession, project: Project, processor_id: uuid.UUID) -> Processor:
+    row = await db.scalar(
+        select(Processor).where(Processor.id == processor_id, Processor.project_id == project.id)
+    )
+    if row is None:
+        raise ProblemError(404, "not-found", "No such processor.")
+    return row
+
+
+async def revoke(db: AsyncSession, processor: Processor) -> None:
+    """Stop a processor at once: no token, `revoked`, and its open jobs cancelled."""
+    if processor.status is ProcessorStatus.ACTIVE:
+        processor.status = ProcessorStatus.REVOKED
+        processor.token_hash = None
+        processor.revoked_at = datetime.now(UTC)
+    await db.execute(
+        update(Job)
+        .where(Job.processor_id == processor.id, Job.status.not_in(FINAL))
+        .values(status=JobStatus.CANCELLED)
+    )
+
+
+async def remove(
+    db: AsyncSession,
+    project: Project,
+    signed: log.SignedRecord,
+    record: Record,
+    rotation: epochs.Rotation | None,
+    processor: Processor,
+    signer: User,
+) -> ProjectProcessor:
+    """A signed `removal` of a processor (``POST …/removals``): it leaves the log, its token
+    and jobs stop, and, for full-project access, the epoch rotates in the same request so it
+    holds no current key. The caller holds the project row lock."""
+    await log.append(db, project, signed, record)
+    full = processor.access is ProcessorAccess.FULL_PROJECT
+    if full and rotation is None:
+        raise ProblemError(
+            422,
+            "rotation-required",
+            "Removing a processor with full-project access rotates the epoch in the same request.",
+        )
+    if rotation is not None:
+        await epochs.rotate(db, project, rotation, signer)
+    await revoke(db, processor)
+    await db.execute(
+        delete(KeyWrap).where(
+            KeyWrap.project_id == project.id, KeyWrap.recipient_id == processor.id
+        )
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.PROCESSOR_REMOVE,
+        actor_id=signer.id,
+        object_id=processor.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(processor)
+    return await project_processor(db, processor, project)
+
+
+router = APIRouter(prefix="/projects/{project_id}/processors", tags=["processors"])
+
+
+@router.post("", status_code=201)
+async def register(
+    body: RegistrationRequest,
+    access: Annotated[ProjectAccess, allowed(Permission.PROCESSORS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> RegistrationResponse:
+    """Register a processor with its admin-signed `processor` record; the token is shown once.
+
+    The current manifest must enable the processor's entry with the same access. A processor
+    with full-project access then needs the current epoch key (``POST …/{id}/wrap``).
+    """
+    project = access.project
+    record = log.decode(body.signed, project, auth.user)
+    if record.type != "processor":
+        raise ProblemError(422, "record-rejected", "Expected a processor record.")
+    # The head first: a stale client learns to re-read before anything else. Every refusal
+    # below rolls the append back with the transaction.
+    await log.append(db, project, body.signed, record)
+    processor_id = _check_record(record, body)
+    if problems := _descriptor_problems(body.descriptor):
+        raise ProblemError(
+            422, "descriptor-invalid", "The descriptor does not pass validation.", errors=problems
+        )
+    if project.manifest_version is None:
+        raise ProblemError(409, "no-manifest", "Publish a manifest that enables it first.")
+    document = await tasks.manifest(db, project.id, project.manifest_version)
+    _check_entry(document, body)
+    active = await db.scalar(
+        select(func.count())
+        .select_from(Processor)
+        .where(Processor.project_id == project.id, Processor.status == ProcessorStatus.ACTIVE)
+    )
+    if (active or 0) >= project.quota_processors:
+        raise ProblemError(
+            409,
+            "processor-quota",
+            f"The project allows {project.quota_processors} active processors.",
+        )
+    taken = await db.get(Processor, processor_id) is not None
+    if taken or await db.get(User, processor_id) is not None:
+        raise ProblemError(409, "id-taken", "Choose another registration ID.")
+
+    token = new_token()
+    row = Processor(
+        id=processor_id,
+        project_id=project.id,
+        entry_id=body.processor,
+        descriptor=body.descriptor,
+        descriptor_sha256=record.bytes_field("descriptorSha256"),
+        x25519_public=body.public_keys.x25519,
+        ed25519_public=body.public_keys.ed25519,
+        access=body.access,
+        status=ProcessorStatus.ACTIVE,
+        token_hash=token_hash(token),
+        log_seq=record.seq,
+        created_by=auth.user.id,
+    )
+    db.add(row)
+    await db.flush()
+    await audit.append(
+        db,
+        audit.AuditAction.PROCESSOR_REGISTER,
+        actor_id=auth.user.id,
+        object_id=processor_id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return RegistrationResponse(processor=ProcessorOut.of(row), token=token)
+
+
+@router.get("")
+async def list_processors(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)], db: Session
+) -> list[ProjectProcessor]:
+    """The project's processors, oldest first, revoked ones included."""
+    rows = await db.scalars(
+        select(Processor).where(Processor.project_id == access.project.id).order_by(Processor.id)
+    )
+    return [await project_processor(db, row, access.project) for row in rows]
+
+
+@router.get("/{processor_id}")
+async def get_processor(
+    processor_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+) -> ProjectProcessor:
+    row = await _processor(db, access.project, processor_id)
+    return await project_processor(db, row, access.project)
+
+
+@router.post("/{processor_id}/wrap")
+async def wrap_key(
+    processor_id: uuid.UUID,
+    body: ProcessorWrap,
+    access: Annotated[ProjectAccess, allowed(Permission.PROCESSORS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ProjectProcessor:
+    """Share the current epoch key with a processor that has full-project access."""
+    project = access.project
+    row = await _processor(db, project, processor_id)
+    if row.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(409, "processor-revoked", "The processor was revoked.")
+    if row.access is not ProcessorAccess.FULL_PROJECT:
+        raise ProblemError(
+            409, "not-full-project", "Only processors with full-project access hold epoch keys."
+        )
+    if project.epoch == 0:
+        raise ProblemError(409, "project-not-keyed", "Create the project's first epoch first.")
+    epochs.check_current(project, body.epoch)
+    await db.merge(
+        KeyWrap(project_id=project.id, recipient_id=row.id, epoch=body.epoch, key=body.key)
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.PROCESSOR_WRAP,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return await project_processor(db, row, project)
+
+
+@router.post("/{processor_id}/token")
+async def rotate_token(
+    processor_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROCESSORS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> TokenResponse:
+    """Replace the processor's token; the previous one stops working at once."""
+    row = await _processor(db, access.project, processor_id)
+    if row.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(409, "processor-revoked", "The processor was revoked.")
+    token = new_token()
+    row.token_hash = token_hash(token)
+    await audit.append(
+        db,
+        audit.AuditAction.PROCESSOR_TOKEN,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=access.project.id,
+    )
+    await db.commit()
+    return TokenResponse(token=token)
+
+
+@router.delete("/{processor_id}/token", status_code=204)
+async def revoke_token(
+    processor_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROCESSORS_MANAGE, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> Response:
+    """Revoke the processor: its token stops working at once and its open jobs are cancelled.
+
+    It stays in the signed log until an admin signs its removal, which a processor with
+    full-project access needs together with an epoch rotation.
+    """
+    row = await _processor(db, access.project, processor_id)
+    if row.status is ProcessorStatus.ACTIVE:
+        await revoke(db, row)
+        await audit.append(
+            db,
+            audit.AuditAction.PROCESSOR_REVOKE,
+            actor_id=auth.user.id,
+            object_id=row.id,
+            project_id=access.project.id,
+        )
+        await db.commit()
+    return Response(status_code=204)

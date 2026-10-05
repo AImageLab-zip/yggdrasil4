@@ -1,0 +1,167 @@
+"""Tables of processors, jobs and job inputs (spec §4, §10).
+
+A processor row mirrors its admin-signed `processor` log record (specs/ygg1 §13.3): the
+registration ID the admin's client chose is the row's ID, and the record commits to the
+manifest entry, the descriptor's hash, both public keys and the access mode. The descriptor is
+plaintext, like the manifest: it describes a program, not patients. The bearer token is stored
+as its SHA-256 only.
+
+A job lists what it runs on (targets) and every object it may read (inputs). For per-job access
+each input carries the object key its triggering client sealed to the processor (a grant); the
+server stores grants and parameters without being able to open them.
+"""
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    LargeBinary,
+    String,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
+
+
+class ProcessorAccess(StrEnum):
+    PER_JOB = "per-job"
+    """Receives only the keys of each job's inputs, granted by the triggering client."""
+    FULL_PROJECT = "full-project"
+    """Receives epoch key wraps like a member."""
+
+
+class ProcessorStatus(StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
+    """Its token was revoked or it was removed from the log; final."""
+
+
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    CLAIMED = "claimed"
+    RUNNING = "running"
+    UPLOADING = "uploading"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    EXPIRED = "expired"
+    """Its lease expired three times."""
+    CANCELLED = "cancelled"
+
+
+LEASED = frozenset({JobStatus.CLAIMED, JobStatus.RUNNING, JobStatus.UPLOADING})
+"""States in which a processor holds the job's lease."""
+FINAL = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.EXPIRED, JobStatus.CANCELLED})
+
+
+class InputKind(StrEnum):
+    PATIENT = "patient"
+    STUDY = "study"
+    SERIES = "series"
+    ASSET = "asset"
+    ANNOTATION = "annotation"
+
+
+class Processor(TimestampMixin, Base):
+    __tablename__ = "processors"
+    __table_args__ = (
+        one_of("access", ProcessorAccess),
+        one_of("status", ProcessorStatus),
+        ForeignKeyConstraint(
+            ["project_id", "log_seq"],
+            ["signed_log.project_id", "signed_log.seq"],
+            name="fk_processors_log_record",
+        ),
+        CheckConstraint("status = 'active' OR token_hash IS NULL", name="revoked_without_token"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    """The registration ID of the `processor` record."""
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    entry_id: Mapped[str] = mapped_column(String(64))
+    """The processor entry of the manifest."""
+    descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`), plaintext."""
+    descriptor_sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    """The hash of the exact descriptor bytes, as the signed record states it."""
+    x25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    access: Mapped[ProcessorAccess] = mapped_column(enum_column(ProcessorAccess))
+    status: Mapped[ProcessorStatus] = mapped_column(
+        enum_column(ProcessorStatus), default=ProcessorStatus.ACTIVE
+    )
+    token_hash: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
+    """SHA-256 of the current bearer token; null once revoked."""
+    log_seq: Mapped[int]
+    """The `processor` record in the signed log."""
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Job(IdMixin, TimestampMixin, Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        one_of("status", JobStatus),
+        CheckConstraint(
+            "status NOT IN ('claimed', 'running', 'uploading') "
+            "OR (lease_id IS NOT NULL AND lease_expires_at IS NOT NULL)",
+            name="leased",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "site_id"], ["sites.project_id", "sites.id"], name="fk_jobs_site"
+        ),
+        # Claims: a processor's queued jobs, oldest first.
+        Index("ix_jobs_processor_id_status_id", "processor_id", "status", "id"),
+        Index("ix_jobs_project_id_id", "project_id", "id"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    processor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("processors.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    site_id: Mapped[uuid.UUID]
+    """The site every target lies in: site-scoped members see their site's jobs only."""
+    status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus), default=JobStatus.QUEUED)
+    targets: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    """What the job runs on: `Target`s (kind and ID) at the descriptor's input level."""
+    parameters: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The parameters as a `GrantedPayload` (a `job-parameters` small object and its key sealed
+    to the processor); opaque to the server."""
+    lease_id: Mapped[uuid.UUID | None]
+    """The current (or last) lease; calls with another lease ID are fenced out."""
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expiries: Mapped[int] = mapped_column(default=0)
+    """Leases that expired; the third makes the job `expired`."""
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """The failure's sealed details (`JobError`: an ID and a `job-log` small object)."""
+
+
+class JobInput(Base):
+    """An object a job may read, with the key its triggering client granted (per-job access)."""
+
+    __tablename__ = "job_inputs"
+    __table_args__ = (
+        one_of("kind", InputKind),
+        CheckConstraint('(epoch IS NULL) = ("grant" IS NULL)', name="grant_epoch"),
+    )
+
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    object_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    kind: Mapped[InputKind] = mapped_column(enum_column(InputKind))
+    revision: Mapped[int | None]
+    """The annotation revision the job reads (annotations only)."""
+    epoch: Mapped[int | None]
+    """The epoch of the object's key, which the grant binds (per-job access)."""
+    grant: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The object key HPKE-sealed to the processor (`object-key-grant`); null for full-project
+    access, which derives or opens keys itself."""

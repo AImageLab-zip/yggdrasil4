@@ -3,6 +3,9 @@
 Browsers send ``Origin`` on every non-GET request, so a state-changing request whose
 ``Origin`` is missing or not one of the web app's origins did not come from the web app.
 SameSite=Strict cookies are the first line; this check is the second.
+
+Processor routes (``/v1/processors/…``) are exempt: processors authenticate with a bearer token,
+never with cookies, so a forged cross-site request carries no credential (architecture §7).
 """
 
 from collections.abc import Iterable
@@ -15,12 +18,23 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 class OriginCheckMiddleware:
-    def __init__(self, app: ASGIApp, *, allowed_origins: Iterable[str]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        allowed_origins: Iterable[str],
+        exempt_prefixes: Iterable[str] = (),
+    ) -> None:
         self.app = app
         self.allowed = frozenset(origin.rstrip("/") for origin in allowed_origins)
+        self.exempt = tuple(exempt_prefixes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS:
+        if (
+            scope["type"] == "http"
+            and scope["method"] not in SAFE_METHODS
+            and not scope["path"].startswith(self.exempt)
+        ):
             headers = scope["headers"]
             origin = next((v.decode("latin-1") for k, v in headers if k == b"origin"), None)
             if origin not in self.allowed:

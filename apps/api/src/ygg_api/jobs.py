@@ -21,7 +21,12 @@ from ygg_api.logs import configure_logging
 from ygg_api.settings import get_settings
 
 # The worker imports these modules so their tasks are registered.
-TASK_MODULES = ["ygg_api.auth.otp", "ygg_api.auth.housekeeping", "ygg_api.projects.notify"]
+TASK_MODULES = [
+    "ygg_api.auth.otp",
+    "ygg_api.auth.housekeeping",
+    "ygg_api.projects.notify",
+    "ygg_api.processors.expiry",
+]
 
 app = procrastinate.App(connector=procrastinate.PsycopgConnector(), import_paths=TASK_MODULES)
 
