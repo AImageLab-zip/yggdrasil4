@@ -27,7 +27,40 @@ export function createUser(email: string, { superadmin = false } = {}): string {
 }
 
 interface MailpitSearch {
-  messages: { ID: string; Created: string }[];
+  messages: { ID: string; Created: string; Subject: string }[];
+}
+
+/**
+ * The text of the newest email to `email` whose subject matches `subject`, sent at or after
+ * `after`, read through the Mailpit API (CRLF line endings become LF).
+ */
+export async function readMail(
+  email: string,
+  subject: RegExp,
+  after = new Date(0),
+): Promise<string> {
+  let text: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const query = new URLSearchParams({ query: `to:"${email}"` });
+        const found = (await (
+          await fetch(`${MAILPIT_API}/search?${query}`)
+        ).json()) as MailpitSearch;
+        const newest = found.messages.find(
+          (m) => new Date(m.Created) >= after && subject.test(m.Subject),
+        );
+        if (!newest) return undefined;
+        const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
+          Text: string;
+        };
+        text = message.Text.replaceAll("\r\n", "\n");
+        return text;
+      },
+      { message: `email "${subject.source}" to ${email}`, timeout: 20_000 },
+    )
+    .toBeDefined();
+  return text as string;
 }
 
 /**
@@ -146,4 +179,18 @@ export async function setUpKeys(
 export async function accountMenu(page: Page, email: string, item: string): Promise<void> {
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** A new superadmin with a passkey session, on the console's projects table. Returns the email. */
+export async function signInAsSuperadmin(page: Page): Promise<string> {
+  await addVirtualAuthenticator(page);
+  const email = createUser(uniqueEmail("root"), { superadmin: true });
+  await signInWithOtp(page, email);
+  await expect(page).toHaveURL("/passkeys");
+  await page.getByRole("button", { name: "Add passkey" }).click();
+  await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
+  await expect(page).toHaveURL("/admin/projects");
+  await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
+  return email;
 }

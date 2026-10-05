@@ -46,6 +46,16 @@ const signInRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "SignInPage"),
 });
 
+/**
+ * The public "Request a project" form (spec §16): outside the signed-in guard, for people who may
+ * have no account yet (architecture §15, deviation 6).
+ */
+const requestRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "request",
+  component: lazyRouteComponent(() => import("./pages/RequestProject.tsx"), "RequestProjectPage"),
+});
+
 /** Everything behind sign-in. A superadmin without a passkey may only register one. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -182,6 +192,30 @@ const adminHealthRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/HealthPage.tsx"), "AdminHealthPage"),
 });
 
+const adminRequestsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "requests",
+  component: lazyRouteComponent(() => import("./admin/RequestsPage.tsx"), "AdminRequestsPage"),
+});
+
+const adminRequestRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "requests/$requestId",
+  component: lazyRouteComponent(() => import("./admin/RequestPage.tsx"), "AdminRequestPage"),
+});
+
+const adminUsersRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "users",
+  component: lazyRouteComponent(() => import("./admin/UsersPage.tsx"), "AdminUsersPage"),
+});
+
+const adminUserRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "users/$userId",
+  component: lazyRouteComponent(() => import("./admin/UserPage.tsx"), "AdminUserPage"),
+});
+
 const adminAuditRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: "audit",
@@ -190,6 +224,7 @@ const adminAuditRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
+  requestRoute,
   appRoute.addChildren([
     keysRoute.addChildren([
       projectsRoute,
@@ -207,6 +242,10 @@ const routeTree = rootRoute.addChildren([
       adminIndexRoute,
       adminProjectsRoute,
       adminProjectRoute,
+      adminRequestsRoute,
+      adminRequestRoute,
+      adminUsersRoute,
+      adminUserRoute,
       adminHealthRoute,
       adminAuditRoute,
     ]),

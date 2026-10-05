@@ -3,8 +3,8 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import {
-  addVirtualAuthenticator,
   createUser,
+  signInAsSuperadmin,
   signInWithOtp,
   uniqueEmail,
   unlockWithRecoveryCode,
@@ -17,20 +17,6 @@ const MANIFEST = readFileSync(
   new URL("../../../scripts/seed/manifest.json", import.meta.url),
   "utf8",
 );
-
-/** A new superadmin with a passkey session, on the console's projects table. */
-async function signInAsSuperadmin(page: Page): Promise<string> {
-  await addVirtualAuthenticator(page);
-  const email = createUser(uniqueEmail("root"), { superadmin: true });
-  await signInWithOtp(page, email);
-  await expect(page).toHaveURL("/passkeys");
-  await page.getByRole("button", { name: "Add passkey" }).click();
-  await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
-  await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
-  await expect(page).toHaveURL("/admin/projects");
-  await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
-  return email;
-}
 
 /** The projects table filtered down to `title`. */
 async function findProject(page: Page, title: string) {

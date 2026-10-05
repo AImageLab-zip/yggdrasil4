@@ -59,6 +59,27 @@ const messages = defineMessages({
     id: "errors.statusTransition",
     defaultMessage: "The project's status changed meanwhile; this change no longer applies.",
   },
+  verificationInvalid: {
+    id: "errors.verificationInvalid",
+    defaultMessage: "The email verification expired or was already used. Verify the address again.",
+  },
+  slugTaken: { id: "errors.slugTaken", defaultMessage: "Another project uses this slug." },
+  adminIsSuperadmin: {
+    id: "errors.adminIsSuperadmin",
+    defaultMessage: "A superadmin cannot be a project's admin. Ask for another address.",
+  },
+  requesterSuspended: {
+    id: "errors.requesterSuspended",
+    defaultMessage: "The requester's account is suspended. Reinstate it first.",
+  },
+  requestClosed: {
+    id: "errors.requestClosed",
+    defaultMessage: "This request was already approved or declined.",
+  },
+  ownAccount: {
+    id: "errors.ownAccount",
+    defaultMessage: "You cannot change the status of your own account.",
+  },
   network: {
     id: "errors.network",
     defaultMessage: "The server is unreachable. Check the connection.",
@@ -100,6 +121,18 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.confirmationMismatch);
       case "status-transition":
         return intl.formatMessage(messages.statusTransition);
+      case "verification-invalid":
+        return intl.formatMessage(messages.verificationInvalid);
+      case "slug-taken":
+        return intl.formatMessage(messages.slugTaken);
+      case "admin-is-superadmin":
+        return intl.formatMessage(messages.adminIsSuperadmin);
+      case "requester-suspended":
+        return intl.formatMessage(messages.requesterSuspended);
+      case "request-closed":
+        return intl.formatMessage(messages.requestClosed);
+      case "own-account":
+        return intl.formatMessage(messages.ownAccount);
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }

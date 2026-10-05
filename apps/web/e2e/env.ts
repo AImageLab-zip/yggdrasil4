@@ -17,6 +17,8 @@ export const apiEnv: Record<string, string> = {
   YGG_AUTH_REQUESTS_PER_IP: "100000",
   // The seeded accounts (`seeded.ts`) sign in from many tests.
   YGG_OTP_REQUESTS_PER_EMAIL: "100000",
+  // Requests (WP-33b) are submitted from 127.0.0.1 by many tests and runs.
+  YGG_PROJECT_REQUESTS_PER_IP: "100000",
   YGG_LOG_LEVEL: "WARNING",
   // Multipart from 6 MiB in parts of 5 MiB (S3's minimum), so uploads test both paths cheaply.
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),

@@ -1,0 +1,566 @@
+/**
+ * The public "Request a project" form (spec §16, architecture §6 and §15 deviation 6): an SPA route
+ * outside the signed-in guard, linked from the landing page. The requester's address is verified
+ * with an email code (`verify-email`) whose single-use token goes with the form; the request lands
+ * in the superadmins' inbox, and they reply by email.
+ */
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  Lockup,
+  NumberField,
+  Radio,
+  RadioGroup,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
+import { CircleCheck } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Form } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { errorMessage } from "../errors.ts";
+import { AboutButton } from "../shell/AboutDialog.tsx";
+import { toasts } from "../toasts.ts";
+
+type Ethics = Schemas["EthicsStatus"];
+type Support = Schemas["Support"];
+type Receipt = Schemas["ProjectRequestReceipt"];
+
+const messages = defineMessages({
+  title: { id: "request.title", defaultMessage: "Request a project" },
+  intro: {
+    id: "request.intro",
+    defaultMessage:
+      "Ask for a project space on this instance. Describe the project only: never include patient data.",
+  },
+  you: { id: "request.you", defaultMessage: "About you" },
+  name: { id: "request.name", defaultMessage: "Your name" },
+  institution: { id: "request.institution", defaultMessage: "Institution" },
+  email: { id: "request.email", defaultMessage: "Email" },
+  emailHelp: {
+    id: "request.emailHelp",
+    defaultMessage: "Verified with a code. Replies and, once approved, the invitation go here.",
+  },
+  project: { id: "request.project", defaultMessage: "The project" },
+  projectTitle: { id: "request.projectTitle", defaultMessage: "Project title" },
+  summary: { id: "request.summary", defaultMessage: "Project summary" },
+  summaryHelp: {
+    id: "request.summaryHelp",
+    defaultMessage: "What the project studies and what it needs from the platform.",
+  },
+  modalities: { id: "request.modalities", defaultMessage: "Imaging modalities" },
+  modalitiesHelp: {
+    id: "request.modalitiesHelp",
+    defaultMessage: "Leave all unchecked for a project with clinical forms only.",
+  },
+  otherModalities: { id: "request.otherModalities", defaultMessage: "Other modalities or formats" },
+  otherModalitiesHelp: {
+    id: "request.otherModalitiesHelp",
+    defaultMessage: "Separate them with commas.",
+  },
+  dataVolume: { id: "request.dataVolume", defaultMessage: "Estimated data volume" },
+  dataVolumeHelp: {
+    id: "request.dataVolumeHelp",
+    defaultMessage: "For example: 300 patients, about 200 GB.",
+  },
+  annotators: { id: "request.annotators", defaultMessage: "Number of annotators" },
+  ethics: { id: "request.ethics", defaultMessage: "Ethics approval" },
+  ethicsApproved: { id: "request.ethics.approved", defaultMessage: "Approved" },
+  ethicsPending: { id: "request.ethics.pending", defaultMessage: "Under review" },
+  ethicsNotRequired: { id: "request.ethics.notRequired", defaultMessage: "Not required" },
+  duration: { id: "request.duration", defaultMessage: "Expected duration" },
+  durationHelp: { id: "request.durationHelp", defaultMessage: "For example: 2 years." },
+  support: { id: "request.support", defaultMessage: "What you need" },
+  supportHosted: {
+    id: "request.support.hosted",
+    defaultMessage: "A project hosted on this instance",
+  },
+  supportOnPrem: {
+    id: "request.support.onPrem",
+    defaultMessage: "Support for an on-prem installation",
+  },
+  responsibility: {
+    id: "request.responsibility",
+    defaultMessage:
+      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The operator of this instance provides the project space and does not take on formal GDPR roles.",
+  },
+  verify: { id: "request.verify", defaultMessage: "Verify email and continue" },
+  send: { id: "request.send", defaultMessage: "Send request" },
+  codeLabel: { id: "request.codeLabel", defaultMessage: "Code" },
+  resend: { id: "request.resend", defaultMessage: "Send a new code" },
+  resent: { id: "request.resent", defaultMessage: "New code sent" },
+  edit: { id: "request.edit", defaultMessage: "Edit the request" },
+  sentTitle: { id: "request.sentTitle", defaultMessage: "Request sent" },
+  signIn: { id: "request.signIn", defaultMessage: "Sign in" },
+  haveAccount: { id: "request.haveAccount", defaultMessage: "Already have an account?" },
+});
+
+const codeSent = defineMessage<{ email: string }>({
+  id: "request.codeSent",
+  defaultMessage:
+    "A 6-digit code is on its way to {email}. It is valid for 10 minutes. Enter it to send the request.",
+});
+
+const sentText = defineMessage<{ email: string }>({
+  id: "request.sentText",
+  defaultMessage:
+    "The administrators of this instance reply to {email} to agree on quotas and duration. Answer by replying to their email. Once the project is approved, an invitation to set it up follows at the same address.",
+});
+
+const receivedAt = defineMessage<{ when: string }>({
+  id: "request.receivedAt",
+  defaultMessage: "Received {when}.",
+});
+
+/**
+ * Modalities offered as checkboxes. The values are stored as sent and read by superadmins, so
+ * they stay fixed whatever the interface language.
+ */
+const MODALITIES = defineMessages({
+  CT: { id: "request.modality.ct", defaultMessage: "CT" },
+  MR: { id: "request.modality.mr", defaultMessage: "MR" },
+  PET: { id: "request.modality.pet", defaultMessage: "PET" },
+  Radiography: { id: "request.modality.radiography", defaultMessage: "Radiography (CR, DX)" },
+  Mammography: { id: "request.modality.mammography", defaultMessage: "Mammography" },
+  Dental: { id: "request.modality.dental", defaultMessage: "Dental (intraoral, panoramic)" },
+  Photographs: { id: "request.modality.photographs", defaultMessage: "Photographs (PNG, JPEG)" },
+  "NIfTI or NRRD volumes": {
+    id: "request.modality.volumes",
+    defaultMessage: "NIfTI or NRRD volumes",
+  },
+});
+
+const CODE_LENGTH = 6;
+/** Reuse a verification token only while it has a minute left. */
+const TOKEN_MARGIN_MS = 60_000;
+const MAX_MODALITIES = 30;
+const MAX_MODALITY_LENGTH = 100;
+
+function normalizeCode(value: string): string {
+  return value.replace(/\D/g, "").slice(0, CODE_LENGTH);
+}
+
+/** The checked modalities, then the typed ones (comma-separated), without duplicates. */
+export function requestedModalities(checked: readonly string[], other: string): string[] {
+  const typed = other
+    .split(",")
+    .map((value) => value.trim().slice(0, MAX_MODALITY_LENGTH))
+    .filter(Boolean);
+  return [...new Set([...checked, ...typed])].slice(0, MAX_MODALITIES);
+}
+
+interface Token {
+  readonly value: string;
+  readonly email: string;
+  readonly expiresAt: number;
+}
+
+interface Fields {
+  requesterName: string;
+  institution: string;
+  email: string;
+  projectTitle: string;
+  summary: string;
+  modalities: string[];
+  otherModalities: string;
+  dataVolume: string;
+  annotators: number;
+  ethics: Ethics | null;
+  duration: string;
+  support: Support | null;
+}
+
+const EMPTY: Fields = {
+  requesterName: "",
+  institution: "",
+  email: "",
+  projectTitle: "",
+  summary: "",
+  modalities: [],
+  otherModalities: "",
+  dataVolume: "",
+  annotators: Number.NaN,
+  ethics: null,
+  duration: "",
+  support: null,
+};
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-1 text-base font-semibold">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-col bg-canvas text-fg">
+      <main className="flex flex-1 items-start justify-center px-4 py-[6vh]">
+        <div className="flex w-full max-w-2xl flex-col gap-6">
+          <Lockup size="lg" />
+          {children}
+        </div>
+      </main>
+      <footer className="flex justify-center px-4 py-2">
+        <AboutButton />
+      </footer>
+    </div>
+  );
+}
+
+function Sent({ receipt }: { receipt: Receipt }) {
+  const intl = useIntl();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-6"
+      data-guide="request-sent"
+    >
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="flex items-center gap-2 text-xl font-semibold outline-none"
+      >
+        <CircleCheck aria-hidden className="size-5 text-ok-fg" />
+        <FormattedMessage {...messages.sentTitle} />
+      </h1>
+      <p className="text-sm">
+        <FormattedMessage {...sentText} values={{ email: receipt.email }} />
+      </p>
+      <p className="text-xs text-fg-muted">
+        {intl.formatMessage(receivedAt, {
+          when: intl.formatDate(receipt.createdAt, { dateStyle: "medium", timeStyle: "short" }),
+        })}
+      </p>
+    </section>
+  );
+}
+
+/** The request form, the email code, then the confirmation. */
+export function RequestProjectPage() {
+  const intl = useIntl();
+  const [fields, setFields] = useState<Fields>(EMPTY);
+  const [step, setStep] = useState<"form" | "code">("form");
+  const [code, setCode] = useState("");
+  const [token, setToken] = useState<Token | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const set =
+    <K extends keyof Fields>(key: K) =>
+    (value: Fields[K]) =>
+      setFields((current) => ({ ...current, [key]: value }));
+  const email = fields.email.trim();
+
+  const submit = useMutation({
+    mutationFn: async (verification: Token) =>
+      unwrap(
+        await api.POST("/v1/project-requests", {
+          body: {
+            verificationToken: verification.value,
+            requesterName: fields.requesterName.trim(),
+            institution: fields.institution.trim(),
+            projectTitle: fields.projectTitle.trim(),
+            summary: fields.summary.trim(),
+            modalities: requestedModalities(fields.modalities, fields.otherModalities),
+            dataVolume: fields.dataVolume.trim(),
+            annotators: fields.annotators,
+            ethics: fields.ethics ?? "pending",
+            duration: fields.duration.trim(),
+            support: fields.support ?? "hosted",
+          },
+        }),
+      ),
+    onSuccess: setReceipt,
+    onError: (error) => {
+      if (error instanceof ApiError && error.slug === "verification-invalid") {
+        // The token is gone: the code step offers a new code.
+        setToken(null);
+        return;
+      }
+      // A refused or rate-limited request keeps the token (it is spent only on success).
+      setStep("form");
+    },
+  });
+  const requestCode = useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/v1/auth/otp", { body: { email, purpose: "verify-email" } })),
+  });
+  const verifyCode = useMutation({
+    mutationFn: async (value: string) =>
+      unwrap(
+        await api.POST("/v1/auth/otp/verify", {
+          body: { email, code: value, purpose: "verify-email" },
+        }),
+      ),
+    onSuccess: (result) => {
+      if (result.purpose !== "verify-email") return;
+      const verified = {
+        value: result.verificationToken,
+        email,
+        expiresAt: Date.parse(result.expiresAt),
+      };
+      setToken(verified);
+      submit.mutate(verified);
+    },
+  });
+
+  const onForm = (event: FormEvent) => {
+    event.preventDefault();
+    submit.reset();
+    if (token && token.email === email && token.expiresAt - Date.now() > TOKEN_MARGIN_MS) {
+      submit.mutate(token);
+      return;
+    }
+    requestCode.mutate(undefined, {
+      onSuccess: () => {
+        setCode("");
+        verifyCode.reset();
+        setStep("code");
+      },
+    });
+  };
+  const onCode = (event: FormEvent) => {
+    event.preventDefault();
+    if (code.length === CODE_LENGTH) verifyCode.mutate(code);
+  };
+  const onCodeChange = (value: string) => {
+    const next = normalizeCode(value);
+    setCode(next);
+    verifyCode.reset();
+    submit.reset();
+    if (next.length === CODE_LENGTH && !verifyCode.isPending) verifyCode.mutate(next);
+  };
+  const resend = () =>
+    requestCode.mutate(undefined, {
+      onSuccess: () => {
+        setCode("");
+        verifyCode.reset();
+        submit.reset();
+        toasts.add({ title: intl.formatMessage(messages.resent), tone: "ok" }, { timeout: 5000 });
+      },
+    });
+
+  if (receipt) {
+    return (
+      <Shell>
+        <Sent receipt={receipt} />
+      </Shell>
+    );
+  }
+
+  const formError = requestCode.error ?? (step === "form" ? submit.error : null);
+  return (
+    <Shell>
+      <section className="flex flex-col gap-5 rounded-panel border border-line bg-surface p-6">
+        <header className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">
+            <FormattedMessage {...messages.title} />
+          </h1>
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.intro} />
+          </p>
+        </header>
+
+        {step === "form" ? (
+          <Form onSubmit={onForm} className="flex flex-col gap-6" data-guide="request-form">
+            <Section title={intl.formatMessage(messages.you)}>
+              <TextField
+                label={intl.formatMessage(messages.name)}
+                name="name"
+                autoComplete="name"
+                isRequired
+                maxLength={200}
+                value={fields.requesterName}
+                onChange={set("requesterName")}
+              />
+              <TextField
+                label={intl.formatMessage(messages.institution)}
+                name="organization"
+                autoComplete="organization"
+                isRequired
+                maxLength={200}
+                value={fields.institution}
+                onChange={set("institution")}
+              />
+              <TextField
+                label={intl.formatMessage(messages.email)}
+                description={intl.formatMessage(messages.emailHelp)}
+                type="email"
+                name="email"
+                autoComplete="email"
+                isRequired
+                maxLength={254}
+                value={fields.email}
+                onChange={set("email")}
+                data-guide="request-email"
+              />
+            </Section>
+
+            <Section title={intl.formatMessage(messages.project)}>
+              <TextField
+                label={intl.formatMessage(messages.projectTitle)}
+                isRequired
+                maxLength={200}
+                value={fields.projectTitle}
+                onChange={set("projectTitle")}
+              />
+              <TextArea
+                label={intl.formatMessage(messages.summary)}
+                description={intl.formatMessage(messages.summaryHelp)}
+                isRequired
+                maxLength={5000}
+                rows={5}
+                value={fields.summary}
+                onChange={set("summary")}
+              />
+              <CheckboxGroup
+                label={intl.formatMessage(messages.modalities)}
+                description={intl.formatMessage(messages.modalitiesHelp)}
+                value={fields.modalities}
+                onChange={set("modalities")}
+                data-guide="request-modalities"
+              >
+                {Object.entries(MODALITIES).map(([value, label]) => (
+                  <Checkbox key={value} value={value}>
+                    {intl.formatMessage(label)}
+                  </Checkbox>
+                ))}
+              </CheckboxGroup>
+              <TextField
+                label={intl.formatMessage(messages.otherModalities)}
+                description={intl.formatMessage(messages.otherModalitiesHelp)}
+                value={fields.otherModalities}
+                onChange={set("otherModalities")}
+              />
+              <TextField
+                label={intl.formatMessage(messages.dataVolume)}
+                description={intl.formatMessage(messages.dataVolumeHelp)}
+                isRequired
+                maxLength={200}
+                value={fields.dataVolume}
+                onChange={set("dataVolume")}
+              />
+              <NumberField
+                label={intl.formatMessage(messages.annotators)}
+                isRequired
+                minValue={1}
+                maxValue={100_000}
+                step={1}
+                value={fields.annotators}
+                onChange={set("annotators")}
+                className="max-w-48"
+              />
+              <RadioGroup
+                label={intl.formatMessage(messages.ethics)}
+                isRequired
+                value={fields.ethics}
+                onChange={(value) => set("ethics")(value as Ethics)}
+                data-guide="request-ethics"
+              >
+                <Radio value="approved">{intl.formatMessage(messages.ethicsApproved)}</Radio>
+                <Radio value="pending">{intl.formatMessage(messages.ethicsPending)}</Radio>
+                <Radio value="not-required">{intl.formatMessage(messages.ethicsNotRequired)}</Radio>
+              </RadioGroup>
+              <TextField
+                label={intl.formatMessage(messages.duration)}
+                description={intl.formatMessage(messages.durationHelp)}
+                isRequired
+                maxLength={200}
+                value={fields.duration}
+                onChange={set("duration")}
+              />
+              <RadioGroup
+                label={intl.formatMessage(messages.support)}
+                isRequired
+                value={fields.support}
+                onChange={(value) => set("support")(value as Support)}
+                data-guide="request-support"
+              >
+                <Radio value="hosted">{intl.formatMessage(messages.supportHosted)}</Radio>
+                <Radio value="on-prem">{intl.formatMessage(messages.supportOnPrem)}</Radio>
+              </RadioGroup>
+            </Section>
+
+            <p
+              className="rounded-control border border-line bg-subtle p-3 text-sm"
+              data-guide="request-responsibility"
+            >
+              <FormattedMessage {...messages.responsibility} />
+            </p>
+            <p role="alert" className="text-sm text-error-fg empty:hidden">
+              {formError ? errorMessage(intl, formError) : null}
+            </p>
+            <Button
+              type="submit"
+              variant="primary"
+              className="self-start"
+              isPending={requestCode.isPending || submit.isPending}
+            >
+              <FormattedMessage {...(token?.email === email ? messages.send : messages.verify)} />
+            </Button>
+          </Form>
+        ) : (
+          <Form
+            onSubmit={onCode}
+            className="flex max-w-sm flex-col gap-3"
+            data-guide="request-code"
+          >
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...codeSent} values={{ email }} />
+            </p>
+            <TextField
+              label={intl.formatMessage(messages.codeLabel)}
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              mono
+              value={code}
+              onChange={onCodeChange}
+              isInvalid={verifyCode.isError}
+              errorMessage={verifyCode.isError ? errorMessage(intl, verifyCode.error) : undefined}
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              isDisabled={code.length !== CODE_LENGTH}
+              isPending={verifyCode.isPending || submit.isPending}
+            >
+              <FormattedMessage {...messages.send} />
+            </Button>
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button variant="ghost" onPress={resend} isPending={requestCode.isPending}>
+                <FormattedMessage {...messages.resend} />
+              </Button>
+              <Button variant="ghost" onPress={() => setStep("form")}>
+                <FormattedMessage {...messages.edit} />
+              </Button>
+            </div>
+            <p role="alert" className="text-sm text-error-fg empty:hidden">
+              {requestCode.error
+                ? errorMessage(intl, requestCode.error)
+                : submit.error
+                  ? errorMessage(intl, submit.error)
+                  : null}
+            </p>
+          </Form>
+        )}
+      </section>
+      <p className="text-center text-sm text-fg-muted">
+        <FormattedMessage {...messages.haveAccount} />{" "}
+        <Link
+          to="/sign-in"
+          className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+        >
+          <FormattedMessage {...messages.signIn} />
+        </Link>
+      </p>
+    </Shell>
+  );
+}

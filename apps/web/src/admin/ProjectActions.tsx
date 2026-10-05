@@ -134,12 +134,13 @@ const statusCopy = {
   },
 } satisfies Record<StatusAction, ActionCopy>;
 
-function ActionDialog({
+export function ActionDialog({
   title,
   isOpen,
   close,
   guide,
   alert = false,
+  className,
   children,
 }: {
   title: string;
@@ -147,10 +148,17 @@ function ActionDialog({
   close: () => void;
   guide: string;
   alert?: boolean;
+  /** For the modal, for example a scrolling height limit for long forms. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Modal isOpen={isOpen} onOpenChange={(open) => !open && close()} data-guide={guide}>
+    <Modal
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && close()}
+      data-guide={guide}
+      {...(className && { className })}
+    >
       <Dialog title={title} role={alert ? "alertdialog" : "dialog"}>
         {children}
       </Dialog>
@@ -158,7 +166,7 @@ function ActionDialog({
   );
 }
 
-function Footer({ close, children }: { close: () => void; children: ReactNode }) {
+export function Footer({ close, children }: { close: () => void; children: ReactNode }) {
   return (
     <div className="flex justify-end gap-2">
       <Button variant="ghost" onPress={close}>
@@ -169,7 +177,7 @@ function Footer({ close, children }: { close: () => void; children: ReactNode })
   );
 }
 
-function Failure({ error }: { error: unknown }) {
+export function Failure({ error }: { error: unknown }) {
   const intl = useIntl();
   if (!error) return null;
   return (

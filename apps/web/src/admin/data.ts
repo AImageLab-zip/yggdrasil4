@@ -12,9 +12,17 @@ export type ChainEvent = Schemas["ChainEventOut"];
 export type InstanceHealth = Schemas["InstanceHealth"];
 export type ProjectStatus = Schemas["ProjectStatus"];
 export type Quotas = Schemas["Quotas"];
+export type ProjectRequest = Schemas["ProjectRequestOut"];
+export type RequestStatus = Schemas["RequestStatus"];
+export type AdminUser = Schemas["AdminUser"];
+export type AdminUserDetail = Schemas["AdminUserDetail"];
+export type UserStatus = Schemas["UserStatus"];
 
 const PAGE = 1000;
 const AUDIT_PAGE = 100;
+/** The largest page the requests and users listings serve. */
+const LIST_PAGE = 500;
+const USER_PAGE = 100;
 
 /** Every project with its usage; the table sorts and filters them in the page. */
 export const adminProjectsQuery = queryOptions({
@@ -206,4 +214,198 @@ export async function downloadAuditExport(projectId?: string): Promise<void> {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+}
+
+// Project requests (spec §13 requests inbox, WP-32b).
+
+/** Every project request, oldest first; the inbox filters them in the page. */
+export const adminRequestsQuery = queryOptions({
+  queryKey: ["admin", "requests"],
+  queryFn: async (): Promise<ProjectRequest[]> => {
+    const all: ProjectRequest[] = [];
+    for (let after: string | undefined; ; ) {
+      const page = unwrap(
+        await api.GET("/v1/admin/project-requests", {
+          params: { query: { limit: LIST_PAGE, ...(after && { after }) } },
+        }),
+      );
+      all.push(...page);
+      if (page.length < LIST_PAGE) return all;
+      after = page[page.length - 1]?.id;
+    }
+  },
+});
+
+export function adminRequestQuery(requestId: string) {
+  return queryOptions({
+    queryKey: ["admin", "requests", requestId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/project-requests/{request_id}", {
+          params: { path: { request_id: requestId } },
+        }),
+      ),
+  });
+}
+
+/** `pending` and `details-requested` wait for a decision; `approved` and `declined` are final. */
+export function isOpen(request: Pick<ProjectRequest, "status">): boolean {
+  return request.status === "pending" || request.status === "details-requested";
+}
+
+export type RequestFilter = "open" | RequestStatus | "all";
+
+export function filterRequests(
+  requests: readonly ProjectRequest[],
+  filter: RequestFilter,
+  text: string,
+): ProjectRequest[] {
+  const needle = text.trim().toLocaleLowerCase();
+  return requests.filter(
+    (request) =>
+      (filter === "all" || (filter === "open" ? isOpen(request) : request.status === filter)) &&
+      (!needle ||
+        [request.projectTitle, request.requesterName, request.institution, request.email].some(
+          (value) => value.toLocaleLowerCase().includes(needle),
+        )),
+  );
+}
+
+const SLUG_MAX = 63;
+
+/**
+ * A slug suggested from a title: lowercase ASCII letters and digits joined by single hyphens,
+ * as `Approval.slug` requires (`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`).
+ */
+export function slugify(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, SLUG_MAX)
+    .replace(/^-+|-+$/g, "");
+}
+
+export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export interface Approval {
+  slug: string;
+  title: string;
+  summary: string;
+  quotas: Quotas;
+}
+
+/** Creates the shell with the requester as its first admin, who is emailed the invitation. */
+export async function approveRequest(
+  queryClient: QueryClient,
+  requestId: string,
+  approval: Approval,
+): Promise<ProjectRequest> {
+  const request = unwrap(
+    await api.POST("/v1/admin/project-requests/{request_id}/approve", {
+      params: { path: { request_id: requestId } },
+      body: approval,
+    }),
+  );
+  await refresh(queryClient);
+  return request;
+}
+
+/** Emails `message` to the requester; the request stays open (`details-requested`). */
+export async function askForDetails(
+  queryClient: QueryClient,
+  requestId: string,
+  message: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/project-requests/{request_id}/ask", {
+      params: { path: { request_id: requestId } },
+      body: { message },
+    }),
+  );
+  await refresh(queryClient);
+}
+
+/** Declines the request and emails the decision, with `message` when given. */
+export async function declineRequest(
+  queryClient: QueryClient,
+  requestId: string,
+  message: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/project-requests/{request_id}/decline", {
+      params: { path: { request_id: requestId } },
+      body: message.trim() ? { message } : {},
+    }),
+  );
+  await refresh(queryClient);
+}
+
+// Users (spec §13 users, WP-32b).
+
+export interface UserFilter {
+  /** A case-insensitive substring of the email. */
+  readonly email: string;
+  readonly status: UserStatus | "all";
+}
+
+/** Accounts matching `filter`, a page of 100 at a time (the server searches). */
+export function adminUsersQuery(filter: UserFilter) {
+  const email = filter.email.trim();
+  return infiniteQueryOptions({
+    queryKey: ["admin", "users", { email, status: filter.status }],
+    queryFn: async ({ pageParam }: { pageParam: string | undefined }) =>
+      unwrap(
+        await api.GET("/v1/admin/users", {
+          params: {
+            query: {
+              limit: USER_PAGE,
+              ...(email && { email }),
+              ...(filter.status !== "all" && { status: filter.status }),
+              ...(pageParam && { after: pageParam }),
+            },
+          },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page: AdminUser[]) =>
+      page.length < USER_PAGE ? undefined : page[page.length - 1]?.id,
+  });
+}
+
+export function adminUserQuery(userId: string) {
+  return queryOptions({
+    queryKey: ["admin", "users", userId],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/admin/users/{user_id}", { params: { path: { user_id: userId } } })),
+  });
+}
+
+/** Suspends (which also ends every session) or reinstates an account. */
+export async function setUserStatus(
+  queryClient: QueryClient,
+  userId: string,
+  status: UserStatus,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/users/{user_id}/status", {
+      params: { path: { user_id: userId } },
+      body: { status },
+    }),
+  );
+  await refresh(queryClient);
+}
+
+/**
+ * Clears the account's identity keys. Its active memberships wait for an admin of each project
+ * to re-share the key once the person has set up new keys.
+ */
+export async function resetIdentity(queryClient: QueryClient, userId: string): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/users/{user_id}/reset-identity", {
+      params: { path: { user_id: userId } },
+    }),
+  );
+  await refresh(queryClient);
 }

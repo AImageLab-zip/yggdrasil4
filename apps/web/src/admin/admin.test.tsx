@@ -4,8 +4,17 @@ import { expectNoAxeViolations } from "@yggdrasil/ui/testing";
 import { createIntl, IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it } from "vitest";
 import { messages } from "../i18n/index.ts";
+import { requestedModalities } from "../pages/RequestProject.tsx";
 import { DailyColumns, fillDays, lastDays, niceMax } from "./charts.tsx";
-import { type AdminProject, statusActions } from "./data.ts";
+import {
+  type AdminProject,
+  filterRequests,
+  isOpen,
+  type ProjectRequest,
+  SLUG_PATTERN,
+  slugify,
+  statusActions,
+} from "./data.ts";
 import { formatBytes } from "./format.ts";
 import { filterProjects, sortProjects } from "./ProjectsPage.tsx";
 
@@ -154,5 +163,75 @@ describe("DailyColumns", () => {
     const table = screen.getByRole("grid", { name: "Uploads per day" });
     expect(table.querySelectorAll('[role="row"]')).toHaveLength(3);
     await expectNoAxeViolations();
+  });
+});
+
+function request(id: string, overrides: Partial<ProjectRequest> = {}): ProjectRequest {
+  return {
+    id: `00000000-0000-7000-8000-${id.padStart(12, "0").slice(-12)}`,
+    email: `${id}@example.org`,
+    requesterName: `Requester ${id}`,
+    institution: "UNIMORE",
+    projectTitle: `Project ${id}`,
+    summary: "",
+    modalities: [],
+    dataVolume: "10 GB",
+    annotators: 2,
+    ethics: "approved",
+    duration: "1 year",
+    support: "hosted",
+    status: "pending",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    handledAt: null,
+    handledBy: null,
+    reply: null,
+    projectId: null,
+    ...overrides,
+  };
+}
+
+describe("project requests", () => {
+  const rows = [
+    request("a"),
+    request("b", { status: "details-requested", institution: "Policlinico" }),
+    request("c", { status: "approved" }),
+    request("d", { status: "declined", email: "someone@hospital.example" }),
+  ];
+  const ids = (list: ProjectRequest[]) => list.map((r) => r.requesterName.slice(-1));
+
+  it("keeps open requests by default, any status on demand", () => {
+    expect(rows.filter(isOpen).length).toBe(2);
+    expect(ids(filterRequests(rows, "open", ""))).toEqual(["a", "b"]);
+    expect(ids(filterRequests(rows, "approved", ""))).toEqual(["c"]);
+    expect(ids(filterRequests(rows, "all", ""))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("filters by title, name, institution or email", () => {
+    expect(ids(filterRequests(rows, "all", "policlinico"))).toEqual(["b"]);
+    expect(ids(filterRequests(rows, "all", "HOSPITAL"))).toEqual(["d"]);
+    expect(ids(filterRequests(rows, "open", "hospital"))).toEqual([]);
+  });
+
+  it("suggests slugs that the server accepts", () => {
+    expect(slugify("Brain MRI — Modena 2026")).toBe("brain-mri-modena-2026");
+    expect(slugify("  Étude pulmonaire (COPD)!  ")).toBe("etude-pulmonaire-copd");
+    expect(slugify("x".repeat(80))).toHaveLength(63);
+    expect(slugify(`${"a".repeat(62)} b`)).toBe("a".repeat(62));
+    for (const title of ["Brain MRI", "Ünïcödé", `${"a".repeat(62)} b`]) {
+      expect(SLUG_PATTERN.test(slugify(title))).toBe(true);
+    }
+    expect(slugify("—")).toBe("");
+  });
+
+  it("sends checked and typed modalities once each", () => {
+    expect(requestedModalities(["CT", "MR"], " MR, Ultrasound ,, OCT")).toEqual([
+      "CT",
+      "MR",
+      "Ultrasound",
+      "OCT",
+    ]);
+    expect(requestedModalities([], "")).toEqual([]);
+    expect(requestedModalities([], "x".repeat(150))[0]).toHaveLength(100);
   });
 });

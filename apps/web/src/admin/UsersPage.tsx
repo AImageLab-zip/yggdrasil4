@@ -1,0 +1,200 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  Badge,
+  Button,
+  Cell,
+  Column,
+  Row,
+  Select,
+  SelectItem,
+  Table,
+  TableBody,
+  TableHeader,
+  TextField,
+} from "@yggdrasil/ui";
+import { ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
+import { formatWhen } from "./format.ts";
+
+const messages = defineMessages({
+  heading: { id: "admin.users.heading", defaultMessage: "Users" },
+  search: { id: "admin.users.search", defaultMessage: "Search by email" },
+  status: { id: "admin.users.status", defaultMessage: "Status" },
+  allStatuses: { id: "admin.users.allStatuses", defaultMessage: "All statuses" },
+  loading: { id: "admin.users.loading", defaultMessage: "Loading accounts…" },
+  tableLabel: { id: "admin.users.tableLabel", defaultMessage: "Accounts of this instance" },
+  email: { id: "admin.users.email", defaultMessage: "Email" },
+  lastSignIn: { id: "admin.users.lastSignIn", defaultMessage: "Last sign-in" },
+  keys: { id: "admin.users.keys", defaultMessage: "Keys" },
+  passkeys: { id: "admin.users.passkeys", defaultMessage: "Passkeys" },
+  projects: { id: "admin.users.projects", defaultMessage: "Projects" },
+  never: { id: "admin.users.never", defaultMessage: "Never" },
+  noKeys: { id: "admin.users.noKeys", defaultMessage: "Not set" },
+  superadmin: { id: "admin.users.superadmin", defaultMessage: "Superadmin" },
+  none: { id: "admin.users.none", defaultMessage: "No accounts match." },
+  more: { id: "admin.users.more", defaultMessage: "Load more" },
+});
+
+export const userStatusMessages = defineMessages({
+  active: { id: "admin.users.status.active", defaultMessage: "Active" },
+  suspended: { id: "admin.users.status.suspended", defaultMessage: "Suspended" },
+});
+
+const keysSet = defineMessage<{ generation: number }>({
+  id: "admin.users.keysSet",
+  defaultMessage: "Set (identity {generation, number})",
+});
+
+const STATUSES: readonly UserStatus[] = ["active", "suspended"];
+const SEARCH_DELAY_MS = 300;
+
+export function UserStatusBadge({ status }: { status: UserStatus }) {
+  return (
+    <Badge tone={status === "active" ? "ok" : "error"} data-guide="user-status">
+      <FormattedMessage {...userStatusMessages[status]} />
+    </Badge>
+  );
+}
+
+export function SuperadminBadge() {
+  return (
+    <Badge tone="ash">
+      <ShieldCheck aria-hidden />
+      <FormattedMessage {...messages.superadmin} />
+    </Badge>
+  );
+}
+
+/** "Set (identity 2)" or "Not set": a new identity follows each reset. */
+export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys" | "keyGeneration"> }) {
+  const intl = useIntl();
+  return user.hasKeys
+    ? intl.formatMessage(keysSet, { generation: user.keyGeneration })
+    : intl.formatMessage(messages.noKeys);
+}
+
+/** `value` once it has stopped changing for `delay` ms. */
+function useSettled<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/** Accounts by email (the server searches substrings), with their status and keys (spec §13). */
+export function AdminUsersPage() {
+  const intl = useIntl();
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState<UserStatus | "all">("all");
+  const email = useSettled(text, SEARCH_DELAY_MS);
+  const users = useInfiniteQuery(adminUsersQuery({ email, status }));
+  const rows = users.data?.pages.flat() ?? [];
+  const never = intl.formatMessage(messages.never);
+  const number = (value: number) => intl.formatNumber(value);
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="admin-users">
+      <h2 id="admin-users" className="text-lg font-semibold">
+        <FormattedMessage {...messages.heading} />
+      </h2>
+      <div className="flex flex-wrap items-end gap-3">
+        <TextField
+          label={intl.formatMessage(messages.search)}
+          value={text}
+          onChange={setText}
+          type="search"
+          className="w-72"
+          data-guide="console-user-search"
+        />
+        <Select
+          label={intl.formatMessage(messages.status)}
+          value={status}
+          onChange={(key) => setStatus((key ?? "all") as UserStatus | "all")}
+          className="w-44"
+          data-guide="console-user-status-filter"
+        >
+          <SelectItem id="all">{intl.formatMessage(messages.allStatuses)}</SelectItem>
+          {STATUSES.map((value) => (
+            <SelectItem key={value} id={value}>
+              {intl.formatMessage(userStatusMessages[value])}
+            </SelectItem>
+          ))}
+        </Select>
+      </div>
+      {users.isPending && (
+        <p role="status" className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.loading} />
+        </p>
+      )}
+      {users.isError && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, users.error)}
+        </p>
+      )}
+      {users.data && (
+        <div
+          className={`overflow-x-auto ${users.isFetching && !users.isFetchingNextPage ? "opacity-60" : ""}`}
+        >
+          <Table aria-label={intl.formatMessage(messages.tableLabel)} data-guide="console-users">
+            <TableHeader>
+              <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
+              <Column>{intl.formatMessage(messages.status)}</Column>
+              <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
+              <Column>{intl.formatMessage(messages.keys)}</Column>
+              <Column className="text-end">{intl.formatMessage(messages.passkeys)}</Column>
+              <Column className="text-end">{intl.formatMessage(messages.projects)}</Column>
+            </TableHeader>
+            <TableBody items={rows} renderEmptyState={() => intl.formatMessage(messages.none)}>
+              {(user) => (
+                <Row id={user.id} data-guide="console-user-row">
+                  <Cell>
+                    <div className="flex min-w-56 flex-wrap items-center gap-2">
+                      <Link
+                        to="/admin/users/$userId"
+                        params={{ userId: user.id }}
+                        className="rounded-control font-medium underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+                      >
+                        {user.email}
+                      </Link>
+                      {user.isSuperadmin && <SuperadminBadge />}
+                    </div>
+                  </Cell>
+                  <Cell>
+                    <UserStatusBadge status={user.status} />
+                  </Cell>
+                  <Cell className="whitespace-nowrap">
+                    {formatWhen(intl, user.lastSignInAt, never)}
+                  </Cell>
+                  <Cell className="whitespace-nowrap">
+                    <KeysText user={user} />
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {number(user.passkeyCount)}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">
+                    {number(user.projectCount)}
+                  </Cell>
+                </Row>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {users.hasNextPage && (
+        <Button
+          className="self-start"
+          onPress={() => void users.fetchNextPage()}
+          isPending={users.isFetchingNextPage}
+        >
+          <FormattedMessage {...messages.more} />
+        </Button>
+      )}
+    </section>
+  );
+}

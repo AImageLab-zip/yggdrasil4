@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button, Lockup, TextField } from "@yggdrasil/ui";
 import { KeyRound } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -22,6 +22,8 @@ const messages = defineMessages({
   resend: { id: "signIn.resend", defaultMessage: "Send a new code" },
   resent: { id: "signIn.resent", defaultMessage: "New code sent" },
   otherEmail: { id: "signIn.otherEmail", defaultMessage: "Use a different email" },
+  noProject: { id: "signIn.noProject", defaultMessage: "Need a project space?" },
+  request: { id: "signIn.request", defaultMessage: "Request a project" },
 });
 
 const codeSentMessage = defineMessage<{ email: string }>({
@@ -190,6 +192,16 @@ export function SignInPage() {
               </Form>
             )}
           </section>
+          <p className="text-center text-sm text-fg-muted">
+            <FormattedMessage {...messages.noProject} />{" "}
+            <Link
+              to="/request"
+              className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+              data-guide="sign-in-request"
+            >
+              <FormattedMessage {...messages.request} />
+            </Link>
+          </p>
         </div>
       </main>
       <footer className="flex justify-center px-4 py-2">
