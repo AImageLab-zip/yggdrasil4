@@ -1,0 +1,21 @@
+{
+  "id": "console.users",
+  "steps": [
+    {
+      "anchor": "console-user-search",
+      "body": [
+        {
+          "message": "guide.console.users.search"
+        }
+      ]
+    },
+    {
+      "anchor": "console-users",
+      "body": [
+        {
+          "message": "guide.console.users.table"
+        }
+      ]
+    }
+  ]
+}

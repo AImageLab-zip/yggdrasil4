@@ -18,6 +18,8 @@ import { useMemo, useState } from "react";
 import type { SortDescriptor } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
 import { type AdminProject, adminProjectsQuery, type ProjectStatus } from "./data.ts";
 import { formatBytes } from "./format.ts";
@@ -169,6 +171,7 @@ export function RecoveryCell({ project }: { project: AdminProject }) {
 
 /** Every project with its usage, sortable and filterable (spec §13). */
 export function AdminProjectsPage() {
+  usePageGuide(TOURS["console.projects"], "console");
   const intl = useIntl();
   const projects = useQuery(adminProjectsQuery);
   const [text, setText] = useState("");

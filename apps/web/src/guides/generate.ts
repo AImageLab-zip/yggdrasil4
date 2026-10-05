@@ -1,0 +1,267 @@
+/**
+ * Tours generated from the manifest (spec §12: "Segment the tumour core with the brush (B)", not
+ * a generic tool description). They are `urn:ygg:schema:guides:tour:1` documents like the built-in
+ * ones: steps name the app's anchors and messages, with the project's names, labels and
+ * guidelines as values or as paragraphs of their own. Pure functions, so the wizard previews them
+ * and tests snapshot them for the starter templates.
+ */
+import type { PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";
+import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
+import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
+
+export interface GenerateOptions {
+  readonly manifest: Manifest;
+  readonly registry: PluginRegistry;
+  /** Display text of manifest names and guidelines (empty when there is none to show). */
+  readonly text: TextLookup;
+  /** Joins items for display, as `intl.formatList` does. */
+  readonly list: (items: readonly string[]) => string;
+}
+
+export interface WorkspaceTourOptions extends GenerateOptions {
+  /** The tasks on screen, in the panel's order; every task of the manifest when left out. */
+  readonly tasks?: readonly Task[];
+  /** Whether the reader may answer; viewers are told they only read. */
+  readonly canWrite?: boolean;
+}
+
+const message = (id: string, values?: Record<string, string | number>): TourText =>
+  values ? { message: `guide.${id}`, values } : { message: `guide.${id}` };
+
+/** A manifest text as a paragraph, when it has any to show. */
+function plain(text: TextLookup, value: Name | Text | undefined): TourText[] {
+  if (value === undefined) return [];
+  const shown = text(value).trim();
+  return shown ? [{ text: shown }] : [];
+}
+
+const nameOf = (text: TextLookup, value: Name | undefined, fallback: string) =>
+  (value === undefined ? "" : text(value).trim()) || fallback;
+
+const step = (
+  anchor: string,
+  body: readonly TourText[],
+  extra: Omit<TourStep, "anchor" | "body"> = {},
+): TourStep[] => {
+  const [first, ...rest] = body;
+  return first ? [{ anchor, ...extra, body: [first, ...rest] }] : [];
+};
+
+/** A plugin's reading of a config, or `fallback` for a config it cannot read (a draft's). */
+function attempt<T>(read: () => T, fallback: T): T {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+}
+
+/** The last number key of `count` options: 1–9, then 0 for the tenth. */
+const lastKey = (count: number) => (count >= 10 ? "0" : String(count));
+
+/**
+ * The steps of one task in the panel: a drawing task gets a step per label (pick it, then draw,
+ * with the key that arms its tool when this task is the one the key reaches), a labelmap task a
+ * step per label and its brush settings, other tasks one step saying how to answer.
+ */
+export function taskSteps(
+  task: Task,
+  options: GenerateOptions,
+  keys: { tool?: string; brush?: boolean } = {},
+): TourStep[] {
+  const { registry, text, manifest } = options;
+  const type = registry.annotationType(task.type);
+  const within = `task-${task.id}`;
+  const title: TourText = { text: nameOf(text, task.name, task.id) };
+  const guideline = plain(text, manifest.guides?.tasks?.[task.id]);
+  const required = task.required ? [message("task.required")] : [];
+  const labelGuides = new Map(
+    attempt(() => type?.guidelines?.items(task.config) ?? [], []).map((item) => [
+      item.id,
+      item.guideline,
+    ]),
+  );
+  const key = (value: string | undefined) => (value ? value.toUpperCase() : "none");
+
+  if (type?.shape) {
+    const geometry = type.shape.geometry.toLowerCase();
+    const shape = type.shape;
+    const labels = attempt(() => shape.labels(task.config), []);
+    return labels.flatMap((label, index) =>
+      step(
+        `shape-label-${label.id}`,
+        [
+          message(`task.${geometry}`, {
+            label: nameOf(text, label.name, label.id),
+            key: key(index === 0 ? keys.tool : undefined),
+          }),
+          ...(index === 0 ? [...guideline, ...required] : []),
+          ...plain(text, labelGuides.get(label.id)),
+        ],
+        { within, title },
+      ),
+    );
+  }
+  if (type?.labelmap) {
+    const tool = type.labelmap;
+    const labels = attempt(() => tool.labels(task.config), []);
+    return [
+      ...labels.flatMap((label, index) =>
+        step(
+          `labelmap-label-${label.id}`,
+          [
+            message("task.labelmap", {
+              label: nameOf(text, label.name, label.id),
+              key: key(index === 0 && keys.brush ? MODE_KEYS.brush : undefined),
+            }),
+            ...(index === 0 ? [...guideline, ...required] : []),
+            ...plain(text, labelGuides.get(label.id)),
+          ],
+          { within, title },
+        ),
+      ),
+      ...step(
+        "labelmap-mode",
+        [
+          message("task.brushModes", {
+            brush: MODE_KEYS.brush.toUpperCase(),
+            threshold: MODE_KEYS.threshold.toUpperCase(),
+            eraser: MODE_KEYS.eraser.toUpperCase(),
+          }),
+        ],
+        { within },
+      ),
+      ...step("labelmap-size", [message("task.brushSize")], { within }),
+      ...step(
+        "labelmap-interpolate",
+        [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
+        { within },
+      ),
+    ];
+  }
+  const keysOf = type?.numberKeys;
+  const count = keysOf
+    ? Math.min(
+        10,
+        attempt(() => keysOf.count(task.config), 0),
+      )
+    : 0;
+  const how =
+    count > 0
+      ? message("task.choice", { count, last: lastKey(count) })
+      : type?.input
+        ? message("task.value")
+        : message("task.other");
+  return step(within, [how, ...required, ...guideline], { title });
+}
+
+/**
+ * The workspace tour: the project's introduction, the zones, the tasks on screen in the panel's
+ * order (with their keys and guidelines), then submitting and the queue.
+ */
+export function workspaceTour(options: WorkspaceTourOptions): Tour {
+  const { manifest, registry, text } = options;
+  const tasks = options.tasks ?? manifest.tasks;
+  const canWrite = options.canWrite ?? true;
+  // A tool key arms the first task on screen with that geometry; the brush keys, the first
+  // labelmap task.
+  const toolTaken = new Set<string>();
+  let brushTaken = false;
+  const perTask = tasks.flatMap((task) => {
+    const type = registry.annotationType(task.type);
+    const geometry = type?.shape?.geometry;
+    let tool: string | undefined;
+    if (geometry && !toolTaken.has(geometry)) {
+      toolTaken.add(geometry);
+      tool = TOOL_KEYS[geometry];
+    }
+    const brush = !!type?.labelmap && !brushTaken;
+    if (type?.labelmap) brushTaken = true;
+    return taskSteps(task, options, canWrite ? { tool, brush } : {});
+  });
+  const steps: TourStep[] = [
+    ...step("workspace-top-bar", plain(text, manifest.guides?.intro), {
+      title: message("workspace.introTitle"),
+    }),
+    ...step("workspace-worklist", [message("workspace.worklist")]),
+    ...step("workspace-viewer", [message("workspace.viewer")]),
+    ...step("workspace-task-panel", [
+      message("workspace.tasks"),
+      ...(canWrite ? [] : [message("workspace.readOnly")]),
+    ]),
+    ...perTask,
+    ...(canWrite ? step("submit-tasks", [message("workspace.submit")]) : []),
+    ...(canWrite
+      ? step("next-item", [message("workspace.next", { key: NEXT_KEY.toUpperCase() })])
+      : []),
+    ...step("task-mode", [message("workspace.review")]),
+    ...step("focus-mode", [message("workspace.focus")]),
+    ...step("guide-button", [message("workspace.guide")]),
+  ];
+  return { id: "workspace", steps: steps as Tour["steps"] };
+}
+
+/**
+ * The upload tour: what to drop (each modality entry's formats and sequences), pseudonyms, the
+ * clinical form, timepoints and required series, then review and upload.
+ */
+export function uploadTour(options: GenerateOptions): Tour {
+  const { manifest, registry, text, list } = options;
+  const imaging = manifest.modalities.filter(
+    (entry) => (registry.modality(entry.plugin)?.descriptor.formats.length ?? 0) > 0,
+  );
+  const entryName = (entry: (typeof manifest.modalities)[number]) =>
+    nameOf(text, entry.name, entry.id);
+  const entries = imaging.flatMap((entry) => {
+    const formats = registry
+      .modality(entry.plugin)
+      ?.descriptor.formats.filter((format) => !entry.formats || entry.formats.includes(format.id))
+      .map((format) => format.name);
+    const sequences = entry.sequences?.map((sequence) => nameOf(text, sequence.name, sequence.id));
+    return [
+      message("upload.entry", { entry: entryName(entry), formats: list(formats ?? []) }),
+      ...(sequences?.length
+        ? [message("upload.sequences", { entry: entryName(entry), sequences: list(sequences) })]
+        : []),
+    ];
+  });
+  const structure = manifest.structure;
+  const fields = (structure?.clinicalForm ?? []).map((field) => nameOf(text, field.name, field.id));
+  const timepoints = (structure?.timepoints ?? []).map((timepoint) =>
+    nameOf(text, timepoint.name, timepoint.id),
+  );
+  const required = (structure?.requiredSeries ?? []).map((rule) => {
+    const entry = manifest.modalities.find((candidate) => candidate.id === rule.modality);
+    const sequence = entry?.sequences?.find((candidate) => candidate.id === rule.sequence);
+    const name = entry ? entryName(entry) : rule.modality;
+    return sequence ? `${name} ${nameOf(text, sequence.name, sequence.id)}` : name;
+  });
+  const steps: TourStep[] = [
+    ...(imaging.length > 0
+      ? step("upload-drop", [message("upload.drop"), ...entries])
+      : step("upload-add-patient", [message("upload.addPatient")])),
+    ...step("upload-pseudonym", [message("upload.pseudonym")]),
+    ...step("upload-import-mapping", [message("upload.mapping")]),
+    ...(fields.length > 0
+      ? step("upload-form", [message("upload.form", { fields: list(fields) })])
+      : []),
+    ...(timepoints.length > 0
+      ? step("upload-timepoint", [message("upload.timepoint", { timepoints: list(timepoints) })])
+      : []),
+    ...(required.length > 0
+      ? step("upload-study", [message("upload.required", { series: list(required) })])
+      : []),
+    ...(imaging.length > 0 ? step("upload-series-modality", [message("upload.assign")]) : []),
+    ...(imaging.length > 0 ? step("upload-review", [message("upload.review")]) : []),
+    ...step("upload-start", [message("upload.start")]),
+  ];
+  return { id: "upload", steps: steps as Tour["steps"] };
+}
+
+/** The first step of the project page's tour, which says what the reader's role does there. */
+export function projectRoleStep(role: string | undefined): TourStep {
+  return {
+    anchor: "project-role",
+    body: [message("project.role", { role: role ?? "other" })],
+  };
+}

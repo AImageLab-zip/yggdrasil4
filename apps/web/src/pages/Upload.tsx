@@ -25,6 +25,9 @@ import { ApiError } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { uploadTour } from "../guides/generate.ts";
+import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
 import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
@@ -248,6 +251,13 @@ function ProjectUpload({ project }: { project: Project }) {
     () => (opened.data ? (JSON.parse(opened.data.text) as Manifest) : undefined),
     [opened.data],
   );
+  // The upload guide names this project's modalities, formats, form fields and series.
+  const tourOptions = useTourOptions();
+  const tour = useMemo(
+    () => (manifest ? uploadTour({ ...tourOptions, manifest }) : null),
+    [manifest, tourOptions],
+  );
+  usePageGuide(tour, allowed ? "upload" : undefined);
 
   const header = (
     <>

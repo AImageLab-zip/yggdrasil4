@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Badge, Button, Dialog, DialogTrigger, Modal, TextField } from "@yggdrasil/ui";
+import { Badge, Button, Dialog, DialogTrigger, EmptyState, Modal, TextField } from "@yggdrasil/ui";
 import { KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
@@ -10,6 +10,8 @@ import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
 import { keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
 import { type PasskeyCredential, registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -38,6 +40,10 @@ const messages = defineMessages({
   added: { id: "passkeys.added", defaultMessage: "Passkey added" },
   listLabel: { id: "passkeys.listLabel", defaultMessage: "Registered passkeys" },
   empty: { id: "passkeys.empty", defaultMessage: "No passkeys yet." },
+  emptyNext: {
+    id: "passkeys.emptyNext",
+    defaultMessage: "Add one to sign in without a code and to unlock your keys.",
+  },
   unnamed: { id: "passkeys.unnamed", defaultMessage: "Unnamed passkey" },
   synced: { id: "passkeys.synced", defaultMessage: "Synced" },
   prf: { id: "passkeys.prf", defaultMessage: "Can unlock keys" },
@@ -61,6 +67,7 @@ const deleteTextMessage = defineMessage<{ name: string }>({
 });
 
 export function PasskeysPage() {
+  usePageGuide(TOURS.passkeys);
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -207,9 +214,12 @@ export function PasskeysPage() {
         </p>
       )}
       {passkeys.data?.length === 0 && (
-        <p className="text-sm">
-          <FormattedMessage {...messages.empty} />
-        </p>
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.empty} />}
+          description={<FormattedMessage {...messages.emptyNext} />}
+          data-guide="passkeys-empty"
+        />
       )}
       {passkeys.data && passkeys.data.length > 0 && (
         <ul

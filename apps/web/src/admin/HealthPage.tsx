@@ -4,6 +4,8 @@ import { CircleAlert, CircleCheck, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { healthQuery } from "./data.ts";
 
 const messages = defineMessages({
@@ -104,6 +106,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /** Database, storage, SMTP, the job queue, email delivery, the version and migrations. */
 export function AdminHealthPage() {
+  usePageGuide(TOURS["console.health"]);
   const intl = useIntl();
   const health = useQuery(healthQuery);
   const ms = (value: number | null | undefined) =>

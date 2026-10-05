@@ -1,6 +1,6 @@
 // Development gallery: every component, side by side in the light and dark themes.
 // Its text is sample content, not product copy, so it does not go through catalogs.
-import { Copy, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Copy, FolderOpen, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   Badge,
@@ -12,6 +12,9 @@ import {
   Dialog,
   DialogTrigger,
   DropZone,
+  EmptyState,
+  GuideHighlight,
+  type GuideStep,
   IconButton,
   Kbd,
   Lockup,
@@ -71,6 +74,36 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="text-xs font-medium text-fg-muted uppercase">{title}</h2>
       <div className="flex flex-wrap items-start gap-3">{children}</div>
     </section>
+  );
+}
+
+const GUIDE_STEPS: readonly GuideStep[] = [
+  { anchor: "gallery-empty", title: "Empty states", body: ["They say what to do next."] },
+  {
+    anchor: "gallery-guide",
+    title: "Guides",
+    body: ["Each step highlights one element.", "Arrows move, Escape closes."],
+  },
+];
+
+const GUIDE_LABELS = {
+  next: "Next",
+  previous: "Previous",
+  done: "Done",
+  close: "Close the guide",
+  progress: "{{current}} of {{total}}",
+  name: "Guide",
+};
+
+function GuideDemo() {
+  const [steps, setSteps] = useState<readonly GuideStep[] | null>(null);
+  return (
+    <>
+      <Button onPress={() => setSteps([...GUIDE_STEPS])} data-guide="gallery-guide">
+        Start a guide
+      </Button>
+      <GuideHighlight steps={steps} labels={GUIDE_LABELS} onClose={() => setSteps(null)} />
+    </>
   );
 }
 
@@ -319,6 +352,21 @@ function Showcase() {
             return <TreeItem key={id} id={id} textValue={id} content={id} />;
           })}
         </Tree>
+      </Section>
+
+      <Section title="EmptyState">
+        <EmptyState
+          icon={FolderOpen}
+          title="No patients yet."
+          description="Uploaders add patients from the upload page."
+          action={<Button variant="primary">Upload data</Button>}
+          data-guide="gallery-empty"
+        />
+        <EmptyState size="compact" title="Nothing left in your queue." />
+      </Section>
+
+      <Section title="GuideHighlight">
+        <GuideDemo />
       </Section>
 
       <Section title="Sheet">

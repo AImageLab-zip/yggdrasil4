@@ -1,0 +1,37 @@
+{
+  "id": "unlock",
+  "steps": [
+    {
+      "anchor": "unlock",
+      "body": [
+        {
+          "message": "guide.unlock.unlock"
+        }
+      ]
+    },
+    {
+      "anchor": "unlock-passkey",
+      "body": [
+        {
+          "message": "guide.unlock.passkey"
+        }
+      ]
+    },
+    {
+      "anchor": "unlock-recovery",
+      "body": [
+        {
+          "message": "guide.unlock.recovery"
+        }
+      ]
+    },
+    {
+      "anchor": "unlock-trust",
+      "body": [
+        {
+          "message": "guide.unlock.trust"
+        }
+      ]
+    }
+  ]
+}

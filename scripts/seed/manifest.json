@@ -53,7 +53,14 @@
       "level": "series",
       "modality": "ct",
       "config": {
-        "options": [{ "id": "normal", "name": "Normal" }, { "id": "lesion", "name": "Lesion" }]
+        "options": [
+          { "id": "normal", "name": "Normal" },
+          {
+            "id": "lesion",
+            "name": "Lesion",
+            "guideline": "Any focal density that differs from the surrounding tissue."
+          }
+        ]
       },
       "required": true
     },
@@ -74,7 +81,12 @@
       "modality": "ct",
       "config": {
         "labels": [
-          { "id": "lesion-centre", "name": "Lesion centre", "color": "#E5484D" },
+          {
+            "id": "lesion-centre",
+            "name": "Lesion centre",
+            "color": "#E5484D",
+            "guideline": "The centre of the lesion on the slice where it is largest."
+          },
           { "id": "spine", "name": "Spine", "color": "#30A46C" }
         ]
       }
@@ -100,5 +112,9 @@
         ]
       }
     }
-  ]
+  ],
+  "guides": {
+    "intro": "Synthetic demo data. Mark whether each CT phantom shows a lesion, and where.",
+    "tasks": { "finding": "Look at every slice before you answer." }
+  }
 }

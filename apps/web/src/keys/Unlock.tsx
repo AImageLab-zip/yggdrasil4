@@ -16,6 +16,8 @@ import {
 import { evaluatePasskey } from "../crypto/passkeys.ts";
 import type { UnlockMethod } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 
 const messages = defineMessages({
   title: { id: "unlock.title", defaultMessage: "Unlock your keys" },
@@ -57,6 +59,7 @@ const messages = defineMessages({
 
 /** Unlocks the key bundle: this device's key, a passkey, or the recovery code. */
 export function Unlock({ bundle }: { bundle: StoredBundle }) {
+  usePageGuide(TOURS.unlock);
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { userId } = bundle;

@@ -1,0 +1,597 @@
+/**
+ * The text of the in-page guides (spec §12). Tours name these messages by ID (`guides/tours/*.json`
+ * and the generated tours of `generate.ts`), so every message a tour may use is declared here for
+ * the catalog. `tours.test.ts` checks that each ID a tour names exists.
+ */
+import { defineMessage, defineMessages, type MessageDescriptor } from "react-intl";
+
+/** The messages of the built-in page tours (`tours/*.json`). */
+const pageTours = defineMessages({
+  "guide.app.guide": {
+    id: "guide.app.guide",
+    defaultMessage: "Guide walks you through the page you are on, one element at a time.",
+  },
+  "guide.app.account": {
+    id: "guide.app.account",
+    defaultMessage: "Your account: devices, passkeys, security, locking the keys and signing out.",
+  },
+  "guide.app.about": {
+    id: "guide.app.about",
+    defaultMessage: "The version, the licence and the exact source of this build.",
+  },
+  "guide.projects.list": {
+    id: "guide.projects.list",
+    defaultMessage: "The projects you are a member of. Open one to see its data and tasks.",
+  },
+  "guide.projects.card": {
+    id: "guide.projects.card",
+    defaultMessage: "A project with its status, your role and, in multi-site projects, your site.",
+  },
+  "guide.projects.invitations": {
+    id: "guide.projects.invitations",
+    defaultMessage:
+      "Invitations waiting for you. Compare the safety code with the admin who invited you before you accept.",
+  },
+  "guide.projects.console": {
+    id: "guide.projects.console",
+    defaultMessage: "The instance console: projects, requests, accounts, health and audit.",
+  },
+  "guide.projects.guide": {
+    id: "guide.projects.guide",
+    defaultMessage: "Open this guide again on any page.",
+  },
+  "guide.project.badges": {
+    id: "guide.project.badges",
+    defaultMessage: "Status, your role, your site and the state of the project's key recovery.",
+  },
+  "guide.project.workspace": {
+    id: "guide.project.workspace",
+    defaultMessage: "The workspace: browse the patients, view their images and answer the tasks.",
+  },
+  "guide.project.upload": {
+    id: "guide.project.upload",
+    defaultMessage:
+      "Upload: patients' files are de-identified and encrypted in this browser, then sent.",
+  },
+  "guide.project.setup": {
+    id: "guide.project.setup",
+    defaultMessage: "Set up the project: the manifest decides its modalities, tasks and guides.",
+  },
+  "guide.project.manifest": {
+    id: "guide.project.manifest",
+    defaultMessage: "The published manifest. Edit it to prepare the next version.",
+  },
+  "guide.project.members": {
+    id: "guide.project.members",
+    defaultMessage: "Members: invite people, change roles and share the project key.",
+  },
+  "guide.project.processors": {
+    id: "guide.project.processors",
+    defaultMessage: "Processors: external programs that run on the data, and their jobs.",
+  },
+  "guide.project.overview": {
+    id: "guide.project.overview",
+    defaultMessage: "Protocol, notes, the project's secrets and the verified membership log.",
+  },
+  "guide.project.audit": {
+    id: "guide.project.audit",
+    defaultMessage:
+      "Every change to the project, in a hash chain the server cannot rewrite unnoticed.",
+  },
+  "guide.members.invite": {
+    id: "guide.members.invite",
+    defaultMessage: "Invite people by email, with a role and, in multi-site projects, a site.",
+  },
+  "guide.members.table": {
+    id: "guide.members.table",
+    defaultMessage:
+      "Members with their roles and states. New members get the project key once an admin shares it.",
+  },
+  "guide.members.confirm": {
+    id: "guide.members.confirm",
+    defaultMessage:
+      "A member's key changed or is new: compare the safety code with them before you share the key.",
+  },
+  "guide.members.actions": {
+    id: "guide.members.actions",
+    defaultMessage:
+      "Change a member's role or site, or remove them. Removing one rotates the project key.",
+  },
+  "guide.members.admins": {
+    id: "guide.members.admins",
+    defaultMessage:
+      "Keep at least two admins: if every admin loses access, the data cannot be recovered.",
+  },
+  "guide.processors.panel": {
+    id: "guide.processors.panel",
+    defaultMessage: "Processors registered for this project, with their access and status.",
+  },
+  "guide.processors.register": {
+    id: "guide.processors.register",
+    defaultMessage: "Register a processor from its descriptor file and its operator's public keys.",
+  },
+  "guide.processors.access": {
+    id: "guide.processors.access",
+    defaultMessage:
+      "Per-job processors read only their jobs' inputs. Full-project ones hold the project key, and every member sees their badge.",
+  },
+  "guide.processors.jobs": {
+    id: "guide.processors.jobs",
+    defaultMessage:
+      "Jobs with their status, progress, inputs, outputs and logs. Open jobs can be cancelled.",
+  },
+  "guide.devices.list": {
+    id: "guide.devices.list",
+    defaultMessage: "The browsers trusted to unlock your keys without asking.",
+  },
+  "guide.devices.revoke": {
+    id: "guide.devices.revoke",
+    defaultMessage: "Remove a device you no longer use, or one you lost.",
+  },
+  "guide.passkeys.add": {
+    id: "guide.passkeys.add",
+    defaultMessage: "Add a passkey to sign in without a code and to unlock your keys.",
+  },
+  "guide.passkeys.list": {
+    id: "guide.passkeys.list",
+    defaultMessage: "Your passkeys. Keep one on a second device in case you lose the first.",
+  },
+  "guide.security.fingerprint": {
+    id: "guide.security.fingerprint",
+    defaultMessage:
+      "Your identity's fingerprint. Others compare its safety code with you before sharing a project key.",
+  },
+  "guide.security.slots": {
+    id: "guide.security.slots",
+    defaultMessage:
+      "The ways your keys can be unlocked: passkeys, trusted devices and the recovery code.",
+  },
+  "guide.security.recovery": {
+    id: "guide.security.recovery",
+    defaultMessage: "Make a new recovery code if the old one may have been seen.",
+  },
+  "guide.signIn.email": {
+    id: "guide.signIn.email",
+    defaultMessage: "Your email address. A code is sent there; no password.",
+  },
+  "guide.signIn.passkey": {
+    id: "guide.signIn.passkey",
+    defaultMessage: "Or sign in with a passkey.",
+  },
+  "guide.signIn.request": {
+    id: "guide.signIn.request",
+    defaultMessage: "Lead a study and need a project? Request one.",
+  },
+  "guide.request.form": {
+    id: "guide.request.form",
+    defaultMessage: "Tell the instance's operators about the project you lead.",
+  },
+  "guide.request.email": {
+    id: "guide.request.email",
+    defaultMessage: "Your email address, verified with a code when you send the request.",
+  },
+  "guide.request.modalities": {
+    id: "guide.request.modalities",
+    defaultMessage: "The kinds of data you will collect.",
+  },
+  "guide.request.responsibility": {
+    id: "guide.request.responsibility",
+    defaultMessage:
+      "You stay responsible for the data: de-identification, ethics approval and consent.",
+  },
+  "guide.unlock.unlock": {
+    id: "guide.unlock.unlock",
+    defaultMessage: "Your keys are locked. Unlock them to read project data on this page.",
+  },
+  "guide.unlock.passkey": {
+    id: "guide.unlock.passkey",
+    defaultMessage: "Unlock with your passkey.",
+  },
+  "guide.unlock.recovery": {
+    id: "guide.unlock.recovery",
+    defaultMessage: "Or with your recovery code, if you have no passkey at hand.",
+  },
+  "guide.unlock.trust": {
+    id: "guide.unlock.trust",
+    defaultMessage:
+      "Trust this device to unlock without asking next time. Never on a shared computer.",
+  },
+  "guide.keySetup.setup": {
+    id: "guide.keySetup.setup",
+    defaultMessage: "Your keys are made in this browser and never leave it in readable form.",
+  },
+  "guide.keySetup.passkey": {
+    id: "guide.keySetup.passkey",
+    defaultMessage: "A passkey with the PRF extension unlocks your keys.",
+  },
+  "guide.keySetup.device": {
+    id: "guide.keySetup.device",
+    defaultMessage: "Or trust this device to unlock them.",
+  },
+  "guide.keySetup.recovery": {
+    id: "guide.keySetup.recovery",
+    defaultMessage:
+      "The recovery code unlocks your keys when nothing else can. Write it down and keep it offline.",
+  },
+  "guide.console.projects.table": {
+    id: "guide.console.projects.table",
+    defaultMessage:
+      "Every project with its usage, quotas and recovery state. Plaintext metadata only.",
+  },
+  "guide.console.projects.filter": {
+    id: "guide.console.projects.filter",
+    defaultMessage: "Filter by title, slug or status; sort by any column.",
+  },
+  "guide.console.projects.requests": {
+    id: "guide.console.projects.requests",
+    defaultMessage: "Project requests waiting for a decision.",
+  },
+  "guide.console.projects.health": {
+    id: "guide.console.projects.health",
+    defaultMessage: "Database, storage, email and job queue.",
+  },
+  "guide.console.project.counts": {
+    id: "guide.console.project.counts",
+    defaultMessage: "Storage, patients, annotations, members and processors of the project.",
+  },
+  "guide.console.project.quotas": {
+    id: "guide.console.project.quotas",
+    defaultMessage: "Usage against the quotas.",
+  },
+  "guide.console.project.actions": {
+    id: "guide.console.project.actions",
+    defaultMessage: "Change quotas or status, or delete the project by destroying its keys.",
+  },
+  "guide.console.project.audit": {
+    id: "guide.console.project.audit",
+    defaultMessage: "The project's audit chain, without encrypted reasons.",
+  },
+  "guide.console.requests.table": {
+    id: "guide.console.requests.table",
+    defaultMessage: "Requests for new projects. Open ones are shown first.",
+  },
+  "guide.console.requests.filter": {
+    id: "guide.console.requests.filter",
+    defaultMessage: "Show requests by status.",
+  },
+  "guide.console.request.request": {
+    id: "guide.console.request.request",
+    defaultMessage: "What the requester told you about the project.",
+  },
+  "guide.console.request.actions": {
+    id: "guide.console.request.actions",
+    defaultMessage:
+      "Approve it as a new project with the requester as its first admin, ask for details, or decline.",
+  },
+  "guide.console.users.search": {
+    id: "guide.console.users.search",
+    defaultMessage: "Find accounts by email.",
+  },
+  "guide.console.users.table": {
+    id: "guide.console.users.table",
+    defaultMessage: "Accounts with their status and last sign-in.",
+  },
+  "guide.console.user.facts": {
+    id: "guide.console.user.facts",
+    defaultMessage: "The account's status, keys and sign-ins.",
+  },
+  "guide.console.user.actions": {
+    id: "guide.console.user.actions",
+    defaultMessage:
+      "Suspend or reinstate the account, or reset its identity. After a reset, admins share each project key again.",
+  },
+  "guide.console.health.status": {
+    id: "guide.console.health.status",
+    defaultMessage:
+      "Overall state: degraded when a check fails, no worker runs or migrations are pending.",
+  },
+  "guide.console.health.queue": {
+    id: "guide.console.health.queue",
+    defaultMessage: "Background jobs: due, running and failed.",
+  },
+  "guide.console.audit.chain": {
+    id: "guide.console.audit.chain",
+    defaultMessage: "The instance's audit chain: every superadmin action.",
+  },
+  "guide.console.audit.export": {
+    id: "guide.console.audit.export",
+    defaultMessage: "Export a chain with the server's own verification, to check it offline.",
+  },
+  "guide.setup.steps": {
+    id: "guide.setup.steps",
+    defaultMessage:
+      "The steps of the setup. Each edits one part of the manifest; a badge counts its problems.",
+  },
+  "guide.setup.template": {
+    id: "guide.setup.template",
+    defaultMessage: "Start from a starter template, import a manifest file or export the draft.",
+  },
+  "guide.setup.basics.public": {
+    id: "guide.setup.basics.public",
+    defaultMessage: "The title and summary people outside the project may see.",
+  },
+  "guide.setup.basics.private": {
+    id: "guide.setup.basics.private",
+    defaultMessage: "The protocol and notes, encrypted for members.",
+  },
+  "guide.setup.basics.sites": {
+    id: "guide.setup.basics.sites",
+    defaultMessage: "Sites of a multi-centre project. Members can be scoped to one.",
+  },
+  "guide.setup.basics.text": {
+    id: "guide.setup.basics.text",
+    defaultMessage:
+      "Encrypt task names, labels and guidelines too, if they could reveal something about patients.",
+  },
+  "guide.setup.keys.declarations": {
+    id: "guide.setup.keys.declarations",
+    defaultMessage:
+      "Declare that data will be de-identified, and that it is lost if every admin loses access.",
+  },
+  "guide.setup.keys.key": {
+    id: "guide.setup.keys.key",
+    defaultMessage:
+      "Create the project key in this browser. The server only ever holds it encrypted.",
+  },
+  "guide.setup.structure.timepoints": {
+    id: "guide.setup.structure.timepoints",
+    defaultMessage: "Timepoints of the studies, such as baseline and follow-up.",
+  },
+  "guide.setup.structure.required": {
+    id: "guide.setup.structure.required",
+    defaultMessage: "Series every study must have; uploads warn when one is missing.",
+  },
+  "guide.setup.structure.form": {
+    id: "guide.setup.structure.form",
+    defaultMessage: "The patient's clinical form, filled in at upload.",
+  },
+  "guide.setup.structure.preview": {
+    id: "guide.setup.structure.preview",
+    defaultMessage: "The form as uploaders will see it.",
+  },
+  "guide.setup.modalities.catalog": {
+    id: "guide.setup.modalities.catalog",
+    defaultMessage: "Add modalities from the catalog.",
+  },
+  "guide.setup.modalities.entries": {
+    id: "guide.setup.modalities.entries",
+    defaultMessage:
+      "Per modality: accepted formats, de-identification, layout and hanging protocol.",
+  },
+  "guide.setup.tasks.list": {
+    id: "guide.setup.tasks.list",
+    defaultMessage: "The tasks readers answer, in the order the task panel shows them.",
+  },
+  "guide.setup.tasks.binding": {
+    id: "guide.setup.tasks.binding",
+    defaultMessage: "The level and modality decide where a task appears.",
+  },
+  "guide.setup.tasks.workflow": {
+    id: "guide.setup.tasks.workflow",
+    defaultMessage: "Readers per item, review and whether the task is required.",
+  },
+  "guide.setup.tasks.add": {
+    id: "guide.setup.tasks.add",
+    defaultMessage: "Add a task from the annotation-type catalog.",
+  },
+  "guide.setup.processors.list": {
+    id: "guide.setup.processors.list",
+    defaultMessage: "Processor entries: what each processor may read and when it runs.",
+  },
+  "guide.setup.processors.add": {
+    id: "guide.setup.processors.add",
+    defaultMessage:
+      "Add an entry from a processor's descriptor file. Register it after publishing.",
+  },
+  "guide.setup.members.admins": {
+    id: "guide.setup.members.admins",
+    defaultMessage: "Invite a second admin: with one, the data is lost if that admin loses access.",
+  },
+  "guide.setup.guides.intro": {
+    id: "guide.setup.guides.intro",
+    defaultMessage:
+      "An introduction for members, shown on the project page and at the start of the workspace guide.",
+  },
+  "guide.setup.guides.guidelines": {
+    id: "guide.setup.guides.guidelines",
+    defaultMessage: "A guideline per option or label, shown as a card in the task panel.",
+  },
+  "guide.setup.guides.walkthroughs": {
+    id: "guide.setup.guides.walkthroughs",
+    defaultMessage:
+      "The walkthroughs generated from the manifest, as readers and uploaders will see them.",
+  },
+  "guide.setup.guides.preview": {
+    id: "guide.setup.guides.preview",
+    defaultMessage: "A live preview of the upload form and the task panel.",
+  },
+  "guide.setup.review.summary": {
+    id: "guide.setup.review.summary",
+    defaultMessage: "What the manifest defines, at a glance.",
+  },
+  "guide.setup.review.problems": {
+    id: "guide.setup.review.problems",
+    defaultMessage: "Problems block publishing. Each links to its step.",
+  },
+  "guide.setup.review.publish": {
+    id: "guide.setup.review.publish",
+    defaultMessage: "Publishing signs the manifest in this browser as the next version.",
+  },
+  "guide.setup.review.json": {
+    id: "guide.setup.review.json",
+    defaultMessage: "The exact manifest JSON. Export it as a template for other projects.",
+  },
+  "guide.whatsNew.guides.button": {
+    id: "guide.whatsNew.guides.button",
+    defaultMessage:
+      "New: every page has a guide. The workspace's speaks your project's tasks and labels.",
+  },
+});
+
+/** The messages of the tours generated from a manifest (`generate.ts`). */
+const generated = defineMessages({
+  "guide.task.choice": {
+    id: "guide.task.choice",
+    defaultMessage: "Click an option, or press {count, plural, one {1} other {1 to {last}}}.",
+  },
+  "guide.task.value": { id: "guide.task.value", defaultMessage: "Type the answer." },
+  "guide.task.required": {
+    id: "guide.task.required",
+    defaultMessage: "Required before the section can be submitted.",
+  },
+  "guide.task.point": {
+    id: "guide.task.point",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click the image.} other {Pick {label}, then click the image ({key}).}}",
+  },
+  "guide.task.box": {
+    id: "guide.task.box",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag a box on the image.} other {Pick {label}, then drag a box on the image ({key}).}}",
+  },
+  "guide.task.polygon": {
+    id: "guide.task.polygon",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click its corners on the image and close it on the first one or with Enter.} other {Pick {label}, then click its corners on the image and close it on the first one or with Enter ({key}).}}",
+  },
+  "guide.task.labelmap": {
+    id: "guide.task.labelmap",
+    defaultMessage:
+      "{key, select, none {Segment {label} with the brush.} other {Segment {label} with the brush ({key}).}}",
+  },
+  "guide.task.brushModes": {
+    id: "guide.task.brushModes",
+    defaultMessage:
+      "Paint ({brush}), paint only within an intensity range ({threshold}), or erase ({eraser}).",
+  },
+  "guide.task.brushSize": {
+    id: "guide.task.brushSize",
+    defaultMessage: "The brush diameter in millimetres; [ and ] change it.",
+  },
+  "guide.task.interpolate": {
+    id: "guide.task.interpolate",
+    defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
+  },
+  "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
+  "guide.workspace.introTitle": {
+    id: "guide.workspace.introTitle",
+    defaultMessage: "About this project",
+  },
+  "guide.workspace.worklist": {
+    id: "guide.workspace.worklist",
+    defaultMessage: "Patients, studies and series. Search by pseudonym and pick one to open it.",
+  },
+  "guide.workspace.viewer": {
+    id: "guide.workspace.viewer",
+    defaultMessage:
+      "The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
+  },
+  "guide.workspace.tasks": {
+    id: "guide.workspace.tasks",
+    defaultMessage:
+      "Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
+  },
+  "guide.workspace.readOnly": {
+    id: "guide.workspace.readOnly",
+    defaultMessage: "You can see these tasks and their answers, not change them.",
+  },
+  "guide.workspace.submit": {
+    id: "guide.workspace.submit",
+    defaultMessage: "Submit sends a section's answers for review. Until then they stay drafts.",
+  },
+  "guide.workspace.next": {
+    id: "guide.workspace.next",
+    defaultMessage: "Next item ({key}) opens the next item that still needs your answers.",
+  },
+  "guide.workspace.review": {
+    id: "guide.workspace.review",
+    defaultMessage: "Review shows the submitted answers of every reader, to accept or reject.",
+  },
+  "guide.workspace.focus": {
+    id: "guide.workspace.focus",
+    defaultMessage: "Focus mode (F) hides everything but the images.",
+  },
+  "guide.workspace.guide": {
+    id: "guide.workspace.guide",
+    defaultMessage: "Open this guide again at any time. It covers the tasks on screen.",
+  },
+  "guide.project.role": {
+    id: "guide.project.role",
+    defaultMessage:
+      "{role, select, admin {As an admin you set the project up, invite members and review their work.} annotator {As an annotator you answer the project's tasks in the workspace.} viewer {As a viewer you can see the data and the annotations, not change them.} other {Your role in this project.}}",
+  },
+  "guide.upload.drop": {
+    id: "guide.upload.drop",
+    defaultMessage:
+      "Drop files or folders here, or choose them. Nothing is sent before you review it.",
+  },
+  "guide.upload.entry": { id: "guide.upload.entry", defaultMessage: "{entry}: {formats}." },
+  "guide.upload.sequences": {
+    id: "guide.upload.sequences",
+    defaultMessage: "{entry} sequences: {sequences}.",
+  },
+  "guide.upload.addPatient": {
+    id: "guide.upload.addPatient",
+    defaultMessage: "Add a patient for each record to enter.",
+  },
+  "guide.upload.pseudonym": {
+    id: "guide.upload.pseudonym",
+    defaultMessage: "A pseudonym for each patient, never a real name or ID.",
+  },
+  "guide.upload.mapping": {
+    id: "guide.upload.mapping",
+    defaultMessage:
+      "Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
+  },
+  "guide.upload.form": { id: "guide.upload.form", defaultMessage: "The clinical form: {fields}." },
+  "guide.upload.timepoint": {
+    id: "guide.upload.timepoint",
+    defaultMessage: "Each study's timepoint: {timepoints}.",
+  },
+  "guide.upload.required": {
+    id: "guide.upload.required",
+    defaultMessage: "Each study needs {series}.",
+  },
+  "guide.upload.assign": {
+    id: "guide.upload.assign",
+    defaultMessage:
+      "Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
+  },
+  "guide.upload.review": {
+    id: "guide.upload.review",
+    defaultMessage:
+      "Review lists what de-identification removes from each series before anything is sent.",
+  },
+  "guide.upload.start": {
+    id: "guide.upload.start",
+    defaultMessage: "Upload encrypts every file in this browser, then sends it.",
+  },
+});
+
+/** Every message a tour may name, by ID. */
+export const TOUR_MESSAGES: ReadonlyMap<string, MessageDescriptor> = new Map(
+  [...Object.values(pageTours), ...Object.values(generated)].map((descriptor) => [
+    String(descriptor.id),
+    descriptor,
+  ]),
+);
+
+/** The walkthrough's own controls and the offers of first-run and "what's new" tours. */
+export const guideMessages = defineMessages({
+  guide: { id: "guide.button", defaultMessage: "Guide" },
+  next: { id: "guide.next", defaultMessage: "Next" },
+  previous: { id: "guide.previous", defaultMessage: "Previous" },
+  done: { id: "guide.done", defaultMessage: "Done" },
+  close: { id: "guide.close", defaultMessage: "Close the guide" },
+  firstRun: { id: "guide.offer.firstRun", defaultMessage: "New here?" },
+  take: { id: "guide.offer.take", defaultMessage: "Take the tour" },
+  whatsNew: { id: "guide.offer.whatsNew", defaultMessage: "What's new" },
+  show: { id: "guide.offer.show", defaultMessage: "Show me" },
+  dismiss: { id: "guide.offer.dismiss", defaultMessage: "No thanks" },
+});
+
+/** The walkthrough's progress, with Driver.js's placeholders as values. */
+export const progressMessage = defineMessage<{ current: string; total: string }>({
+  id: "guide.progress",
+  defaultMessage: "{current} of {total}",
+});

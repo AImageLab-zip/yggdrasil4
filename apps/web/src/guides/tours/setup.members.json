@@ -1,0 +1,21 @@
+{
+  "id": "setup.members",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-admin-count",
+      "body": [
+        {
+          "message": "guide.setup.members.admins"
+        }
+      ]
+    }
+  ]
+}

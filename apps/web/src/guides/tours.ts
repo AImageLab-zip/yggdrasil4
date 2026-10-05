@@ -1,0 +1,72 @@
+/**
+ * The built-in page tours (spec §12: tours are data, not code). Each JSON file is a
+ * `urn:ygg:schema:guides:tour:1` document; `tours.test.ts` validates them and checks that every
+ * anchor they name exists in the source and every message they name in `messages.ts`.
+ */
+import type { Tour } from "@yggdrasil/specs";
+import app from "./tours/app.json";
+import consoleAudit from "./tours/console.audit.json";
+import consoleHealth from "./tours/console.health.json";
+import consoleProject from "./tours/console.project.json";
+import consoleProjects from "./tours/console.projects.json";
+import consoleRequest from "./tours/console.request.json";
+import consoleRequests from "./tours/console.requests.json";
+import consoleUser from "./tours/console.user.json";
+import consoleUsers from "./tours/console.users.json";
+import devices from "./tours/devices.json";
+import keySetup from "./tours/key-setup.json";
+import members from "./tours/members.json";
+import passkeys from "./tours/passkeys.json";
+import processors from "./tours/processors.json";
+import project from "./tours/project.json";
+import projects from "./tours/projects.json";
+import request from "./tours/request.json";
+import security from "./tours/security.json";
+import setupBasics from "./tours/setup.basics.json";
+import setupGuides from "./tours/setup.guides.json";
+import setupKeys from "./tours/setup.keys.json";
+import setupMembers from "./tours/setup.members.json";
+import setupModalities from "./tours/setup.modalities.json";
+import setupProcessors from "./tours/setup.processors.json";
+import setupReview from "./tours/setup.review.json";
+import setupStructure from "./tours/setup.structure.json";
+import setupTasks from "./tours/setup.tasks.json";
+import signIn from "./tours/sign-in.json";
+import unlock from "./tours/unlock.json";
+import whatsNewGuides from "./tours/whats-new.guides.json";
+
+/** Every built-in tour, by ID. */
+export const TOURS = {
+  app: app as Tour,
+  "console.audit": consoleAudit as Tour,
+  "console.health": consoleHealth as Tour,
+  "console.project": consoleProject as Tour,
+  "console.projects": consoleProjects as Tour,
+  "console.request": consoleRequest as Tour,
+  "console.requests": consoleRequests as Tour,
+  "console.user": consoleUser as Tour,
+  "console.users": consoleUsers as Tour,
+  devices: devices as Tour,
+  "key-setup": keySetup as Tour,
+  members: members as Tour,
+  passkeys: passkeys as Tour,
+  processors: processors as Tour,
+  project: project as Tour,
+  projects: projects as Tour,
+  request: request as Tour,
+  security: security as Tour,
+  "setup.basics": setupBasics as Tour,
+  "setup.guides": setupGuides as Tour,
+  "setup.keys": setupKeys as Tour,
+  "setup.members": setupMembers as Tour,
+  "setup.modalities": setupModalities as Tour,
+  "setup.processors": setupProcessors as Tour,
+  "setup.review": setupReview as Tour,
+  "setup.structure": setupStructure as Tour,
+  "setup.tasks": setupTasks as Tour,
+  "sign-in": signIn as Tour,
+  unlock: unlock as Tour,
+  "whats-new.guides": whatsNewGuides as Tour,
+} as const satisfies Record<string, Tour>;
+
+export type TourId = keyof typeof TOURS;

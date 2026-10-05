@@ -1,5 +1,6 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import type { Tour } from "@yggdrasil/specs";
 import {
   buttonClasses,
   Cell,
@@ -14,7 +15,7 @@ import {
   Tabs,
 } from "@yggdrasil/ui";
 import { ArrowLeft, Cpu, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -25,6 +26,9 @@ import {
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { projectRoleStep } from "../guides/generate.ts";
+import { TOURS } from "../guides/tours.ts";
 import {
   asHex,
   asText,
@@ -375,6 +379,13 @@ export function ProjectPage() {
   const { projectId } = route.useParams();
   const project = useQuery(projectQuery(projectId));
   const keys = useQuery({ ...projectKeysQuery(projectId), enabled: project.isSuccess });
+  // The tour starts with what the reader's role does here; first-run offers differ by role.
+  const role = project.data?.membership?.role;
+  const tour = useMemo(
+    (): Tour => ({ id: "project", steps: [projectRoleStep(role), ...TOURS.project.steps] }),
+    [role],
+  );
+  usePageGuide(tour, role && `project.${role}`);
 
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (

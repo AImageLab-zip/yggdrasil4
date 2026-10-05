@@ -10,6 +10,7 @@ import type { AnswerLookup, ConditionValue, PluginRegistry } from "@yggdrasil/pl
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   Button,
+  EmptyState,
   ProgressBar,
   Select,
   SelectItem,
@@ -37,7 +38,7 @@ import {
   type TaskProgress,
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
-import { MODE_KEYS } from "./LabelmapTaskField.tsx";
+import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection, type Verdict } from "./ReviewSection.tsx";
 import {
@@ -70,7 +71,16 @@ const messages = defineMessages({
   review: { id: "tasks.review", defaultMessage: "Review" },
   next: { id: "tasks.next", defaultMessage: "Next item" },
   queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
+  queueEmptyNext: {
+    id: "tasks.queueEmptyNext",
+    defaultMessage: "Every item has your answers. Pick one in the worklist to change them.",
+  },
   noTasks: { id: "tasks.noTasks", defaultMessage: "No tasks for this item." },
+  noTasksNext: {
+    id: "tasks.noTasksNext",
+    defaultMessage:
+      "Tasks belong to a level and a modality: open a patient, a study or a series of another modality.",
+  },
   noManifest: { id: "tasks.noManifest", defaultMessage: "The project has no published manifest." },
   loading: { id: "tasks.loading", defaultMessage: "Decrypting the annotations…" },
   patient: { id: "tasks.level.patient", defaultMessage: "Patient" },
@@ -104,7 +114,6 @@ const toolMessages = defineMessages({
 });
 
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
-const TOOL_KEYS = { Point: "p", Box: "o", Polygon: "g" } as const;
 const labelShortcut = defineMessage<{ n: number; task: string }>({
   id: "tasks.labelShortcut",
   defaultMessage: "Label {n} of {task}",
@@ -523,7 +532,7 @@ export function TaskPanel({
     labelmaps.tool
       ? {
           id: "tasks.interpolate",
-          keys: "i",
+          keys: INTERPOLATE_KEY,
           label: intl.formatMessage(messages.interpolate),
           group: segmentation,
           run: () => void labelmaps.interpolate(),
@@ -591,7 +600,7 @@ export function TaskPanel({
     canWrite
       ? {
           id: "tasks.next",
-          keys: "n",
+          keys: NEXT_KEY,
           label: intl.formatMessage(messages.next),
           group: intl.formatMessage(messages.shortcutGroup),
           run: () => void next(),
@@ -705,9 +714,12 @@ export function TaskPanel({
     );
   } else if (sections.length === 0 && !imagePicker) {
     body = (
-      <p className="text-sm text-fg-muted" data-guide="no-tasks">
-        <FormattedMessage {...messages.noTasks} />
-      </p>
+      <EmptyState
+        size="compact"
+        title={<FormattedMessage {...messages.noTasks} />}
+        description={<FormattedMessage {...messages.noTasksNext} />}
+        data-guide="no-tasks"
+      />
     );
   } else if (mode === "review") {
     body = sections.map((section) => (
@@ -753,6 +765,7 @@ export function TaskPanel({
             toolKeys={toolKeys}
             labelmaps={labelmaps}
             annotations={annotations.data ?? []}
+            guidelines={manifest?.guides?.tasks}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>
@@ -812,9 +825,12 @@ export function TaskPanel({
         )}
       </div>
       {queue.empty && (
-        <p role="status" className="text-sm text-fg-muted" data-guide="queue-empty">
-          <FormattedMessage {...messages.queueEmpty} />
-        </p>
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.queueEmpty} />}
+          description={<FormattedMessage {...messages.queueEmptyNext} />}
+          data-guide="queue-empty"
+        />
       )}
       {queue.error && (
         <p role="alert" className="text-sm text-error-fg">

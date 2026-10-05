@@ -1,0 +1,37 @@
+{
+  "id": "console.project",
+  "steps": [
+    {
+      "anchor": "console-counts",
+      "body": [
+        {
+          "message": "guide.console.project.counts"
+        }
+      ]
+    },
+    {
+      "anchor": "console-quotas-usage",
+      "body": [
+        {
+          "message": "guide.console.project.quotas"
+        }
+      ]
+    },
+    {
+      "anchor": "console-project-actions",
+      "body": [
+        {
+          "message": "guide.console.project.actions"
+        }
+      ]
+    },
+    {
+      "anchor": "console-tab-audit",
+      "body": [
+        {
+          "message": "guide.console.project.audit"
+        }
+      ]
+    }
+  ]
+}

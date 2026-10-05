@@ -1,0 +1,45 @@
+{
+  "id": "setup.tasks",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-task-list",
+      "body": [
+        {
+          "message": "guide.setup.tasks.list"
+        }
+      ]
+    },
+    {
+      "anchor": "task-binding",
+      "body": [
+        {
+          "message": "guide.setup.tasks.binding"
+        }
+      ]
+    },
+    {
+      "anchor": "task-workflow",
+      "body": [
+        {
+          "message": "guide.setup.tasks.workflow"
+        }
+      ]
+    },
+    {
+      "anchor": "add-task",
+      "body": [
+        {
+          "message": "guide.setup.tasks.add"
+        }
+      ]
+    }
+  ]
+}

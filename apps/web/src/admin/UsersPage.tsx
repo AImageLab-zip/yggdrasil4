@@ -17,6 +17,8 @@ import { ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { type AdminUser, adminUsersQuery, type UserStatus } from "./data.ts";
 import { formatWhen } from "./format.ts";
 
@@ -89,6 +91,7 @@ function useSettled<T>(value: T, delay: number): T {
 
 /** Accounts by email (the server searches substrings), with their status and keys (spec §13). */
 export function AdminUsersPage() {
+  usePageGuide(TOURS["console.users"]);
   const intl = useIntl();
   const [text, setText] = useState("");
   const [status, setStatus] = useState<UserStatus | "all">("all");

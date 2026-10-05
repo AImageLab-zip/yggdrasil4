@@ -1,0 +1,45 @@
+{
+  "id": "setup.guides",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "guides-intro",
+      "body": [
+        {
+          "message": "guide.setup.guides.intro"
+        }
+      ]
+    },
+    {
+      "anchor": "guides-guidelines",
+      "body": [
+        {
+          "message": "guide.setup.guides.guidelines"
+        }
+      ]
+    },
+    {
+      "anchor": "guides-walkthroughs",
+      "body": [
+        {
+          "message": "guide.setup.guides.walkthroughs"
+        }
+      ]
+    },
+    {
+      "anchor": "guides-preview",
+      "body": [
+        {
+          "message": "guide.setup.guides.preview"
+        }
+      ]
+    }
+  ]
+}

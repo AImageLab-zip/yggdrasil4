@@ -5,12 +5,13 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
-import type { Task } from "@yggdrasil/specs";
+import type { Name, Task, Text } from "@yggdrasil/specs";
 import { Badge, Button, cn } from "@yggdrasil/ui";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { GuidelineCards } from "../guides/GuidelineCards.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
@@ -67,6 +68,9 @@ const messages = defineMessages({
     defaultMessage: "The reason cannot be decrypted.",
   },
 });
+
+/** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
+const shown = (name: Name | Text) => (typeof name === "string" ? name : "…");
 
 const saveError = defineMessage<{ code: string }>({
   id: "annotate.saveError",
@@ -207,6 +211,8 @@ export interface AnnotateSectionProps {
   labelmaps: WorkspaceLabelmaps;
   /** The patient's annotations, opened (processor proposals for labelmap tasks). */
   annotations: readonly OpenedAnnotation[];
+  /** The manifest's guideline per task ID (`guides.tasks`), shown with the task's label cards. */
+  guidelines?: Readonly<Record<string, Text | undefined>>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
 }
@@ -232,6 +238,7 @@ export function AnnotateSection({
   toolKeys,
   labelmaps,
   annotations,
+  guidelines,
   children,
 }: AnnotateSectionProps) {
   const intl = useIntl();
@@ -383,6 +390,12 @@ export function AnnotateSection({
                 active={active === key}
                 text={(name) => (typeof name === "string" ? name : "…")}
               />
+              <GuidelineCards
+                task={task}
+                registry={registry}
+                guideline={guidelines?.[task.id]}
+                text={shown}
+              />
             </div>
           );
         }
@@ -414,6 +427,12 @@ export function AnnotateSection({
                 active={active === key}
                 proposals={processorProposals(annotations, task.id, section.target.id)}
                 text={(name) => (typeof name === "string" ? name : "…")}
+              />
+              <GuidelineCards
+                task={task}
+                registry={registry}
+                guideline={guidelines?.[task.id]}
+                text={shown}
               />
               <Proposals
                 task={task}
@@ -456,6 +475,12 @@ export function AnnotateSection({
               showMissing={showMissing}
               disabled={!canWrite || !state || !editable(state)}
               density="compact"
+            />
+            <GuidelineCards
+              task={task}
+              registry={registry}
+              guideline={guidelines?.[task.id]}
+              text={shown}
             />
             {status && (
               <div className="flex items-center gap-2">

@@ -1,0 +1,21 @@
+{
+  "id": "console.user",
+  "steps": [
+    {
+      "anchor": "console-user-facts",
+      "body": [
+        {
+          "message": "guide.console.user.facts"
+        }
+      ]
+    },
+    {
+      "anchor": "console-user-actions",
+      "body": [
+        {
+          "message": "guide.console.user.actions"
+        }
+      ]
+    }
+  ]
+}

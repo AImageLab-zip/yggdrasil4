@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import {
   Button,
+  EmptyState,
   LABEL_PALETTE,
   Radio,
   RadioGroup,
@@ -45,6 +46,11 @@ const messages = defineMessages({
       "An entry enables one processor for the project. Its descriptor (from the processor's operator) says what it reads and writes; once the manifest is published, register it with its keys below or on the project's Processors page.",
   },
   none: { id: "wizard.processors.none", defaultMessage: "No processor entry." },
+  noneNext: {
+    id: "wizard.processors.noneNext",
+    defaultMessage:
+      "Processors are optional. Add one from its descriptor file, now or in a later version.",
+  },
   add: { id: "wizard.processors.add", defaultMessage: "Add from a descriptor file" },
   trigger: { id: "wizard.processors.trigger", defaultMessage: "Trigger" },
   manual: {
@@ -285,9 +291,12 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
             <FormattedMessage {...messages.entriesText} />
           </p>
           {entries.length === 0 ? (
-            <p className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.none} />
-            </p>
+            <EmptyState
+              size="compact"
+              title={<FormattedMessage {...messages.none} />}
+              description={<FormattedMessage {...messages.noneNext} />}
+              data-guide="processor-entries-empty"
+            />
           ) : (
             <ul className="flex flex-col gap-3">
               {entries.map((entry, index) => (

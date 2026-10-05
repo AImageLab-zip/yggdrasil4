@@ -23,6 +23,17 @@ export {
   type DropZoneProps,
   droppedFiles,
 } from "./components/DropZone.tsx";
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState.tsx";
+export {
+  escapeHtml,
+  GuideHighlight,
+  type GuideHighlightProps,
+  type GuideLabels,
+  type GuideStep,
+  guideElement,
+  presentSteps,
+  startGuide,
+} from "./components/GuideHighlight.tsx";
 export { Kbd, type KbdProps } from "./components/Kbd.tsx";
 export {
   Lockup,

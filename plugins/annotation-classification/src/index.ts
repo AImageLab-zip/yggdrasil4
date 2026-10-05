@@ -1,4 +1,9 @@
-import { type AnnotationTypePlugin, type PayloadProblem, specsSchema } from "@yggdrasil/plugin-api";
+import {
+  type AnnotationTypePlugin,
+  itemGuidelines,
+  type PayloadProblem,
+  specsSchema,
+} from "@yggdrasil/plugin-api";
 import type {
   ClassificationBooleanBody,
   ClassificationBooleanConfig,
@@ -42,6 +47,7 @@ export const singleChoice: AnnotationTypePlugin<
   validate: (body, config) => unknown(config.options, body.choice, "/choice", "unknown-option"),
   conditionValue: (body) => body.choice,
   references: { defined: (config) => ids(config.options), used: (body) => [body.choice] },
+  guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
   numberKeys: singleKeys,
   input: SingleChoiceInput,
@@ -73,6 +79,7 @@ export const multipleChoice: AnnotationTypePlugin<
   },
   conditionValue: (body) => body.choices,
   references: { defined: (config) => ids(config.options), used: (body) => body.choices },
+  guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
   numberKeys: multiKeys,
   input: MultipleChoiceInput,
@@ -109,6 +116,7 @@ export const ordinalScale: AnnotationTypePlugin<
   validate: (body, config) => unknown(config.scale, body.level, "/level", "unknown-level"),
   conditionValue: (body) => body.level,
   references: { defined: (config) => ids(config.scale), used: (body) => [body.level] },
+  guidelines: itemGuidelines("scale"),
   aggregation: "median",
   numberKeys: ordinalKeys,
   input: OrdinalScaleInput,

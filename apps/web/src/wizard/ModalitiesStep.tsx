@@ -6,7 +6,15 @@
 import { OptionsEditor } from "@yggdrasil/annotation-classification";
 import { type ModalityPlugin, pluginRef } from "@yggdrasil/plugin-api";
 import type { ModalityDescriptor } from "@yggdrasil/specs";
-import { Button, Checkbox, CheckboxGroup, Select, SelectItem, TextField } from "@yggdrasil/ui";
+import {
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  EmptyState,
+  Select,
+  SelectItem,
+  TextField,
+} from "@yggdrasil/ui";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import {
@@ -29,7 +37,7 @@ import {
   useDraft,
 } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
-import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { ReadOnly, Section, type WizardState } from "./parts.tsx";
 
 const messages = defineMessages({
   enabledTitle: { id: "wizard.modalities.enabledTitle", defaultMessage: "Project modalities" },
@@ -38,9 +46,10 @@ const messages = defineMessages({
     defaultMessage:
       "Each entry is one kind of data the project collects. Tasks and required series refer to entries by ID; one plugin may serve several entries, such as CT and MRI.",
   },
-  none: {
-    id: "wizard.modalities.none",
-    defaultMessage: "No modality yet. Add one from the catalog.",
+  none: { id: "wizard.modalities.none", defaultMessage: "No modality yet." },
+  noneNext: {
+    id: "wizard.modalities.noneNext",
+    defaultMessage: "Add one from the catalog below; forms-only projects add Forms.",
   },
   displayName: { id: "wizard.modalities.displayName", defaultMessage: "Display name" },
   sequences: { id: "wizard.modalities.sequences", defaultMessage: "Sequences" },
@@ -313,9 +322,12 @@ function Entries({ wizard }: { wizard: WizardState }) {
         <FormattedMessage {...messages.enabledText} />
       </p>
       {entries.length === 0 ? (
-        <Notice>
-          <FormattedMessage {...messages.none} />
-        </Notice>
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.none} />}
+          description={<FormattedMessage {...messages.noneNext} />}
+          data-guide="modalities-empty"
+        />
       ) : (
         <ol className="flex flex-col gap-3">
           {entries.map((entry, index) => {

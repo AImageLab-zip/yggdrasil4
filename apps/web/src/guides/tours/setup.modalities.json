@@ -1,0 +1,29 @@
+{
+  "id": "setup.modalities",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-modality-catalog",
+      "body": [
+        {
+          "message": "guide.setup.modalities.catalog"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-modality-entries",
+      "body": [
+        {
+          "message": "guide.setup.modalities.entries"
+        }
+      ]
+    }
+  ]
+}

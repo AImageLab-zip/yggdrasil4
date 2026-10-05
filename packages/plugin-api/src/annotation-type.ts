@@ -4,6 +4,7 @@ import {
   type SchemaTypes,
   type Selector,
   type Task,
+  type Text,
   type ValidationResult,
   validate,
 } from "@yggdrasil/specs";
@@ -72,6 +73,62 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * list them on the revision, so the server checks that they exist under the target's series.
    */
   readonly assets?: (body: Body) => readonly string[];
+  /**
+   * In-page guides (WP-34): the options, levels or labels of a config with their written
+   * guidelines, which the task panel shows as cards and the wizard edits. Types whose configs
+   * list no such items leave it out.
+   */
+  readonly guidelines?: Guidelines<Config>;
+}
+
+/** An option, level or label of a task config, with its written guideline. */
+export interface GuidelineItem {
+  readonly id: string;
+  readonly name: Name;
+  readonly guideline?: Text;
+  /** A label's colour (`#RRGGBB`); options and levels have none. */
+  readonly color?: string;
+}
+
+/** Where a type's config keeps a guideline per option, level or label. */
+export interface Guidelines<Config> {
+  /** The items of `config`, in config order. */
+  readonly items: (config: Config) => readonly GuidelineItem[];
+  /** `config` with item `id`'s guideline replaced, or removed when `guideline` is undefined. */
+  readonly withGuideline: (config: Config, id: string, guideline: Text | undefined) => Config;
+}
+
+/**
+ * The guidelines of configs that list their items under `key` (`options`, `scale`, `labels`),
+ * each item an `Option` or a `Label` of the common schema.
+ */
+export function itemGuidelines<Config>(key: string): Guidelines<Config> {
+  type Item = { id: string; name: Name; guideline?: Text; color?: string };
+  const list = (config: Config): readonly Item[] => {
+    const items: unknown =
+      typeof config === "object" && config !== null ? (config as Record<string, unknown>)[key] : [];
+    return Array.isArray(items) ? (items as Item[]) : [];
+  };
+  return {
+    items: (config) =>
+      list(config).map(({ id, name, guideline, color }) => ({
+        id,
+        name,
+        ...(guideline !== undefined && { guideline }),
+        ...(color !== undefined && { color }),
+      })),
+    withGuideline: (config, id, guideline) =>
+      ({
+        ...(config as object),
+        [key]: list(config).map((item) => {
+          if (item.id !== id) return item;
+          const next: Item = { ...item };
+          if (guideline === undefined) delete next.guideline;
+          else next.guideline = guideline;
+          return next;
+        }),
+      }) as Config,
+  };
 }
 
 /** How a segmentation type's bodies carry their mask and labels (WP-28). */

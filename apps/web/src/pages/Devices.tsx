@@ -5,6 +5,8 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { sessionsQuery, signOut } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -34,6 +36,7 @@ const detailsMessage = defineMessage<{ created: string; lastSeen: string; networ
 type DeviceSession = Schemas["DeviceSession"];
 
 export function DevicesPage() {
+  usePageGuide(TOURS.devices);
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();

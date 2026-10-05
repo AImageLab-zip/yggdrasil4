@@ -8,6 +8,8 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, type Me, unwrap } from "../api/client.ts";
 import { meQuery, signInWithPasskey } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
+import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { toasts } from "../toasts.ts";
 
@@ -40,6 +42,7 @@ function normalizeCode(value: string): string {
 }
 
 export function SignInPage() {
+  usePageGuide(TOURS["sign-in"]);
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -204,7 +207,8 @@ export function SignInPage() {
           </p>
         </div>
       </main>
-      <footer className="flex justify-center px-4 py-2">
+      <footer className="flex justify-center gap-2 px-4 py-2">
+        <GuideButton />
         <AboutButton />
       </footer>
     </div>

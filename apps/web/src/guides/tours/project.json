@@ -1,0 +1,77 @@
+{
+  "id": "project",
+  "steps": [
+    {
+      "anchor": "project-badges",
+      "body": [
+        {
+          "message": "guide.project.badges"
+        }
+      ]
+    },
+    {
+      "anchor": "project-workspace",
+      "body": [
+        {
+          "message": "guide.project.workspace"
+        }
+      ]
+    },
+    {
+      "anchor": "project-upload",
+      "body": [
+        {
+          "message": "guide.project.upload"
+        }
+      ]
+    },
+    {
+      "anchor": "project-setup",
+      "body": [
+        {
+          "message": "guide.project.setup"
+        }
+      ]
+    },
+    {
+      "anchor": "project-manifest",
+      "body": [
+        {
+          "message": "guide.project.manifest"
+        }
+      ]
+    },
+    {
+      "anchor": "project-members",
+      "body": [
+        {
+          "message": "guide.project.members"
+        }
+      ]
+    },
+    {
+      "anchor": "project-processors",
+      "body": [
+        {
+          "message": "guide.project.processors"
+        }
+      ]
+    },
+    {
+      "anchor": "tab-overview",
+      "body": [
+        {
+          "message": "guide.project.overview"
+        }
+      ]
+    },
+    {
+      "anchor": "tab-audit",
+      "body": [
+        {
+          "message": "guide.project.audit"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "app",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.app.guide"
+        }
+      ]
+    },
+    {
+      "anchor": "account-menu",
+      "body": [
+        {
+          "message": "guide.app.account"
+        }
+      ]
+    },
+    {
+      "anchor": "about",
+      "body": [
+        {
+          "message": "guide.app.about"
+        }
+      ]
+    }
+  ]
+}

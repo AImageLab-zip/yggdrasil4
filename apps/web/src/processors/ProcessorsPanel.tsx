@@ -6,7 +6,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
-import { Badge, Button, Dialog, Modal } from "@yggdrasil/ui";
+import { Badge, Button, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
 import { Plus, ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -32,6 +32,11 @@ const messages = defineMessages({
       "Processors are programs outside the platform that read the inputs of their jobs and write proposals. Each one is enabled by an entry of the manifest and registered with its operator's keys.",
   },
   none: { id: "processors.panel.none", defaultMessage: "No processors are registered." },
+  noneNext: {
+    id: "processors.panel.noneNext",
+    defaultMessage:
+      "A processor needs an entry in the manifest (setup, Processors step), then a registration with its descriptor file and its operator's public keys.",
+  },
   register: { id: "processors.panel.register", defaultMessage: "Register a processor" },
   registerEntry: { id: "processors.panel.registerEntry", defaultMessage: "Register" },
   awaiting: { id: "processors.panel.awaiting", defaultMessage: "Not registered" },
@@ -256,8 +261,13 @@ export function ProcessorsPanel({
       ) : (
         <ul className="flex flex-col gap-2">
           {list.length === 0 && awaiting.length === 0 && (
-            <li className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.none} />
+            <li>
+              <EmptyState
+                size="compact"
+                title={<FormattedMessage {...messages.none} />}
+                description={<FormattedMessage {...messages.noneNext} />}
+                data-guide="processors-empty"
+              />
             </li>
           )}
           {list.map((processor) => {

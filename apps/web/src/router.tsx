@@ -13,6 +13,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { meQuery } from "./auth/session.ts";
+import { GuideProvider } from "./guides/GuideContext.tsx";
 import { KeyGate } from "./keys/KeyGate.tsx";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
@@ -27,8 +28,17 @@ export function safeRedirect(value: unknown): string | undefined {
   return typeof value === "string" && /^\/(?![/\\])/.test(value) ? value : undefined;
 }
 
+/** Every page, signed in or not, has a guide (spec §12). */
+function Root() {
+  return (
+    <GuideProvider>
+      <Outlet />
+    </GuideProvider>
+  );
+}
+
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: Outlet,
+  component: Root,
 });
 
 const signInRoute = createRoute({

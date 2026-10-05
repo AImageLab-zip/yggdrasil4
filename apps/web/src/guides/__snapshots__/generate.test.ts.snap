@@ -1,0 +1,124 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the brain-tumour-mri template > generates the upload tour > upload brain-tumour-mri 1`] = `
+[
+  "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Brain MRI: DICOM and NIfTI. | Brain MRI sequences: T1, T1 post-contrast, T2, and FLAIR.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
+  "upload-form | The clinical form: Age at diagnosis and IDH status.",
+  "upload-timepoint | Each study's timepoint: Baseline and Follow-up.",
+  "upload-study | Each study needs Brain MRI T1, Brain MRI T1 post-contrast, Brain MRI T2, and Brain MRI FLAIR.",
+  "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
+  "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-start | Upload encrypts every file in this browser, then sends it.",
+]
+`;
+
+exports[`the brain-tumour-mri template > generates the workspace tour > workspace brain-tumour-mri 1`] = `
+[
+  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
+  "workspace-task-panel | Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
+  "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush (B). | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
+  "labelmap-label-edema (in task-tumor-seg) | Tumour segmentation | Segment Edema with the brush.",
+  "labelmap-label-enhancing (in task-tumor-seg) | Tumour segmentation | Segment Enhancing tumour with the brush.",
+  "labelmap-mode (in task-tumor-seg) | Paint (B), paint only within an intensity range (T), or erase (E).",
+  "labelmap-size (in task-tumor-seg) | The brush diameter in millimetres; [ and ] change it.",
+  "labelmap-interpolate (in task-tumor-seg) | Interpolate (I) fills the slices between two slices you painted.",
+  "task-grade | Grade | Click an option, or press 1 to 2. | Required before the section can be submitted.",
+  "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
+  "next-item | Next item (N) opens the next item that still needs your answers.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "focus-mode | Focus mode (F) hides everything but the images.",
+  "guide-button | Open this guide again at any time. It covers the tasks on screen.",
+]
+`;
+
+exports[`the dental-cbct template > generates the upload tour > upload dental-cbct 1`] = `
+[
+  "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | CBCT: DICOM.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
+  "upload-timepoint | Each study's timepoint: Pre-operative and Post-operative.",
+  "upload-study | Each study needs CBCT.",
+  "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
+  "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-start | Upload encrypts every file in this browser, then sends it.",
+]
+`;
+
+exports[`the dental-cbct template > generates the workspace tour > workspace dental-cbct 1`] = `
+[
+  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
+  "workspace-task-panel | Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
+  "labelmap-label-canal-left (in task-canal-seg) | Inferior alveolar canals | Segment Left canal with the brush (B). | Required before the section can be submitted.",
+  "labelmap-label-canal-right (in task-canal-seg) | Inferior alveolar canals | Segment Right canal with the brush.",
+  "labelmap-mode (in task-canal-seg) | Paint (B), paint only within an intensity range (T), or erase (E).",
+  "labelmap-size (in task-canal-seg) | The brush diameter in millimetres; [ and ] change it.",
+  "labelmap-interpolate (in task-canal-seg) | Interpolate (I) fills the slices between two slices you painted.",
+  "shape-label-foramen-left (in task-landmarks) | Mental foramina | Pick Left mental foramen, then click the image (P).",
+  "shape-label-foramen-right (in task-landmarks) | Mental foramina | Pick Right mental foramen, then click the image.",
+  "task-quality | Image quality | Click an option, or press 1 to 5. | Required before the section can be submitted.",
+  "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
+  "next-item | Next item (N) opens the next item that still needs your answers.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "focus-mode | Focus mode (F) hides everything but the images.",
+  "guide-button | Open this guide again at any time. It covers the tasks on screen.",
+]
+`;
+
+exports[`the dermatology-photo template > generates the upload tour > upload dermatology-photo 1`] = `
+[
+  "upload-drop | Drop files or folders here, or choose them. Nothing is sent before you review it. | Clinical photo: PNG and JPEG.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
+  "upload-series-modality | Each series' modality and sequence, guessed from its files. Change them if the guess is wrong.",
+  "upload-review | Review lists what de-identification removes from each series before anything is sent.",
+  "upload-start | Upload encrypts every file in this browser, then sends it.",
+]
+`;
+
+exports[`the dermatology-photo template > generates the workspace tour > workspace dermatology-photo 1`] = `
+[
+  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
+  "workspace-task-panel | Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
+  "task-diagnosis | Diagnosis | Click an option, or press 1 to 6. | Required before the section can be submitted.",
+  "task-abcd | ABCD criteria | Click an option, or press 1 to 4.",
+  "shape-label-lesion (in task-lesion) | Lesion | Pick Lesion, then drag a box on the image (O).",
+  "task-notes | Notes | Type the answer.",
+  "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
+  "next-item | Next item (N) opens the next item that still needs your answers.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "focus-mode | Focus mode (F) hides everything but the images.",
+  "guide-button | Open this guide again at any time. It covers the tasks on screen.",
+]
+`;
+
+exports[`the forms-only template > generates the upload tour > upload forms-only 1`] = `
+[
+  "upload-add-patient | Add a patient for each record to enter.",
+  "upload-pseudonym | A pseudonym for each patient, never a real name or ID.",
+  "upload-import-mapping | Import a mapping file of real IDs and pseudonyms to fill in known patients. It stays on this device.",
+  "upload-form | The clinical form: Age, Smoker, and Pack-years.",
+  "upload-timepoint | Each study's timepoint: Enrolment and 6 months.",
+  "upload-start | Upload encrypts every file in this browser, then sends it.",
+]
+`;
+
+exports[`the forms-only template > generates the workspace tour > workspace forms-only 1`] = `
+[
+  "workspace-worklist | Patients, studies and series. Search by pseudonym and pick one to open it.",
+  "workspace-viewer | The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
+  "workspace-task-panel | Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
+  "task-symptoms | Symptoms | Click an option, or press 1 to 4.",
+  "task-qol | Quality of life | Click an option, or press 1 to 5. | Required before the section can be submitted.",
+  "task-comments | Comments | Type the answer.",
+  "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
+  "next-item | Next item (N) opens the next item that still needs your answers.",
+  "task-mode | Review shows the submitted answers of every reader, to accept or reject.",
+  "focus-mode | Focus mode (F) hides everything but the images.",
+  "guide-button | Open this guide again at any time. It covers the tasks on screen.",
+]
+`;

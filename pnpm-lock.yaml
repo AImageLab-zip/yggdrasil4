@@ -254,6 +254,9 @@ catalogs:
     dcmjs:
       specifier: 0.52.0
       version: 0.52.0
+    driver.js:
+      specifier: 1.9.0
+      version: 1.9.0
     events:
       specifier: 3.3.0
       version: 3.3.0
@@ -667,6 +670,9 @@ importers:
       '@fontsource/ibm-plex-sans':
         specifier: 'catalog:'
         version: 5.3.0
+      driver.js:
+        specifier: 'catalog:'
+        version: 1.9.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.49.0(@types/react@19.3.0)(react@19.3.0)
@@ -2124,6 +2130,9 @@ packages:
 
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
+
+  driver.js@1.9.0:
+    resolution: {integrity: sha512-+YWVdNVUrY1/2spszQshohWYY4soIjNBnMFS6lfmousT8igos2lmswhlqyuuNMhr+qbV0EjJ+L6i2FECPr6Ygg==}
 
   electron-to-chromium@1.5.444:
     resolution: {integrity: sha512-5ss/uJfoDYDHT0lfJzT6FbcskIzROIOPf0BbbFkGcvDzoJU7i//9GDrwwIHQVmIsrAGiF3ihpADBRIsrEFt1rQ==}
@@ -3708,6 +3717,8 @@ snapshots:
   dicom-parser@1.8.21: {}
 
   dom-accessibility-api@0.5.16: {}
+
+  driver.js@1.9.0: {}
 
   electron-to-chromium@1.5.444: {}
 

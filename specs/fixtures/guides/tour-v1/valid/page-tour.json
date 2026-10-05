@@ -1,0 +1,12 @@
+{
+  "id": "projects",
+  "steps": [
+    { "anchor": "project-list", "body": [{ "message": "guide.projects.list" }], "side": "bottom" },
+    {
+      "anchor": "account-menu",
+      "title": { "message": "guide.projects.accountTitle" },
+      "body": [{ "message": "guide.projects.account" }],
+      "align": "end"
+    }
+  ]
+}

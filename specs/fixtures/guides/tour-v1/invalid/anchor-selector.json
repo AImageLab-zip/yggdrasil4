@@ -1,0 +1,4 @@
+{
+  "id": "projects",
+  "steps": [{ "anchor": "[data-guide=x]", "body": [{ "message": "guide.projects.list" }] }]
+}

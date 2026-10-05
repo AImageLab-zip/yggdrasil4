@@ -22,6 +22,8 @@ import {
   useIntl,
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import {
   adminRequestsQuery,
   filterRequests,
@@ -89,6 +91,7 @@ const STATUSES: readonly RequestStatus[] = ["pending", "details-requested", "app
 
 /** The requests inbox (spec §13): open requests by default, any status on demand. */
 export function AdminRequestsPage() {
+  usePageGuide(TOURS["console.requests"]);
   const intl = useIntl();
   const requests = useQuery(adminRequestsQuery);
   const [filter, setFilter] = useState<RequestFilter>("open");

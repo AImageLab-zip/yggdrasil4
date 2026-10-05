@@ -1,0 +1,37 @@
+{
+  "id": "request",
+  "steps": [
+    {
+      "anchor": "request-form",
+      "body": [
+        {
+          "message": "guide.request.form"
+        }
+      ]
+    },
+    {
+      "anchor": "request-email",
+      "body": [
+        {
+          "message": "guide.request.email"
+        }
+      ]
+    },
+    {
+      "anchor": "request-modalities",
+      "body": [
+        {
+          "message": "guide.request.modalities"
+        }
+      ]
+    },
+    {
+      "anchor": "request-responsibility",
+      "body": [
+        {
+          "message": "guide.request.responsibility"
+        }
+      ]
+    }
+  ]
+}

@@ -30,6 +30,8 @@ import {
 import { ApiError, type Schemas } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
 import {
@@ -464,6 +466,7 @@ function Sessions({ user }: { user: AdminUserDetail }) {
 }
 
 export function AdminUserPage() {
+  usePageGuide(TOURS["console.user"]);
   const intl = useIntl();
   const { userId } = route.useParams();
   const detail = useQuery(adminUserQuery(userId));

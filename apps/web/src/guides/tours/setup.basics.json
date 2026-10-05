@@ -1,0 +1,53 @@
+{
+  "id": "setup.basics",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-start-template",
+      "body": [
+        {
+          "message": "guide.setup.template"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-public",
+      "body": [
+        {
+          "message": "guide.setup.basics.public"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-private",
+      "body": [
+        {
+          "message": "guide.setup.basics.private"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-sites",
+      "body": [
+        {
+          "message": "guide.setup.basics.sites"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-manifest-text",
+      "body": [
+        {
+          "message": "guide.setup.basics.text"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "devices",
+  "steps": [
+    {
+      "anchor": "devices-list",
+      "body": [
+        {
+          "message": "guide.devices.list"
+        }
+      ]
+    },
+    {
+      "anchor": "device-revoke",
+      "body": [
+        {
+          "message": "guide.devices.revoke"
+        }
+      ]
+    }
+  ]
+}

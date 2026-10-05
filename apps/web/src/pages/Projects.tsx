@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Badge, buttonClasses } from "@yggdrasil/ui";
-import { Hourglass, Settings2 } from "lucide-react";
+import { Badge, buttonClasses, EmptyState } from "@yggdrasil/ui";
+import { FolderOpen, Hourglass, Settings2 } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { invitationsQuery, type Project, projectsQuery } from "../projects/data.ts";
 import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
 
@@ -14,9 +16,14 @@ const messages = defineMessages({
   loading: { id: "projects.loading", defaultMessage: "Loading projects…" },
   empty: {
     id: "projects.empty",
-    defaultMessage:
-      "You are not a member of any project yet. Project admins invite members by email.",
+    defaultMessage: "You are not a member of any project yet.",
   },
+  emptyNext: {
+    id: "projects.emptyNext",
+    defaultMessage:
+      "Project admins invite members by email; invitations show here. To lead a study of your own, request a project.",
+  },
+  request: { id: "projects.request", defaultMessage: "Request a project" },
   listLabel: { id: "projects.listLabel", defaultMessage: "Your projects" },
   setUp: { id: "projects.setUp", defaultMessage: "Set up" },
   invitationsTitle: { id: "projects.invitationsTitle", defaultMessage: "Invitations" },
@@ -136,6 +143,7 @@ function Invitations() {
 
 /** The start page: the user's projects and pending invitations. */
 export function ProjectsPage() {
+  usePageGuide(TOURS.projects, "projects");
   const intl = useIntl();
   const projects = useQuery(projectsQuery);
   return (
@@ -155,9 +163,21 @@ export function ProjectsPage() {
         </p>
       )}
       {projects.data?.length === 0 && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.empty} />
-        </p>
+        <EmptyState
+          icon={FolderOpen}
+          title={<FormattedMessage {...messages.empty} />}
+          description={<FormattedMessage {...messages.emptyNext} />}
+          action={
+            <Link
+              to="/request"
+              className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+              data-guide="projects-request"
+            >
+              <FormattedMessage {...messages.request} />
+            </Link>
+          }
+          data-guide="projects-empty"
+        />
       )}
       {!!projects.data?.length && (
         <ul

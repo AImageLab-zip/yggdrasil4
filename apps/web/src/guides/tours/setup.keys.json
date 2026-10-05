@@ -1,0 +1,29 @@
+{
+  "id": "setup.keys",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-declarations",
+      "body": [
+        {
+          "message": "guide.setup.keys.declarations"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-project-key",
+      "body": [
+        {
+          "message": "guide.setup.keys.key"
+        }
+      ]
+    }
+  ]
+}

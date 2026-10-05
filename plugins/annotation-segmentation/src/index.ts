@@ -1,5 +1,10 @@
 import { LabelsConfigEditor } from "@yggdrasil/annotation-geometry";
-import { type AnnotationTypePlugin, type PayloadProblem, specsSchema } from "@yggdrasil/plugin-api";
+import {
+  type AnnotationTypePlugin,
+  itemGuidelines,
+  type PayloadProblem,
+  specsSchema,
+} from "@yggdrasil/plugin-api";
 import type { SegmentationLabelmapBody, SegmentationLabelmapConfig } from "@yggdrasil/specs";
 import { SegmentsSummary } from "./SegmentsSummary.tsx";
 
@@ -53,6 +58,7 @@ export const labelmap: AnnotationTypePlugin<SegmentationLabelmapBody, Segmentati
       segments: (body) => body.segments,
     },
     assets: (body) => [body.mask.asset],
+    guidelines: itemGuidelines("labels"),
   };
 
 export const segmentationTypes = [labelmap] as const;

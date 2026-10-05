@@ -1,0 +1,53 @@
+{
+  "id": "projects",
+  "steps": [
+    {
+      "anchor": "project-list",
+      "body": [
+        {
+          "message": "guide.projects.list"
+        }
+      ]
+    },
+    {
+      "anchor": "project-card",
+      "body": [
+        {
+          "message": "guide.projects.card"
+        }
+      ]
+    },
+    {
+      "anchor": "invitations",
+      "body": [
+        {
+          "message": "guide.projects.invitations"
+        }
+      ]
+    },
+    {
+      "anchor": "nav-console",
+      "body": [
+        {
+          "message": "guide.projects.console"
+        }
+      ]
+    },
+    {
+      "anchor": "account-menu",
+      "body": [
+        {
+          "message": "guide.app.account"
+        }
+      ]
+    },
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.projects.guide"
+        }
+      ]
+    }
+  ]
+}

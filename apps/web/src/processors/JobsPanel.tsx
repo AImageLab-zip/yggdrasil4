@@ -4,7 +4,7 @@
  * can cancel them.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, type BadgeTone, Button, ProgressBar } from "@yggdrasil/ui";
+import { Badge, type BadgeTone, Button, EmptyState, ProgressBar } from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
@@ -33,6 +33,11 @@ import {
 const messages = defineMessages({
   title: { id: "processors.jobs.title", defaultMessage: "Jobs" },
   none: { id: "processors.jobs.none", defaultMessage: "No jobs yet." },
+  noneNext: {
+    id: "processors.jobs.noneNext",
+    defaultMessage:
+      "Run a processor on an item from the workspace; processors that run on upload start once data is uploaded.",
+  },
   loading: { id: "processors.jobs.loading", defaultMessage: "Loading the jobs…" },
   details: { id: "processors.jobs.details", defaultMessage: "Details" },
   cancel: { id: "processors.jobs.cancel", defaultMessage: "Cancel the job" },
@@ -223,9 +228,12 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           <FormattedMessage {...messages.loading} />
         </p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.none} />
-        </p>
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.none} />}
+          description={<FormattedMessage {...messages.noneNext} />}
+          data-guide="jobs-empty"
+        />
       ) : (
         <ul className="flex flex-col gap-2">
           {items.map((job) => {

@@ -1,0 +1,45 @@
+{
+  "id": "members",
+  "steps": [
+    {
+      "anchor": "members-invite",
+      "body": [
+        {
+          "message": "guide.members.invite"
+        }
+      ]
+    },
+    {
+      "anchor": "members-table",
+      "body": [
+        {
+          "message": "guide.members.table"
+        }
+      ]
+    },
+    {
+      "anchor": "member-needs-confirmation",
+      "body": [
+        {
+          "message": "guide.members.confirm"
+        }
+      ]
+    },
+    {
+      "anchor": "member-actions",
+      "body": [
+        {
+          "message": "guide.members.actions"
+        }
+      ]
+    },
+    {
+      "anchor": "two-admins",
+      "body": [
+        {
+          "message": "guide.members.admins"
+        }
+      ]
+    }
+  ]
+}

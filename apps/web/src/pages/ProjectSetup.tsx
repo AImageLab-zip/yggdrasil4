@@ -16,11 +16,14 @@ import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery } from "../projects/data.ts";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { deleteDraft, draftQuery, saveDraft } from "../wizard/draft.ts";
+import { GuidesStep } from "../wizard/GuidesStep.tsx";
 import { KeysStep } from "../wizard/KeysStep.tsx";
 import { MembersStep } from "../wizard/MembersStep.tsx";
 import { ModalitiesStep } from "../wizard/ModalitiesStep.tsx";
@@ -31,13 +34,12 @@ import {
   emptyManifest,
   stepOf,
 } from "../wizard/manifest.ts";
-import { PlaceholderStep } from "../wizard/PlaceholderStep.tsx";
 import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
 import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
 import { declarationsQuery, manifestQuery } from "../wizard/setup.ts";
-import { PLACEHOLDER_STEPS, STEPS, type StepId } from "../wizard/steps.ts";
+import { STEPS, type StepId } from "../wizard/steps.ts";
 import { TasksStep } from "../wizard/TasksStep.tsx";
 import { TemplateActions } from "../wizard/TemplateActions.tsx";
 import { hasEncryptedText, openedManifestQuery } from "../wizard/text.ts";
@@ -56,7 +58,6 @@ const messages = defineMessages({
     defaultMessage: "Only the project's admins set it up.",
   },
   steps: { id: "projectSetup.steps", defaultMessage: "Setup steps" },
-  later: { id: "projectSetup.later", defaultMessage: "Later" },
   done: { id: "projectSetup.done", defaultMessage: "Done" },
   previous: { id: "projectSetup.previous", defaultMessage: "Previous" },
   next: { id: "projectSetup.next", defaultMessage: "Next" },
@@ -148,9 +149,6 @@ function StepNav({ wizard, current }: { wizard: WizardState; current: StepId }) 
                     {intl.formatMessage(problemsMessage, { count: problems })}
                   </Badge>
                 )}
-                {problems === 0 && PLACEHOLDER_STEPS.has(step) && (
-                  <Badge>{intl.formatMessage(messages.later)}</Badge>
-                )}
               </Link>
             </li>
           );
@@ -176,10 +174,10 @@ function StepBody({ wizard, step }: { wizard: WizardState; step: StepId }) {
       return <ProcessorsStep wizard={wizard} />;
     case "members":
       return <MembersStep wizard={wizard} />;
+    case "guides":
+      return <GuidesStep wizard={wizard} />;
     case "review":
       return <ReviewStep wizard={wizard} />;
-    default:
-      return <PlaceholderStep wizard={wizard} step={step} />;
   }
 }
 
@@ -392,6 +390,7 @@ export function ProjectSetupPage() {
   const { projectId } = route.useParams();
   const { step = "basics" } = route.useSearch();
   const project = useQuery(projectQuery(projectId));
+  usePageGuide(TOURS[`setup.${step}`], "setup");
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
       <p role="alert" className="mx-auto max-w-4xl text-sm">

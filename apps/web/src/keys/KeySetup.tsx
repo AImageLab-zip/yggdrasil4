@@ -13,6 +13,8 @@ import {
 } from "../crypto/keys.ts";
 import { registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { RecoveryCode } from "./RecoveryCode.tsx";
 
 const messages = defineMessages({
@@ -54,6 +56,7 @@ const messages = defineMessages({
 
 /** First-time setup: a new identity, its unlock slots, and `PUT /v1/me/keys`. */
 export function KeySetup({ userId }: { userId: string }) {
+  usePageGuide(TOURS["key-setup"]);
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<"options" | "recovery">("options");

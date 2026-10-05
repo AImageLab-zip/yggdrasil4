@@ -83,7 +83,7 @@ The shared processor catalog (Phase 3).
 
 **Follow-ups**
 
-- **Needs a decision:** let uploaders without `jobs.run` create on-upload jobs (a server rule such as `data.upload` + an `on-upload` entry + targets the uploader just wrote), or keep requiring `jobs.run`.
+- **Decided (WP-34 session, by the user):** uploaders without `jobs.run` do not create on-upload jobs. The server keeps requiring `jobs.run` to create a job, and the upload page tells such an uploader to ask an admin to run the processor (architecture §12). No change to the code.
 - **NIfTI and NRRD series get no `geometry`** in their metadata yet, so processors cannot load them (`load_series`); compute it at upload from the file header (`readVolumeFile` reads the whole file) or let the SDK fall back to the file's own affine.
 - **Geometry proposals** (shapes written by processors) are listed in review mode only; annotate mode lists proposals of form types and labelmaps.
 - The jobs list shows the newest 100 jobs without paging or filters; job targets show their kind, not the pseudonym or series.

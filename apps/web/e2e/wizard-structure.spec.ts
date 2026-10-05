@@ -242,6 +242,31 @@ test("the dental CBCT template, built in the wizard", async ({ browser }) => {
     await goToStep(page, step, heading);
     await expectNoViolations(page);
   }
+
+  // The guides step shows the walkthroughs generated from the draft and previews the task panel;
+  // a label guideline goes into the label's config and shows as a card in the preview.
+  const walkthroughs = page.locator('[data-guide="guides-tour-workspace"]');
+  await expect(walkthroughs).toContainText("Segment Left canal with the brush (B).");
+  await expect(walkthroughs).toContainText("Pick Left mental foramen, then click the image (P).");
+  await expect(page.locator('[data-guide="guides-tour-upload"]')).toContainText("CBCT: DICOM.");
+  await page
+    .getByRole("textbox", { name: "Guideline for Left canal" })
+    .fill("Follow the canal from the mandibular to the mental foramen.");
+  await page.getByRole("tab", { name: "Task panel" }).click();
+  await expect(
+    page.locator('[data-guide="preview-task-canal-seg"] [data-guide="guideline-canal-left"]'),
+  ).toContainText("Follow the canal from the mandibular to the mental foramen.");
+  await expect(walkthroughs).toContainText(
+    "Follow the canal from the mandibular to the mental foramen.",
+  );
+  await expectNoViolations(page);
+  const draft = (await exported(page)) as {
+    tasks: { id: string; config: { labels: { id: string; guideline?: string }[] } }[];
+  };
+  const canal = draft.tasks.find((task) => task.id === "canal-seg");
+  expect(canal?.config.labels.find((label) => label.id === "canal-left")?.guideline).toBe(
+    "Follow the canal from the mandibular to the mental foramen.",
+  );
 });
 
 test("the dermatology photo template, built in the wizard", async ({ browser }) => {

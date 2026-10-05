@@ -1,0 +1,21 @@
+{
+  "id": "console.requests",
+  "steps": [
+    {
+      "anchor": "console-requests",
+      "body": [
+        {
+          "message": "guide.console.requests.table"
+        }
+      ]
+    },
+    {
+      "anchor": "console-request-status-filter",
+      "body": [
+        {
+          "message": "guide.console.requests.filter"
+        }
+      ]
+    }
+  ]
+}

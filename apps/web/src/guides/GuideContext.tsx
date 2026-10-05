@@ -1,0 +1,246 @@
+/**
+ * The in-page guides of the app (spec §12): every page registers its tour (`usePageGuide`), the
+ * Guide button starts it, and the page's first-run tour or the "what's new" tour is offered once
+ * per account and device, in the header, without starting on its own.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
+import type { Tour } from "@yggdrasil/specs";
+import { Button, GuideHighlight, type GuideStep, IconButton } from "@yggdrasil/ui";
+import { CircleHelp, Sparkles, X } from "lucide-react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { meQuery } from "../auth/session.ts";
+import { guideMessages } from "./messages.ts";
+import { concatTours, guideLabels, resolveTour } from "./resolve.ts";
+import {
+  type GuideState,
+  readGuideState,
+  unseenNews,
+  withNewsSeen,
+  withSeen,
+  writeGuideState,
+} from "./store.ts";
+import { TOURS } from "./tours.ts";
+import { WHATS_NEW, type WhatsNew } from "./whatsNew.ts";
+
+/** A page's tour and, when it has one, the key of its first-run offer (`project.admin`). */
+export interface PageGuide {
+  readonly tour: Tour;
+  readonly firstRun?: string;
+}
+
+export type GuideOfferKind = "first-run" | "whats-new";
+
+interface GuideApi {
+  register: (id: symbol, guide: PageGuide | null) => void;
+  /** The page's tour, or the app's own when the page has none. */
+  readonly current: PageGuide;
+  start: (tour?: Tour) => void;
+  readonly offer: GuideOfferKind | null;
+  takeOffer: () => void;
+  dismissOffer: () => void;
+}
+
+const GuideContext = createContext<GuideApi | null>(null);
+
+const APP_GUIDE: PageGuide = { tour: TOURS.app };
+
+export function GuideProvider({
+  children,
+  news = WHATS_NEW,
+}: {
+  children: ReactNode;
+  /** The "what's new" entries (tests pass their own). */
+  news?: readonly WhatsNew[];
+}) {
+  const intl = useIntl();
+  const { data: me } = useQuery(meQuery);
+  const userId = me?.id;
+  const [pages, setPages] = useState<ReadonlyMap<symbol, PageGuide>>(new Map());
+  const [running, setRunning] = useState<readonly GuideStep[] | null>(null);
+  const [state, setState] = useState<GuideState | null>(null);
+
+  useEffect(() => {
+    if (!userId) {
+      setState(null);
+      return;
+    }
+    const read = readGuideState(userId);
+    const { start } = unseenNews(read, news);
+    if (start) writeGuideState(userId, start);
+    setState(start ?? read);
+  }, [userId, news]);
+
+  const update = useCallback(
+    (change: (state: GuideState) => GuideState) => {
+      if (!userId) return;
+      setState((previous) => {
+        const next = change(previous ?? readGuideState(userId));
+        writeGuideState(userId, next);
+        return next;
+      });
+    },
+    [userId],
+  );
+
+  const register = useCallback((id: symbol, guide: PageGuide | null) => {
+    setPages((previous) => {
+      if ((previous.get(id) ?? null) === guide) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      if (guide) next.set(id, guide);
+      return next;
+    });
+  }, []);
+
+  // The most recently registered page wins: nested pages register after their parents.
+  const current = useMemo(() => [...pages.values()].at(-1) ?? APP_GUIDE, [pages]);
+
+  // A tour belongs to the page it started on.
+  const pathname = useRouterState({ select: (router) => router.location.pathname });
+  useEffect(() => {
+    setRunning(null);
+  }, [pathname]);
+
+  const start = useCallback(
+    (tour?: Tour) => {
+      const shown = tour ?? current.tour;
+      setRunning(resolveTour(intl, shown));
+      const firstRun = current.firstRun;
+      if (!tour && firstRun) update((s) => withSeen(s, firstRun));
+    },
+    [intl, current, update],
+  );
+
+  const unseen = state ? unseenNews(state, news).unseen : [];
+  const newsTour =
+    unseen.length > 0
+      ? concatTours(
+          "whats-new",
+          unseen.map((entry) => entry.tour),
+        )
+      : null;
+  const firstRun = current.firstRun;
+  const offer: GuideOfferKind | null = !state
+    ? null
+    : newsTour
+      ? "whats-new"
+      : firstRun && !state.seen.includes(firstRun)
+        ? "first-run"
+        : null;
+
+  const api: GuideApi = {
+    register,
+    current,
+    start,
+    offer,
+    takeOffer: () => {
+      if (offer === "whats-new" && newsTour) {
+        update((s) => withNewsSeen(s, news));
+        setRunning(resolveTour(intl, newsTour));
+      } else if (offer === "first-run") {
+        start();
+      }
+    },
+    dismissOffer: () => {
+      if (offer === "whats-new") update((s) => withNewsSeen(s, news));
+      else if (offer === "first-run" && firstRun) update((s) => withSeen(s, firstRun));
+    },
+  };
+
+  return (
+    <GuideContext.Provider value={api}>
+      {children}
+      <GuideHighlight steps={running} labels={guideLabels(intl)} onClose={() => setRunning(null)} />
+    </GuideContext.Provider>
+  );
+}
+
+/** Outside a provider (component tests) pages register nothing and the controls do nothing. */
+const NO_GUIDES: GuideApi = {
+  register: () => {},
+  current: APP_GUIDE,
+  start: () => {},
+  offer: null,
+  takeOffer: () => {},
+  dismissOffer: () => {},
+};
+
+function useGuideApi(): GuideApi {
+  return useContext(GuideContext) ?? NO_GUIDES;
+}
+
+/**
+ * Registers the page's tour while the page is mounted; `tour` must keep its identity between
+ * renders (a module constant or a memoized value). `firstRun` names the page's first-run offer,
+ * per role where the page differs by role.
+ */
+export function usePageGuide(tour: Tour | null | undefined, firstRun?: string): void {
+  const { register } = useGuideApi();
+  const id = useRef(Symbol("page-guide"));
+  const guide = useMemo(
+    () => (tour ? { tour, ...(firstRun && { firstRun }) } : null),
+    [tour, firstRun],
+  );
+  useEffect(() => register(id.current, guide), [register, guide]);
+  useEffect(() => {
+    const own = id.current;
+    return () => register(own, null);
+  }, [register]);
+}
+
+/** Starts the current page's tour (or `tour`), for buttons outside the app header. */
+export function useStartGuide(): (tour?: Tour) => void {
+  return useGuideApi().start;
+}
+
+/** The header's Guide button. */
+export function GuideButton() {
+  const { start } = useGuideApi();
+  return (
+    <Button variant="ghost" onPress={() => start()} data-guide="guide-button">
+      <CircleHelp aria-hidden />
+      <span className="max-sm:sr-only">
+        <FormattedMessage {...guideMessages.guide} />
+      </span>
+    </Button>
+  );
+}
+
+/**
+ * The offer of the page's first-run tour, or of the "what's new" tour after an upgrade: shown
+ * once, in the header, until it is taken or declined.
+ */
+export function GuideOffer() {
+  const intl = useIntl();
+  const { offer, takeOffer, dismissOffer } = useGuideApi();
+  if (!offer) return null;
+  const whatsNew = offer === "whats-new";
+  return (
+    <div className="flex shrink-0 items-center gap-1 text-sm" data-guide="guide-offer">
+      <span className="text-fg-muted max-md:sr-only">
+        <FormattedMessage {...(whatsNew ? guideMessages.whatsNew : guideMessages.firstRun)} />
+      </span>
+      <Button variant="secondary" onPress={takeOffer} data-guide="guide-offer-take">
+        <Sparkles aria-hidden />
+        <FormattedMessage {...(whatsNew ? guideMessages.show : guideMessages.take)} />
+      </Button>
+      <IconButton
+        icon={X}
+        label={intl.formatMessage(guideMessages.dismiss)}
+        onPress={dismissOffer}
+        data-guide="guide-offer-dismiss"
+      />
+    </div>
+  );
+}

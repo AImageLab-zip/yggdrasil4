@@ -1,0 +1,21 @@
+{
+  "id": "workspace.generated",
+  "steps": [
+    {
+      "anchor": "labelmap-label-core",
+      "within": "task-tumor-seg",
+      "title": { "text": "Tumour segmentation" },
+      "body": [
+        {
+          "message": "guide.task.labelmap.label",
+          "values": { "label": "Necrotic core", "key": "B" }
+        },
+        { "text": "Segment on T1c and FLAIR." }
+      ]
+    },
+    {
+      "anchor": "task-T1c_v2.x",
+      "body": [{ "message": "guide.task.choice", "values": { "count": 3 } }]
+    }
+  ]
+}

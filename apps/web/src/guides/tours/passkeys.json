@@ -1,0 +1,21 @@
+{
+  "id": "passkeys",
+  "steps": [
+    {
+      "anchor": "passkey-add",
+      "body": [
+        {
+          "message": "guide.passkeys.add"
+        }
+      ]
+    },
+    {
+      "anchor": "passkeys-list",
+      "body": [
+        {
+          "message": "guide.passkeys.list"
+        }
+      ]
+    }
+  ]
+}

@@ -23,6 +23,8 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { AboutButton } from "../shell/AboutDialog.tsx";
 import { toasts } from "../toasts.ts";
 
@@ -207,7 +209,8 @@ function Shell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </main>
-      <footer className="flex justify-center px-4 py-2">
+      <footer className="flex justify-center gap-2 px-4 py-2">
+        <GuideButton />
         <AboutButton />
       </footer>
     </div>
@@ -245,6 +248,7 @@ function Sent({ receipt }: { receipt: Receipt }) {
 
 /** The request form, the email code, then the confirmation. */
 export function RequestProjectPage() {
+  usePageGuide(TOURS.request);
   const intl = useIntl();
   const [fields, setFields] = useState<Fields>(EMPTY);
   const [step, setStep] = useState<"form" | "code">("form");

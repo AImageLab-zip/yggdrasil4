@@ -1,0 +1,4 @@
+{
+  "id": "projects\n",
+  "steps": [{ "anchor": "project-list", "body": [{ "message": "guide.projects.list" }] }]
+}

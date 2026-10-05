@@ -12,6 +12,8 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { toasts } from "../toasts.ts";
 import {
   actorQuery,
@@ -325,6 +327,7 @@ const ethicsLabels = {
 } as const;
 
 export function AdminRequestPage() {
+  usePageGuide(TOURS["console.request"]);
   const intl = useIntl();
   const { requestId } = route.useParams();
   const detail = useQuery(adminRequestQuery(requestId));

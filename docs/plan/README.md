@@ -86,7 +86,7 @@ Update this table in the same PR as the work.
 | [32b](wp-32b-requests-users-backend.md) | Superadmin backend II: project requests and users | 05, 10 | done-with-followups |
 | [33](wp-33-superadmin-ui.md) | Superadmin console I: projects, health, audit | 07, 32 | done-with-followups |
 | [33b](wp-33b-requests-users-ui.md) | Request form, requests inbox and users UI | 15, 32b, 33 | done-with-followups |
-| [34](wp-34-guides.md) | In-page guides | 16, 22, 26, 27, 28 | todo |
+| [34](wp-34-guides.md) | In-page guides | 16, 22, 26, 27, 28 | done-with-followups |
 | [35](wp-35-landing.md) | Landing page and docs site | 06, 33b | todo |
 | [36](wp-36-deployment.md) | Production deployment | 33, 33b, 35 | todo |
 | [37](wp-37-hardening.md) | MVP hardening and G2 package | all | todo |

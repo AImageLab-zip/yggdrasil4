@@ -20,6 +20,8 @@ import {
 } from "../crypto/keys.ts";
 import { registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { RecoveryCode } from "../keys/RecoveryCode.tsx";
 import { toasts } from "../toasts.ts";
 
@@ -80,6 +82,7 @@ const addedMessage = defineMessage<{ date: string }>({
 });
 
 export function SecurityPage() {
+  usePageGuide(TOURS.security);
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { data: me } = useQuery(meQuery);

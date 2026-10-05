@@ -3,6 +3,8 @@ export type {
   ConditionValue,
   ConfigEditorProps,
   GeometryType,
+  GuidelineItem,
+  Guidelines,
   InputProps,
   LabelmapSegmentRef,
   LabelmapTool,
@@ -16,7 +18,7 @@ export type {
   TaskLevel,
   TextLookup,
 } from "./annotation-type.ts";
-export { specsSchema } from "./annotation-type.ts";
+export { itemGuidelines, specsSchema } from "./annotation-type.ts";
 export { ingestClient, serveIngest } from "./ingest.ts";
 export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
 export type {

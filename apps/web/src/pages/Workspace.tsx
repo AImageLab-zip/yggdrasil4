@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ModalityPlugin, ViewerData } from "@yggdrasil/plugin-api";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { ProgressBar } from "@yggdrasil/ui";
+import { EmptyState, ProgressBar } from "@yggdrasil/ui";
 import {
   type HangingSeries,
   HangingView,
@@ -28,13 +28,16 @@ import { useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
-import { hasAssetTasks } from "../annotate/tasks.ts";
+import { hasAssetTasks, sectionsOf } from "../annotate/tasks.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
+import { GuideOffer, usePageGuide, useStartGuide } from "../guides/GuideContext.tsx";
+import { workspaceTour } from "../guides/generate.ts";
+import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { RunProcessorButton } from "../processors/RunDialog.tsx";
@@ -69,9 +72,10 @@ const messages = defineMessages({
   study: { id: "workspace.study", defaultMessage: "Study" },
   series: { id: "workspace.series", defaultMessage: "Series" },
   modality: { id: "workspace.modality", defaultMessage: "Modality" },
-  noItem: {
-    id: "workspace.noItem",
-    defaultMessage: "Nothing open. Pick a patient, study or series in the worklist.",
+  noItem: { id: "workspace.noItem", defaultMessage: "Nothing open." },
+  noItemNext: {
+    id: "workspace.noItemNext",
+    defaultMessage: "Pick a patient, study or series in the worklist, or use Next item.",
   },
 });
 
@@ -308,9 +312,12 @@ function ItemSummary({ located }: { located: Located }) {
   const { patient, study, series } = located;
   if (!patient) {
     return (
-      <p className="text-sm text-fg-muted">
-        <FormattedMessage {...messages.noItem} />
-      </p>
+      <EmptyState
+        size="compact"
+        title={<FormattedMessage {...messages.noItem} />}
+        description={<FormattedMessage {...messages.noItemNext} />}
+        data-guide="no-item"
+      />
     );
   }
   const rows: [string, ReactNode][] = [
@@ -393,6 +400,7 @@ function TopBar({
           data-guide="workspace-progress"
         />
       )}
+      <GuideOffer />
       <AccountMenu compact />
     </>
   );
@@ -426,6 +434,22 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const [undo] = useState(() => new UndoStack());
   const permissions = project.membership?.permissions ?? [];
   const canWrite = project.status === "active" && permissions.includes("annotations.write");
+  // The guide covers the zones and the tasks on screen, in the project's own words.
+  const tourOptions = useTourOptions();
+  const tour = useMemo(
+    () =>
+      manifest
+        ? workspaceTour({
+            ...tourOptions,
+            manifest,
+            tasks: sectionsOf(manifest, open).flatMap((section) => section.tasks),
+            canWrite,
+          })
+        : null,
+    [manifest, open, canWrite, tourOptions],
+  );
+  usePageGuide(tour, `workspace.${project.membership?.role ?? "member"}`);
+  const startGuide = useStartGuide();
   const patientId = located.patient?.id;
   const annotations = useQuery({
     ...patientAnnotationsQuery(project.id, patientId ?? ""),
@@ -547,6 +571,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           // Undo follows annotations by key, so it stays across the images of an item.
           undoScope={item ?? ""}
           undo={undo}
+          onGuide={() => startGuide()}
         >
           <ViewerArea
             projectId={project.id}

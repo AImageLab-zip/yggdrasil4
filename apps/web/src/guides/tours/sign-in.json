@@ -1,0 +1,29 @@
+{
+  "id": "sign-in",
+  "steps": [
+    {
+      "anchor": "sign-in-email",
+      "body": [
+        {
+          "message": "guide.signIn.email"
+        }
+      ]
+    },
+    {
+      "anchor": "sign-in-passkey",
+      "body": [
+        {
+          "message": "guide.signIn.passkey"
+        }
+      ]
+    },
+    {
+      "anchor": "sign-in-request",
+      "body": [
+        {
+          "message": "guide.signIn.request"
+        }
+      ]
+    }
+  ]
+}

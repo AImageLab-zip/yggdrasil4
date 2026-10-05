@@ -15,6 +15,7 @@ import type { Key } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
+import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
 
 const messages = defineMessages({
@@ -125,6 +126,8 @@ export function Layout() {
           <Logo size={24} />
         </Link>
         <div className="flex-1" />
+        <GuideOffer />
+        <GuideButton />
         {me?.isSuperadmin && !me.passkeyRequired && (
           <Link
             to="/admin"

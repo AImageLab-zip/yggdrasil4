@@ -2,6 +2,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
 import { adminProjectsQuery, instanceAuditQuery } from "./data.ts";
 
@@ -18,6 +20,7 @@ const messages = defineMessages({
 
 /** The instance audit chain, a page at a time, and its export (spec §13). */
 export function AdminAuditPage() {
+  usePageGuide(TOURS["console.audit"]);
   const intl = useIntl();
   const chain = useInfiniteQuery(instanceAuditQuery);
   const projects = useQuery(adminProjectsQuery);

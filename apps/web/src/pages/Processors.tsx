@@ -9,6 +9,8 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { JobsPanel } from "../processors/JobsPanel.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { projectQuery } from "../projects/data.ts";
@@ -65,6 +67,7 @@ function Page({ projectId }: { projectId: string }) {
 }
 
 export function ProcessorsPage() {
+  usePageGuide(TOURS.processors);
   const { projectId } = route.useParams();
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">

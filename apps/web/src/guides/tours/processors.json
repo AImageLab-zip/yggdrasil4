@@ -1,0 +1,37 @@
+{
+  "id": "processors",
+  "steps": [
+    {
+      "anchor": "processors-panel",
+      "body": [
+        {
+          "message": "guide.processors.panel"
+        }
+      ]
+    },
+    {
+      "anchor": "processor-register",
+      "body": [
+        {
+          "message": "guide.processors.register"
+        }
+      ]
+    },
+    {
+      "anchor": "processor-access",
+      "body": [
+        {
+          "message": "guide.processors.access"
+        }
+      ]
+    },
+    {
+      "anchor": "jobs-panel",
+      "body": [
+        {
+          "message": "guide.processors.jobs"
+        }
+      ]
+    }
+  ]
+}

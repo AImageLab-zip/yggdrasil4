@@ -89,6 +89,14 @@ export type Condition = ConditionEq | ConditionIn | ConditionAnd | ConditionOr |
  * Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.
  */
 export type EntityMeta = PatientMeta | StudyMeta | SeriesMeta | AssetMeta;
+/**
+ * The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.
+ */
+export type TourAnchor = string;
+/**
+ * A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).
+ */
+export type TourText = TourMessage | TourPlainText;
 export type InputObject = EntityObject | AssetObject | AnnotationObject;
 /**
  * How to obtain an input object's key.
@@ -559,6 +567,54 @@ export interface VolumeGeometry {
    * @maxItems 3
    */
   direction: [[number, number, number], [number, number, number], [number, number, number]];
+}
+/**
+ * An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.
+ */
+export interface Tour {
+  /**
+   * Stable ID of the tour, for example `projects` or `setup.tasks`.
+   */
+  id: string;
+  /**
+   * @minItems 1
+   * @maxItems 200
+   */
+  steps: [TourStep, ...TourStep[]];
+}
+/**
+ * One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.
+ */
+export interface TourStep {
+  anchor: TourAnchor;
+  /**
+   * An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).
+   */
+  within?: TourAnchor;
+  title?: TourText;
+  /**
+   * Paragraphs, in order.
+   *
+   * @minItems 1
+   */
+  body: [TourText, ...TourText[]];
+  side?: "top" | "right" | "bottom" | "left";
+  align?: "start" | "center" | "end";
+}
+export interface TourMessage {
+  /**
+   * A message ID of the app's catalogs, such as `guide.projects.list`.
+   */
+  message: string;
+  /**
+   * The message's arguments.
+   */
+  values?: {
+    [k: string]: string | number | undefined;
+  };
+}
+export interface TourPlainText {
+  text: string;
 }
 /**
  * Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.

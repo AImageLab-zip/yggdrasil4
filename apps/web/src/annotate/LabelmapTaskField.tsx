@@ -7,11 +7,11 @@
  */
 import type { Name, Task } from "@yggdrasil/specs";
 import { Badge, Button, Kbd, NumberField, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
-import type { BrushMode } from "@yggdrasil/viewer-shell";
 import { useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import type { OpenedAnnotation } from "./api.ts";
+import { MODE_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { statusMessages, statusTones } from "./status.ts";
@@ -92,9 +92,6 @@ const showProposal = defineMessage<{ name: string }>({
 
 /** Number keys reach ten labels: 1–9, then 0. */
 const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
-
-/** The keys of the brush modes, shown next to them. */
-export const MODE_KEYS: Record<BrushMode, string> = { brush: "b", threshold: "t", eraser: "e" };
 
 export interface LabelmapTaskFieldProps {
   task: Task;

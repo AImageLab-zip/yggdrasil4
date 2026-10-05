@@ -21,6 +21,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
 import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
@@ -545,6 +547,7 @@ function Audit({ project }: { project: AdminProjectDetail }) {
 
 /** One project's usage, members, processors and audit chain, with the actions on it. */
 export function AdminProjectPage() {
+  usePageGuide(TOURS["console.project"]);
   const intl = useIntl();
   const { projectId } = route.useParams();
   const [days, setDays] = useState<number>(90);

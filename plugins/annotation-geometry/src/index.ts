@@ -1,4 +1,4 @@
-import { type AnnotationTypePlugin, specsSchema } from "@yggdrasil/plugin-api";
+import { type AnnotationTypePlugin, itemGuidelines, specsSchema } from "@yggdrasil/plugin-api";
 import type {
   GeometryBoxBody,
   GeometryBoxConfig,
@@ -52,6 +52,7 @@ export const point: AnnotationTypePlugin<GeometryPointBody, GeometryPointConfig>
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.point:config:1"),
   selector: { required: true, geometry: "Point" },
   shape: drawn("Point"),
+  guidelines: itemGuidelines("labels"),
 };
 
 /** `ygg.geometry.box@1`: labelled axis-aligned boxes. */
@@ -63,6 +64,7 @@ export const box: AnnotationTypePlugin<GeometryBoxBody, GeometryBoxConfig> = {
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.box:config:1"),
   selector: { required: true, geometry: "Box" },
   shape: drawn("Box"),
+  guidelines: itemGuidelines("labels"),
 };
 
 /** `ygg.geometry.polygon@1`: labelled polygons. */
@@ -74,6 +76,7 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   config: specsSchema("urn:ygg:schema:types:ygg.geometry.polygon:config:1"),
   selector: { required: true, geometry: "Polygon" },
   shape: drawn("Polygon"),
+  guidelines: itemGuidelines("labels"),
 };
 
 export const geometryTypes = [point, box, polygon] as const;

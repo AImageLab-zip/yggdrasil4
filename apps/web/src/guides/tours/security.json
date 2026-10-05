@@ -1,0 +1,29 @@
+{
+  "id": "security",
+  "steps": [
+    {
+      "anchor": "identity-fingerprint",
+      "body": [
+        {
+          "message": "guide.security.fingerprint"
+        }
+      ]
+    },
+    {
+      "anchor": "key-slots",
+      "body": [
+        {
+          "message": "guide.security.slots"
+        }
+      ]
+    },
+    {
+      "anchor": "security-new-recovery",
+      "body": [
+        {
+          "message": "guide.security.recovery"
+        }
+      ]
+    }
+  ]
+}

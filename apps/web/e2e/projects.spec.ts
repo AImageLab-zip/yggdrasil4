@@ -33,6 +33,8 @@ const card = (page: Page) =>
 test("a seeded member opens the project and sees its decrypted texts and secret", async ({
   page,
 }) => {
+  // Six axe passes (two themes each): slow when the whole suite runs in parallel.
+  test.setTimeout(60_000);
   await signInSeeded(page, CHIARA);
   const badges = card(page).locator('[data-guide="project-badges"]');
   await expect(badges).toContainText("Active");
@@ -619,7 +621,7 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
   await expectNoViolations(page);
   // Nothing else in her scope needs the finding.
   await again.locator('[data-guide="next-item"]').click();
-  await expect(again.locator('[data-guide="queue-empty"]')).toHaveText(
+  await expect(again.locator('[data-guide="queue-empty"]')).toContainText(
     "Nothing left in your queue.",
   );
   await context.close();
@@ -861,4 +863,109 @@ test("Ada draws, edits and undoes points and boxes on the CT volume and a polygo
   expect(await leaks(page)).toEqual([]);
   await context.close();
   await clearAdaAnnotations(["finding", "description", ...SHAPE_TASKS]);
+});
+
+// --- In-page guides (WP-34) ---------------------------------------------------------------------
+
+/** The walkthrough's popover. */
+const guidePopover = (page: Page) => page.locator(".driver-popover");
+
+/**
+ * Walks the open walkthrough to its end: for each step, the highlighted element's anchor and the
+ * popover's text. Every step must highlight an element of the page.
+ */
+async function walkGuide(page: Page): Promise<{ anchor: string | null; text: string }[]> {
+  const steps: { anchor: string | null; text: string }[] = [];
+  for (let i = 0; i < 100; i++) {
+    const popover = guidePopover(page);
+    await expect(popover).toBeVisible();
+    const active = page.locator(".driver-active-element");
+    await expect(active).toHaveCount(1);
+    const text = (await popover.locator(".driver-popover-description").textContent()) ?? "";
+    steps.push({ anchor: await active.getAttribute("data-guide"), text });
+    const next = popover.locator(".driver-popover-next-btn");
+    const last = (await next.textContent())?.trim() === "Done";
+    await next.click();
+    if (last) {
+      await expect(popover).toHaveCount(0);
+      return steps;
+    }
+    // The next step's text replaces this one's.
+    await expect(popover.locator(".driver-popover-description")).not.toHaveText(text);
+  }
+  throw new Error("the walkthrough did not end");
+}
+
+test("guides: first-run offers, the project's role, and the workspace tour in the project's words", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signInSeeded(page, ADA);
+
+  // A first visit offers the page's tour once; taking it walks the page's anchors.
+  const offer = page.locator('[data-guide="guide-offer"]');
+  await expect(offer).toBeVisible();
+  await expectNoViolations(page);
+  await offer.getByRole("button", { name: "Take the tour" }).click();
+  await expect(guidePopover(page)).toContainText("The projects you are a member of.");
+  await expect(page.getByRole("dialog", { name: "Guide" })).toBeVisible();
+  await expect(page.locator(".driver-active-element")).toHaveAttribute(
+    "data-guide",
+    "project-list",
+  );
+  await expectNoViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(guidePopover(page)).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+
+  // The project page's tour starts with what an admin does there; its steps skip what is absent.
+  await card(page).getByRole("link", { name: SEED_TITLE }).click();
+  await expect(page.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
+  await expect(offer).toBeVisible();
+  await page.locator('[data-guide="guide-button"]').click();
+  const projectSteps = await walkGuide(page);
+  expect(projectSteps[0]).toEqual({
+    anchor: "project-role",
+    text: "As an admin you set the project up, invite members and review their work.",
+  });
+  expect(projectSteps.map((step) => step.anchor)).toContain("project-workspace");
+  expect(projectSteps.map((step) => step.anchor)).not.toContain("project-setup");
+  // Starting the tour from the Guide button counts as taking the first-run offer.
+  await expect(offer).toHaveCount(0);
+
+  // The workspace's tour is generated from the manifest and covers the tasks on screen.
+  await page.getByRole("link", { name: "Projects" }).click();
+  await openCtSeries(page);
+  await page.locator('[data-guide="workspace-top-bar"] [data-guide="guide-button"]').click();
+  const steps = await walkGuide(page);
+  const texts = steps.map((step) => step.text);
+  expect(steps[0]).toEqual({
+    anchor: "workspace-top-bar",
+    text: "Synthetic demo data. Mark whether each CT phantom shows a lesion, and where.",
+  });
+  expect(texts).toContain(
+    "Click an option, or press 1 to 2.Required before the section can be submitted.Look at every slice before you answer.",
+  );
+  expect(texts).toContain(
+    "Pick Lesion centre, then click the image (P).The centre of the lesion on the slice where it is largest.",
+  );
+  expect(texts).toContain("Pick Spine, then click the image.");
+  expect(texts).toContain("Pick Lesion, then drag a box on the image (O).");
+  // The photo's polygon task is not on screen with the CT series.
+  expect(texts.some((text) => text.includes("corners"))).toBe(false);
+  expect(steps.at(-1)?.anchor).toBe("guide-button");
+
+  // Guideline cards: the task's guideline and the option's, under the task.
+  const finding = page.locator('[data-guide="task-finding"]');
+  await finding.getByRole("button", { name: "Guidelines (2)" }).click();
+  await expect(finding.locator('[data-guide="guideline-task"]')).toHaveText(
+    "This taskLook at every slice before you answer.",
+  );
+  await expect(finding.locator('[data-guide="guideline-lesion"]')).toHaveText(
+    "LesionAny focal density that differs from the surrounding tissue.",
+  );
+  await expectNoViolations(page);
+  await context.close();
 });

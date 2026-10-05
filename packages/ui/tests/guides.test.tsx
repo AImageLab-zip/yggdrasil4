@@ -1,0 +1,170 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { FolderOpen } from "lucide-react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  Button,
+  EmptyState,
+  escapeHtml,
+  GuideHighlight,
+  type GuideStep,
+  guideElement,
+} from "../src/index.ts";
+import { expectNoAxeViolations } from "./axe.ts";
+
+const LABELS = {
+  next: "Next",
+  previous: "Previous",
+  done: "Done",
+  close: "Close the guide",
+  progress: "{{current}} of {{total}}",
+  name: "Guide",
+};
+
+// jsdom has no layout: every element gets one box, except those under `[hidden]`.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+    const list = this.closest("[hidden]") ? [] : [new DOMRect(0, 0, 10, 10)];
+    return Object.assign(list, { item: (i: number) => list[i] ?? null }) as unknown as DOMRectList;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const node of document.querySelectorAll(".driver-popover, .driver-overlay")) node.remove();
+});
+
+describe("EmptyState", () => {
+  test("says what is empty and what to do next, with an action", async () => {
+    render(
+      <EmptyState
+        icon={FolderOpen}
+        title="No patients yet."
+        description="Uploaders add patients from the upload page."
+        action={<Button>Upload data</Button>}
+        data-guide="empty"
+      />,
+    );
+    const status = screen.getByRole("status");
+    expect(status.dataset.guide).toBe("empty");
+    expect(status.textContent).toContain("No patients yet.");
+    expect(status.textContent).toContain("Uploaders add patients");
+    expect(screen.getByRole("button", { name: "Upload data" })).toBeDefined();
+    await expectNoAxeViolations();
+  });
+});
+
+describe("guideElement", () => {
+  test("finds the first visible anchor, inside another anchor when asked", () => {
+    render(
+      <div>
+        <span data-guide="label-core" hidden>
+          hidden
+        </span>
+        <div data-guide="task-a">
+          <span data-guide="label-core">a</span>
+        </div>
+        <div data-guide="task-b">
+          <span data-guide="label-core">b</span>
+        </div>
+      </div>,
+    );
+    expect(guideElement({ anchor: "label-core" })?.textContent).toBe("a");
+    expect(guideElement({ anchor: "label-core", within: "task-b" })?.textContent).toBe("b");
+    expect(guideElement({ anchor: "label-core", within: "task-c" })).toBeNull();
+    expect(guideElement({ anchor: 'x"]' })).toBeNull();
+  });
+});
+
+describe("GuideHighlight", () => {
+  test("escapes text", () => {
+    expect(escapeHtml(`<img src=x onerror="a()">&'`)).toBe(
+      "&lt;img src=x onerror=&quot;a()&quot;&gt;&amp;&#39;",
+    );
+  });
+
+  test("walks the steps on the page, skipping missing ones, and reports the end", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const steps: GuideStep[] = [
+      { anchor: "first", title: "First <b>", body: ["One.", "<script>x</script>"] },
+      { anchor: "missing", body: ["Never shown."] },
+      { anchor: "second", body: ["Two."] },
+    ];
+    render(
+      <div>
+        <button type="button" data-guide="first">
+          A
+        </button>
+        <button type="button" data-guide="second">
+          B
+        </button>
+        <GuideHighlight steps={steps} labels={LABELS} onClose={onClose} />
+      </div>,
+    );
+    const popover = await screen.findByRole("dialog");
+    expect(popover.querySelector(".driver-popover-title")?.textContent).toBe("First <b>");
+    expect(popover.querySelector("script")).toBeNull();
+    expect(popover.querySelector(".driver-popover-description")?.textContent).toBe(
+      "One.<script>x</script>",
+    );
+    expect(popover.querySelector(".driver-popover-progress-text")?.textContent).toBe("1 of 2");
+    expect(document.querySelector('[data-guide="first"]')?.classList).toContain(
+      "driver-active-element",
+    );
+    expect(popover.getAttribute("aria-labelledby")).toBe("driver-popover-title");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("dialog", { name: "Guide" }).textContent).toContain("Two.");
+    expect(screen.getByRole("dialog").textContent).not.toContain("Never shown.");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("closes with Escape and ends at once when nothing is on the page", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <div>
+        <span data-guide="only">X</span>
+        <GuideHighlight
+          steps={[{ anchor: "only", body: ["Only."] }]}
+          labels={LABELS}
+          onClose={onClose}
+        />
+      </div>,
+    );
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const none = vi.fn();
+    rerender(
+      <div>
+        <GuideHighlight
+          steps={[{ anchor: "absent", body: ["No."] }]}
+          labels={LABELS}
+          onClose={none}
+        />
+      </div>,
+    );
+    expect(none).toHaveBeenCalledTimes(1);
+  });
+
+  test("stops without reporting when it unmounts", async () => {
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <div>
+        <span data-guide="only">X</span>
+        <GuideHighlight
+          steps={[{ anchor: "only", body: ["Only."] }]}
+          labels={LABELS}
+          onClose={onClose}
+        />
+      </div>,
+    );
+    await screen.findByRole("dialog");
+    act(() => unmount());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector(".driver-popover")).toBeNull();
+  });
+});

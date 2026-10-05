@@ -1,0 +1,45 @@
+{
+  "id": "setup.structure",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-timepoints",
+      "body": [
+        {
+          "message": "guide.setup.structure.timepoints"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-required-series",
+      "body": [
+        {
+          "message": "guide.setup.structure.required"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-clinical-form",
+      "body": [
+        {
+          "message": "guide.setup.structure.form"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-form-preview",
+      "body": [
+        {
+          "message": "guide.setup.structure.preview"
+        }
+      ]
+    }
+  ]
+}

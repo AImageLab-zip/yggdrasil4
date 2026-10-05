@@ -6,7 +6,15 @@
  */
 import type { AnnotationTypePlugin, TaskLevel } from "@yggdrasil/plugin-api";
 import { pluginRef } from "@yggdrasil/plugin-api";
-import { Button, Checkbox, NumberField, Select, SelectItem, TextArea } from "@yggdrasil/ui";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  NumberField,
+  Select,
+  SelectItem,
+  TextArea,
+} from "@yggdrasil/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import {
@@ -43,6 +51,10 @@ const messages = defineMessages({
       "Each task asks readers for one kind of annotation on one level of the data: the patient, a study, a series, an image, or a region drawn by another task.",
   },
   none: { id: "wizard.tasks.none", defaultMessage: "No task yet." },
+  noneNext: {
+    id: "wizard.tasks.noneNext",
+    defaultMessage: "Pick a task type below and add it.",
+  },
   noModalities: {
     id: "wizard.tasks.noModalities",
     defaultMessage: "Series and image tasks need a modality entry (step Modalities).",
@@ -423,9 +435,12 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
           </Notice>
         )}
         {draft.tasks.length === 0 ? (
-          <p className="text-sm text-fg-muted">
-            <FormattedMessage {...messages.none} />
-          </p>
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.none} />}
+            description={<FormattedMessage {...messages.noneNext} />}
+            data-guide="tasks-empty"
+          />
         ) : (
           <ol className="flex flex-col gap-3">
             {draft.tasks.map((task, index) => (

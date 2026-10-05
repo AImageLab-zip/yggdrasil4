@@ -1,4 +1,12 @@
-import { IconButton, Select, SelectItem, TextField, Tree, TreeItem } from "@yggdrasil/ui";
+import {
+  EmptyState,
+  IconButton,
+  Select,
+  SelectItem,
+  TextField,
+  Tree,
+  TreeItem,
+} from "@yggdrasil/ui";
 import { useShell } from "@yggdrasil/viewer-shell";
 import { Circle, CircleCheck, CircleDot, RefreshCw } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
@@ -22,6 +30,10 @@ const messages = defineMessages({
   allSites: { id: "workspace.worklist.allSites", defaultMessage: "All sites" },
   refresh: { id: "workspace.worklist.refresh", defaultMessage: "Refresh the worklist" },
   empty: { id: "workspace.worklist.empty", defaultMessage: "No patients yet." },
+  emptyNext: {
+    id: "workspace.worklist.emptyNext",
+    defaultMessage: "Uploaders add patients from the project's upload page.",
+  },
   noMatch: { id: "workspace.worklist.noMatch", defaultMessage: "No patient matches." },
   done: { id: "workspace.worklist.done", defaultMessage: "Complete" },
   started: { id: "workspace.worklist.started", defaultMessage: "In progress" },
@@ -256,7 +268,17 @@ export function Worklist({
         expandedKeys={expanded}
         onExpandedChange={(keys) => update({ expanded: keys })}
         renderEmptyState={() =>
-          intl.formatMessage(index.patients.size === 0 ? messages.empty : messages.noMatch)
+          index.patients.size === 0 ? (
+            <EmptyState
+              size="compact"
+              className="p-3"
+              title={intl.formatMessage(messages.empty)}
+              description={intl.formatMessage(messages.emptyNext)}
+              data-guide="worklist-empty"
+            />
+          ) : (
+            intl.formatMessage(messages.noMatch)
+          )
         }
         className="min-h-0 flex-1"
         data-guide="worklist-tree"

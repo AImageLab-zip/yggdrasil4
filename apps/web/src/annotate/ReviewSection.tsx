@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Badge, Button, Dialog, Modal, TextArea, ToggleButton } from "@yggdrasil/ui";
+import { Badge, Button, Dialog, EmptyState, Modal, TextArea, ToggleButton } from "@yggdrasil/ui";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -19,6 +19,11 @@ import type { Section } from "./tasks.ts";
 
 const messages = defineMessages({
   nothing: { id: "review.nothing", defaultMessage: "Nothing to review here yet." },
+  nothingNext: {
+    id: "review.nothingNext",
+    defaultMessage:
+      "Answers show here once readers submit them, and processors' proposals once their jobs end.",
+  },
   you: { id: "review.you", defaultMessage: "You" },
   accept: { id: "review.accept", defaultMessage: "Accept" },
   reject: { id: "review.reject", defaultMessage: "Reject" },
@@ -206,9 +211,12 @@ export function ReviewSection({
     >
       <h3 className="text-sm font-semibold">{heading}</h3>
       {items.length === 0 && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.nothing} />
-        </p>
+        <EmptyState
+          size="compact"
+          title={<FormattedMessage {...messages.nothing} />}
+          description={<FormattedMessage {...messages.nothingNext} />}
+          data-guide="review-empty"
+        />
       )}
       {items.map(({ item, task }) => (
         <article

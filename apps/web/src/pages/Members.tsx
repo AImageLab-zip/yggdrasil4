@@ -44,6 +44,8 @@ import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import type { KeyReview } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
 import {
   type Project,
   type ProjectKeys,
@@ -846,6 +848,7 @@ export function MembersPanel({ project }: { project: Project }) {
 
 /** A project's members, for its admins: invite, roles, flags and sites, removal, key shares. */
 export function MembersPage() {
+  usePageGuide(TOURS.members);
   const { projectId } = route.useParams();
   const project = useQuery(projectQuery(projectId));
   const manages = !!project.data?.membership?.permissions.includes("members.manage");

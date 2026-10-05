@@ -5,6 +5,8 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./fonts.css";
+/* Driver.js draws the in-page guides (GuideHighlight); its look is ours, below. */
+@import "driver.js/dist/driver.css";
 
 /* Tailwind does not scan workspace packages on its own. */
 @source ".";
@@ -144,4 +146,107 @@
   samp {
     font-family: var(--ygg-font-mono);
   }
+}
+
+/*
+ * In-page guides (GuideHighlight, Driver.js): the highlighted element gets the guide-amber ring
+ * (spec §17: focus ring and walkthrough highlight only), and the popover looks like our overlays.
+ */
+.driver-active .driver-active-element {
+  outline: 2px solid var(--ygg-guide-amber);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--ygg-focus-core);
+}
+
+.driver-popover.ygg-guide {
+  box-sizing: border-box;
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--ygg-line);
+  border-radius: var(--ygg-radius-panel);
+  background-color: var(--ygg-surface);
+  box-shadow: var(--ygg-shadow-overlay);
+  color: var(--ygg-fg);
+  font-family: var(--ygg-font-sans);
+}
+
+.ygg-guide .driver-popover-title {
+  padding-inline-end: 1.5rem;
+  font-size: var(--ygg-text-16);
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.ygg-guide .driver-popover-description {
+  font-size: var(--ygg-text-14);
+  line-height: 1.25rem;
+}
+
+.ygg-guide .driver-popover-description p + p {
+  margin-top: 0.5rem;
+}
+
+.ygg-guide .driver-popover-progress-text {
+  color: var(--ygg-fg-muted);
+  font-size: var(--ygg-text-12);
+}
+
+.ygg-guide .driver-popover-footer-btn {
+  height: var(--ygg-control-height);
+  padding: 0 var(--ygg-control-padding);
+  border: 1px solid var(--ygg-line-strong);
+  border-radius: var(--ygg-radius-control);
+  background-color: var(--ygg-surface);
+  color: var(--ygg-fg);
+  font-family: var(--ygg-font-sans);
+  font-size: var(--ygg-text-14);
+  font-weight: 500;
+  line-height: calc(var(--ygg-control-height) - 2px);
+  text-shadow: none;
+}
+
+.ygg-guide .driver-popover-footer-btn:hover {
+  background-color: var(--ygg-subtle);
+}
+
+.ygg-guide .driver-popover-next-btn {
+  border-color: var(--ygg-ash-600);
+  background-color: var(--ygg-ash-600);
+  color: var(--ygg-on-fill);
+}
+
+.ygg-guide .driver-popover-next-btn:hover {
+  border-color: var(--ygg-ash-700);
+  background-color: var(--ygg-ash-700);
+}
+
+.ygg-guide .driver-popover-close-btn {
+  color: var(--ygg-fg-muted);
+}
+
+.ygg-guide .driver-popover-close-btn:hover {
+  color: var(--ygg-fg);
+}
+
+.ygg-guide .driver-popover-footer-btn:focus-visible,
+.ygg-guide .driver-popover-close-btn:focus-visible {
+  outline: 2px solid var(--ygg-guide-amber);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--ygg-focus-core);
+}
+
+.ygg-guide .driver-popover-arrow-side-left {
+  border-left-color: var(--ygg-surface);
+}
+
+.ygg-guide .driver-popover-arrow-side-right {
+  border-right-color: var(--ygg-surface);
+}
+
+.ygg-guide .driver-popover-arrow-side-top {
+  border-top-color: var(--ygg-surface);
+}
+
+.ygg-guide .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--ygg-surface);
 }

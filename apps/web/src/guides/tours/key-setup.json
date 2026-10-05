@@ -1,0 +1,37 @@
+{
+  "id": "key-setup",
+  "steps": [
+    {
+      "anchor": "key-setup",
+      "body": [
+        {
+          "message": "guide.keySetup.setup"
+        }
+      ]
+    },
+    {
+      "anchor": "setup-add-passkey",
+      "body": [
+        {
+          "message": "guide.keySetup.passkey"
+        }
+      ]
+    },
+    {
+      "anchor": "setup-trust-device",
+      "body": [
+        {
+          "message": "guide.keySetup.device"
+        }
+      ]
+    },
+    {
+      "anchor": "recovery-words",
+      "body": [
+        {
+          "message": "guide.keySetup.recovery"
+        }
+      ]
+    }
+  ]
+}

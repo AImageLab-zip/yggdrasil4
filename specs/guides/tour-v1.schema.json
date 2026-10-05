@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:guides:tour:1",
+  "title": "Tour",
+  "description": "An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.",
+  "type": "object",
+  "required": ["id", "steps"],
+  "properties": {
+    "id": {
+      "description": "Stable ID of the tour, for example `projects` or `setup.tasks`.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "anchor": {
+      "title": "TourAnchor",
+      "description": "The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"
+    },
+    "step": {
+      "title": "TourStep",
+      "description": "One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.",
+      "type": "object",
+      "required": ["anchor", "body"],
+      "properties": {
+        "anchor": { "$ref": "#/$defs/anchor" },
+        "within": {
+          "description": "An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).",
+          "$ref": "#/$defs/anchor"
+        },
+        "title": { "$ref": "#/$defs/text" },
+        "body": {
+          "description": "Paragraphs, in order.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/text" }
+        },
+        "side": { "enum": ["top", "right", "bottom", "left"] },
+        "align": { "enum": ["start", "center", "end"] }
+      },
+      "additionalProperties": false
+    },
+    "text": {
+      "title": "TourText",
+      "description": "A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).",
+      "oneOf": [{ "$ref": "#/$defs/message" }, { "$ref": "#/$defs/plainText" }]
+    },
+    "message": {
+      "title": "TourMessage",
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": {
+          "description": "A message ID of the app's catalogs, such as `guide.projects.list`.",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"
+        },
+        "values": {
+          "description": "The message's arguments.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$(?!\\n)" },
+          "additionalProperties": { "type": ["string", "number"] }
+        }
+      },
+      "additionalProperties": false
+    },
+    "plainText": {
+      "title": "TourPlainText",
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 20000 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

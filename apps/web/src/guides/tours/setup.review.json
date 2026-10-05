@@ -1,0 +1,45 @@
+{
+  "id": "setup.review",
+  "steps": [
+    {
+      "anchor": "wizard-steps",
+      "body": [
+        {
+          "message": "guide.setup.steps"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-summary",
+      "body": [
+        {
+          "message": "guide.setup.review.summary"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-problems",
+      "body": [
+        {
+          "message": "guide.setup.review.problems"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-publish",
+      "body": [
+        {
+          "message": "guide.setup.review.publish"
+        }
+      ]
+    },
+    {
+      "anchor": "wizard-json",
+      "body": [
+        {
+          "message": "guide.setup.review.json"
+        }
+      ]
+    }
+  ]
+}
