@@ -51,6 +51,14 @@ const messages = defineMessages({
     id: "errors.noEpochKey",
     defaultMessage: "Your app holds no project key for this data yet.",
   },
+  confirmationMismatch: {
+    id: "errors.confirmationMismatch",
+    defaultMessage: "The typed slug does not match the project's.",
+  },
+  statusTransition: {
+    id: "errors.statusTransition",
+    defaultMessage: "The project's status changed meanwhile; this change no longer applies.",
+  },
   network: {
     id: "errors.network",
     defaultMessage: "The server is unreachable. Check the connection.",
@@ -88,6 +96,10 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.passkeyInvalid);
       case "passkey-exists":
         return intl.formatMessage(messages.passkeyExists);
+      case "confirmation-mismatch":
+        return intl.formatMessage(messages.confirmationMismatch);
+      case "status-transition":
+        return intl.formatMessage(messages.statusTransition);
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }

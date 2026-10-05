@@ -1,0 +1,647 @@
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import {
+  Badge,
+  Cell,
+  Column,
+  Meter,
+  Row,
+  Tab,
+  TabList,
+  Table,
+  TableBody,
+  TableHeader,
+  TabPanel,
+  Tabs,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
+import { ArrowLeft } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { ApiError } from "../api/client.ts";
+import { errorMessage } from "../errors.ts";
+import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { AuditTable, ExportButton } from "./AuditTable.tsx";
+import { BarList, DailyColumns, fillDays, lastDays, StatTile } from "./charts.tsx";
+import { type AdminProjectDetail, adminProjectQuery, projectAuditQuery } from "./data.ts";
+import { formatBytes, formatWhen } from "./format.ts";
+import { ProjectActions } from "./ProjectActions.tsx";
+import { RecoveryCell } from "./ProjectsPage.tsx";
+
+const route = getRouteApi("/app/admin/projects/$projectId");
+
+const messages = defineMessages({
+  back: { id: "admin.project.back", defaultMessage: "Projects" },
+  loading: { id: "admin.project.loading", defaultMessage: "Loading the project…" },
+  notFound: {
+    id: "admin.project.notFound",
+    defaultMessage: "No such project. It may have been deleted.",
+  },
+  sections: { id: "admin.project.sections", defaultMessage: "Project sections" },
+  usage: { id: "admin.project.usage", defaultMessage: "Usage" },
+  members: { id: "admin.project.members", defaultMessage: "Members" },
+  processors: { id: "admin.project.processors", defaultMessage: "Processors and jobs" },
+  audit: { id: "admin.project.audit", defaultMessage: "Audit log" },
+  period: { id: "admin.project.period", defaultMessage: "Period" },
+  days30: { id: "admin.project.days30", defaultMessage: "30 days" },
+  days90: { id: "admin.project.days90", defaultMessage: "90 days" },
+  days365: { id: "admin.project.days365", defaultMessage: "1 year" },
+  patients: { id: "admin.project.patients", defaultMessage: "Patients" },
+  studies: { id: "admin.project.studies", defaultMessage: "Studies" },
+  series: { id: "admin.project.series", defaultMessage: "Series" },
+  annotations: { id: "admin.project.annotations", defaultMessage: "Annotations" },
+  quotas: { id: "admin.project.quotas", defaultMessage: "Quotas" },
+  storage: { id: "admin.project.storage", defaultMessage: "Storage" },
+  processorsQuota: { id: "admin.project.processorsQuota", defaultMessage: "Processors" },
+  activeUsers: { id: "admin.project.activeUsers", defaultMessage: "Active users" },
+  activity: { id: "admin.project.activity", defaultMessage: "Activity" },
+  uploads: { id: "admin.project.uploads", defaultMessage: "Uploads per day" },
+  newAnnotations: { id: "admin.project.newAnnotations", defaultMessage: "New annotations per day" },
+  storageByModality: {
+    id: "admin.project.storageByModality",
+    defaultMessage: "Storage by modality",
+  },
+  noStorage: { id: "admin.project.noStorage", defaultMessage: "Nothing stored yet." },
+  tasks: { id: "admin.project.tasks", defaultMessage: "Task completion" },
+  noTasks: { id: "admin.project.noTasks", defaultMessage: "No published tasks." },
+  derived: { id: "admin.project.derived", defaultMessage: "derived" },
+  source: { id: "admin.project.source", defaultMessage: "source" },
+  email: { id: "admin.project.email", defaultMessage: "Email" },
+  role: { id: "admin.project.role", defaultMessage: "Role" },
+  state: { id: "admin.project.state", defaultMessage: "State" },
+  joined: { id: "admin.project.joined", defaultMessage: "Joined" },
+  lastSignIn: { id: "admin.project.lastSignIn", defaultMessage: "Last sign-in" },
+  lastSeen: { id: "admin.project.lastSeen", defaultMessage: "Last seen" },
+  never: { id: "admin.project.never", defaultMessage: "Never" },
+  noMembers: { id: "admin.project.noMembers", defaultMessage: "No members." },
+  processor: { id: "admin.project.processor", defaultMessage: "Processor" },
+  entry: { id: "admin.project.entry", defaultMessage: "Entry" },
+  access: { id: "admin.project.access", defaultMessage: "Access" },
+  status: { id: "admin.project.status", defaultMessage: "Status" },
+  jobs: { id: "admin.project.jobs", defaultMessage: "Jobs" },
+  lastJob: { id: "admin.project.lastJob", defaultMessage: "Last job" },
+  noProcessors: { id: "admin.project.noProcessors", defaultMessage: "No processors." },
+  recentJobs: { id: "admin.project.recentJobs", defaultMessage: "Recent jobs" },
+  job: { id: "admin.project.job", defaultMessage: "Job" },
+  created: { id: "admin.project.created", defaultMessage: "Created" },
+  updated: { id: "admin.project.updated", defaultMessage: "Updated" },
+  expiries: { id: "admin.project.expiries", defaultMessage: "Lease expiries" },
+  noJobs: { id: "admin.project.noJobs", defaultMessage: "No jobs." },
+  chain: { id: "admin.project.chain", defaultMessage: "The project's audit chain" },
+  site: { id: "admin.project.site", defaultMessage: "Site" },
+  allSites: { id: "admin.project.allSites", defaultMessage: "All sites" },
+});
+
+const facts = defineMessage<{ created: string; version: string; epoch: number }>({
+  id: "admin.project.facts",
+  defaultMessage: "Created {created} · manifest {version} · key epoch {epoch, number}",
+});
+
+const ofQuota = defineMessage<{ used: string; quota: string }>({
+  id: "admin.project.ofQuota",
+  defaultMessage: "{used} of {quota}",
+});
+
+const seenIn = defineMessage<{ days: number }>({
+  id: "admin.project.seenIn",
+  defaultMessage: "Signed in, last {days, number} days",
+});
+
+const contributedIn = defineMessage<{ days: number }>({
+  id: "admin.project.contributedIn",
+  defaultMessage: "Changed something, last {days, number} days",
+});
+
+const completion = defineMessage<{ completed: number; targets: number }>({
+  id: "admin.project.completion",
+  defaultMessage: "{completed, number} of {targets, number} targets",
+});
+
+const completedOnly = defineMessage<{ completed: number }>({
+  id: "admin.project.completedOnly",
+  defaultMessage: "{completed, number} completed",
+});
+
+const taskFacts = defineMessage<{ level: string; readers: number }>({
+  id: "admin.project.taskFacts",
+  defaultMessage: "{level} level, {readers, plural, one {# reader} other {# readers}}",
+});
+
+const jobSummary = defineMessage<{ succeeded: number; failed: number; open: number }>({
+  id: "admin.project.jobSummary",
+  defaultMessage: "{succeeded, number} succeeded, {failed, number} failed, {open, number} open",
+});
+
+const versionLabel = defineMessage<{ version: number }>({
+  id: "admin.project.version",
+  defaultMessage: "v{version, number}",
+});
+
+const unpublished = defineMessage({
+  id: "admin.project.unpublished",
+  defaultMessage: "not published",
+});
+
+const PERIODS = [30, 90, 365] as const;
+const PERIOD_LABELS = { 30: messages.days30, 90: messages.days90, 365: messages.days365 };
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Usage({
+  project,
+  days,
+  setDays,
+}: {
+  project: AdminProjectDetail;
+  days: number;
+  setDays: (days: number) => void;
+}) {
+  const intl = useIntl();
+  const { usage, quotas } = project;
+  const dates = useMemo(() => lastDays(days), [days]);
+  const uploads = fillDays(dates, project.activity, (day) => day.uploads);
+  const annotations = fillDays(dates, project.activity, (day) => day.annotations);
+  const of = (used: string, quota: string) => intl.formatMessage(ofQuota, { used, quota });
+  const storageText = of(
+    formatBytes(intl, usage.storageBytes),
+    formatBytes(intl, quotas.storageBytes),
+  );
+  const membersText = of(
+    intl.formatNumber(usage.members + usage.pendingMembers),
+    intl.formatNumber(quotas.members),
+  );
+  const processorsText = of(
+    intl.formatNumber(usage.processors),
+    intl.formatNumber(quotas.processors),
+  );
+  const storage = project.storageByModality.map((share) => ({
+    key: `${share.modality}/${share.role}`,
+    label: (
+      <span>
+        <span className="font-mono">{share.modality}</span>{" "}
+        <span className="text-fg-muted">
+          {share.plugin} ·{" "}
+          {intl.formatMessage(share.role === "derived" ? messages.derived : messages.source)}
+        </span>
+      </span>
+    ),
+    value: share.bytes,
+    valueLabel: formatBytes(intl, share.bytes),
+  }));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-guide="console-counts">
+        <StatTile
+          label={intl.formatMessage(messages.patients)}
+          value={intl.formatNumber(usage.patients)}
+        />
+        <StatTile
+          label={intl.formatMessage(messages.studies)}
+          value={intl.formatNumber(usage.studies)}
+        />
+        <StatTile
+          label={intl.formatMessage(messages.series)}
+          value={intl.formatNumber(usage.series)}
+        />
+        <StatTile
+          label={intl.formatMessage(messages.annotations)}
+          value={intl.formatNumber(usage.annotations)}
+        />
+      </div>
+      <Section title={intl.formatMessage(messages.quotas)}>
+        <div className="grid gap-3 sm:grid-cols-3" data-guide="console-quotas-usage">
+          <Meter
+            label={intl.formatMessage(messages.storage)}
+            value={usage.storageBytes}
+            maxValue={Math.max(quotas.storageBytes, 1)}
+            valueLabel={storageText}
+            showValue
+          />
+          <Meter
+            label={intl.formatMessage(messages.members)}
+            value={usage.members + usage.pendingMembers}
+            maxValue={Math.max(quotas.members, 1)}
+            valueLabel={membersText}
+            showValue
+          />
+          <Meter
+            label={intl.formatMessage(messages.processorsQuota)}
+            value={usage.processors}
+            maxValue={Math.max(quotas.processors, 1)}
+            valueLabel={processorsText}
+            showValue
+          />
+        </div>
+      </Section>
+      <Section title={intl.formatMessage(messages.activeUsers)}>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-guide="console-active-users">
+          {project.activeUsers.flatMap((window) => [
+            <StatTile
+              key={`seen-${window.days}`}
+              label={intl.formatMessage(seenIn, { days: window.days })}
+              value={intl.formatNumber(window.seen)}
+            />,
+            <StatTile
+              key={`contributed-${window.days}`}
+              label={intl.formatMessage(contributedIn, { days: window.days })}
+              value={intl.formatNumber(window.contributed)}
+            />,
+          ])}
+        </div>
+      </Section>
+      <Section title={intl.formatMessage(messages.activity)}>
+        <ToggleButtonGroup
+          label={intl.formatMessage(messages.period)}
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[String(days)]}
+          onSelectionChange={(keys) => {
+            const [key] = [...keys];
+            if (key !== undefined) setDays(Number(key));
+          }}
+          data-guide="console-period"
+        >
+          {PERIODS.map((period) => (
+            <ToggleButton key={period} id={String(period)}>
+              {intl.formatMessage(PERIOD_LABELS[period])}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <DailyColumns
+            title={intl.formatMessage(messages.uploads)}
+            series={uploads}
+            guide="console-chart-uploads"
+          />
+          <DailyColumns
+            title={intl.formatMessage(messages.newAnnotations)}
+            series={annotations}
+            guide="console-chart-annotations"
+          />
+        </div>
+      </Section>
+      <Section title={intl.formatMessage(messages.storageByModality)}>
+        {storage.length ? (
+          <BarList
+            label={intl.formatMessage(messages.storageByModality)}
+            items={storage}
+            guide="console-storage-by-modality"
+          />
+        ) : (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.noStorage} />
+          </p>
+        )}
+      </Section>
+      <Section title={intl.formatMessage(messages.tasks)}>
+        {project.tasks.tasks.length ? (
+          <ul className="grid gap-3 sm:grid-cols-2" data-guide="console-tasks">
+            {project.tasks.tasks.map((task) => {
+              const text =
+                task.targets === null
+                  ? intl.formatMessage(completedOnly, { completed: task.completed })
+                  : intl.formatMessage(completion, {
+                      completed: task.completed,
+                      targets: task.targets,
+                    });
+              return (
+                <li key={task.task} className="flex flex-col gap-1">
+                  {task.targets === null ? (
+                    <div className="flex justify-between gap-2 text-xs">
+                      <span className="font-mono font-medium">{task.task}</span>
+                      <span className="font-mono text-fg-muted">{text}</span>
+                    </div>
+                  ) : (
+                    <Meter
+                      label={task.task}
+                      value={task.completed}
+                      maxValue={Math.max(task.targets, 1)}
+                      valueLabel={text}
+                      showValue
+                      warnAt={2}
+                      errorAt={2}
+                    />
+                  )}
+                  <span className="text-xs text-fg-muted">
+                    {intl.formatMessage(taskFacts, { level: task.level, readers: task.readers })}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.noTasks} />
+          </p>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function Members({ project }: { project: AdminProjectDetail }) {
+  const intl = useIntl();
+  const never = intl.formatMessage(messages.never);
+  return (
+    <div className="overflow-x-auto">
+      <Table aria-label={intl.formatMessage(messages.members)} data-guide="console-members">
+        <TableHeader>
+          <Column isRowHeader>{intl.formatMessage(messages.email)}</Column>
+          <Column>{intl.formatMessage(messages.role)}</Column>
+          <Column>{intl.formatMessage(messages.state)}</Column>
+          <Column>{intl.formatMessage(messages.site)}</Column>
+          <Column>{intl.formatMessage(messages.joined)}</Column>
+          <Column>{intl.formatMessage(messages.lastSignIn)}</Column>
+          <Column>{intl.formatMessage(messages.lastSeen)}</Column>
+        </TableHeader>
+        <TableBody
+          items={project.members.map((member) => ({ ...member, id: member.userId }))}
+          renderEmptyState={() => intl.formatMessage(messages.noMembers)}
+        >
+          {(member) => (
+            <Row id={member.userId}>
+              <Cell>{member.email}</Cell>
+              <Cell>
+                <RoleName role={member.role} />
+              </Cell>
+              <Cell className="font-mono text-xs">{member.state}</Cell>
+              <Cell>
+                {member.siteId ? (
+                  <span className="font-mono text-xs" title={member.siteId}>
+                    {member.siteId.slice(0, 8)}
+                  </span>
+                ) : (
+                  intl.formatMessage(messages.allSites)
+                )}
+              </Cell>
+              <Cell className="whitespace-nowrap">{formatWhen(intl, member.joinedAt, never)}</Cell>
+              <Cell className="whitespace-nowrap">
+                {formatWhen(intl, member.lastSignInAt, never)}
+              </Cell>
+              <Cell className="whitespace-nowrap">
+                {formatWhen(intl, member.lastSeenAt, never)}
+              </Cell>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function Processors({ project }: { project: AdminProjectDetail }) {
+  const intl = useIntl();
+  const never = intl.formatMessage(messages.never);
+  const names = new Map(project.processors.map((p) => [p.id, p.name ?? p.id.slice(0, 8)]));
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="overflow-x-auto">
+        <Table aria-label={intl.formatMessage(messages.processors)} data-guide="console-processors">
+          <TableHeader>
+            <Column isRowHeader>{intl.formatMessage(messages.processor)}</Column>
+            <Column>{intl.formatMessage(messages.entry)}</Column>
+            <Column>{intl.formatMessage(messages.access)}</Column>
+            <Column>{intl.formatMessage(messages.status)}</Column>
+            <Column>{intl.formatMessage(messages.jobs)}</Column>
+            <Column>{intl.formatMessage(messages.lastJob)}</Column>
+          </TableHeader>
+          <TableBody
+            items={project.processors}
+            renderEmptyState={() => intl.formatMessage(messages.noProcessors)}
+          >
+            {(processor) => {
+              const jobs = processor.jobs;
+              const open =
+                (jobs.queued ?? 0) +
+                (jobs.claimed ?? 0) +
+                (jobs.running ?? 0) +
+                (jobs.uploading ?? 0);
+              return (
+                <Row id={processor.id}>
+                  <Cell>
+                    <div className="flex flex-col">
+                      <span>{processor.name ?? processor.id.slice(0, 8)}</span>
+                      {processor.version && (
+                        <span className="font-mono text-xs text-fg-muted">{processor.version}</span>
+                      )}
+                    </div>
+                  </Cell>
+                  <Cell className="font-mono text-xs">{processor.entryId}</Cell>
+                  <Cell className="font-mono text-xs">{processor.access}</Cell>
+                  <Cell>
+                    <Badge tone={processor.status === "active" ? "ok" : "neutral"}>
+                      {processor.status}
+                    </Badge>
+                  </Cell>
+                  <Cell className="text-xs">
+                    {intl.formatMessage(jobSummary, {
+                      succeeded: jobs.succeeded ?? 0,
+                      failed: (jobs.failed ?? 0) + (jobs.expired ?? 0),
+                      open,
+                    })}
+                  </Cell>
+                  <Cell className="whitespace-nowrap">
+                    {formatWhen(intl, processor.lastJobAt, never)}
+                  </Cell>
+                </Row>
+              );
+            }}
+          </TableBody>
+        </Table>
+      </div>
+      <Section title={intl.formatMessage(messages.recentJobs)}>
+        <div className="overflow-x-auto">
+          <Table aria-label={intl.formatMessage(messages.recentJobs)} data-guide="console-jobs">
+            <TableHeader>
+              <Column isRowHeader>{intl.formatMessage(messages.job)}</Column>
+              <Column>{intl.formatMessage(messages.processor)}</Column>
+              <Column>{intl.formatMessage(messages.status)}</Column>
+              <Column>{intl.formatMessage(messages.created)}</Column>
+              <Column>{intl.formatMessage(messages.updated)}</Column>
+              <Column className="text-end">{intl.formatMessage(messages.expiries)}</Column>
+            </TableHeader>
+            <TableBody
+              items={project.recentJobs}
+              renderEmptyState={() => intl.formatMessage(messages.noJobs)}
+            >
+              {(job) => (
+                <Row id={job.id}>
+                  <Cell>
+                    <span className="font-mono text-xs" title={job.id}>
+                      {job.id.slice(0, 8)}
+                    </span>
+                  </Cell>
+                  <Cell>{names.get(job.processorId) ?? job.processorId.slice(0, 8)}</Cell>
+                  <Cell>
+                    <Badge
+                      tone={
+                        job.status === "succeeded"
+                          ? "ok"
+                          : job.status === "failed" || job.status === "expired"
+                            ? "error"
+                            : "neutral"
+                      }
+                    >
+                      {job.status}
+                    </Badge>
+                  </Cell>
+                  <Cell className="whitespace-nowrap">
+                    {formatWhen(intl, job.createdAt, never)}
+                  </Cell>
+                  <Cell className="whitespace-nowrap">
+                    {formatWhen(intl, job.updatedAt, never)}
+                  </Cell>
+                  <Cell className="text-end font-mono tabular-nums">{job.expiries}</Cell>
+                </Row>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function Audit({ project }: { project: AdminProjectDetail }) {
+  const intl = useIntl();
+  const chain = useInfiniteQuery(projectAuditQuery(project.id));
+  const names = useMemo(() => {
+    const map = new Map<string, string>([[project.id, project.slug]]);
+    for (const member of project.members) map.set(member.userId, member.email);
+    for (const p of project.processors) map.set(p.id, p.name ?? p.id.slice(0, 8));
+    return map;
+  }, [project]);
+  if (chain.isError) {
+    return (
+      <p role="alert" className="text-sm text-error-fg">
+        {errorMessage(intl, chain.error)}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <ExportButton projectId={project.id} />
+      <AuditTable
+        label={intl.formatMessage(messages.chain)}
+        events={chain.data?.pages.flat() ?? []}
+        names={names}
+        hasMore={chain.hasNextPage}
+        loadMore={() => void chain.fetchNextPage()}
+        loadingMore={chain.isFetchingNextPage}
+        guide="console-project-audit"
+      />
+    </div>
+  );
+}
+
+/** One project's usage, members, processors and audit chain, with the actions on it. */
+export function AdminProjectPage() {
+  const intl = useIntl();
+  const { projectId } = route.useParams();
+  const [days, setDays] = useState<number>(90);
+  const detail = useQuery({
+    ...adminProjectQuery(projectId, days),
+    placeholderData: keepPreviousData,
+  });
+
+  const back = (
+    <Link
+      to="/admin/projects"
+      className="inline-flex items-center gap-1 self-start rounded-control text-sm text-fg-muted outline-none hover:text-fg focus-visible:focus-ring"
+    >
+      <ArrowLeft aria-hidden className="size-4" />
+      <FormattedMessage {...messages.back} />
+    </Link>
+  );
+  if (detail.error instanceof ApiError && detail.error.status === 404) {
+    return (
+      <div className="flex flex-col gap-3">
+        {back}
+        <p role="alert" className="text-sm" data-guide="console-project-not-found">
+          <FormattedMessage {...messages.notFound} />
+        </p>
+      </div>
+    );
+  }
+  if (detail.isError) {
+    return (
+      <div className="flex flex-col gap-3">
+        {back}
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, detail.error)}
+        </p>
+      </div>
+    );
+  }
+  const project = detail.data;
+  if (!project) {
+    return (
+      <p role="status" className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.loading} />
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4" data-guide="console-project">
+      {back}
+      <header className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xl font-semibold">{project.title}</h2>
+          <StatusBadge status={project.status} />
+          <RecoveryCell project={project} />
+        </div>
+        <span className="font-mono text-xs text-fg-muted">{project.slug}</span>
+        <span className="text-xs text-fg-muted">
+          {intl.formatMessage(facts, {
+            created: intl.formatDate(project.createdAt, { dateStyle: "medium" }),
+            version:
+              project.manifestVersion === null
+                ? intl.formatMessage(unpublished)
+                : intl.formatMessage(versionLabel, { version: project.manifestVersion }),
+            epoch: project.epoch,
+          })}
+        </span>
+      </header>
+      <ProjectActions project={project} />
+      <Tabs>
+        <TabList aria-label={intl.formatMessage(messages.sections)}>
+          <Tab id="usage" data-guide="console-tab-usage">
+            <FormattedMessage {...messages.usage} />
+          </Tab>
+          <Tab id="members" data-guide="console-tab-members">
+            <FormattedMessage {...messages.members} />
+          </Tab>
+          <Tab id="processors" data-guide="console-tab-processors">
+            <FormattedMessage {...messages.processors} />
+          </Tab>
+          <Tab id="audit" data-guide="console-tab-audit">
+            <FormattedMessage {...messages.audit} />
+          </Tab>
+        </TabList>
+        <TabPanel id="usage">
+          <div className={`flex flex-col gap-4 ${detail.isPlaceholderData ? "opacity-60" : ""}`}>
+            <Usage project={project} days={days} setDays={setDays} />
+          </div>
+        </TabPanel>
+        <TabPanel id="members">
+          <Members project={project} />
+        </TabPanel>
+        <TabPanel id="processors">
+          <Processors project={project} />
+        </TabPanel>
+        <TabPanel id="audit">
+          <Audit project={project} />
+        </TabPanel>
+      </Tabs>
+    </div>
+  );
+}

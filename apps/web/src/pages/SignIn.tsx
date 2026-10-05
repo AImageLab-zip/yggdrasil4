@@ -48,7 +48,8 @@ export function SignInPage() {
 
   const finish = async (me: Me) => {
     queryClient.setQueryData(meQuery.queryKey, me);
-    await navigate({ href: redirect ?? "/" });
+    // A superadmin's start page is the console.
+    await navigate({ href: redirect ?? (me.isSuperadmin ? "/admin" : "/") });
   };
 
   const requestCode = useMutation({

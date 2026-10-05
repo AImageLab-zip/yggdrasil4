@@ -673,6 +673,26 @@ async def test_audit_export_records_the_heads(
     ).json()
     assert [event["seq"] for event in paged] == [1, 2]
     assert "reason" not in paged[0]
+    # Newest first, a page at a time from the head, for the console's viewer.
+    last = members_view[-1]["seq"]
+    newest = (
+        await superadmin.get(
+            f"/v1/admin/projects/{project_id}/audit", params={"order": "desc", "limit": 2}
+        )
+    ).json()
+    assert [event["seq"] for event in newest] == [last, last - 1]
+    older = (
+        await superadmin.get(
+            f"/v1/admin/projects/{project_id}/audit",
+            params={"order": "desc", "before": last - 1, "limit": 1000},
+        )
+    ).json()
+    assert [event["seq"] for event in older] == list(range(last - 2, 0, -1))
+    newest_instance = (
+        await superadmin.get("/v1/admin/audit", params={"order": "desc", "limit": 1})
+    ).json()
+    assert newest_instance[0]["seq"] == instance[-1]["seq"]
+    assert all("reason" not in event and "hasReason" in event for event in instance)
 
     instance_export = await superadmin.get("/v1/admin/audit/export")
     header, *events, end = [json.loads(line) for line in instance_export.text.splitlines()]

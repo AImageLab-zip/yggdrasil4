@@ -28,14 +28,13 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import Query
 from sqlalchemy import BigInteger, DateTime, LargeBinary, String, UniqueConstraint, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ygg_api.auth.sessions import Superadmin
-from ygg_api.db import Base, IdMixin, Session
+from ygg_api.db import Base, IdMixin
 from ygg_api.schema import ApiModel, Base64Bytes, EncryptedText
 
 HASH_BYTES = 32
@@ -310,14 +309,3 @@ async def list_chain(
         .limit(limit)
     )
     return [AuditEventOut.of(event) for event in events]
-
-
-admin_router = APIRouter(prefix="/admin/audit", tags=["admin"])
-
-
-@admin_router.get("")
-async def list_instance_events(
-    _: Superadmin, db: Session, after: AfterSeq = 0, limit: Limit = 100
-) -> list[AuditEventOut]:
-    """The instance chain, oldest first: what superadmins did."""
-    return await list_chain(db, None, after, limit)

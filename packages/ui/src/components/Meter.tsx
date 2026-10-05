@@ -1,0 +1,95 @@
+import { type HTMLAttributes, useId } from "react";
+import { useLocale } from "react-aria-components";
+import { cn, type GuideProps } from "../cn.ts";
+
+export type MeterTone = "accent" | "warn" | "error";
+
+export interface MeterProps
+  extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "role">,
+    GuideProps {
+  value: number;
+  minValue?: number;
+  maxValue?: number;
+  /** Visible label. Without one, pass `aria-label`. */
+  label?: string;
+  /** The value shown and announced; a percentage of the range by default. */
+  valueLabel?: string;
+  /** Shows the value next to the label. */
+  showValue?: boolean;
+  /** The share of the range from which the fill turns to warning (default 0.8). */
+  warnAt?: number;
+  /** The share of the range from which the fill turns to error (default 1: full). */
+  errorAt?: number;
+}
+
+const tones: Record<MeterTone, { track: string; fill: string }> = {
+  accent: { track: "bg-ash-100", fill: "bg-ash-500" },
+  warn: { track: "bg-warn/20", fill: "bg-warn" },
+  error: { track: "bg-error/20", fill: "bg-error" },
+};
+
+/** The tone of a meter at `share` (0–1) of its range. */
+export function meterTone(share: number, warnAt = 0.8, errorAt = 1): MeterTone {
+  if (share >= errorAt) return "error";
+  if (share >= warnAt) return "warn";
+  return "accent";
+}
+
+/**
+ * A quantity within a known range, such as storage used against a quota. The fill carries the
+ * severity and the track is a lighter step of the same hue; callers that colour by severity say
+ * so in text as well, since colour alone carries no meaning.
+ *
+ * It renders `role="meter"` itself: React Aria's `Meter` adds `progressbar` as a fallback role,
+ * which axe reports as disallowing the value attributes.
+ */
+export function Meter({
+  value,
+  minValue = 0,
+  maxValue = 100,
+  label,
+  valueLabel,
+  showValue = false,
+  warnAt = 0.8,
+  errorAt = 1,
+  className,
+  ...props
+}: MeterProps) {
+  const { locale } = useLocale();
+  const labelId = useId();
+  const range = maxValue - minValue;
+  const share = range > 0 ? (value - minValue) / range : 0;
+  const clamped = Math.min(1, Math.max(0, share));
+  const text = valueLabel ?? new Intl.NumberFormat(locale, { style: "percent" }).format(clamped);
+  const tone = meterTone(share, warnAt, errorAt);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a native <meter> cannot hold the styled track.
+    <div
+      {...props}
+      role="meter"
+      aria-valuenow={Math.min(maxValue, Math.max(minValue, value))}
+      aria-valuemin={minValue}
+      aria-valuemax={maxValue}
+      aria-valuetext={text}
+      aria-labelledby={label ? labelId : props["aria-labelledby"]}
+      className={cn("flex flex-col gap-1", className)}
+    >
+      {(label || showValue) && (
+        <div className="flex justify-between gap-2 text-xs">
+          {label && (
+            <span id={labelId} className="font-medium text-fg">
+              {label}
+            </span>
+          )}
+          {showValue && <span className="ms-auto font-mono text-fg-muted">{text}</span>}
+        </div>
+      )}
+      <div className={cn("h-2 overflow-hidden rounded-full", tones[tone].track)} data-tone={tone}>
+        <div
+          className={cn("h-full rounded-full", tones[tone].fill)}
+          style={{ width: `${clamped * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+}

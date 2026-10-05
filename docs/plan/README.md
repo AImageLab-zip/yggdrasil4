@@ -84,7 +84,7 @@ Update this table in the same PR as the work.
 | [31](wp-31-processor-ui.md) | Processor UI and triggers | 16, 22, 26, 29b, 30 | done-with-followups |
 | [32](wp-32-superadmin-backend.md) | Superadmin backend I: usage, actions, crypto-shredding | 05, 11, 25, 29 | done-with-followups |
 | [32b](wp-32b-requests-users-backend.md) | Superadmin backend II: project requests and users | 05, 10 | done-with-followups |
-| [33](wp-33-superadmin-ui.md) | Superadmin console I: projects, health, audit | 07, 32 | todo |
+| [33](wp-33-superadmin-ui.md) | Superadmin console I: projects, health, audit | 07, 32 | done-with-followups |
 | [33b](wp-33b-requests-users-ui.md) | Request form, requests inbox and users UI | 15, 32b, 33 | todo |
 | [34](wp-34-guides.md) | In-page guides | 16, 22, 26, 27, 28 | todo |
 | [35](wp-35-landing.md) | Landing page and docs site | 06, 33b | todo |

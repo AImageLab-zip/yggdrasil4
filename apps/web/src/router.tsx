@@ -142,6 +142,52 @@ const securityRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Security.tsx"), "SecurityPage"),
 });
 
+/**
+ * The superadmin console (spec §13): plaintext metadata only, so it needs no keys. Others are sent
+ * to their start page.
+ */
+const adminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "admin",
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me?.isSuperadmin) throw redirect({ to: "/" });
+  },
+  component: lazyRouteComponent(() => import("./admin/AdminLayout.tsx"), "AdminLayout"),
+});
+
+const adminIndexRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/projects" });
+  },
+});
+
+const adminProjectsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "projects",
+  component: lazyRouteComponent(() => import("./admin/ProjectsPage.tsx"), "AdminProjectsPage"),
+});
+
+const adminProjectRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "projects/$projectId",
+  component: lazyRouteComponent(() => import("./admin/ProjectPage.tsx"), "AdminProjectPage"),
+});
+
+const adminHealthRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "health",
+  component: lazyRouteComponent(() => import("./admin/HealthPage.tsx"), "AdminHealthPage"),
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "audit",
+  component: lazyRouteComponent(() => import("./admin/AuditPage.tsx"), "AdminAuditPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
@@ -157,6 +203,13 @@ const routeTree = rootRoute.addChildren([
     ]),
     devicesRoute,
     passkeysRoute,
+    adminRoute.addChildren([
+      adminIndexRoute,
+      adminProjectsRoute,
+      adminProjectRoute,
+      adminHealthRoute,
+      adminAuditRoute,
+    ]),
   ]),
 ]);
 

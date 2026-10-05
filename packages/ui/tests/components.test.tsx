@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 import {
   Badge,
@@ -19,7 +20,9 @@ import {
   Menu,
   MenuItem,
   MenuTrigger,
+  Meter,
   Modal,
+  meterTone,
   ProgressBar,
   Row,
   Select,
@@ -280,6 +283,81 @@ describe("Table", () => {
       </Table>,
     );
     expect(screen.getByText("No events")).toBeDefined();
+  });
+});
+
+describe("sortable Table", () => {
+  function Sortable() {
+    const [sort, setSort] = useState<{
+      column: string | number;
+      direction: "ascending" | "descending";
+    }>({ column: "name", direction: "ascending" });
+    const rows = [
+      { id: "a", name: "alpha", size: 3 },
+      { id: "b", name: "beta", size: 1 },
+    ].sort((x, y) => {
+      const key = sort.column as "name" | "size";
+      const order = x[key] < y[key] ? -1 : x[key] > y[key] ? 1 : 0;
+      return sort.direction === "ascending" ? order : -order;
+    });
+    return (
+      <Table aria-label="Files" sortDescriptor={sort} onSortChange={setSort}>
+        <TableHeader>
+          <Column id="name" isRowHeader allowsSorting>
+            Name
+          </Column>
+          <Column id="size" allowsSorting>
+            Size
+          </Column>
+        </TableHeader>
+        <TableBody items={rows}>
+          {(row) => (
+            <Row id={row.id}>
+              <Cell>{row.name}</Cell>
+              <Cell>{row.size}</Cell>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+    );
+  }
+
+  test("sorts by the pressed column and shows the direction", async () => {
+    render(<Sortable />);
+    const names = () => screen.getAllByRole("rowheader").map((cell) => cell.textContent);
+    expect(names()).toEqual(["alpha", "beta"]);
+    const size = screen.getByRole("columnheader", { name: "Size" });
+    expect(size.getAttribute("aria-sort")).toBe("none");
+    await userEvent.click(size);
+    expect(size.getAttribute("aria-sort")).toBe("ascending");
+    expect(names()).toEqual(["beta", "alpha"]);
+    await userEvent.click(size);
+    expect(size.getAttribute("aria-sort")).toBe("descending");
+    expect(names()).toEqual(["alpha", "beta"]);
+    await expectNoAxeViolations();
+  });
+});
+
+describe("Meter", () => {
+  test("reports its value and turns to warning and error near the limit", async () => {
+    render(
+      <>
+        <Meter label="Storage" value={40} showValue data-guide="meter" />
+        <Meter aria-label="Members" value={9} maxValue={10} />
+        <Meter aria-label="Over quota" value={130} />
+      </>,
+    );
+    const storage = screen.getByRole("meter", { name: "Storage" });
+    expect(storage.getAttribute("aria-valuenow")).toBe("40");
+    expect(screen.getByText("40%")).toBeDefined();
+    const tones = [...document.querySelectorAll("[data-tone]")].map((el) =>
+      el.getAttribute("data-tone"),
+    );
+    expect(tones).toEqual(["accent", "warn", "error"]);
+    expect(meterTone(0.5)).toBe("accent");
+    expect(meterTone(0.95, 0.9, 0.99)).toBe("warn");
+    expect(document.querySelector('[data-guide="meter"]')).not.toBeNull();
+    await expectNoAxeViolations();
   });
 });
 

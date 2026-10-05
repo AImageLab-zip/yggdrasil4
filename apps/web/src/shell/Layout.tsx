@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
-import { Button, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { Button, buttonClasses, Lockup, Logo, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
 import {
   ChevronDown,
   CircleUser,
@@ -9,6 +9,7 @@ import {
   LogOut,
   MonitorSmartphone,
   ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { Key } from "react-aria-components";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
@@ -25,6 +26,7 @@ const messages = defineMessages({
   security: { id: "shell.security", defaultMessage: "Security" },
   lock: { id: "shell.lock", defaultMessage: "Lock" },
   signOut: { id: "shell.signOut", defaultMessage: "Sign out" },
+  console: { id: "shell.console", defaultMessage: "Console" },
 });
 
 /**
@@ -54,7 +56,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
     <MenuTrigger>
       <Button variant="ghost" data-guide="account-menu">
         {compact && <CircleUser aria-hidden />}
-        <span className={compact ? "sr-only" : "max-w-60 truncate"}>{me.email}</span>
+        <span className={compact ? "sr-only" : "max-w-40 truncate sm:max-w-60"}>{me.email}</span>
         <ChevronDown aria-hidden />
       </Button>
       <Menu
@@ -100,6 +102,7 @@ export function AccountMenu({ compact = false }: { compact?: boolean }) {
 export function Layout() {
   const intl = useIntl();
   const { data: keyStatus } = useQuery(keyStatusQuery);
+  const { data: me } = useQuery(meQuery);
   const immersive = useMatches({
     select: (matches) => matches.some((match) => match.staticData.immersive),
   });
@@ -122,6 +125,18 @@ export function Layout() {
           <Logo size={24} />
         </Link>
         <div className="flex-1" />
+        {me?.isSuperadmin && !me.passkeyRequired && (
+          <Link
+            to="/admin"
+            className={`${buttonClasses("ghost")} hover:bg-subtle focus-visible:focus-ring aria-[current=page]:text-ash-700`}
+            data-guide="nav-console"
+          >
+            <SlidersHorizontal aria-hidden />
+            <span className="max-sm:sr-only">
+              <FormattedMessage {...messages.console} />
+            </span>
+          </Link>
+        )}
         <AccountMenu />
       </header>
       <main id="content" className="flex-1 px-4 py-6">

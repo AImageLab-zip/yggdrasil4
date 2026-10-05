@@ -62,7 +62,8 @@ test("a superadmin must register a passkey before anything else", async ({ page 
   await expect(page.locator('[data-guide="passkey"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Sign in with the new passkey" }).click();
 
-  await expect(page).toHaveURL("/");
+  // A superadmin's start page is the console.
+  await expect(page).toHaveURL("/admin/projects");
   await page.goto("/devices");
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
   await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");

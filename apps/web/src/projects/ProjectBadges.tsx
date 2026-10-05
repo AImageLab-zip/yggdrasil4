@@ -10,7 +10,7 @@ import {
 import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { type Project, type ProjectStatus, sitesQuery } from "./data.ts";
 
-const statusMessages = defineMessages({
+export const statusMessages = defineMessages({
   shell: { id: "projects.status.shell", defaultMessage: "Shell" },
   keyed: { id: "projects.status.keyed", defaultMessage: "Keyed" },
   active: { id: "projects.status.active", defaultMessage: "Active" },

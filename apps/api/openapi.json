@@ -7510,9 +7510,25 @@
   "paths": {
     "/v1/admin/audit": {
       "get": {
-        "description": "The instance chain, oldest first: what superadmins did.",
-        "operationId": "admin_list_instance_events",
+        "description": "The instance chain without encrypted reasons: superadmin actions, project creation and\ndeletion, project requests and user changes.",
+        "operationId": "admin_list_instance_chain",
         "parameters": [
+          {
+            "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
           {
             "description": "Return events after this `seq`.",
             "in": "query",
@@ -7524,6 +7540,25 @@
               "minimum": 0,
               "title": "After",
               "type": "integer"
+            }
+          },
+          {
+            "description": "With `order=desc`: return events before this `seq`.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `order=desc`: return events before this `seq`.",
+              "title": "Before"
             }
           },
           {
@@ -7545,9 +7580,9 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/AuditEventOut"
+                    "$ref": "#/components/schemas/ChainEventOut"
                   },
-                  "title": "Response Admin List Instance Events",
+                  "title": "Response Admin List Instance Chain",
                   "type": "array"
                 }
               }
@@ -7575,7 +7610,7 @@
             "description": "Server error"
           }
         },
-        "summary": "List Instance Events",
+        "summary": "List Instance Chain",
         "tags": [
           "admin"
         ]
@@ -8305,7 +8340,7 @@
     },
     "/v1/admin/projects/{project_id}/audit": {
       "get": {
-        "description": "A project's audit chain, oldest first, without encrypted reasons; also for a deleted\nproject.",
+        "description": "A project's audit chain without encrypted reasons; also for a deleted project.",
         "operationId": "admin_list_project_chain",
         "parameters": [
           {
@@ -8315,6 +8350,22 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
               "type": "string"
             }
           },
@@ -8329,6 +8380,25 @@
               "minimum": 0,
               "title": "After",
               "type": "integer"
+            }
+          },
+          {
+            "description": "With `order=desc`: return events before this `seq`.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `order=desc`: return events before this `seq`.",
+              "title": "Before"
             }
           },
           {

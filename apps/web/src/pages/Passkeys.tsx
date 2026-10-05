@@ -107,9 +107,13 @@ export function PasskeysPage() {
       return signInWithPasskey();
     },
     onSuccess: async (next) => {
-      queryClient.clear();
+      // Drop the old session's data but keep the `me` query itself, so the shell's observers
+      // (header, account menu) see the new session instead of the removed query's data.
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey.length !== 1 || query.queryKey[0] !== "me",
+      });
       queryClient.setQueryData(meQuery.queryKey, next);
-      await navigate({ to: "/" });
+      await navigate({ to: next.isSuperadmin ? "/admin" : "/" });
     },
     onError: async () => {
       queryClient.clear();

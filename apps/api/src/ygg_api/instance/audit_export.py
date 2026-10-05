@@ -1,5 +1,5 @@
-"""Audit chains for superadmins: a project's chain in pages, and exports of any chain with its
-head (spec §13, architecture §7).
+"""Audit chains for superadmins: the instance chain and a project's chain in pages (oldest or
+newest first), and exports of any chain with its head (spec §13, architecture §7).
 
 Truncating the tail of a chain is undetectable from the chain alone. An export therefore names
 the heads (last `seq` and `hash`) of the exported chain and of the instance chain as of one
@@ -26,7 +26,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
@@ -82,23 +82,64 @@ class ChainEventOut(ApiModel):
         )
 
 
+Order = Annotated[
+    Literal["asc", "desc"],
+    Query(description="`asc`: oldest first, after `after`; `desc`: newest first, before `before`."),
+]
+BeforeSeq = Annotated[
+    int | None,
+    Query(ge=1, description="With `order=desc`: return events before this `seq`."),
+]
+
+
+async def chain_page(
+    db: AsyncSession,
+    project_id: uuid.UUID | None,
+    *,
+    order: Literal["asc", "desc"],
+    after: int,
+    before: int | None,
+    limit: int,
+) -> list[ChainEventOut]:
+    """A page of a chain: ascending after `after`, or descending before `before` (from the
+    head when absent)."""
+    query = select(AuditEvent).where(in_chain(project_id))
+    if order == "asc":
+        query = query.where(AuditEvent.seq > after).order_by(AuditEvent.seq)
+    else:
+        if before is not None:
+            query = query.where(AuditEvent.seq < before)
+        query = query.order_by(AuditEvent.seq.desc())
+    events = await db.scalars(query.limit(limit))
+    return [ChainEventOut.of(event) for event in events]
+
+
+@router.get("")
+async def list_instance_chain(
+    _: Superadmin,
+    db: Session,
+    order: Order = "asc",
+    after: AfterSeq = 0,
+    before: BeforeSeq = None,
+    limit: Limit = 100,
+) -> list[ChainEventOut]:
+    """The instance chain without encrypted reasons: superadmin actions, project creation and
+    deletion, project requests and user changes."""
+    return await chain_page(db, None, order=order, after=after, before=before, limit=limit)
+
+
 @projects_router.get("/{project_id}/audit")
 async def list_project_chain(
     project_id: uuid.UUID,
     _: Superadmin,
     db: Session,
+    order: Order = "asc",
     after: AfterSeq = 0,
+    before: BeforeSeq = None,
     limit: Limit = 100,
 ) -> list[ChainEventOut]:
-    """A project's audit chain, oldest first, without encrypted reasons; also for a deleted
-    project."""
-    events = await db.scalars(
-        select(AuditEvent)
-        .where(in_chain(project_id), AuditEvent.seq > after)
-        .order_by(AuditEvent.seq)
-        .limit(limit)
-    )
-    return [ChainEventOut.of(event) for event in events]
+    """A project's audit chain without encrypted reasons; also for a deleted project."""
+    return await chain_page(db, project_id, order=order, after=after, before=before, limit=limit)
 
 
 class ChainHead(ApiModel):

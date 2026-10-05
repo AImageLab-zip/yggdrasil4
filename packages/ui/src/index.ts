@@ -38,6 +38,7 @@ export {
   type MenuProps,
   MenuTrigger,
 } from "./components/Menu.tsx";
+export { Meter, type MeterProps, type MeterTone, meterTone } from "./components/Meter.tsx";
 export { NumberField, type NumberFieldProps } from "./components/NumberField.tsx";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar.tsx";
 export {

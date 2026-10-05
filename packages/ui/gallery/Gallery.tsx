@@ -19,6 +19,7 @@ import {
   Menu,
   MenuItem,
   MenuTrigger,
+  Meter,
   Modal,
   NumberField,
   ProgressBar,
@@ -364,6 +365,12 @@ function Showcase() {
         <span className="text-sm">
           Hide panels <Kbd>F</Kbd> · Brush <Kbd>B</Kbd> · Undo <Kbd>Ctrl</Kbd>+<Kbd>Z</Kbd>
         </span>
+      </Section>
+
+      <Section title="Meter">
+        <Meter label="Storage" value={42} showValue className="w-64" />
+        <Meter label="Members" value={9} maxValue={10} showValue className="w-64" />
+        <Meter label="Over quota" value={130} showValue className="w-64" />
       </Section>
 
       <Section title="ProgressBar">

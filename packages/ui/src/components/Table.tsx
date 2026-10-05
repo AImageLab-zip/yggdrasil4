@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import {
   Cell as RACCell,
   type CellProps as RACCellProps,
@@ -16,7 +17,10 @@ import { type GuideProps, withClassName } from "../cn.ts";
 
 export interface TableProps extends RACTableProps, GuideProps {}
 
-/** A data table: React Aria's grid, with keyboard navigation between cells. */
+/**
+ * A data table: React Aria's grid, with keyboard navigation between cells. For sorting, pass
+ * `sortDescriptor` and `onSortChange` and mark columns `allowsSorting`; the caller sorts the rows.
+ */
 export function Table({ className, ...props }: TableProps) {
   return <RACTable {...props} className={withClassName(className, "w-full text-sm")} />;
 }
@@ -34,15 +38,36 @@ export function TableHeader<T extends object>({ className, ...props }: TableHead
 
 export interface ColumnProps extends RACColumnProps, GuideProps {}
 
-export function Column({ className, ...props }: ColumnProps) {
+/** A column header. Sortable columns show the current direction, or a neutral arrow. */
+export function Column({ className, children, ...props }: ColumnProps) {
   return (
     <RACColumn
       {...props}
       className={withClassName(
         className,
-        "px-2 py-1.5 text-start font-medium outline-none data-focus-visible:focus-ring",
+        "px-2 py-1.5 text-start font-medium outline-none data-allows-sorting:cursor-default data-focus-visible:focus-ring",
       )}
-    />
+    >
+      {(renderProps) => {
+        const content = typeof children === "function" ? children(renderProps) : children;
+        if (!renderProps.allowsSorting) return content;
+        const Icon =
+          renderProps.sortDirection === "ascending"
+            ? ArrowUp
+            : renderProps.sortDirection === "descending"
+              ? ArrowDown
+              : ArrowUpDown;
+        return (
+          <span className="inline-flex items-center gap-1">
+            {content}
+            <Icon
+              aria-hidden
+              className={`size-3 shrink-0 ${renderProps.sortDirection ? "text-fg" : "text-fg-muted"}`}
+            />
+          </span>
+        );
+      }}
+    </RACColumn>
   );
 }
 

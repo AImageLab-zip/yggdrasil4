@@ -12,10 +12,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Instance Events
-         * @description The instance chain, oldest first: what superadmins did.
+         * List Instance Chain
+         * @description The instance chain without encrypted reasons: superadmin actions, project creation and
+         *     deletion, project requests and user changes.
          */
-        get: operations["admin_list_instance_events"];
+        get: operations["admin_list_instance_chain"];
         put?: never;
         post?: never;
         delete?: never;
@@ -226,8 +227,7 @@ export interface paths {
         };
         /**
          * List Project Chain
-         * @description A project's audit chain, oldest first, without encrypted reasons; also for a deleted
-         *     project.
+         * @description A project's audit chain without encrypted reasons; also for a deleted project.
          */
         get: operations["admin_list_project_chain"];
         put?: never;
@@ -5563,11 +5563,15 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    admin_list_instance_events: {
+    admin_list_instance_chain: {
         parameters: {
             query?: {
+                /** @description `asc`: oldest first, after `after`; `desc`: newest first, before `before`. */
+                order?: "asc" | "desc";
                 /** @description Return events after this `seq`. */
                 after?: number;
+                /** @description With `order=desc`: return events before this `seq`. */
+                before?: number | null;
                 limit?: number;
             };
             header?: never;
@@ -5582,7 +5586,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuditEventOut"][];
+                    "application/json": components["schemas"]["ChainEventOut"][];
                 };
             };
             /** @description Client error */
@@ -6073,8 +6077,12 @@ export interface operations {
     admin_list_project_chain: {
         parameters: {
             query?: {
+                /** @description `asc`: oldest first, after `after`; `desc`: newest first, before `before`. */
+                order?: "asc" | "desc";
                 /** @description Return events after this `seq`. */
                 after?: number;
+                /** @description With `order=desc`: return events before this `seq`. */
+                before?: number | null;
                 limit?: number;
             };
             header?: never;
