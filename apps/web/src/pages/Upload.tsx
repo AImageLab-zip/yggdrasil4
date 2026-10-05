@@ -26,6 +26,7 @@ import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { registry } from "../plugins.ts";
+import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
@@ -147,6 +148,24 @@ const messages = defineMessages({
     id: "upload.leave",
     defaultMessage: "An upload is running. Leaving stops it.",
   },
+});
+
+const jobsStarted = defineMessage<{ name: string; count: number }>({
+  id: "upload.jobs.started",
+  defaultMessage: "{name}: {count, plural, one {# job} other {# jobs}} started on the new data.",
+});
+const jobsFailed = defineMessage<{ name: string; error: string }>({
+  id: "upload.jobs.failed",
+  defaultMessage: "{name}: jobs not started. {error}",
+});
+const jobsNotAllowed = defineMessage<{ name: string }>({
+  id: "upload.jobs.notAllowed",
+  defaultMessage:
+    "{name} runs on new data, but your role does not run processors: ask an admin to run it.",
+});
+const jobsUnlisted = defineMessage<{ error: string }>({
+  id: "upload.jobs.unlisted",
+  defaultMessage: "Processors that run on upload were not started. {error}",
 });
 
 const summaryMessage = defineMessage<{ files: number; series: number; patients: number }>({
@@ -287,6 +306,29 @@ interface UploaderProps {
   readonly index: ProjectIndex;
 }
 
+/** What the on-upload trigger did once the upload was over. */
+function UploadJobs({ report }: { report: TriggerReport }) {
+  const intl = useIntl();
+  const lines = [
+    ...[...report.started].map(([name, count]) => intl.formatMessage(jobsStarted, { name, count })),
+    ...[...report.failed].map(([name, error]) =>
+      intl.formatMessage(jobsFailed, { name, error: errorMessage(intl, error) }),
+    ),
+    ...report.notAllowed.map((name) => intl.formatMessage(jobsNotAllowed, { name })),
+    ...(report.error === undefined
+      ? []
+      : [intl.formatMessage(jobsUnlisted, { error: errorMessage(intl, report.error) })]),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <ul className="basis-full text-sm" data-guide="upload-jobs">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
 function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -321,6 +363,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     ReadonlyMap<string, { state: PatientState; error?: unknown }>
   >(new Map());
   const [failed, setFailed] = useState(0);
+  const [jobs, setJobs] = useState<TriggerReport | undefined>();
   const [reviews, setReviews] = useState<ReadonlyMap<string, SeriesReview>>(new Map());
   const secret = useRef<Uint8Array | undefined>(undefined);
   const run = useRef(new UploadRun());
@@ -471,6 +514,9 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           refreshKeys: async () => {
             await queryClient.fetchQuery({ ...projectKeysQuery(project.id), staleTime: 0 });
           },
+          onUploaded: async (uploaded) => {
+            setJobs(await startUploadJobs(queryClient, project, manifest, uploaded));
+          },
         },
         {
           onSeries: (key, progress) =>
@@ -504,6 +550,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     setSeries(new Map());
     setPatientStates(new Map());
     setShowProblems(false);
+    setJobs(undefined);
     setPhase("edit");
   }
 
@@ -780,6 +827,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
             ))}
           {phase === "done" && <FormattedMessage {...messages.done} />}
         </p>
+        {jobs && <UploadJobs report={jobs} />}
       </div>
     </div>
   );

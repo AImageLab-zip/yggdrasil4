@@ -1,0 +1,398 @@
+/**
+ * Registering a processor (spec §10, §11 step 6): the admin chooses the descriptor file and pastes
+ * the operator's public keys; the app checks the descriptor against the manifest entry that
+ * enables it, as the server does, and the crypto worker signs the registration. The token is
+ * shown once, with the registration ID the operator configures.
+ */
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { Manifest, ManifestProcessor } from "@yggdrasil/specs";
+import { Button, Dialog, Modal, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
+import { FileUp, KeyRound } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { FileTrigger } from "react-aria-components";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageDescriptor,
+  useIntl,
+} from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { type Processor, register } from "./api.ts";
+import {
+  type EntryProblem,
+  entryProblems,
+  type InputProblem,
+  isProblem,
+  type ParsedDescriptor,
+  type PublicKeys,
+  parseDescriptor,
+  parsePublicKeys,
+} from "./descriptor.ts";
+
+const messages = defineMessages({
+  title: { id: "processors.register.title", defaultMessage: "Register a processor" },
+  chooseFile: {
+    id: "processors.register.chooseFile",
+    defaultMessage: "Choose the descriptor file",
+  },
+  descriptor: { id: "processors.register.descriptor", defaultMessage: "Descriptor (JSON)" },
+  descriptorHelp: {
+    id: "processors.register.descriptorHelp",
+    defaultMessage:
+      "The registration commits to these exact bytes, and the processor refuses to run with a different file: choose the file it runs with.",
+  },
+  keys: { id: "processors.register.keys", defaultMessage: "Public keys" },
+  keysHelp: {
+    id: "processors.register.keysHelp",
+    defaultMessage: "What `ygg-processor public-keys` prints on the operator's machine.",
+  },
+  entry: { id: "processors.register.entry", defaultMessage: "Manifest entry" },
+  noEntry: {
+    id: "processors.register.noEntry",
+    defaultMessage:
+      "Every processor entry of the manifest is registered. Add an entry in the setup wizard's Processors step first.",
+  },
+  openWizard: { id: "processors.register.openWizard", defaultMessage: "Open the Processors step" },
+  register: { id: "processors.register.submit", defaultMessage: "Sign and register" },
+  cancel: { id: "processors.register.cancel", defaultMessage: "Cancel" },
+  notJson: { id: "processors.register.notJson", defaultMessage: "Not JSON text." },
+  badKeys: {
+    id: "processors.register.badKeys",
+    defaultMessage: "Expected an object with two different base64 keys, x25519 and ed25519.",
+  },
+  fullAccess: {
+    id: "processors.register.fullAccess",
+    defaultMessage:
+      "This processor asks for full-project access: it receives the project key like a member, and every member sees a badge.",
+  },
+  perJob: {
+    id: "processors.register.perJob",
+    defaultMessage: "Per-job access: each job grants only the keys of its inputs.",
+  },
+  notInManifest: {
+    id: "processors.problem.notInManifest",
+    defaultMessage: "The manifest has no such processor entry.",
+  },
+  accessMismatch: {
+    id: "processors.problem.accessMismatch",
+    defaultMessage: "The entry and the descriptor name different access.",
+  },
+  unsupportedTrigger: {
+    id: "processors.problem.unsupportedTrigger",
+    defaultMessage: "The descriptor does not support the entry's trigger.",
+  },
+  tokenTitle: { id: "processors.token.title", defaultMessage: "Processor token" },
+  tokenOnce: {
+    id: "processors.token.once",
+    defaultMessage:
+      "Shown once: the server keeps only its hash. Give the registration ID and the token to the processor's operator, through a channel you trust.",
+  },
+  registrationId: { id: "processors.token.registrationId", defaultMessage: "Registration ID" },
+  token: { id: "processors.token.token", defaultMessage: "Token" },
+  copy: { id: "processors.token.copy", defaultMessage: "Copy the settings" },
+  copied: { id: "processors.token.copied", defaultMessage: "Copied." },
+  done: { id: "processors.token.done", defaultMessage: "Done" },
+});
+
+const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
+  id: "processors.register.invalid",
+  defaultMessage: "Not a processor descriptor: {pointer} {detail}",
+});
+
+const describedMessage = defineMessage<{ name: string; id: string; version: string }>({
+  id: "processors.register.described",
+  defaultMessage: "{name} ({id} {version})",
+});
+
+const bindingMessage = defineMessage<{ output: string; task: string }>({
+  id: "processors.problem.invalidBinding",
+  defaultMessage:
+    "The entry binds output {output} to task {task}, which the descriptor does not fit.",
+});
+
+const entryMessage = defineMessage<{ id: string; trigger: string; access: string }>({
+  id: "processors.register.entryItem",
+  defaultMessage: "{id} ({trigger}, {access})",
+});
+
+export function inputProblemText(intl: ReturnType<typeof useIntl>, problem: InputProblem): string {
+  if (problem.code === "not-json") return intl.formatMessage(messages.notJson);
+  if (problem.code === "keys") return intl.formatMessage(messages.badKeys);
+  return intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
+}
+
+export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: EntryProblem): string {
+  const plain: Record<Exclude<EntryProblem["code"], "invalid-binding">, MessageDescriptor> = {
+    "not-in-manifest": messages.notInManifest,
+    "access-mismatch": messages.accessMismatch,
+    "unsupported-trigger": messages.unsupportedTrigger,
+  };
+  return problem.code === "invalid-binding"
+    ? intl.formatMessage(bindingMessage, { output: problem.output, task: problem.task })
+    : intl.formatMessage(plain[problem.code]);
+}
+
+/** The settings a processor's operator needs, shown once after registering or a new token. */
+export function TokenNotice({
+  processorId,
+  token,
+}: {
+  processorId: string;
+  token: string;
+}): ReactNode {
+  const intl = useIntl();
+  const [copied, setCopied] = useState(false);
+  const settings = `YGG_PROCESSOR_ID=${processorId}\nYGG_PROCESSOR_TOKEN=${token}\n`;
+  return (
+    <div className="flex flex-col gap-3" data-guide="processor-token">
+      <p className="text-sm">
+        <FormattedMessage {...messages.tokenOnce} />
+      </p>
+      <TextField
+        label={intl.formatMessage(messages.registrationId)}
+        value={processorId}
+        isReadOnly
+        data-guide="processor-token-id"
+      />
+      <TextField
+        label={intl.formatMessage(messages.token)}
+        value={token}
+        isReadOnly
+        data-guide="processor-token-value"
+      />
+      <div className="flex items-center gap-2">
+        <Button
+          onPress={() =>
+            void navigator.clipboard?.writeText(settings).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+          }
+        >
+          <FormattedMessage {...messages.copy} />
+        </Button>
+        {copied && (
+          <span role="status" className="text-sm text-ok-fg">
+            <FormattedMessage {...messages.copied} />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface RegisterDialogProps {
+  projectId: string;
+  manifest: Manifest;
+  processors: readonly Processor[];
+  /** The entry to register, when the dialog opens from it. */
+  entryId?: string;
+  onClose: () => void;
+}
+
+export function RegisterDialog({
+  projectId,
+  manifest,
+  processors,
+  entryId,
+  onClose,
+}: RegisterDialogProps) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const registeredEntries = new Set(
+    processors.filter((p) => p.status === "active").map((p) => p.processor),
+  );
+  const entries: ManifestProcessor[] = (manifest.processors ?? []).filter(
+    (entry) => !registeredEntries.has(entry.id),
+  );
+  const [text, setText] = useState("");
+  const [bytes, setBytes] = useState<Uint8Array<ArrayBuffer> | null>(null);
+  const [parsed, setParsed] = useState<ParsedDescriptor | InputProblem | null>(null);
+  const [keysText, setKeysText] = useState("");
+  const [chosen, setChosen] = useState<string | undefined>(entryId ?? entries[0]?.id);
+
+  // The bytes the registration hashes: the chosen file's until the text is edited.
+  useEffect(() => {
+    const source = bytes ?? (text.trim() ? new TextEncoder().encode(text) : null);
+    if (!source) {
+      setParsed(null);
+      return;
+    }
+    let live = true;
+    void parseDescriptor(source).then((result) => live && setParsed(result));
+    return () => {
+      live = false;
+    };
+  }, [bytes, text]);
+
+  const descriptor = parsed && !isProblem(parsed) ? parsed : null;
+  const keys: PublicKeys | InputProblem | null = keysText.trim() ? parsePublicKeys(keysText) : null;
+  const entry = entries.find((e) => e.id === chosen);
+  const problems =
+    descriptor && entry
+      ? entryProblems(
+          descriptor.descriptor,
+          entry,
+          (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type })),
+        )
+      : [];
+  const ready = descriptor && keys && !isProblem(keys) && entry && problems.length === 0;
+
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!ready) throw new Error("not ready");
+      return register(queryClient, projectId, { entryId: entry.id, descriptor, keys });
+    },
+  });
+
+  const pick = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const read = new Uint8Array(await file.arrayBuffer());
+    setBytes(read);
+    setText(new TextDecoder().decode(read));
+  };
+
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="register-dialog">
+      <Dialog
+        title={intl.formatMessage(submit.data ? messages.tokenTitle : messages.title)}
+        className="max-w-2xl"
+      >
+        {submit.data ? (
+          <>
+            <TokenNotice processorId={submit.data.processor.id} token={submit.data.token} />
+            <div className="flex justify-end">
+              <Button variant="primary" onPress={onClose} data-guide="processor-token-done">
+                <FormattedMessage {...messages.done} />
+              </Button>
+            </div>
+          </>
+        ) : entries.length === 0 ? (
+          <>
+            <p className="text-sm" data-guide="register-no-entry">
+              <FormattedMessage {...messages.noEntry} />
+            </p>
+            <div className="flex justify-end gap-2">
+              <Link
+                to="/projects/$projectId/setup"
+                params={{ projectId }}
+                search={{ step: "processors" }}
+                className="text-sm underline"
+              >
+                <FormattedMessage {...messages.openWizard} />
+              </Link>
+              <Button onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <FileTrigger
+              acceptedFileTypes={["application/json", ".json"]}
+              onSelect={(files) => void pick(files)}
+            >
+              <Button className="self-start" data-guide="register-descriptor-file">
+                <FileUp aria-hidden />
+                <FormattedMessage {...messages.chooseFile} />
+              </Button>
+            </FileTrigger>
+            <TextArea
+              label={intl.formatMessage(messages.descriptor)}
+              description={intl.formatMessage(messages.descriptorHelp)}
+              value={text}
+              onChange={(next) => {
+                setBytes(null);
+                setText(next);
+              }}
+              rows={6}
+              isInvalid={parsed !== null && isProblem(parsed)}
+              errorMessage={
+                parsed && isProblem(parsed) ? inputProblemText(intl, parsed) : undefined
+              }
+              data-guide="register-descriptor"
+            />
+            {descriptor && (
+              <p className="text-sm" data-guide="register-described">
+                <FormattedMessage
+                  {...describedMessage}
+                  values={{
+                    name: descriptor.descriptor.name,
+                    id: descriptor.descriptor.id,
+                    version: descriptor.descriptor.version,
+                  }}
+                />
+                {" · "}
+                <FormattedMessage
+                  {...(descriptor.descriptor.access === "full-project"
+                    ? messages.fullAccess
+                    : messages.perJob)}
+                />
+              </p>
+            )}
+            <TextArea
+              label={intl.formatMessage(messages.keys)}
+              description={intl.formatMessage(messages.keysHelp)}
+              value={keysText}
+              onChange={setKeysText}
+              rows={3}
+              isInvalid={keys !== null && isProblem(keys)}
+              errorMessage={keys && isProblem(keys) ? inputProblemText(intl, keys) : undefined}
+              data-guide="register-keys"
+            />
+            <Select
+              label={intl.formatMessage(messages.entry)}
+              value={chosen ?? null}
+              onChange={(key) => setChosen(key === null ? undefined : String(key))}
+              isRequired
+              data-guide="register-entry"
+            >
+              {entries.map((e) => (
+                <SelectItem key={e.id} id={e.id}>
+                  {intl.formatMessage(entryMessage, {
+                    id: e.id,
+                    trigger: e.trigger,
+                    access: e.access,
+                  })}
+                </SelectItem>
+              ))}
+            </Select>
+            {problems.length > 0 && (
+              <ul
+                className="flex flex-col gap-1 text-sm text-error-fg"
+                data-guide="register-problems"
+              >
+                {problems.map((problem) => (
+                  <li key={JSON.stringify(problem)}>{entryProblemText(intl, problem)}</li>
+                ))}
+              </ul>
+            )}
+            {submit.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, submit.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+              <Button
+                variant="primary"
+                isDisabled={!ready}
+                isPending={submit.isPending}
+                onPress={() => submit.mutate()}
+                data-guide="register-submit"
+              >
+                <KeyRound aria-hidden />
+                <FormattedMessage {...messages.register} />
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </Modal>
+  );
+}

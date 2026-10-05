@@ -87,6 +87,13 @@ const membersRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Members.tsx"), "MembersPage"),
 });
 
+/** A project's processors and jobs (spec §10). */
+const processorsRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/processors",
+  component: lazyRouteComponent(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
+});
+
 /**
  * The annotation workspace: immersive (no app chrome), with the selected worklist item and, for
  * asset-level tasks, the image of its series.
@@ -142,6 +149,7 @@ const routeTree = rootRoute.addChildren([
       projectsRoute,
       projectRoute,
       membersRoute,
+      processorsRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

@@ -1,0 +1,213 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import {
+  createProjectEpoch,
+  deriveObjectKey,
+  type EpochKey,
+  epochSecret,
+  generateIdentity,
+  openEpochChain,
+  openKey,
+  openSmallObject,
+  randomObjectKey,
+  ready,
+  replayLog,
+  sealKey,
+  sealSmallObject,
+  uuidv7,
+  wrapEpochKeyFor,
+} from "@yggdrasil/crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import { member, ProjectLog, person, rejection, sync } from "./testing.ts";
+
+// A project admin's worker and processors (spec §8, §10): registrations signed on the verified
+// head, grants and parameters sealed to the processor key the log names, full-project wraps and
+// removals, and job log lines opened with the epoch key.
+
+beforeAll(ready);
+
+async function adminWorker() {
+  const { keys, bundle } = await member();
+  const log = await ProjectLog.create(person());
+  await log.admit(bundle, "admin");
+  const epoch = createProjectEpoch();
+  await log.publishEpoch(epoch);
+  await sync(keys, log);
+  const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
+  await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
+  return { keys, bundle, log, epoch };
+}
+
+/** A processor registered by the worker under test, as the page does. */
+async function registered(
+  { keys, log }: Awaited<ReturnType<typeof adminWorker>>,
+  access: "per-job" | "full-project",
+) {
+  const identity = generateIdentity();
+  const processorId = uuidv7();
+  const record = await keys.signLogRecord(log.projectId, {
+    type: "processor",
+    processorId,
+    entryId: "threshold",
+    descriptorSha256: new Uint8Array(32).fill(7),
+    x25519: identity.x25519.publicKey,
+    ed25519: identity.ed25519.publicKey,
+    access,
+  });
+  await log.push(record);
+  await sync(keys, log);
+  return { processorId, identity };
+}
+
+describe("registration and grants", () => {
+  it("seals input keys and parameters to the registered key of a per-job processor", async () => {
+    const admin = await adminWorker();
+    const { keys, log, epoch } = admin;
+    const { processorId, identity } = await registered(admin, "per-job");
+    const state = await replayLog(log.projectId, log.entries);
+    expect(state.processors.get(processorId)?.access).toBe("per-job");
+
+    // A member-written object (derived key) and a processor-written one (sealed key).
+    const derived = uuidv7();
+    const sealedId = uuidv7();
+    const sealedObjectKey = randomObjectKey();
+    const sealedKey = await sealKey(epoch.publicKey, sealedObjectKey, {
+      purpose: "object-key",
+      subjectId: sealedId,
+      epoch: 1,
+    });
+    const grants = await keys.grantKeys(log.projectId, processorId, [
+      { id: derived, epoch: 1, keyMode: "derived" },
+      { id: sealedId, epoch: 1, keyMode: "sealed", sealedKey },
+    ]);
+    expect(grants.map((g) => [g.object, g.epoch])).toEqual([
+      [derived, 1],
+      [sealedId, 1],
+    ]);
+    const open = (grant: (typeof grants)[number]) =>
+      openKey(identity.x25519.privateKey, grant.key, {
+        purpose: "object-key-grant",
+        subjectId: grant.object,
+        epoch: grant.epoch,
+      });
+    const [first, second] = grants;
+    if (!first || !second) throw new Error("two grants");
+    expect(await open(first)).toEqual(
+      deriveObjectKey(await epochSecret(log.projectId, epoch), derived),
+    );
+    expect(await open(second)).toEqual(sealedObjectKey);
+
+    const text = new TextEncoder().encode('{"threshold":250}');
+    const parameters = await keys.sealJobParameters(log.projectId, processorId, text);
+    expect(parameters.epoch).toBe(1);
+    const parametersKey = await openKey(identity.x25519.privateKey, parameters.key, {
+      purpose: "object-key-grant",
+      subjectId: parameters.id,
+      epoch: 1,
+    });
+    expect(
+      openSmallObject(parametersKey, parameters.ciphertext, {
+        type: "job-parameters",
+        objectId: parameters.id,
+      }),
+    ).toEqual(text);
+  });
+
+  it("grants nothing to processors the log does not hold for per-job access", async () => {
+    const admin = await adminWorker();
+    const { keys, log } = admin;
+    const full = await registered(admin, "full-project");
+    const object = [{ id: uuidv7(), epoch: 1, keyMode: "derived" as const }];
+    expect((await rejection(keys.grantKeys(log.projectId, full.processorId, object))).code).toBe(
+      "no-processor",
+    );
+    expect((await rejection(keys.grantKeys(log.projectId, uuidv7(), object))).code).toBe(
+      "no-processor",
+    );
+    expect(
+      (
+        await rejection(
+          keys.wrapForProcessor(log.projectId, (await registered(admin, "per-job")).processorId),
+        )
+      ).code,
+    ).toBe("no-processor");
+  });
+});
+
+describe("full-project access", () => {
+  it("wraps the current epoch, and its removal rotates the epoch without it", async () => {
+    const admin = await adminWorker();
+    const { keys, log, bundle } = admin;
+    const { processorId, identity } = await registered(admin, "full-project");
+    const wrap = await keys.wrapForProcessor(log.projectId, processorId);
+    const state = await replayLog(log.projectId, log.entries);
+    const opened = await openEpochChain(
+      log.projectId,
+      identity.x25519.privateKey,
+      { epoch: wrap.epoch, key: wrap.key, chain: [] },
+      state.epochs,
+    );
+    expect([...opened.keys()]).toEqual([1]);
+
+    const { removal, rotation } = await keys.removeProcessor(log.projectId, processorId);
+    if (!rotation) throw new Error("removing full-project access rotates the epoch");
+    await log.push(removal);
+    await log.push(rotation.record);
+    const after = await replayLog(log.projectId, log.entries);
+    expect(after.epoch).toBe(2);
+    expect(after.processors.get(processorId)?.active).toBe(false);
+    expect(rotation.wraps.map((w) => w.recipientId).sort()).toEqual(
+      [log.admin.userId, bundle.userId].sort(),
+    );
+  });
+
+  it("removes a per-job processor without a rotation", async () => {
+    const admin = await adminWorker();
+    const { processorId } = await registered(admin, "per-job");
+    const { removal, rotation } = await admin.keys.removeProcessor(
+      admin.log.projectId,
+      processorId,
+    );
+    expect(rotation).toBeNull();
+    await admin.log.push(removal);
+    const state = await replayLog(admin.log.projectId, admin.log.entries);
+    expect(state.processors.get(processorId)?.active).toBe(false);
+    expect(state.epoch).toBe(1);
+  });
+});
+
+describe("job logs", () => {
+  /** A `job-log` small object as a processor seals it to the epoch key. */
+  async function sealed(epoch: EpochKey, document: unknown) {
+    const id = uuidv7();
+    const key = randomObjectKey();
+    return {
+      id,
+      epoch: 1,
+      sealedKey: await sealKey(epoch.publicKey, key, {
+        purpose: "object-key",
+        subjectId: id,
+        epoch: 1,
+      }),
+      ciphertext: sealSmallObject(key, new TextEncoder().encode(JSON.stringify(document)), {
+        type: "job-log",
+        objectId: id,
+      }),
+    };
+  }
+
+  it("opens and validates lines; a bad one comes back with its error", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    const good = await sealed(epoch, { level: "info", message: "Thresholding", progress: 0.5 });
+    const invalid = await sealed(epoch, { level: "loud", message: "?" });
+    const tampered = { ...(await sealed(epoch, { level: "info", message: "x" })), id: uuidv7() };
+    const opened = await keys.openJobLogs(log.projectId, [good, invalid, tampered]);
+    expect(opened[0]).toEqual({
+      id: good.id,
+      entry: { level: "info", message: "Thresholding", progress: 0.5 },
+    });
+    expect(opened[1]).toEqual({ id: invalid.id, error: "invalid-entry" });
+    expect(opened[2]).toMatchObject({ id: tampered.id });
+    expect(opened[2] && "error" in opened[2]).toBe(true);
+  });
+});

@@ -51,6 +51,15 @@ export interface DraftTask extends DraftField {
   autoAccept?: boolean;
 }
 
+/** A processor entry (spec §10): its descriptor, keys and token come with its registration. */
+export interface DraftProcessor {
+  id: string;
+  name?: Name;
+  trigger: "manual" | "on-upload";
+  access: "per-job" | "full-project";
+  outputs?: { output: string; task: string }[];
+}
+
 export interface Draft {
   manifestVersion: number;
   modalities: DraftModality[];
@@ -60,6 +69,7 @@ export interface Draft {
     clinicalForm?: DraftField[];
   };
   tasks: DraftTask[];
+  processors?: DraftProcessor[];
   guides?: { intro?: Text; tasks?: Record<string, Text> };
 }
 
@@ -93,6 +103,11 @@ function tidy(draft: Draft): void {
     if (task.review === "none") delete task.review;
     if (task.autoAccept === false) delete task.autoAccept;
   }
+  for (const processor of draft.processors ?? []) {
+    if (processor.outputs?.length === 0) delete processor.outputs;
+    if (processor.name === "") delete processor.name;
+  }
+  if (draft.processors?.length === 0) delete draft.processors;
   const guides = draft.guides;
   if (guides) {
     if (guides.tasks && Object.keys(guides.tasks).length === 0) delete guides.tasks;
@@ -207,6 +222,9 @@ export function renameRefs(
       if (task.regionOf === from) task.regionOf = to;
       if (task.showIf) renameInCondition(task.showIf, from, to);
     }
+    for (const binding of (draft.processors ?? []).flatMap((p) => p.outputs ?? [])) {
+      if (binding.task === from) binding.task = to;
+    }
     const guides = draft.guides?.tasks;
     if (guides && from in guides) {
       guides[to] = guides[from] as Text;
@@ -233,7 +251,10 @@ export function dropRefs(draft: Draft, kind: "modality" | "timepoint" | "task", 
       series.timepoints = series.timepoints?.filter((t) => t !== id);
       if (series.timepoints?.length === 0) delete series.timepoints;
     }
-  } else if (kind === "task" && draft.guides?.tasks) {
-    delete draft.guides.tasks[id];
+  } else if (kind === "task") {
+    if (draft.guides?.tasks) delete draft.guides.tasks[id];
+    for (const processor of draft.processors ?? []) {
+      processor.outputs = processor.outputs?.filter((binding) => binding.task !== id);
+    }
   }
 }

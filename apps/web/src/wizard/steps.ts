@@ -18,4 +18,4 @@ export function isStep(value: unknown): value is StepId {
 }
 
 /** Steps that later versions of the wizard fill in; their parts come from templates until then. */
-export const PLACEHOLDER_STEPS: ReadonlySet<StepId> = new Set(["processors", "guides"]);
+export const PLACEHOLDER_STEPS: ReadonlySet<StepId> = new Set(["guides"]);

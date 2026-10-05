@@ -32,6 +32,7 @@ import {
   stepOf,
 } from "../wizard/manifest.ts";
 import { PlaceholderStep } from "../wizard/PlaceholderStep.tsx";
+import { ProcessorsStep } from "../wizard/ProcessorsStep.tsx";
 import { Failure, stepMessages, type WizardState } from "../wizard/parts.tsx";
 import { ReviewStep } from "../wizard/ReviewStep.tsx";
 import { StructureStep } from "../wizard/StructureStep.tsx";
@@ -171,6 +172,8 @@ function StepBody({ wizard, step }: { wizard: WizardState; step: StepId }) {
       return <ModalitiesStep wizard={wizard} />;
     case "tasks":
       return <TasksStep wizard={wizard} />;
+    case "processors":
+      return <ProcessorsStep wizard={wizard} />;
     case "members":
       return <MembersStep wizard={wizard} />;
     case "review":

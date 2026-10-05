@@ -13,7 +13,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
+import { ArrowLeft, Cpu, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   defineMessage,
@@ -56,6 +56,7 @@ const messages = defineMessages({
   workspace: { id: "project.workspace", defaultMessage: "Open the workspace" },
   upload: { id: "project.upload", defaultMessage: "Upload data" },
   members: { id: "project.members", defaultMessage: "Members" },
+  processors: { id: "project.processors", defaultMessage: "Processors" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
   audit: { id: "project.audit", defaultMessage: "Audit" },
@@ -426,6 +427,17 @@ export function ProjectPage() {
           >
             <Users aria-hidden />
             <FormattedMessage {...messages.members} />
+          </Link>
+        )}
+        {hasData && (data.manifestVersion ?? 0) > 0 && (
+          <Link
+            to="/projects/$projectId/processors"
+            params={{ projectId }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-processors"
+          >
+            <Cpu aria-hidden />
+            <FormattedMessage {...messages.processors} />
           </Link>
         )}
         {hasData && (

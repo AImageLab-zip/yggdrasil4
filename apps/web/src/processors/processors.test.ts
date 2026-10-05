@@ -1,0 +1,199 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import { describe, expect, it } from "vitest";
+import type { Processor } from "./api.ts";
+import {
+  entryIdOf,
+  entryProblems,
+  isProblem,
+  newEntry,
+  parseDescriptor,
+  parsePublicKeys,
+  sha256,
+} from "./descriptor.ts";
+import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { onUploadProcessors, uploadTargets } from "./trigger.ts";
+
+const THRESHOLD = new URL(
+  "../../../../sdk/python-processor/examples/threshold/descriptor.json",
+  import.meta.url,
+);
+const TOTALSEG = new URL(
+  "../../../../sdk/python-processor/examples/totalsegmentator/descriptor.json",
+  import.meta.url,
+);
+
+const bytes = (url: URL) => new Uint8Array(readFileSync(url));
+
+async function descriptor(url: URL): Promise<ProcessorDescriptor> {
+  const parsed = await parseDescriptor(bytes(url));
+  if (isProblem(parsed)) throw new Error(parsed.code);
+  return parsed.descriptor;
+}
+
+describe("descriptors", () => {
+  it("keeps the exact bytes and their hash, and refuses what is not a descriptor", async () => {
+    const file = bytes(THRESHOLD);
+    const parsed = await parseDescriptor(file);
+    if (isProblem(parsed)) throw new Error(parsed.code);
+    expect(parsed.bytes).toEqual(file);
+    expect(parsed.sha256).toEqual(await sha256(file));
+    expect(parsed.descriptor.id).toBe("ygg.threshold");
+
+    expect(await parseDescriptor(new TextEncoder().encode("{"))).toEqual({ code: "not-json" });
+    const invalid = await parseDescriptor(new TextEncoder().encode('{"id": "x"}'));
+    expect(isProblem(invalid) && invalid.code).toBe("invalid");
+  });
+
+  it("reads the operator's public keys", () => {
+    const key = (n: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(n)));
+    expect(parsePublicKeys(JSON.stringify({ x25519: key(1), ed25519: key(2) }))).toEqual({
+      x25519: key(1),
+      ed25519: key(2),
+    });
+    expect(parsePublicKeys(JSON.stringify({ x25519: key(1), ed25519: key(1) }))).toEqual({
+      code: "keys",
+    });
+    expect(parsePublicKeys('{"x25519": "short", "ed25519": "short"}')).toEqual({ code: "keys" });
+    expect(parsePublicKeys("nope")).toEqual({ code: "not-json" });
+  });
+
+  it("makes and checks manifest entries as the server does", async () => {
+    const threshold = await descriptor(THRESHOLD);
+    expect(entryIdOf(threshold, [])).toBe("threshold");
+    expect(entryIdOf(threshold, ["threshold"])).toBe("threshold-2");
+    const tasks = [
+      { id: "mask", type: "ygg.segmentation.labelmap@1" },
+      { id: "grade", type: "ygg.classification.single@1" },
+    ];
+    const entry = newEntry(threshold, "threshold", tasks);
+    expect(entry).toEqual({
+      id: "threshold",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "mask", task: "mask" }],
+    });
+    expect(entryProblems(threshold, entry, tasks)).toEqual([]);
+    expect(entryProblems(threshold, undefined, tasks)).toEqual([{ code: "not-in-manifest" }]);
+    expect(
+      entryProblems(
+        threshold,
+        { ...entry, access: "full-project", outputs: [{ output: "mask", task: "grade" }] },
+        tasks,
+      ),
+    ).toEqual([
+      { code: "access-mismatch" },
+      { code: "invalid-binding", output: "mask", task: "grade" },
+    ]);
+    // Two labelmap tasks: the output is left for the admin to bind.
+    const two = [...tasks, { id: "organs", type: "ygg.segmentation.labelmap@1" }];
+    expect(newEntry(threshold, "t", two).outputs).toBeUndefined();
+  });
+});
+
+describe("parameters", () => {
+  it("renders the reference processors' schemas as forms with their defaults", async () => {
+    const threshold = parameterForm((await descriptor(THRESHOLD)).parameters);
+    expect(threshold).toEqual({
+      kind: "form",
+      fields: [
+        { key: "threshold", kind: "number", label: "threshold", required: false, default: 300 },
+      ],
+    });
+    expect(initialValues(threshold)).toEqual({ threshold: 300 });
+
+    const totalseg = parameterForm((await descriptor(TOTALSEG)).parameters);
+    if (totalseg.kind !== "form") throw new Error("a form");
+    expect(totalseg.fields.map((f) => [f.key, f.kind])).toEqual([
+      ["fast", "boolean"],
+      ["device", "enum"],
+    ]);
+    expect(initialValues(totalseg)).toEqual({ fast: true, device: "gpu" });
+    expect(parameterProblems(totalseg, { fast: true, device: "tpu" })).toEqual(
+      new Map([["device", "option"]]),
+    );
+  });
+
+  it("checks types, bounds and required values; other schemas are edited as JSON", () => {
+    const form = parameterForm({
+      type: "object",
+      required: ["level", "name"],
+      properties: {
+        level: { type: "integer", minimum: 1, exclusiveMaximum: 10 },
+        name: { type: "string", maxLength: 3 },
+        scale: { type: "number" },
+      },
+    });
+    expect(parameterProblems(form, {})).toEqual(
+      new Map([
+        ["level", "required"],
+        ["name", "required"],
+      ]),
+    );
+    expect(parameterProblems(form, { level: 2.5, name: "abcd", scale: "x" })).toEqual(
+      new Map([
+        ["level", "integer"],
+        ["name", "length"],
+        ["scale", "type"],
+      ]),
+    );
+    expect(parameterProblems(form, { level: 10, name: "ab" })).toEqual(
+      new Map([["level", "maximum"]]),
+    );
+    expect(parameterProblems(form, { level: 9, name: "ab", scale: 0.5 }).size).toBe(0);
+
+    const nested = parameterForm({
+      type: "object",
+      required: ["roi"],
+      properties: { roi: { type: "array", items: { type: "number" } } },
+    });
+    expect(nested).toEqual({ kind: "json", required: ["roi"] });
+    expect(parameterProblems(nested, {})).toEqual(new Map([["roi", "required"]]));
+    expect(parameterForm(undefined)).toEqual({ kind: "form", fields: [] });
+  });
+});
+
+describe("on-upload trigger", () => {
+  it("runs registered on-upload processors on the new series at their level", async () => {
+    const threshold = await descriptor(THRESHOLD);
+    const processor = (id: string, entry: string, level = threshold.inputs.level) =>
+      ({
+        id,
+        processor: entry,
+        status: "active",
+        access: "per-job",
+        holdsKey: false,
+        descriptorDocument: { ...threshold, inputs: { ...threshold.inputs, level } },
+      }) as unknown as Processor;
+    const manifest = {
+      manifestVersion: 2,
+      modalities: [],
+      tasks: [],
+      processors: [
+        { id: "threshold", trigger: "on-upload", access: "per-job" },
+        { id: "manual", trigger: "manual", access: "per-job" },
+      ],
+    } as never;
+    const onUpload = processor("p1", "threshold");
+    expect(
+      onUploadProcessors([onUpload, processor("p2", "manual"), processor("p3", "gone")], manifest),
+    ).toEqual([onUpload]);
+
+    const uploaded = [
+      { patientId: "a", studyId: "s1", seriesId: "x1", plugin: "ygg.volume@1" },
+      { patientId: "a", studyId: "s1", seriesId: "x2", plugin: "ygg.volume@1" },
+      { patientId: "a", studyId: "s2", seriesId: "x3", plugin: "ygg.image2d@1" },
+    ];
+    expect(uploadTargets(onUpload, uploaded)).toEqual([
+      { kind: "series", id: "x1" },
+      { kind: "series", id: "x2" },
+    ]);
+    expect(uploadTargets(processor("p4", "threshold", "study"), uploaded)).toEqual([
+      { kind: "study", id: "s1" },
+    ]);
+    expect(uploadTargets(processor("p5", "threshold", "patient"), uploaded)).toEqual([
+      { kind: "patient", id: "a" },
+    ]);
+  });
+});

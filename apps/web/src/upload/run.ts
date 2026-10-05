@@ -7,10 +7,12 @@
  * memory until it is complete, so resuming sends the same bytes under the same IDs and skips
  * parts already stored. Plaintext never outlives its batch.
  */
+import { dicomVolume } from "@yggdrasil/cornerstone/geometry";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { IngestContext } from "@yggdrasil/plugin-api";
 import type {
+  AssetMeta,
   ManifestModality,
   PatientMeta,
   SeriesMeta,
@@ -71,6 +73,19 @@ export interface RunDeps {
   readonly uidSecret: Uint8Array;
   /** Re-reads the project's log and wrap after the server answered `stale-epoch`. */
   readonly refreshKeys: () => Promise<void>;
+  /**
+   * Called once the run is over with the series it finished that no earlier call named: the
+   * on-upload trigger creates processors' jobs for them (spec §10). Its failures are its own.
+   */
+  readonly onUploaded?: (series: readonly UploadedSeries[]) => Promise<void>;
+}
+
+/** A series whose assets are all uploaded, with the rows it lies in. */
+export interface UploadedSeries {
+  readonly patientId: string;
+  readonly studyId: string;
+  readonly seriesId: string;
+  readonly plugin: string;
 }
 
 /** A batch in flight: its asset indices and their sealed sources. */
@@ -95,6 +110,11 @@ export class UploadRun {
   readonly finished = new Set<string>();
   /** Completion flags written, by patient row ID. */
   readonly completion = new Map<string, Record<string, boolean>>();
+  /** The ID and metadata of each asset sealed, as `<series key>#<index>`. */
+  readonly assetMetas = new Map<string, { readonly id: string; readonly meta: AssetMeta }>();
+  /** Series finished, by plan key, and whether `onUploaded` has named them. */
+  readonly uploaded = new Map<string, UploadedSeries>();
+  readonly announced = new Set<string>();
 
   id(key: string): string {
     let id = this.ids.get(key);
@@ -316,14 +336,14 @@ export async function runUpload(
           const prepared = await host.prepare(series, i, context);
           signal.throwIfAborted();
           bytes += prepared.bytes.byteLength;
-          sources.push(
-            await sealAssetSource(
-              projectId,
-              seriesId,
-              new Uint8Array(prepared.bytes),
-              prepared.meta,
-            ),
+          const source = await sealAssetSource(
+            projectId,
+            seriesId,
+            new Uint8Array(prepared.bytes),
+            prepared.meta,
           );
+          run.assetMetas.set(assetKey(i), { id: source.slot.id, meta: prepared.meta });
+          sources.push(source);
           indices.push(i);
         }
         batch = { indices, sources };
@@ -354,7 +374,37 @@ export async function runUpload(
       run.batches.delete(series.key);
       report("uploading");
     }
+    // A DICOM volume's canonical geometry (specs/geometry/volume-v1.md §3), which processors
+    // read from the series metadata, is known once every instance's metadata is.
+    const geometryKey = `geometry:${series.key}`;
+    const metas = scanned.assets.map((_, i) => run.assetMetas.get(assetKey(i)));
+    if (!run.written.has(geometryKey) && metas.every((m) => m?.meta.dicom)) {
+      const volume = dicomVolume(metas.flatMap((m) => (m ? [m] : [])));
+      if (volume.ok) {
+        const meta: SeriesMeta = defined({
+          ...described.meta,
+          sequence: series.sequence,
+          geometry: volume.geometry,
+        });
+        await write(async () =>
+          unwrap(
+            await api.PATCH("/v1/projects/{project_id}/series/{series_id}", {
+              params: { path: { project_id: projectId, series_id: seriesId } },
+              body: { encMeta: await sealMeta(projectId, seriesId, meta) },
+              signal,
+            }),
+          ),
+        );
+      }
+      run.written.add(geometryKey);
+    }
     run.finished.add(series.key);
+    run.uploaded.set(series.key, {
+      patientId: owner.id,
+      studyId,
+      seriesId,
+      plugin: series.plugin,
+    });
     report("done");
   }
 
@@ -473,6 +523,12 @@ export async function runUpload(
       failed++;
       events.onPatient?.(patient.key, "failed", error);
     }
+  }
+
+  const fresh = [...run.uploaded].filter(([key]) => !run.announced.has(key));
+  if (deps.onUploaded && fresh.length > 0) {
+    for (const [key] of fresh) run.announced.add(key);
+    await deps.onUploaded(fresh.map(([, uploaded]) => uploaded));
   }
   return { failed };
 }

@@ -81,7 +81,7 @@ Update this table in the same PR as the work.
 | [29](wp-29-processor-api.md) | Processor API I: registration, jobs and leases | 10, 11 | done-with-followups |
 | [29b](wp-29b-processor-outputs.md) | Processor API II: logs, uploads and results | 25, 29 | done-with-followups |
 | [30](wp-30-processor-sdk.md) | Processor SDK and reference processors | 03, 19, 29b | done-with-followups |
-| [31](wp-31-processor-ui.md) | Processor UI and triggers | 16, 22, 26, 29b, 30 | todo |
+| [31](wp-31-processor-ui.md) | Processor UI and triggers | 16, 22, 26, 29b, 30 | done-with-followups |
 | [32](wp-32-superadmin-backend.md) | Superadmin backend I: usage, actions, crypto-shredding | 05, 11, 25, 29 | todo |
 | [32b](wp-32b-requests-users-backend.md) | Superadmin backend II: project requests and users | 05, 10 | todo |
 | [33](wp-33-superadmin-ui.md) | Superadmin console I: projects, health, audit | 07, 32 | todo |

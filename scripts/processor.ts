@@ -1,6 +1,6 @@
 /**
  * `node scripts/processor.ts`: register and run processors on the `seed-demo` project from the
- * command line, as its admin Ada's browser will once the processor UI exists (WP-31). For
+ * command line, as its admin Ada's browser does from the processor UI (WP-31). For
  * development and the SDK's manual tests only; it needs `make dev-up` and `make seed` first, and
  * runs its own API (port 8191) and job worker while it works.
  *

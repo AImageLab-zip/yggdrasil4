@@ -1,0 +1,331 @@
+/**
+ * Step 6, processors (spec §10, §11 step 6): the manifest's processor entries, each with its
+ * trigger, its access and the tasks its outputs write. An entry is added from the processor's
+ * descriptor, which fixes its access and the triggers it supports and binds each output to a
+ * task of its type (a new task when the manifest has none). Registering a processor (its
+ * descriptor, keys and token) needs the entry in the published manifest; the registrations of
+ * a published manifest are managed below the entries.
+ */
+import { useQuery } from "@tanstack/react-query";
+import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
+import {
+  Button,
+  LABEL_PALETTE,
+  Radio,
+  RadioGroup,
+  Select,
+  SelectItem,
+  TextField,
+} from "@yggdrasil/ui";
+import { FileUp } from "lucide-react";
+import { useMemo, useState } from "react";
+import { FileTrigger } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { registry } from "../plugins.ts";
+import { processorsQuery } from "../processors/api.ts";
+import {
+  bindable,
+  entryIdOf,
+  isProblem,
+  newEntry,
+  parseDescriptor,
+} from "../processors/descriptor.ts";
+import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
+import { inputProblemText } from "../processors/RegisterDialog.tsx";
+import { IdField, ItemCard, initialConfig, moveItem, useText } from "./items.tsx";
+import { problemsAt } from "./manifest.ts";
+import { type Draft, type DraftProcessor, type DraftTask, freshId, useDraft } from "./model.ts";
+import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+
+const messages = defineMessages({
+  entriesTitle: { id: "wizard.processors.entriesTitle", defaultMessage: "Processor entries" },
+  entriesText: {
+    id: "wizard.processors.entriesText",
+    defaultMessage:
+      "An entry enables one processor for the project. Its descriptor (from the processor's operator) says what it reads and writes; once the manifest is published, register it with its keys below or on the project's Processors page.",
+  },
+  none: { id: "wizard.processors.none", defaultMessage: "No processor entry." },
+  add: { id: "wizard.processors.add", defaultMessage: "Add from a descriptor file" },
+  trigger: { id: "wizard.processors.trigger", defaultMessage: "Trigger" },
+  manual: {
+    id: "wizard.processors.manual",
+    defaultMessage: "Manual: members run it on a selection",
+  },
+  onUpload: {
+    id: "wizard.processors.onUpload",
+    defaultMessage: "On upload: the uploader's app runs it on new series",
+  },
+  access: { id: "wizard.processors.access", defaultMessage: "Access" },
+  perJob: {
+    id: "wizard.processors.perJob",
+    defaultMessage: "Per job: each job grants only the keys of its inputs",
+  },
+  fullProject: {
+    id: "wizard.processors.fullProject",
+    defaultMessage: "Full project: it holds the project key; every member sees a badge",
+  },
+  accessText: {
+    id: "wizard.processors.accessText",
+    defaultMessage: "Must be the access its descriptor asks for.",
+  },
+  name: { id: "wizard.processors.name", defaultMessage: "Display name (optional)" },
+  outputs: { id: "wizard.processors.outputs", defaultMessage: "Outputs" },
+  outputsText: {
+    id: "wizard.processors.outputsText",
+    defaultMessage: "Each output writes proposals into a task of its type.",
+  },
+  unpublished: {
+    id: "wizard.processors.unpublished",
+    defaultMessage: "Processors are registered once the manifest that enables them is published.",
+  },
+});
+
+const addedMessage = defineMessage<{ name: string; tasks: number }>({
+  id: "wizard.processors.added",
+  defaultMessage:
+    "Added {name}.{tasks, plural, =0 {} one { One task was added for its outputs (step Annotation tasks).} other { # tasks were added for its outputs (step Annotation tasks).}}",
+});
+const outputMessage = defineMessage<{ output: string; type: string }>({
+  id: "wizard.processors.output",
+  defaultMessage: "Output {output} ({type})",
+});
+const entryTitle = defineMessage<{ id: string }>({
+  id: "wizard.processors.entryTitle",
+  defaultMessage: "Processor {id}",
+});
+
+/** A task for a descriptor output that no task of the manifest fits. */
+function outputTask(
+  draft: Draft,
+  descriptor: ProcessorDescriptor,
+  entryId: string,
+  output: ProcessorDescriptor["outputs"][number],
+): DraftTask {
+  const id = freshId(
+    `${entryId}-${output.id}`,
+    draft.tasks.map((t) => t.id),
+  );
+  const level = descriptor.inputs.level;
+  const modality =
+    level === "series"
+      ? draft.modalities.find((entry) => descriptor.inputs.modalities.includes(entry.plugin))?.id
+      : undefined;
+  let config = initialConfig(output.type);
+  if (config && "labels" in config) {
+    const labels = output.labels ?? [output.id];
+    config = {
+      labels: labels.map((label, i) => ({
+        id: label,
+        name: label,
+        color: LABEL_PALETTE[i % LABEL_PALETTE.length],
+      })),
+    };
+  }
+  return {
+    id,
+    name: `${descriptor.name}: ${output.id}`,
+    type: output.type,
+    level,
+    ...(modality && { modality }),
+    ...(config && { config }),
+  };
+}
+
+function EntryCard({
+  wizard,
+  entry,
+  index,
+  count,
+  edit,
+  draft,
+}: {
+  wizard: WizardState;
+  entry: DraftProcessor;
+  index: number;
+  count: number;
+  edit: (change: (draft: Draft) => void) => void;
+  draft: Draft;
+}) {
+  const intl = useIntl();
+  const text = useText();
+  const at = (change: (entry: DraftProcessor) => void) =>
+    edit((d) => {
+      const target = d.processors?.[index];
+      if (target) change(target);
+    });
+  const outputs = entry.outputs ?? [];
+  return (
+    <ItemCard
+      title={intl.formatMessage(entryTitle, { id: entry.id })}
+      guide="wizard-processor"
+      index={index}
+      count={count}
+      onMove={(to) => edit((d) => d.processors && moveItem(d.processors, index, to))}
+      onRemove={() => edit((d) => d.processors?.splice(index, 1))}
+      problems={problemsAt(wizard.problems, `/processors/${index}`)}
+    >
+      <div className="flex flex-wrap gap-3">
+        <IdField value={entry.id} onChange={(id) => at((e) => (e.id = id))} />
+        <TextField
+          label={intl.formatMessage(messages.name)}
+          value={entry.name === undefined ? "" : text(entry.name)}
+          onChange={(name) => at((e) => (e.name = name))}
+          maxLength={200}
+          className="min-w-40 flex-[2]"
+        />
+      </div>
+      <RadioGroup
+        label={intl.formatMessage(messages.trigger)}
+        value={entry.trigger}
+        onChange={(value) => at((e) => (e.trigger = value as DraftProcessor["trigger"]))}
+        data-guide="wizard-processor-trigger"
+      >
+        <Radio value="manual">{intl.formatMessage(messages.manual)}</Radio>
+        <Radio value="on-upload">{intl.formatMessage(messages.onUpload)}</Radio>
+      </RadioGroup>
+      <RadioGroup
+        label={intl.formatMessage(messages.access)}
+        description={intl.formatMessage(messages.accessText)}
+        value={entry.access}
+        onChange={(value) => at((e) => (e.access = value as DraftProcessor["access"]))}
+      >
+        <Radio value="per-job">{intl.formatMessage(messages.perJob)}</Radio>
+        <Radio value="full-project">{intl.formatMessage(messages.fullProject)}</Radio>
+      </RadioGroup>
+      {outputs.length > 0 && (
+        <fieldset className="flex flex-col gap-2 border-0 p-0">
+          <legend className="text-sm font-medium">{intl.formatMessage(messages.outputs)}</legend>
+          <p className="text-xs text-fg-muted">{intl.formatMessage(messages.outputsText)}</p>
+          {outputs.map((binding, o) => {
+            const type = draft.tasks.find((t) => t.id === binding.task)?.type;
+            const candidates = type ? draft.tasks.filter((t) => t.type === type) : draft.tasks;
+            return (
+              <Select
+                key={binding.output}
+                label={intl.formatMessage(outputMessage, {
+                  output: binding.output,
+                  type: type ?? "?",
+                })}
+                value={binding.task}
+                onChange={(key) =>
+                  at((e) => {
+                    const target = e.outputs?.[o];
+                    if (target && key !== null) target.task = String(key);
+                  })
+                }
+                data-guide="wizard-processor-output"
+              >
+                {candidates.map((task) => (
+                  <SelectItem key={task.id} id={task.id}>
+                    {`${text(task.name)} (${task.id})`}
+                  </SelectItem>
+                ))}
+              </Select>
+            );
+          })}
+        </fieldset>
+      )}
+    </ItemCard>
+  );
+}
+
+export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
+  const intl = useIntl();
+  const { draft, edit } = useDraft(wizard);
+  const [notice, setNotice] = useState<string | null>(null);
+  const entries = draft.processors ?? [];
+  const published = useMemo(
+    () => (wizard.base === undefined ? undefined : (JSON.parse(wizard.base) as Manifest)),
+    [wizard.base],
+  );
+  // Keeps the registrations fresh for the panel below.
+  useQuery({ ...processorsQuery(wizard.project.id), enabled: wizard.published });
+
+  const add = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const parsed = await parseDescriptor(new Uint8Array(await file.arrayBuffer()));
+    if (isProblem(parsed)) {
+      setNotice(inputProblemText(intl, parsed));
+      return;
+    }
+    const { descriptor } = parsed;
+    let added = 0;
+    edit((d) => {
+      const id = entryIdOf(
+        descriptor,
+        (d.processors ?? []).map((p) => p.id),
+      );
+      const entry = newEntry(descriptor, id, d.tasks) as DraftProcessor;
+      const outputs = entry.outputs ?? [];
+      for (const output of descriptor.outputs) {
+        if (outputs.some((binding) => binding.output === output.id)) continue;
+        // Several fitting tasks: the first, which the admin can change; none: a new task.
+        const [first] = bindable(output, d.tasks);
+        if (first) {
+          outputs.push({ output: output.id, task: first.id });
+        } else if (registry.annotationType(output.type)) {
+          const task = outputTask(d, descriptor, id, output);
+          d.tasks.push(task);
+          outputs.push({ output: output.id, task: task.id });
+          added++;
+        }
+      }
+      if (outputs.length > 0) entry.outputs = outputs;
+      d.processors = [...(d.processors ?? []), entry];
+    });
+    setNotice(intl.formatMessage(addedMessage, { name: descriptor.name, tasks: added }));
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <ReadOnly wizard={wizard}>
+        <Section title={intl.formatMessage(messages.entriesTitle)} guide="wizard-processors">
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.entriesText} />
+          </p>
+          {entries.length === 0 ? (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.none} />
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {entries.map((entry, index) => (
+                <EntryCard
+                  key={`${index}-${entry.id}`}
+                  wizard={wizard}
+                  entry={entry}
+                  index={index}
+                  count={entries.length}
+                  edit={edit}
+                  draft={draft}
+                />
+              ))}
+            </ul>
+          )}
+          {notice && <Notice guide="wizard-processor-notice">{notice}</Notice>}
+          <FileTrigger
+            acceptedFileTypes={["application/json", ".json"]}
+            onSelect={(files) => void add(files)}
+          >
+            <Button
+              className="self-start"
+              isDisabled={wizard.readOnly}
+              data-guide="wizard-processor-add"
+            >
+              <FileUp aria-hidden />
+              <FormattedMessage {...messages.add} />
+            </Button>
+          </FileTrigger>
+        </Section>
+      </ReadOnly>
+      {wizard.published ? (
+        <ProcessorsPanel project={wizard.project} manifest={published} />
+      ) : (
+        <Notice>
+          <FormattedMessage {...messages.unpublished} />
+        </Notice>
+      )}
+    </div>
+  );
+}

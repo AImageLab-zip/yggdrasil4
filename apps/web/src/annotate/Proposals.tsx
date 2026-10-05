@@ -1,0 +1,159 @@
+/**
+ * Processor proposals in the task panel (spec §6, §10): what processors wrote for a task on the
+ * section's target, with Accept and Reject for reviewers and, for answers a form shows, "Use
+ * this answer", which makes the proposal the start of the reader's own annotation (its
+ * provenance names the proposal in `derivedFrom`). Labelmap proposals are shown and edited by the
+ * labelmap field; this list gives them their verdicts.
+ */
+import type { PluginRegistry } from "@yggdrasil/plugin-api";
+import type { Task } from "@yggdrasil/specs";
+import { Badge, Button } from "@yggdrasil/ui";
+import { Cpu } from "lucide-react";
+import { useState } from "react";
+import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import type { OpenedAnnotation } from "./api.ts";
+import {
+  type PendingVerdict,
+  processorLabel,
+  type Verdict,
+  VerdictDialog,
+} from "./ReviewSection.tsx";
+import { statusMessages, statusTones } from "./status.ts";
+
+const messages = defineMessages({
+  title: { id: "proposals.title", defaultMessage: "Processor proposals" },
+  adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
+  accept: { id: "proposals.accept", defaultMessage: "Accept" },
+  reject: { id: "proposals.reject", defaultMessage: "Reject" },
+  unreadable: { id: "proposals.unreadable", defaultMessage: "This proposal cannot be decrypted." },
+});
+
+export interface ProposalsProps {
+  task: Task;
+  proposals: readonly OpenedAnnotation[];
+  registry: PluginRegistry;
+  /** Show each proposal's body, read-only, with "Use this answer". */
+  withBodies: boolean;
+  canReview: boolean;
+  canWrite: boolean;
+  taskName: string;
+  onAdopt: (proposal: OpenedAnnotation) => void;
+  onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+}
+
+/** Processor-written annotations of a task on one target. */
+export function processorProposals(
+  annotations: readonly OpenedAnnotation[],
+  taskId: string,
+  targetId: string,
+): OpenedAnnotation[] {
+  return annotations.filter(
+    ({ row }) =>
+      row.deletedAt === null &&
+      row.target.id === targetId &&
+      row.task.split("@")[0] === taskId &&
+      row.provenance.actor.kind === "processor",
+  );
+}
+
+export function Proposals({
+  task,
+  proposals,
+  registry,
+  withBodies,
+  canReview,
+  canWrite,
+  taskName,
+  onAdopt,
+  onVerdict,
+}: ProposalsProps) {
+  const intl = useIntl();
+  const [pending, setPending] = useState<PendingVerdict | null>(null);
+  if (proposals.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-1.5" data-guide="proposals">
+      <h4 className="flex items-center gap-1 text-xs font-semibold">
+        <Cpu aria-hidden className="size-3.5" />
+        <FormattedMessage {...messages.title} />
+      </h4>
+      <ul className="flex flex-col gap-2">
+        {proposals.map((item) => {
+          const actor = item.row.provenance.actor;
+          return (
+            <li
+              key={item.row.id}
+              className="flex flex-col gap-2 rounded-control border border-line p-2"
+              data-guide="proposal"
+              data-status={item.row.status}
+            >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" data-guide="proposal-author">
+                  {actor.kind === "processor"
+                    ? intl.formatMessage(processorLabel, { id: actor.id, version: actor.version })
+                    : null}
+                </span>
+                <Badge tone={statusTones[item.row.status]} data-guide="proposal-status">
+                  {intl.formatMessage(statusMessages[item.row.status])}
+                </Badge>
+              </div>
+              {withBodies &&
+                (item.body === undefined ? (
+                  <p className="text-sm text-error-fg">
+                    <FormattedMessage {...messages.unreadable} />
+                  </p>
+                ) : (
+                  <FieldRenderer
+                    fields={[{ ...task, showIf: undefined, required: false }]}
+                    values={{ [task.id]: item.body }}
+                    onChange={() => {}}
+                    registry={registry}
+                    disabled
+                    density="compact"
+                  />
+                ))}
+              <div className="flex flex-wrap gap-2">
+                {withBodies && canWrite && (
+                  <Button
+                    isDisabled={item.body === undefined}
+                    onPress={() => onAdopt(item)}
+                    data-guide="proposal-adopt"
+                  >
+                    <FormattedMessage {...messages.adopt} />
+                  </Button>
+                )}
+                {canReview && (
+                  <>
+                    <Button
+                      variant="primary"
+                      isDisabled={item.row.status === "accepted"}
+                      onPress={() => setPending({ item, task, verdict: "accepted" })}
+                      data-guide="proposal-accept"
+                    >
+                      <FormattedMessage {...messages.accept} />
+                    </Button>
+                    <Button
+                      isDisabled={item.row.status === "rejected"}
+                      onPress={() => setPending({ item, task, verdict: "rejected" })}
+                      data-guide="proposal-reject"
+                    >
+                      <FormattedMessage {...messages.reject} />
+                    </Button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {pending && (
+        <VerdictDialog
+          pending={pending}
+          taskName={taskName}
+          onClose={() => setPending(null)}
+          onConfirm={(reason) => onVerdict(pending.item, pending.verdict, reason)}
+        />
+      )}
+    </section>
+  );
+}

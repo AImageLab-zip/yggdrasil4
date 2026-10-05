@@ -1,0 +1,353 @@
+/**
+ * Processors from a member's app (spec §10, architecture §12): registrations, tokens and keys for
+ * admins, and jobs for members who run processors. Records are signed and keys sealed in the
+ * crypto worker, on the log it verified; the page reads the latest log into it before each change
+ * (`onLatestLog`), so a registration lands on the current head.
+ *
+ * A manual run and the on-upload trigger both go through `runJob`: the client works out the
+ * job's inputs (`inputs.ts`), grants a per-job processor exactly their keys, seals the parameters
+ * to it, and creates the job. Log lines and failure details come back sealed to the epoch key and
+ * are opened in the worker.
+ */
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { uuidv7 } from "@yggdrasil/crypto";
+import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { OpenedLogEntry } from "../crypto/service.ts";
+import { projectKeysQuery } from "../projects/data.ts";
+import { onLatestLog, signed } from "../projects/members.ts";
+import type { ParsedDescriptor, PublicKeys } from "./descriptor.ts";
+import { type JobTarget, jobInputs } from "./inputs.ts";
+
+export type Processor = Schemas["ProjectProcessor"];
+export type Job = Schemas["ProjectJob"];
+export type JobDetail = Schemas["JobDetail"];
+export type JobStatus = Schemas["JobStatus"];
+
+/** Jobs a processor may still work on. */
+export const OPEN_JOBS: ReadonlySet<JobStatus> = new Set([
+  "queued",
+  "claimed",
+  "running",
+  "uploading",
+]);
+
+const path = (projectId: string) => ({ path: { project_id: projectId } });
+const processorPath = (projectId: string, processorId: string) => ({
+  path: { project_id: projectId, processor_id: processorId },
+});
+
+/** The registered descriptor (the server validated it against its schema). */
+export function descriptorOf(processor: Processor): ProcessorDescriptor {
+  return processor.descriptorDocument as unknown as ProcessorDescriptor;
+}
+
+/** The project's processors, oldest first, revoked ones included. */
+export const processorsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "processors"],
+    queryFn: async () =>
+      unwrap(await api.GET("/v1/projects/{project_id}/processors", { params: path(projectId) })),
+    staleTime: 30_000,
+  });
+
+/** Active processors with full-project access: every member sees them (spec §8). */
+export function fullProjectProcessors(processors: readonly Processor[]): Processor[] {
+  return processors.filter((p) => p.status === "active" && p.access === "full-project");
+}
+
+const JOB_PAGE = 100;
+
+/** The newest jobs of the project (or of one processor), first page. */
+export const jobsQuery = (projectId: string, processor?: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "jobs", processor ?? null],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/jobs", {
+          params: { ...path(projectId), query: { processor, limit: JOB_PAGE } },
+        }),
+      ),
+    // Open jobs move on their own: poll while any is open.
+    refetchInterval: (query) =>
+      query.state.data?.items.some((job) => OPEN_JOBS.has(job.status)) ? 3000 : false,
+  });
+
+export const jobQuery = (projectId: string, jobId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "jobs", "detail", jobId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/jobs/{job_id}", {
+          params: { path: { project_id: projectId, job_id: jobId } },
+        }),
+      ),
+    refetchInterval: (query) =>
+      query.state.data && OPEN_JOBS.has(query.state.data.status) ? 3000 : false,
+  });
+
+export interface JobLog {
+  readonly lines: readonly {
+    readonly seq: number;
+    readonly time: string;
+    readonly opened: OpenedLogEntry;
+  }[];
+  /** The latest progress a line reported, from 0 to 1. */
+  readonly progress: number | undefined;
+  /** The failure's details, when the job failed with some. */
+  readonly error: OpenedLogEntry | undefined;
+}
+
+function sealedEntry(id: string, content: Schemas["SealedPayload"]) {
+  return {
+    id,
+    epoch: content.epoch,
+    sealedKey: fromBase64(content.sealedKey),
+    ciphertext: fromBase64(content.ciphertext),
+  };
+}
+
+/** A job's log lines and failure details, opened in the worker. */
+export const jobLogQuery = (projectId: string, job: JobDetail) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "jobs", job.id, "log", job.updated],
+    queryFn: async ({ client }): Promise<JobLog> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const lines: Schemas["JobLogOut"][] = [];
+      let after: number | undefined;
+      for (;;) {
+        const page = unwrap(
+          await api.GET("/v1/projects/{project_id}/jobs/{job_id}/logs", {
+            params: {
+              path: { project_id: projectId, job_id: job.id },
+              query: { after, limit: 1000 },
+            },
+          }),
+        );
+        lines.push(...page.items);
+        if (page.next === null) break;
+        after = page.next;
+      }
+      const sealed = lines.map((line) => sealedEntry(line.id, line.content));
+      if (job.error) sealed.push(sealedEntry(job.error.id, job.error.content));
+      const opened = sealed.length > 0 ? await keyWorker().openJobLogs(projectId, sealed) : [];
+      const entries = lines.map((line, i) => ({
+        seq: line.seq,
+        time: line.time,
+        opened: opened[i] ?? { id: line.id, error: "missing" },
+      }));
+      let progress: number | undefined;
+      for (const { opened: one } of entries) {
+        if ("entry" in one && one.entry.progress !== undefined) progress = one.entry.progress;
+      }
+      return { lines: entries, progress, error: job.error ? opened.at(-1) : undefined };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+async function refresh(queryClient: QueryClient, projectId: string): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: processorsQuery(projectId).queryKey }),
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] }),
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "audit"] }),
+  ]);
+}
+
+export interface Registration {
+  readonly entryId: string;
+  readonly descriptor: ParsedDescriptor;
+  readonly keys: PublicKeys;
+}
+
+export interface Registered {
+  readonly processor: Processor;
+  readonly token: string;
+}
+
+/**
+ * Registers a processor for the manifest entry `entryId` with its signed `processor` record (a
+ * registration ID chosen here); a processor with full-project access then receives the current
+ * epoch key. The token is in the result only.
+ */
+export async function register(
+  queryClient: QueryClient,
+  projectId: string,
+  { entryId, descriptor, keys }: Registration,
+): Promise<Registered> {
+  const { access } = descriptor.descriptor;
+  const registered = await onLatestLog(queryClient, projectId, async () => {
+    const record = await keyWorker().signLogRecord(projectId, {
+      type: "processor",
+      processorId: uuidv7(),
+      entryId,
+      descriptorSha256: descriptor.sha256,
+      x25519: fromBase64(keys.x25519),
+      ed25519: fromBase64(keys.ed25519),
+      access,
+    });
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/processors", {
+        params: path(projectId),
+        body: {
+          processor: entryId,
+          descriptor:
+            descriptor.descriptor as unknown as Schemas["RegistrationRequest"]["descriptor"],
+          publicKeys: keys,
+          access,
+          signed: signed(record),
+        },
+      }),
+    );
+  });
+  if (access === "full-project") await shareKey(queryClient, projectId, registered.processor.id);
+  await refresh(queryClient, projectId);
+  const processor = await queryClient.fetchQuery({
+    queryKey: [...processorsQuery(projectId).queryKey, registered.processor.id],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/processors/{processor_id}", {
+          params: processorPath(projectId, registered.processor.id),
+        }),
+      ),
+  });
+  return { processor, token: registered.token };
+}
+
+/** Wraps the current epoch key to a full-project processor (after registering or a rotation). */
+export async function shareKey(
+  queryClient: QueryClient,
+  projectId: string,
+  processorId: string,
+): Promise<void> {
+  await onLatestLog(queryClient, projectId, async () => {
+    const wrap = await keyWorker().wrapForProcessor(projectId, processorId);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/processors/{processor_id}/wrap", {
+        params: processorPath(projectId, processorId),
+        body: { epoch: wrap.epoch, key: toBase64(wrap.key) },
+      }),
+    );
+  });
+  await refresh(queryClient, projectId);
+}
+
+/** A new token; the previous one stops working at once. */
+export async function rotateToken(
+  queryClient: QueryClient,
+  projectId: string,
+  processorId: string,
+): Promise<string> {
+  const { token } = unwrap(
+    await api.POST("/v1/projects/{project_id}/processors/{processor_id}/token", {
+      params: processorPath(projectId, processorId),
+    }),
+  );
+  await refresh(queryClient, projectId);
+  return token;
+}
+
+/** Revokes the processor at once: no token, open jobs cancelled. Final. */
+export async function revoke(
+  queryClient: QueryClient,
+  projectId: string,
+  processorId: string,
+): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/projects/{project_id}/processors/{processor_id}/token", {
+      params: processorPath(projectId, processorId),
+    }),
+  );
+  await refresh(queryClient, projectId);
+}
+
+/**
+ * Takes the processor out of the signed log (revoking it too). For full-project access the
+ * epoch rotates in the same request, so it holds no current key.
+ */
+export async function removeProcessor(
+  queryClient: QueryClient,
+  projectId: string,
+  processorId: string,
+): Promise<void> {
+  await onLatestLog(queryClient, projectId, async () => {
+    const { removal, rotation } = await keyWorker().removeProcessor(projectId, processorId);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/removals", {
+        params: path(projectId),
+        body: {
+          record: signed(removal),
+          rotation: rotation && {
+            record: signed(rotation.record),
+            chain: toBase64(rotation.chain),
+            wraps: rotation.wraps.map((w) => ({
+              recipientId: w.recipientId,
+              key: toBase64(w.key),
+            })),
+          },
+        },
+      }),
+    );
+  });
+  await refresh(queryClient, projectId);
+  await queryClient.invalidateQueries({ queryKey: projectKeysQuery(projectId).queryKey });
+}
+
+/**
+ * Creates a job of `processor` on `targets`: the inputs' keys granted (per-job access) and the
+ * parameters sealed to it. Retries once on a lost race with an epoch rotation.
+ */
+export async function runJob(
+  queryClient: QueryClient,
+  projectId: string,
+  processor: Processor,
+  targets: readonly JobTarget[],
+  parameters: Readonly<Record<string, unknown>>,
+): Promise<Schemas["JobOut"]> {
+  const descriptor = descriptorOf(processor);
+  const text = new TextEncoder().encode(JSON.stringify(parameters));
+  const created = await onLatestLog(queryClient, projectId, async () => {
+    const worker = keyWorker();
+    let grants: Schemas["KeyGrant"][] | undefined;
+    if (processor.access === "per-job") {
+      const inputs = await jobInputs(projectId, descriptor, targets);
+      grants = (await worker.grantKeys(projectId, processor.id, inputs)).map((grant) => ({
+        object: grant.object,
+        epoch: grant.epoch,
+        key: toBase64(grant.key),
+      }));
+    }
+    const sealed = await worker.sealJobParameters(projectId, processor.id, text);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/jobs", {
+        params: path(projectId),
+        body: {
+          processor: processor.id,
+          targets: targets.map(({ kind, id }) => ({ kind, id })),
+          ...(grants && { grants }),
+          parameters: {
+            id: sealed.id,
+            epoch: sealed.epoch,
+            key: toBase64(sealed.key),
+            ciphertext: toBase64(sealed.ciphertext),
+          },
+        },
+      }),
+    );
+  });
+  await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] });
+  return created;
+}
+
+export async function cancelJob(
+  queryClient: QueryClient,
+  projectId: string,
+  jobId: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/projects/{project_id}/jobs/{job_id}:cancel", {
+      params: { path: { project_id: projectId, job_id: jobId } },
+    }),
+  );
+  await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "jobs"] });
+}

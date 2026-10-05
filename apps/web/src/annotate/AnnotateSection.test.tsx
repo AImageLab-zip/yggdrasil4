@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FieldContext } from "../fields/check.ts";
 import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
+import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import {
   AnnotationSession,
@@ -124,7 +125,14 @@ const noShapes: WorkspaceShapes = {
   select: () => {},
 };
 
-function renderSection(session: AnnotationSession) {
+function renderSection(
+  session: AnnotationSession,
+  extra: {
+    annotations?: OpenedAnnotation[];
+    canReview?: boolean;
+    onVerdict?: (item: OpenedAnnotation, verdict: string, reason: string) => Promise<void>;
+  } = {},
+) {
   const Host = () => {
     const slots = useSyncExternalStore(
       (listener) => session.subscribe(listener),
@@ -151,11 +159,16 @@ function renderSection(session: AnnotationSession) {
         canWrite
         active={FINDING}
         onActivate={() => {}}
-        onChange={(key, _task, value) => session.change(key, value)}
+        onChange={(key, _task, value, derivedFrom) =>
+          session.change(key, value, derivedFrom ? { derivedFrom } : {})
+        }
         onSubmitted={() => {}}
+        canReview={extra.canReview ?? false}
+        onVerdict={extra.onVerdict ?? (async () => {})}
+        taskName={(task) => String(task.name)}
         shapes={noShapes}
         labelmaps={noLabelmaps(session)}
-        annotations={[]}
+        annotations={extra.annotations ?? []}
         toolKeys={new Map()}
       />
     );
@@ -236,6 +249,42 @@ describe("AnnotateSection", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-guide="annotation-conflict"]')).toBeNull(),
     );
+    session.dispose();
+  });
+
+  it("lists processor proposals: use one as the reader's answer, or review it", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    const proposalId = uuidv7();
+    const proposal = {
+      row: {
+        id: proposalId,
+        task: "finding@1",
+        target: section.target,
+        status: "proposal",
+        deletedAt: null,
+        provenance: { actor: { kind: "processor", id: "classifier", version: "2.0.0" } },
+      },
+      body: { choice: "lesion" },
+    } as unknown as OpenedAnnotation;
+    const onVerdict = vi.fn(async () => {});
+    renderSection(session, { annotations: [proposal], canReview: true, onVerdict });
+    const user = userEvent.setup();
+
+    const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
+    expect(within(item).getByText("Proposal")).toBeTruthy();
+    await expectNoAxeViolations();
+    await user.click(within(item).getByRole("button", { name: "Use this answer" }));
+    expect(session.get(FINDING)?.value).toEqual({ choice: "lesion" });
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalled());
+    const finding = api.create.mock.calls.find((call) => call[0].taskId === "finding");
+    expect(finding?.[4]).toEqual([proposalId]);
+
+    await user.click(within(item).getByRole("button", { name: "Accept" }));
+    await user.click(await screen.findByRole("button", { name: "Accept", hidden: false }));
+    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "accepted", ""));
     session.dispose();
   });
 });

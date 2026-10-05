@@ -15,6 +15,8 @@ import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
+import { Proposals, processorProposals } from "./Proposals.tsx";
+import type { Verdict } from "./ReviewSection.tsx";
 import { ShapeTaskField } from "./ShapeTaskField.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
@@ -190,8 +192,13 @@ export interface AnnotateSectionProps {
   /** The task number keys go to. */
   active: string | undefined;
   onActivate: (key: string) => void;
-  onChange: (key: string, task: Task, value: unknown) => void;
+  /** A field's new value; `derivedFrom` names a proposal the value was taken from. */
+  onChange: (key: string, task: Task, value: unknown, derivedFrom?: readonly string[]) => void;
   onSubmitted: () => void;
+  /** The reader may accept and reject (processor proposals, here). */
+  canReview: boolean;
+  onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+  taskName: (task: Task) => string;
   /** Geometry tasks, the armed tool and the reader's shapes. */
   shapes: WorkspaceShapes;
   /** The keys that arm geometry tasks' tools, by task ID. */
@@ -218,6 +225,9 @@ export function AnnotateSection({
   onActivate,
   onChange,
   onSubmitted,
+  canReview,
+  onVerdict,
+  taskName,
   shapes,
   toolKeys,
   labelmaps,
@@ -402,14 +412,19 @@ export function AnnotateSection({
                 required={required}
                 missing={showMissing && problem?.code === "required"}
                 active={active === key}
-                proposals={annotations.filter(
-                  ({ row }) =>
-                    row.deletedAt === null &&
-                    row.target.id === section.target.id &&
-                    row.task.split("@")[0] === task.id &&
-                    row.provenance.actor.kind === "processor",
-                )}
+                proposals={processorProposals(annotations, task.id, section.target.id)}
                 text={(name) => (typeof name === "string" ? name : "…")}
+              />
+              <Proposals
+                task={task}
+                proposals={processorProposals(annotations, task.id, section.target.id)}
+                registry={registry}
+                withBodies={false}
+                canReview={canReview}
+                canWrite={canWrite}
+                taskName={taskName(task)}
+                onAdopt={() => {}}
+                onVerdict={onVerdict}
               />
               {maskRow?.row.status === "rejected" && (
                 <ReviewReason projectId={projectId} row={maskRow.row} />
@@ -450,6 +465,17 @@ export function AnnotateSection({
               </div>
             )}
             {status === "rejected" && row && <ReviewReason projectId={projectId} row={row.row} />}
+            <Proposals
+              task={task}
+              proposals={processorProposals(annotations, task.id, section.target.id)}
+              registry={registry}
+              withBodies
+              canReview={canReview}
+              canWrite={canWrite && !!state && editable(state)}
+              taskName={taskName(task)}
+              onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
+              onVerdict={onVerdict}
+            />
             {state?.conflict && (
               <ConflictCard
                 state={state}

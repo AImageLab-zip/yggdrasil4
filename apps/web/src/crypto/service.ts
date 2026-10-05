@@ -48,6 +48,7 @@ import {
   openKey,
   openSmallObject,
   openUnderDeviceKey,
+  type ProcessorAccess,
   type RecordBody,
   recordHash,
   replayLog,
@@ -85,10 +86,20 @@ import {
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
 import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
+import {
+  type Grant,
+  type GrantedParameters,
+  grantKeys,
+  type OpenedLogEntry,
+  openLogEntries,
+  type SealedLogEntry,
+  sealParameters,
+} from "./processors.ts";
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
 export type { OpenedDraft } from "./annotationDrafts.ts";
 export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind, SealedAsset } from "./data.ts";
+export type { Grant, GrantedParameters, OpenedLogEntry, SealedLogEntry } from "./processors.ts";
 export type { LogAlert } from "./trust.ts";
 
 export interface BundleSlot {
@@ -142,10 +153,14 @@ export type LogStatus =
       readonly pendingInvitations: readonly string[];
     };
 
-/** Records an admin's page has the worker sign as they are; the others have their own operation. */
+/**
+ * Records an admin's page has the worker sign as they are; the others have their own operation.
+ * A `processor` record is a registration: the page chose its ID and hashed the descriptor's
+ * exact bytes, and the record names the keys the operator handed over.
+ */
 export type AdminRecordBody = Extract<
   RecordBody,
-  { readonly type: "invitation" | "role-change" | "manifest" }
+  { readonly type: "invitation" | "role-change" | "manifest" | "processor" }
 >;
 
 /** A record signed by the unlocked identity on the verified head, as the API takes it. */
@@ -239,7 +254,9 @@ export type KeyErrorCode =
   /** A record to sign does not apply to the verified log (stale page data, or a bad request). */
   | "record-refused"
   /** Wrapping to these keys needs the admin's confirmation of the safety code. */
-  | "confirmation-required";
+  | "confirmation-required"
+  /** The verified log has no active processor with that ID (or not with the access needed). */
+  | "no-processor";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -362,6 +379,16 @@ async function continueLog(
     if (error instanceof Ygg1Error) return "invalid";
     throw error;
   }
+}
+
+/** An active processor of the verified log, with `access` when the operation needs it. */
+function processorOf(state: LogState, processorId: string, access?: ProcessorAccess) {
+  const entry = state.processors.get(processorId);
+  if (!entry?.active) throw keyError("no-processor", "no active processor with that ID");
+  if (access && entry.access !== access) {
+    throw keyError("no-processor", `the processor has ${entry.access} access`);
+  }
+  return entry;
 }
 
 interface SetupDraft {
@@ -1163,6 +1190,91 @@ export function createKeyService() {
       } finally {
         next.privateKey.fill(0);
       }
+    },
+
+    /**
+     * Removes a processor of the verified log: a `removal` record and, for full-project access,
+     * the next epoch signed on top of it, wrapped to the recipients that remain.
+     */
+    async removeProcessor(projectId: string, processorId: string): Promise<Removal> {
+      const project = requireProject(projectId);
+      const { state } = project.trust;
+      const entry = processorOf(state, processorId);
+      const removal = await signOnHead(projectId, state, {
+        type: "removal",
+        subjectId: processorId,
+      });
+      if (entry.access !== "full-project") return { removal: removal.signed, rotation: null };
+      const key = currentKey(project);
+      const { next, chainEntry } = await rotateEpoch(projectId, key);
+      try {
+        const epoch = await signOnHead(projectId, removal.state, {
+          type: "epoch",
+          epoch: next.epoch,
+          publicKey: next.publicKey,
+        });
+        const wraps = await Promise.all(
+          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
+            recipientId,
+            key: await wrapEpochKeyFor(projectId, next, x25519),
+          })),
+        );
+        return {
+          removal: removal.signed,
+          rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
+        };
+      } finally {
+        next.privateKey.fill(0);
+      }
+    },
+
+    /**
+     * The current epoch key wrapped to a processor with full-project access, to the X25519 key
+     * its registration in the verified log names (`POST …/processors/{id}/wrap`).
+     */
+    async wrapForProcessor(
+      projectId: string,
+      processorId: string,
+    ): Promise<{ epoch: number; key: Uint8Array }> {
+      const project = requireProject(projectId);
+      const entry = processorOf(project.trust.state, processorId, "full-project");
+      const key = currentKey(project);
+      return { epoch: key.epoch, key: await wrapEpochKeyFor(projectId, key, entry.x25519) };
+    },
+
+    /**
+     * Grants a per-job processor the keys of a job's input objects (specs/ygg1 §6.1): each
+     * object key, derived or opened, sealed to the processor's registered X25519 key for the
+     * epoch of the object's key.
+     */
+    async grantKeys(
+      projectId: string,
+      processorId: string,
+      objects: readonly ObjectKeyRef[],
+    ): Promise<Grant[]> {
+      const project = requireProject(projectId);
+      const entry = processorOf(project.trust.state, processorId, "per-job");
+      return grantKeys(entry.x25519, objects, (ref) => objectKey(projectId, project, ref));
+    },
+
+    /** A job's parameters (JSON text bytes) under a fresh key granted to the processor. */
+    async sealJobParameters(
+      projectId: string,
+      processorId: string,
+      plaintext: Uint8Array,
+    ): Promise<GrantedParameters> {
+      const project = requireProject(projectId);
+      const entry = processorOf(project.trust.state, processorId);
+      return sealParameters(entry.x25519, project.trust.state.epoch, plaintext);
+    },
+
+    /** Opens job log lines and failure details, sealed by the processor to an epoch key. */
+    async openJobLogs(
+      projectId: string,
+      items: readonly SealedLogEntry[],
+    ): Promise<OpenedLogEntry[]> {
+      const project = requireProject(projectId);
+      return openLogEntries(items, (ref) => objectKey(projectId, project, ref));
     },
 
     /** Wipes every secret from memory. Device keys stay in IndexedDB. */

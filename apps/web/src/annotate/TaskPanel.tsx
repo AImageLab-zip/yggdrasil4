@@ -416,9 +416,9 @@ export function TaskPanel({
   // Undo: one command per change, consecutive changes of one field merged.
   const { stack } = useUndo();
   const last = useRef<{ key: string; at: number; command: { after: unknown } } | null>(null);
-  const change = (key: string, task: Task, value: unknown) => {
+  const change = (key: string, task: Task, value: unknown, derivedFrom?: readonly string[]) => {
     const before = session.get(key)?.value;
-    session.change(key, value);
+    session.change(key, value, derivedFrom ? { derivedFrom } : {});
     const now = Date.now();
     const previous = last.current;
     if (previous && previous.key === key && now - previous.at < 1500) {
@@ -746,6 +746,9 @@ export function TaskPanel({
             onActivate={setFocused}
             onChange={change}
             onSubmitted={refresh}
+            canReview={canReview}
+            onVerdict={verdict}
+            taskName={(task) => nameOf(task.name, placeholder)}
             shapes={shapes}
             toolKeys={toolKeys}
             labelmaps={labelmaps}

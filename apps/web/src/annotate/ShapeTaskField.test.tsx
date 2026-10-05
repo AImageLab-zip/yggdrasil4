@@ -130,6 +130,9 @@ function renderShapes(
         onActivate={() => {}}
         onChange={() => {}}
         onSubmitted={() => {}}
+        canReview={false}
+        onVerdict={async () => {}}
+        taskName={(task) => String(task.name)}
         shapes={shapes}
         labelmaps={noLabelmaps(session)}
         annotations={annotations}

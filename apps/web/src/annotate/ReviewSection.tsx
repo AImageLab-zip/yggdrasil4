@@ -41,7 +41,7 @@ const readerLabel = defineMessage<{ n: number }>({
   id: "review.reader",
   defaultMessage: "Reader {n}",
 });
-const processorLabel = defineMessage<{ id: string; version: string }>({
+export const processorLabel = defineMessage<{ id: string; version: string }>({
   id: "review.processor",
   defaultMessage: "Processor {id} {version}",
 });
@@ -91,13 +91,13 @@ function ExistingReason({ projectId, item }: { projectId: string; item: OpenedAn
   );
 }
 
-interface PendingVerdict {
+export interface PendingVerdict {
   readonly item: OpenedAnnotation;
   readonly task: Task;
   readonly verdict: Verdict;
 }
 
-function VerdictDialog({
+export function VerdictDialog({
   pending,
   taskName,
   onClose,

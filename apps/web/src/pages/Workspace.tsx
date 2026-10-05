@@ -36,10 +36,11 @@ import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import { registry } from "../plugins.ts";
+import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
+import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
+import { usePublishedManifest } from "../projects/manifest.ts";
 import { AccountMenu } from "../shell/Layout.tsx";
-import { manifestQuery } from "../wizard/setup.ts";
-import { openedManifestQuery } from "../wizard/text.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate, progress } from "../workspace/worklist.ts";
 
@@ -91,18 +92,6 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
   id: "workspace.unknownPlugin",
   defaultMessage: "This app has no modality plugin {plugin}.",
 });
-
-/** The published manifest with its names decrypted where possible; undefined until loaded. */
-function useManifest(project: Project): Manifest | undefined {
-  const version = project.manifestVersion ?? 0;
-  const published = useQuery({ ...manifestQuery(project.id, version), enabled: version > 0 });
-  const opened = useQuery({
-    ...openedManifestQuery(project.id, version, published.data?.manifest ?? ""),
-    enabled: published.data !== undefined,
-  });
-  const text = opened.data?.text;
-  return useMemo(() => (text === undefined ? undefined : (JSON.parse(text) as Manifest)), [text]);
-}
 
 /** The reader's annotation session of the project, alive as long as the workspace. */
 function useAnnotationSession(projectId: string, userId: string): AnnotationSession {
@@ -364,10 +353,12 @@ function ItemSummary({ located }: { located: Located }) {
 
 function TopBar({
   project,
+  manifest,
   index,
   located,
 }: {
   project: Project;
+  manifest: Manifest | undefined;
   index: ProjectIndex | undefined;
   located: Located;
 }) {
@@ -388,7 +379,9 @@ function TopBar({
           {located.patient.meta.pseudonym}
         </span>
       )}
+      <FullAccessBadges project={project} />
       <div className="flex-1" />
+      <RunProcessorButton project={project} manifest={manifest} located={located} />
       {index && (
         <ProgressBar
           label={intl.formatMessage(messages.progress)}
@@ -411,7 +404,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const navigate = route.useNavigate();
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
-  const manifest = useManifest(project);
+  const manifest = usePublishedManifest(project);
   const entries = useMemo(
     (): ReadonlyMap<string, ManifestModality> =>
       new Map((manifest?.modalities ?? []).map((entry) => [entry.id, entry])),
@@ -529,7 +522,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     <ShapeLayerContext.Provider value={shapes.layer}>
       <LabelmapLayerContext.Provider value={labelmaps.layer}>
         <WorkspaceShell
-          header={<TopBar project={project} index={index.data} located={located} />}
+          header={
+            <TopBar project={project} manifest={manifest} index={index.data} located={located} />
+          }
           worklist={worklist}
           taskPanel={
             <TaskPanel

@@ -1,0 +1,262 @@
+/**
+ * A manual run (spec §10): a processor on the item open in the workspace, at the processor's
+ * input level (the series, its study or its patient), with parameters from the descriptor's
+ * schema. The page grants the inputs' keys and seals the parameters in the crypto worker
+ * (`runJob`); the processor's proposals appear in the task panel once it finishes.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Manifest } from "@yggdrasil/specs";
+import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
+import { Cpu, Play } from "lucide-react";
+import { useMemo, useState } from "react";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import type { Project } from "../projects/data.ts";
+import { toasts } from "../toasts.ts";
+import type { Located } from "../workspace/worklist.ts";
+import { descriptorOf, type Processor, processorsQuery, runJob } from "./api.ts";
+import type { JobTarget } from "./inputs.ts";
+import { MissingAnnotation } from "./inputs.ts";
+import { ParametersForm } from "./ParametersForm.tsx";
+import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+
+const messages = defineMessages({
+  open: { id: "processors.run.open", defaultMessage: "Run a processor" },
+  title: { id: "processors.run.title", defaultMessage: "Run a processor" },
+  processor: { id: "processors.run.processor", defaultMessage: "Processor" },
+  none: {
+    id: "processors.run.none",
+    defaultMessage: "No registered processor runs manually on this item.",
+  },
+  run: { id: "processors.run.submit", defaultMessage: "Run" },
+  cancel: { id: "processors.run.cancel", defaultMessage: "Cancel" },
+  queued: { id: "processors.run.queued", defaultMessage: "Job queued" },
+  queuedText: {
+    id: "processors.run.queuedText",
+    defaultMessage: "Its proposals appear in the task panel once the processor finishes.",
+  },
+  missing: {
+    id: "processors.run.missing",
+    defaultMessage: "Fix the parameters first.",
+  },
+  grants: {
+    id: "processors.run.grants",
+    defaultMessage: "Per-job access: only the keys of these inputs are re-sealed to the processor.",
+  },
+  fullAccess: {
+    id: "processors.run.fullAccess",
+    defaultMessage: "This processor holds the project key (full-project access).",
+  },
+});
+
+const targetMessage = defineMessage<{ kind: string; name: string }>({
+  id: "processors.run.target",
+  defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
+});
+const missingAnnotationMessage = defineMessage<{ type: string }>({
+  id: "processors.run.missingAnnotation",
+  defaultMessage: "The processor needs a {type} annotation here first.",
+});
+
+/** The processor's target among the open item and its ancestors, if it can run on them. */
+export function targetOf(processor: Processor, located: Located): JobTarget | undefined {
+  const { inputs } = descriptorOf(processor);
+  if (inputs.level === "series") {
+    const series = located.series;
+    return series && inputs.modalities.includes(series.plugin)
+      ? { kind: "series", id: series.id }
+      : undefined;
+  }
+  const entry = inputs.level === "study" ? located.study : located.patient;
+  return entry ? { kind: inputs.level, id: entry.id } : undefined;
+}
+
+/** Processors a member may run by hand: registered, enabled and keyed, supporting manual runs. */
+export function manualProcessors(
+  processors: readonly Processor[],
+  manifest: Manifest | undefined,
+): Processor[] {
+  const entries = new Set((manifest?.processors ?? []).map((entry) => entry.id));
+  return processors.filter(
+    (p) =>
+      p.status === "active" &&
+      entries.has(p.processor) &&
+      descriptorOf(p).triggers.includes("manual") &&
+      (p.access === "per-job" || p.holdsKey),
+  );
+}
+
+function RunDialog({
+  project,
+  located,
+  processors,
+  onClose,
+}: {
+  project: Project;
+  located: Located;
+  processors: readonly Processor[];
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [chosen, setChosen] = useState(processors[0]?.id);
+  const processor = processors.find((p) => p.id === chosen);
+  const form = useMemo(
+    () => parameterForm(processor && descriptorOf(processor).parameters),
+    [processor],
+  );
+  const [values, setValues] = useState<Record<string, unknown>>(() => initialValues(form));
+  const [jsonValid, setJsonValid] = useState(true);
+  const [tried, setTried] = useState(false);
+  const problems = parameterProblems(form, values);
+  const target = processor && targetOf(processor, located);
+  const name =
+    target?.kind === "series"
+      ? (located.series?.meta.description ?? located.series?.modality ?? "")
+      : (located.patient?.meta.pseudonym ?? "");
+
+  const run = useMutation({
+    mutationFn: () => {
+      if (!processor || !target) throw new Error("nothing to run");
+      return runJob(queryClient, project.id, processor, [target], values);
+    },
+    onSuccess: () => {
+      toasts.add(
+        {
+          title: intl.formatMessage(messages.queued),
+          description: intl.formatMessage(messages.queuedText),
+          tone: "ok",
+        },
+        { timeout: 6000 },
+      );
+      onClose();
+    },
+  });
+
+  const submit = () => {
+    setTried(true);
+    if (problems.size > 0 || !jsonValid) return;
+    run.mutate();
+  };
+
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="run-dialog">
+      <Dialog title={intl.formatMessage(messages.title)} className="max-w-lg">
+        <div className="flex flex-col gap-4">
+          <Select
+            label={intl.formatMessage(messages.processor)}
+            value={chosen ?? null}
+            onChange={(key) => {
+              const next = processors.find((p) => p.id === key);
+              setChosen(next?.id);
+              setValues(initialValues(parameterForm(next && descriptorOf(next).parameters)));
+              setTried(false);
+            }}
+            data-guide="run-processor"
+          >
+            {processors.map((p) => (
+              <SelectItem key={p.id} id={p.id}>
+                {descriptorOf(p).name}
+              </SelectItem>
+            ))}
+          </Select>
+          {target ? (
+            <p className="text-sm" data-guide="run-target">
+              <FormattedMessage {...targetMessage} values={{ kind: target.kind, name }} />
+            </p>
+          ) : (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.none} />
+            </p>
+          )}
+          {processor && (
+            <p className="text-xs text-fg-muted">
+              <FormattedMessage
+                {...(processor.access === "per-job" ? messages.grants : messages.fullAccess)}
+              />
+            </p>
+          )}
+          <ParametersForm
+            key={processor?.id}
+            form={form}
+            values={values}
+            onChange={setValues}
+            problems={problems}
+            showProblems={tried}
+            onJsonValid={setJsonValid}
+          />
+          {tried && (problems.size > 0 || !jsonValid) && (
+            <p role="alert" className="text-sm text-error-fg">
+              <FormattedMessage {...messages.missing} />
+            </p>
+          )}
+          {run.error && (
+            <p role="alert" className="text-sm text-error-fg" data-guide="run-error">
+              {run.error instanceof MissingAnnotation
+                ? intl.formatMessage(missingAnnotationMessage, { type: run.error.type })
+                : errorMessage(intl, run.error)}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onPress={onClose}>
+              <FormattedMessage {...messages.cancel} />
+            </Button>
+            <Button
+              variant="primary"
+              isDisabled={!target}
+              isPending={run.isPending}
+              onPress={submit}
+              data-guide="run-submit"
+            >
+              <Play aria-hidden />
+              <FormattedMessage {...messages.run} />
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </Modal>
+  );
+}
+
+/** The workspace's "Run a processor" button, for members who run jobs, when one applies. */
+export function RunProcessorButton({
+  project,
+  manifest,
+  located,
+}: {
+  project: Project;
+  manifest: Manifest | undefined;
+  located: Located;
+}) {
+  const intl = useIntl();
+  const canRun =
+    project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
+  const processors = useQuery({ ...processorsQuery(project.id), enabled: canRun });
+  const [open, setOpen] = useState(false);
+  const runnable = manualProcessors(processors.data ?? [], manifest).filter(
+    (p) => targetOf(p, located) !== undefined,
+  );
+  if (!canRun || runnable.length === 0) return null;
+  return (
+    <>
+      <Button
+        onPress={() => setOpen(true)}
+        data-guide="run-processor-open"
+        aria-label={intl.formatMessage(messages.open)}
+      >
+        <Cpu aria-hidden />
+        <span className="max-md:hidden">
+          <FormattedMessage {...messages.open} />
+        </span>
+      </Button>
+      {open && (
+        <RunDialog
+          project={project}
+          located={located}
+          processors={runnable}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}

@@ -7,6 +7,7 @@ import {
   FormattedMessage,
   type MessageDescriptor,
 } from "react-intl";
+import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { type Project, type ProjectStatus, sitesQuery } from "./data.ts";
 
 const statusMessages = defineMessages({
@@ -68,7 +69,10 @@ function SiteBadge({ projectId, siteId }: { projectId: string; siteId: string })
   );
 }
 
-/** Status, the user's role and site, and the recovery badge every project shows (spec §8). */
+/**
+ * Status, the user's role and site, the recovery badge every project shows, and its processors
+ * with full-project access (spec §8).
+ */
 export function ProjectBadges({ project }: { project: Project }) {
   const { membership } = project;
   return (
@@ -93,6 +97,7 @@ export function ProjectBadges({ project }: { project: Project }) {
         <LifeBuoy aria-hidden />
         <FormattedMessage {...messages.recovery} />
       </Badge>
+      {membership && <FullAccessBadges project={project} />}
     </div>
   );
 }
