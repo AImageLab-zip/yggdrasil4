@@ -77,3 +77,18 @@ it("names the label IDs that bodies use (manifest rule 6)", () => {
   expect(labelmap.references?.used({ ...masked, segments })).toEqual(["edema", "core"]);
   expect(labelmap.references?.used({ ...masked, segments: [] })).toEqual([]);
 });
+
+it("names its mask and segments (WP-28)", () => {
+  const tool = labelmap.labelmap;
+  if (!tool) throw new Error("no labelmap tool");
+  const body = tool.body(mask.asset, [{ value: 2, label: "edema" }]);
+  expect(body).toEqual({ mask, segments: [{ value: 2, label: "edema" }] });
+  expect(tool.mask(body)).toBe(mask.asset);
+  expect(tool.segments(body)).toEqual([{ value: 2, label: "edema" }]);
+  expect(tool.labels(config as SegmentationLabelmapConfig).map(({ id }) => id)).toEqual([
+    "core",
+    "edema",
+  ]);
+  expect(labelmap.assets?.(body)).toEqual([mask.asset]);
+  expect(validatePayload(labelmap, { body, selector: volume }, config).ok).toBe(true);
+});

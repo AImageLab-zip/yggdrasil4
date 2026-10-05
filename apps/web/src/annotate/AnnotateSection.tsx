@@ -7,12 +7,14 @@ import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Badge, Button, cn } from "@yggdrasil/ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
+import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
+import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ShapeTaskField } from "./ShapeTaskField.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
@@ -69,9 +71,11 @@ const saveError = defineMessage<{ code: string }>({
   defaultMessage: "Not saved ({code}).",
 });
 
-/** How far the section's answers are saved, worst first. */
-function saveState(states: readonly SlotState[]): ReactNode {
+/** How far the section's answers are saved, worst first; `masks` are labelmaps not saved yet. */
+function saveState(states: readonly SlotState[], masks: "saving" | "unsaved" | null): ReactNode {
   if (states.some((s) => s.conflict)) return <FormattedMessage {...messages.choose} />;
+  if (masks === "saving") return <FormattedMessage {...messages.saving} />;
+  if (masks === "unsaved") return <FormattedMessage {...messages.unsaved} />;
   const failed = states.find((s) => s.error && s.error !== "offline");
   if (failed?.error) return <FormattedMessage {...saveError} values={{ code: failed.error }} />;
   if (states.some((s) => s.error === "offline")) return <FormattedMessage {...messages.offline} />;
@@ -192,6 +196,10 @@ export interface AnnotateSectionProps {
   shapes: WorkspaceShapes;
   /** The keys that arm geometry tasks' tools, by task ID. */
   toolKeys: ReadonlyMap<string, string>;
+  /** Labelmap tasks, the brush and the reader's masks. */
+  labelmaps: WorkspaceLabelmaps;
+  /** The patient's annotations, opened (processor proposals for labelmap tasks). */
+  annotations: readonly OpenedAnnotation[];
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
 }
@@ -212,10 +220,26 @@ export function AnnotateSection({
   onSubmitted,
   shapes,
   toolKeys,
+  labelmaps,
+  annotations,
   children,
 }: AnnotateSectionProps) {
   const intl = useIntl();
   const [showMissing, setShowMissing] = useState(false);
+  // Masks not saved yet: their strokes are saved before the section is submitted.
+  const { store } = labelmaps;
+  useSyncExternalStore(store.subscribe, store.getVersion);
+  const maskKeys = section.tasks
+    .filter((task) => labelmaps.tasks.has(task.id))
+    .map((task) => keyOf(section, task));
+  const maskStates = maskKeys.map((key) => store.state(key));
+  const masks = maskStates.some((m) => m?.saving)
+    ? "saving"
+    : maskStates.some((m) => m?.dirty)
+      ? "unsaved"
+      : null;
+  const maskError = maskStates.find((m) => m?.error)?.error;
+  const [queued, setQueued] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   /** The reader's live shapes of a geometry task on the section's target. */
@@ -269,6 +293,12 @@ export function AnnotateSection({
 
   const submit = async () => {
     setSubmitError(null);
+    if (masks) {
+      // Submitted once the masks are saved (the effect below).
+      setQueued(true);
+      void store.flush(maskKeys);
+      return;
+    }
     if (visible.some(({ problem }) => problem)) {
       setShowMissing(true);
       setSubmitError(intl.formatMessage(messages.missing));
@@ -285,6 +315,17 @@ export function AnnotateSection({
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    if (!queued) return;
+    if (maskError) {
+      setQueued(false);
+      setSubmitError(intl.formatMessage(saveError, { code: maskError }));
+    } else if (!masks) {
+      setQueued(false);
+      void submit();
+    }
+  }, [queued, masks, maskError]);
 
   return (
     <section
@@ -332,6 +373,47 @@ export function AnnotateSection({
                 active={active === key}
                 text={(name) => (typeof name === "string" ? name : "…")}
               />
+            </div>
+          );
+        }
+        const mask = labelmaps.tasks.get(task.id);
+        if (mask) {
+          const maskServer = slots.get(key)?.server;
+          const maskRow = maskServer ? mine.get(maskServer.id) : undefined;
+          return (
+            <div
+              key={key}
+              className={cn(
+                "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+                active === key ? "border-ash-500" : "border-transparent",
+              )}
+              data-guide={`task-${task.id}`}
+              data-active={active === key || undefined}
+              onFocusCapture={() => onActivate(key)}
+            >
+              <LabelmapTaskField
+                task={task}
+                entry={mask}
+                slotKey={key}
+                state={slots.get(key)}
+                labelmaps={labelmaps}
+                session={session}
+                canWrite={canWrite}
+                required={required}
+                missing={showMissing && problem?.code === "required"}
+                active={active === key}
+                proposals={annotations.filter(
+                  ({ row }) =>
+                    row.deletedAt === null &&
+                    row.target.id === section.target.id &&
+                    row.task.split("@")[0] === task.id &&
+                    row.provenance.actor.kind === "processor",
+                )}
+                text={(name) => (typeof name === "string" ? name : "…")}
+              />
+              {maskRow?.row.status === "rejected" && (
+                <ReviewReason projectId={projectId} row={maskRow.row} />
+              )}
             </div>
           );
         }
@@ -387,12 +469,12 @@ export function AnnotateSection({
             className="min-w-0 flex-1 text-xs text-fg-muted"
             data-guide="save-state"
           >
-            {saveState(states)}
+            {saveState(states, masks)}
           </p>
           <Button
             variant="primary"
             onPress={() => void submit()}
-            isDisabled={submitting || toSubmit.length === 0}
+            isDisabled={submitting || queued || (toSubmit.length === 0 && masks === null)}
             data-guide="submit-tasks"
           >
             <FormattedMessage

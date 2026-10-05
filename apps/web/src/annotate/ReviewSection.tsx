@@ -6,13 +6,14 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
-import { Badge, Button, Dialog, Modal, TextArea } from "@yggdrasil/ui";
+import { Badge, Button, Dialog, Modal, TextArea, ToggleButton } from "@yggdrasil/ui";
 import { type ReactNode, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
+import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
@@ -33,6 +34,7 @@ const messages = defineMessages({
     id: "review.unreadableReason",
     defaultMessage: "The reason cannot be decrypted.",
   },
+  showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -67,6 +69,8 @@ export interface ReviewSectionProps {
   canReview: boolean;
   taskName: (task: Task) => string;
   onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+  /** Labelmap tasks, whose masks the reviewer shows in the viewer. */
+  labelmaps?: WorkspaceLabelmaps;
 }
 
 function ExistingReason({ projectId, item }: { projectId: string; item: OpenedAnnotation }) {
@@ -169,6 +173,7 @@ export function ReviewSection({
   canReview,
   taskName,
   onVerdict,
+  labelmaps,
 }: ReviewSectionProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
@@ -234,6 +239,17 @@ export function ReviewSection({
               disabled
               density="compact"
             />
+          )}
+          {labelmaps?.tasks.has(task.id) && item.body !== undefined && (
+            <ToggleButton
+              isSelected={labelmaps.shown.has(item.row.id)}
+              onChange={() => labelmaps.toggle(item.row.id)}
+              isDisabled={labelmaps.geometry === null}
+              className="self-start px-2 text-xs"
+              data-guide="review-show-mask"
+            >
+              <FormattedMessage {...messages.showMask} />
+            </ToggleButton>
           )}
           <ExistingReason projectId={projectId} item={item} />
           {canReview && (

@@ -37,6 +37,8 @@ import {
   type TaskProgress,
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
+import { MODE_KEYS } from "./LabelmapTaskField.tsx";
+import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection, type Verdict } from "./ReviewSection.tsx";
 import {
   type AnnotationSession,
@@ -83,6 +85,16 @@ const messages = defineMessages({
   shortcutGroup: { id: "tasks.shortcutGroup", defaultMessage: "Tasks" },
   encrypted: { id: "tasks.encrypted", defaultMessage: "Encrypted" },
   drawingGroup: { id: "tasks.drawingGroup", defaultMessage: "Drawing" },
+  segmentationGroup: { id: "tasks.segmentationGroup", defaultMessage: "Segmentation" },
+  interpolate: { id: "tasks.interpolate", defaultMessage: "Interpolate slices" },
+  smaller: { id: "tasks.brushSmaller", defaultMessage: "Smaller brush" },
+  larger: { id: "tasks.brushLarger", defaultMessage: "Larger brush" },
+});
+
+const modeMessages = defineMessages({
+  brush: { id: "tasks.mode.brush", defaultMessage: "Paint brush" },
+  threshold: { id: "tasks.mode.threshold", defaultMessage: "Threshold brush" },
+  eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
 });
 
 const toolMessages = defineMessages({
@@ -143,6 +155,8 @@ export interface TaskPanelProps {
   onAsset: (assetId: string) => void;
   /** Geometry tasks, the drawing tool and the reader's shapes (shared with the viewers). */
   shapes: WorkspaceShapes;
+  /** Labelmap tasks, the brush and the reader's masks (shared with the viewers). */
+  labelmaps: WorkspaceLabelmaps;
 }
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
@@ -247,6 +261,7 @@ export function TaskPanel({
   queueAfter,
   onAsset,
   shapes,
+  labelmaps,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -287,6 +302,7 @@ export function TaskPanel({
 
   // The reader's own annotations, by slot and by ID; shapes have a slot each.
   const shapeTasks = shapes.tasks;
+  const maskTasks = labelmaps.tasks;
   const mine = useMemo(() => {
     const bySlot = new Map<string, ServerAnnotation>();
     const byId = new Map<string, OpenedAnnotation>();
@@ -309,11 +325,13 @@ export function TaskPanel({
   const slotInfos = useMemo(() => {
     if (!manifest) return [];
     const isShape = (task: Task) => shapeTasks.has(task.id);
+    const selectorOf = (task: Task) =>
+      maskTasks.has(task.id) && task.level === "series" ? VOXEL_SELECTOR : undefined;
     return [
-      ...slotsOf(manifest, sections, isShape),
+      ...slotsOf(manifest, sections, isShape, selectorOf),
       ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data ?? []),
     ];
-  }, [manifest, sections, shapeTasks, mine, drafts.data]);
+  }, [manifest, sections, shapeTasks, maskTasks, mine, drafts.data]);
 
   const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
   useEffect(() => {
@@ -372,12 +390,28 @@ export function TaskPanel({
     ? (shapeTargets.find(({ task }) => task.id === shapes.tool?.taskId) ??
       shapeTargets.find(({ key }) => key === focused))
     : undefined;
-  const activeLabels = activeShape ? (shapeTasks.get(activeShape.task.id)?.labels ?? []) : [];
-  const activeCount = activeShape
-    ? Math.min(activeLabels.length, DIGITS.length)
-    : drawing && activeKeys && activeConfig?.ok
-      ? activeKeys.count(activeConfig.value)
-      : 0;
+  // Digits pick the labels of a labelmap task while its brush is armed or its field has focus.
+  const maskTargets = sections.flatMap((section) =>
+    section.tasks
+      .filter((task) => maskTasks.has(task.id) && task.level === "series")
+      .map((task) => ({ key: keyOf(section, task), task })),
+  );
+  const activeMask =
+    drawing && !activeShape
+      ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ??
+        maskTargets.find(({ key }) => key === focused))
+      : undefined;
+  const activeLabels = activeShape
+    ? (shapeTasks.get(activeShape.task.id)?.labels ?? [])
+    : activeMask
+      ? (maskTasks.get(activeMask.task.id)?.labels ?? [])
+      : [];
+  const activeCount =
+    activeShape || activeMask
+      ? Math.min(activeLabels.length, DIGITS.length)
+      : drawing && activeKeys && activeConfig?.ok
+        ? activeKeys.count(activeConfig.value)
+        : 0;
 
   // Undo: one command per change, consecutive changes of one field merged.
   const { stack } = useUndo();
@@ -414,11 +448,16 @@ export function TaskPanel({
       if (label) shapes.arm(activeShape.task.id, label.id);
       return;
     }
+    if (activeMask) {
+      const label = activeLabels[index];
+      if (label) labelmaps.arm(activeMask.task.id, label.id);
+      return;
+    }
     if (!active || !activeKeys || !activeConfig?.ok) return;
     const value = slots.get(active.key)?.value;
     change(active.key, active.task, activeKeys.pick(activeConfig.value, value as never, index));
   };
-  const activeTask = activeShape?.task ?? active?.task;
+  const activeTask = activeShape?.task ?? activeMask?.task ?? active?.task;
   const activeName = activeTask ? nameOf(activeTask.name, placeholder) : "";
 
   // Tool keys arm a geometry task of their kind: the armed one, else the first on screen. Pressed
@@ -455,6 +494,76 @@ export function TaskPanel({
   useShortcut(toolShortcut("Point"));
   useShortcut(toolShortcut("Box"));
   useShortcut(toolShortcut("Polygon"));
+  // The brush: B, T and E arm the labelmap task on screen (the armed one, else the first) in that
+  // mode, and put it down when pressed again in the same mode; I interpolates, [ and ] resize.
+  const brushTarget = drawing
+    ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ?? maskTargets[0])
+    : undefined;
+  const brushShortcut = (mode: keyof typeof MODE_KEYS) =>
+    brushTarget
+      ? {
+          id: `tasks.brush-${mode}`,
+          keys: MODE_KEYS[mode],
+          label: intl.formatMessage(modeMessages[mode]),
+          group: intl.formatMessage(messages.segmentationGroup),
+          run: () => {
+            if (labelmaps.tool && labelmaps.brush.mode === mode) labelmaps.disarm();
+            else {
+              setFocused(brushTarget.key);
+              labelmaps.arm(brushTarget.task.id, undefined, mode);
+            }
+          },
+        }
+      : null;
+  useShortcut(brushShortcut("brush"));
+  useShortcut(brushShortcut("threshold"));
+  useShortcut(brushShortcut("eraser"));
+  const segmentation = intl.formatMessage(messages.segmentationGroup);
+  useShortcut(
+    labelmaps.tool
+      ? {
+          id: "tasks.interpolate",
+          keys: "i",
+          label: intl.formatMessage(messages.interpolate),
+          group: segmentation,
+          run: () => void labelmaps.interpolate(),
+        }
+      : null,
+  );
+  const resize = (factor: number) => () => {
+    const { size } = labelmaps.brush;
+    let next = Math.round(size * factor);
+    if (next === size) next += factor > 1 ? 1 : -1;
+    labelmaps.setBrush({ size: Math.min(BRUSH_SIZES.max, Math.max(BRUSH_SIZES.min, next)) });
+  };
+  useShortcut(
+    labelmaps.tool
+      ? {
+          id: "tasks.brush-smaller",
+          keys: "[",
+          label: intl.formatMessage(messages.smaller),
+          group: segmentation,
+          run: resize(0.8),
+        }
+      : null,
+  );
+  useShortcut(
+    labelmaps.tool
+      ? {
+          id: "tasks.brush-larger",
+          keys: "]",
+          label: intl.formatMessage(messages.larger),
+          group: segmentation,
+          run: resize(1.25),
+        }
+      : null,
+  );
+  const armedMask = labelmaps.tool?.taskId;
+  const maskOnScreen = maskTargets.some(({ task }) => task.id === armedMask);
+  useEffect(() => {
+    if (armedMask !== undefined && (!maskOnScreen || !drawing)) labelmaps.disarm();
+  }, [armedMask, maskOnScreen, drawing, labelmaps]);
+
   // A tool whose task left the screen is put down.
   const armedTask = shapes.tool?.taskId;
   const onScreen = shapeTargets.some(({ task }) => task.id === armedTask);
@@ -615,6 +724,7 @@ export function TaskPanel({
         canReview={canReview}
         taskName={(task) => nameOf(task.name, placeholder)}
         onVerdict={verdict}
+        labelmaps={labelmaps}
       />
     ));
   } else {
@@ -632,12 +742,14 @@ export function TaskPanel({
             context={context}
             mine={mine.byId}
             canWrite={canWrite}
-            active={activeShape?.key ?? active?.key}
+            active={activeShape?.key ?? activeMask?.key ?? active?.key}
             onActivate={setFocused}
             onChange={change}
             onSubmitted={refresh}
             shapes={shapes}
             toolKeys={toolKeys}
+            labelmaps={labelmaps}
+            annotations={annotations.data ?? []}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>
@@ -660,7 +772,7 @@ export function TaskPanel({
         <DigitShortcut
           key={digit}
           digit={digit}
-          label={intl.formatMessage(activeShape ? labelShortcut : optionShortcut, {
+          label={intl.formatMessage(activeShape || activeMask ? labelShortcut : optionShortcut, {
             n: index + 1,
             task: activeName,
           })}

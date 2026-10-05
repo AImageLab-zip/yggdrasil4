@@ -4,19 +4,26 @@ import argparse
 import asyncio
 import logging
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Annotated, Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ygg_api import db, migrations
+from ygg_api import audit, db, migrations
+from ygg_api.annotations.models import Method
+from ygg_api.annotations.service import Payload, References, Target, insert_processor_result
 from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
 from ygg_api.logs import configure_logging
+from ygg_api.projects.models import Project
 from ygg_api.projects.routes import CreateProject, create_shell
+from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import Storage
 
@@ -89,6 +96,77 @@ async def reset_account_identity(settings: Settings, email: str) -> None:
 
     user_id = await _in_session(settings, run)
     logger.info("Identity reset", extra={"user_id": user_id})
+
+
+class ProcessorResult(ApiModel):
+    """A processor's output, as WP-29b's results route will take it: ciphertext and the plaintext
+    columns of spec §4 only. For development and tests until that route exists."""
+
+    project_id: uuid.UUID
+    annotation_id: uuid.UUID
+    processor: Annotated[str, Field(min_length=1, max_length=64)]
+    """The processor's manifest ID."""
+    processor_version: Annotated[str, Field(min_length=1, max_length=64)]
+    job_id: uuid.UUID
+    parameters_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    """SHA-256 of the job's parameters, in hex."""
+    method: Literal["automatic", "semi-automatic"] = "automatic"
+    task: str
+    """`task@manifestVersion`."""
+    type: str
+    target: Target
+    payload: Payload
+    """Sealed to the epoch public key (`keyMode: sealed`)."""
+    assets: Annotated[References, Field(default_factory=list)]
+    """Derived assets the body references, complete and filed under the target's series."""
+
+
+async def write_processor_result(settings: Settings, result: ProcessorResult) -> str:
+    """Write a processor's result as a `proposal` (or `accepted` when the task auto-accepts),
+    audited, under the project row lock."""
+
+    async def run(session: AsyncSession) -> str:
+        project = await session.scalar(
+            select(Project).where(Project.id == result.project_id).with_for_update()
+        )
+        if project is None:
+            raise ProblemError(404, "not-found", f"No project {result.project_id}.")
+        row = await insert_processor_result(
+            session,
+            project,
+            annotation_id=result.annotation_id,
+            processor=result.processor,
+            processor_version=result.processor_version,
+            job_id=result.job_id,
+            parameters_hash=bytes.fromhex(result.parameters_hash),
+            method=Method.SEMI_AUTOMATIC if result.method == "semi-automatic" else Method.AUTOMATIC,
+            task_ref=result.task,
+            type_=result.type,
+            target=result.target,
+            payload=result.payload,
+            assets=result.assets,
+        )
+        await audit.append(
+            session, "annotation.create", actor_id=None, object_id=row.id, project_id=project.id
+        )
+        await session.commit()
+        return str(row.id)
+
+    annotation_id = await _in_session(settings, run)
+    logger.info("Processor result written", extra={"annotation_id": annotation_id})
+    return annotation_id
+
+
+def _dev_processor_result(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
+        print(
+            asyncio.run(write_processor_result(settings, ProcessorResult.model_validate_json(text)))
+        )
+    except ValidationError as exc:
+        sys.exit(f"ygg-admin: {exc}")
+    except ProblemError as exc:
+        sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
 
 def _create_user(settings: Settings, args: argparse.Namespace) -> None:
@@ -168,6 +246,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     reset.add_argument("email", type=_email)
     reset.set_defaults(run=_reset_identity)
+
+    result = commands.add_parser(
+        "dev-processor-result",
+        help="Write a processor's result (a JSON ProcessorResult: ciphertext and plaintext IDs) "
+        "as the processor API will. For development and tests until that API exists. Prints "
+        "the annotation ID.",
+    )
+    result.add_argument("file", help="the JSON file, or - for standard input")
+    result.set_defaults(run=_dev_processor_result)
 
     args = parser.parse_args(argv)
     settings = get_settings()

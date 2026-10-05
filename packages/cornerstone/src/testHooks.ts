@@ -42,10 +42,27 @@ export interface VolumeHook {
   focalPoint(plane: string): [number, number, number];
   viewPlaneNormal(plane: string): [number, number, number];
   voi(plane: string): { lower: number; upper: number } | undefined;
+  /** Red, green, blue and alpha of the labelmap layer at a world position on a viewport. */
+  labelmapSample(plane: string, world: [number, number, number]): [number, number, number, number];
 }
 
 declare global {
   var __yggViewers: Record<string, ViewerHook | VolumeHook> | undefined;
+}
+
+/** The labelmap canvases of open volume views, by series ID and plane key. */
+const labelmapCanvases = new Map<string, HTMLCanvasElement>();
+
+/** Registers (or forgets) the labelmap layer of a view, for `labelmapSample`. */
+export function exposeLabelmapCanvas(
+  seriesId: string,
+  plane: string,
+  canvas: HTMLCanvasElement | null,
+): void {
+  if (!globalThis.__yggViewers) return;
+  const key = `${seriesId}|${plane}`;
+  if (canvas) labelmapCanvases.set(key, canvas);
+  else labelmapCanvases.delete(key);
 }
 
 function drawn(element: HTMLElement): Promise<void> {
@@ -160,5 +177,18 @@ export function exposeVolume(
     focalPoint: (plane) => point(get(plane).getCamera().focalPoint),
     viewPlaneNormal: (plane) => point(get(plane).getCamera().viewPlaneNormal),
     voi: (plane) => get(plane).getProperties()?.voiRange,
+    labelmapSample(plane, world) {
+      const canvas = labelmapCanvases.get(`${id}|${plane}`);
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context) return [0, 0, 0, 0];
+      const [x = 0, y = 0] = get(plane).worldToCanvas(world);
+      const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
+        Math.floor(x),
+        Math.floor(y),
+        1,
+        1,
+      ).data;
+      return [r, g, b, a];
+    },
   };
 }

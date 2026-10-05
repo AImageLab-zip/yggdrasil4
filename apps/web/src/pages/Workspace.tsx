@@ -12,6 +12,7 @@ import { ProgressBar } from "@yggdrasil/ui";
 import {
   type HangingSeries,
   HangingView,
+  LabelmapLayerContext,
   type SequenceName,
   ShapeLayerContext,
   UndoStack,
@@ -23,6 +24,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
 import { apiBackend } from "../annotate/backend.ts";
+import { useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
@@ -463,6 +465,30 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     onImage,
     undo,
   });
+  // Labelmaps: the reader's masks on the open series, painted in the volume viewer.
+  const labelmaps = useWorkspaceLabelmaps({
+    projectId: project.id,
+    session,
+    manifest,
+    registry,
+    annotations: annotations.data,
+    userId,
+    review: mode === "review",
+    canWrite,
+    seriesId: series?.id,
+    undo,
+  });
+  // One tool at a time: arming the brush puts the drawing tool down, and the other way round.
+  const brushArmed = labelmaps.tool !== null;
+  const shapeArmed = shapes.tool !== null;
+  const { disarm: disarmShapes } = shapes;
+  const { disarm: disarmBrush } = labelmaps;
+  useEffect(() => {
+    if (brushArmed) disarmShapes();
+  }, [brushArmed]);
+  useEffect(() => {
+    if (shapeArmed) disarmBrush();
+  }, [shapeArmed]);
 
   const openQueued = (next: NextItem) => {
     setQueued({ after: next.after, target: next.target.id });
@@ -501,32 +527,40 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
 
   return (
     <ShapeLayerContext.Provider value={shapes.layer}>
-      <WorkspaceShell
-        header={<TopBar project={project} index={index.data} located={located} />}
-        worklist={worklist}
-        taskPanel={
-          <TaskPanel
-            project={project}
-            userId={userId}
-            manifest={manifest}
-            registry={registry}
-            item={open}
-            summary={<ItemSummary located={located} />}
-            session={session}
-            mode={mode}
-            onModeChange={setMode}
-            onOpen={openQueued}
-            queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-            onAsset={(id) => void navigate({ search: { item, asset: id } })}
-            shapes={shapes}
+      <LabelmapLayerContext.Provider value={labelmaps.layer}>
+        <WorkspaceShell
+          header={<TopBar project={project} index={index.data} located={located} />}
+          worklist={worklist}
+          taskPanel={
+            <TaskPanel
+              project={project}
+              userId={userId}
+              manifest={manifest}
+              registry={registry}
+              item={open}
+              summary={<ItemSummary located={located} />}
+              session={session}
+              mode={mode}
+              onModeChange={setMode}
+              onOpen={openQueued}
+              queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+              onAsset={(id) => void navigate({ search: { item, asset: id } })}
+              shapes={shapes}
+              labelmaps={labelmaps}
+            />
+          }
+          // Undo follows annotations by key, so it stays across the images of an item.
+          undoScope={item ?? ""}
+          undo={undo}
+        >
+          <ViewerArea
+            projectId={project.id}
+            index={index.data}
+            located={located}
+            entries={entries}
           />
-        }
-        // Undo follows annotations by key, so it stays across the images of an item.
-        undoScope={item ?? ""}
-        undo={undo}
-      >
-        <ViewerArea projectId={project.id} index={index.data} located={located} entries={entries} />
-      </WorkspaceShell>
+        </WorkspaceShell>
+      </LabelmapLayerContext.Provider>
     </ShapeLayerContext.Provider>
   );
 }

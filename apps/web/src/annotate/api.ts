@@ -195,6 +195,10 @@ export interface WriteInput {
   /** The body, and the selector of a shape. */
   readonly payload: AnnotationPayload;
   readonly status: "draft" | "submitted";
+  /** Derived assets the body references (a labelmap's mask). */
+  readonly assets?: readonly string[];
+  /** Annotations it was made from (an edited processor proposal). */
+  readonly derivedFrom?: readonly string[];
 }
 
 export async function createAnnotation(
@@ -212,9 +216,9 @@ export async function createAnnotation(
           type: input.type,
           target: input.target,
           status: input.status,
-          provenance: { method: "manual", derivedFrom: [] },
+          provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
           payload: await sealPayload(projectId, input.id, 1, input.payload),
-          assets: [],
+          assets: [...(input.assets ?? [])],
         },
       }),
     ),
@@ -235,9 +239,9 @@ export async function reviseAnnotation(
           revision: input.revision,
           task: input.task,
           status: input.status,
-          provenance: { method: "manual", derivedFrom: [] },
+          provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
           payload: await sealPayload(projectId, input.id, input.revision, input.payload),
-          assets: [],
+          assets: [...(input.assets ?? [])],
         },
       }),
     ),

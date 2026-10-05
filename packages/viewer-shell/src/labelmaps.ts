@@ -1,0 +1,337 @@
+/**
+ * Labelmaps in viewers (spec §6, §12; `specs/geometry/volume-v1.md` §6): multi-label masks on the
+ * canonical geometry of a volume, which viewers show over their planes and let the reader paint.
+ * The host (the workspace) owns the masks, their saving and undo; a viewer renders them, converts
+ * the brush's strokes into voxel changes and reports the series' geometry. Pure code: no
+ * rendering library, no API.
+ */
+import type { VolumeGeometry } from "@yggdrasil/specs";
+import { createContext, useContext } from "react";
+
+/** Voxel values of a mask, i fastest (index `i + I·(j + J·k)`); 0 is background. */
+export type LabelmapVoxels = Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
+
+let labelmaps = 0;
+
+/** A mask in memory, shared by the host and the viewers that show it. */
+export class Labelmap {
+  /** Unique in the page, so views can tell masks apart. */
+  readonly id = ++labelmaps;
+  /** Increases on every change, so views know to draw again. */
+  version = 0;
+  /**
+   * The index axis the reader last painted across (the one closest to the view's normal), which
+   * slice interpolation follows.
+   */
+  axis = 2;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    readonly geometry: VolumeGeometry,
+    readonly voxels: LabelmapVoxels,
+  ) {
+    const [i, j, k] = geometry.dimensions;
+    if (voxels.length !== i * j * k) throw new RangeError("the voxels do not fill the geometry");
+  }
+
+  /** An empty mask of `geometry` for values up to `maxValue`. */
+  static empty(geometry: VolumeGeometry, maxValue = 255): Labelmap {
+    const [i, j, k] = geometry.dimensions;
+    const count = i * j * k;
+    return new Labelmap(
+      geometry,
+      maxValue <= 0xff ? new Uint8Array(count) : new Uint16Array(count),
+    );
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Call after changing `voxels`. */
+  changed(): void {
+    this.version++;
+    for (const listener of this.listeners) listener();
+  }
+
+  /** The non-zero values present, ascending. */
+  values(): number[] {
+    const seen = new Set<number>();
+    const { voxels } = this;
+    for (let n = 0; n < voxels.length; n++) {
+      const value = voxels[n] ?? 0;
+      if (value !== 0) seen.add(value);
+    }
+    return [...seen].sort((a, b) => a - b);
+  }
+
+  /** A copy whose values go through `map` (values it leaves out become background). */
+  mapped(map: ReadonlyMap<number, number>, maxValue = 255): Labelmap {
+    const copy = Labelmap.empty(this.geometry, Math.max(maxValue, ...map.values()));
+    const { voxels } = this;
+    for (let n = 0; n < voxels.length; n++) {
+      const value = voxels[n] ?? 0;
+      if (value !== 0) copy.voxels[n] = map.get(value) ?? 0;
+    }
+    return copy;
+  }
+}
+
+/** Voxels one edit changed: their indices, values before and after (an undo step). */
+export interface LabelmapDiff {
+  readonly indices: Uint32Array;
+  readonly before: LabelmapVoxels;
+  readonly after: LabelmapVoxels;
+}
+
+/** Collects the voxels an edit changes, keeping each one's first value. */
+export class LabelmapEdit {
+  private readonly before = new Map<number, number>();
+
+  constructor(readonly labelmap: Labelmap) {}
+
+  /** Sets voxel `index` to `value`; returns whether it changed. */
+  set(index: number, value: number): boolean {
+    const { voxels } = this.labelmap;
+    const old = voxels[index] ?? 0;
+    if (old === value) return false;
+    if (!this.before.has(index)) this.before.set(index, old);
+    voxels[index] = value;
+    return true;
+  }
+
+  /** The edit's net changes, or null when it changed nothing. */
+  finish(): LabelmapDiff | null {
+    const { voxels } = this.labelmap;
+    const changed = [...this.before].filter(([index, old]) => voxels[index] !== old);
+    if (changed.length === 0) return null;
+    const make = (n: number) =>
+      voxels instanceof Uint8Array ? new Uint8Array(n) : new Uint16Array(n);
+    const diff = {
+      indices: new Uint32Array(changed.length),
+      before: make(changed.length),
+      after: make(changed.length),
+    };
+    changed.forEach(([index, old], n) => {
+      diff.indices[n] = index;
+      diff.before[n] = old;
+      diff.after[n] = voxels[index] ?? 0;
+    });
+    return diff;
+  }
+}
+
+/** Puts a diff's `before` or `after` values back (undo, redo) and tells the views. */
+export function applyDiff(labelmap: Labelmap, diff: LabelmapDiff, side: "before" | "after") {
+  const values = diff[side];
+  for (let n = 0; n < diff.indices.length; n++) {
+    labelmap.voxels[diff.indices[n] ?? 0] = values[n] ?? 0;
+  }
+  labelmap.changed();
+}
+
+// --- Slice interpolation ------------------------------------------------------------------------
+
+/**
+ * Squared distances along one line (Felzenszwalb and Huttenlocher's lower envelope of parabolas):
+ * `out[p] = min over q of (step·(p − q))² + f[q]`, with `f` 0 at features and Infinity elsewhere.
+ */
+function distance1d(f: Float64Array, n: number, step: number, out: Float64Array): void {
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  let k = -1;
+  for (let q = 0; q < n; q++) {
+    const fq = f[q] ?? Number.POSITIVE_INFINITY;
+    if (fq === Number.POSITIVE_INFINITY) continue;
+    const x = q * step;
+    let s = Number.NEGATIVE_INFINITY;
+    while (k >= 0) {
+      const r = v[k] ?? 0;
+      const xr = r * step;
+      s = (fq + x * x - ((f[r] ?? 0) + xr * xr)) / (2 * (x - xr));
+      if (s > (z[k] ?? 0)) break;
+      k--;
+    }
+    k++;
+    v[k] = q;
+    z[k] = k === 0 ? Number.NEGATIVE_INFINITY : s;
+    z[k + 1] = Number.POSITIVE_INFINITY;
+  }
+  if (k < 0) {
+    out.fill(Number.POSITIVE_INFINITY, 0, n);
+    return;
+  }
+  let j = 0;
+  for (let p = 0; p < n; p++) {
+    const x = p * step;
+    while ((z[j + 1] ?? Number.POSITIVE_INFINITY) < x) j++;
+    const r = v[j] ?? 0;
+    const d = x - r * step;
+    out[p] = d * d + (f[r] ?? 0);
+  }
+}
+
+/** Euclidean distances (mm) from each pixel of a `w`×`h` slice to the nearest `feature` pixel. */
+function distance2d(
+  feature: (n: number) => boolean,
+  w: number,
+  h: number,
+  [sx, sy]: readonly [number, number],
+): Float64Array {
+  const grid = new Float64Array(w * h);
+  for (let n = 0; n < w * h; n++) grid[n] = feature(n) ? 0 : Number.POSITIVE_INFINITY;
+  const line = new Float64Array(Math.max(w, h));
+  const out = new Float64Array(Math.max(w, h));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) line[x] = grid[x + w * y] ?? 0;
+    distance1d(line, w, sx, out);
+    for (let x = 0; x < w; x++) grid[x + w * y] = out[x] ?? 0;
+  }
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) line[y] = grid[x + w * y] ?? 0;
+    distance1d(line, h, sy, out);
+    for (let y = 0; y < h; y++) grid[x + w * y] = Math.sqrt(out[y] ?? 0);
+  }
+  return grid;
+}
+
+/** Positive inside the region (distance to its outside), negative outside (to its inside). */
+function signedDistance(
+  inside: Uint8Array,
+  w: number,
+  h: number,
+  steps: readonly [number, number],
+): Float64Array {
+  const toOutside = distance2d((n) => inside[n] === 0, w, h, steps);
+  const toInside = distance2d((n) => inside[n] !== 0, w, h, steps);
+  const out = new Float64Array(w * h);
+  for (let n = 0; n < w * h; n++) {
+    out[n] = inside[n] ? (toOutside[n] ?? 0) : -(toInside[n] ?? 0);
+  }
+  return out;
+}
+
+/**
+ * Slice interpolation (spec §12): along index axis `axis`, fills the slices between two slices
+ * that hold `value` with a shape blended from theirs (shape-based interpolation: the signed
+ * distance maps of the two outlines, weighted by how near each slice is). Only background voxels
+ * are filled; other labels are left alone. Returns the change, applied, or null.
+ */
+export function interpolateSlices(
+  labelmap: Labelmap,
+  value: number,
+  axis: 0 | 1 | 2,
+): LabelmapDiff | null {
+  const { dimensions, spacing } = labelmap.geometry;
+  const [u, v] = ([0, 1, 2] as const).filter((a) => a !== axis) as [0 | 1 | 2, 0 | 1 | 2];
+  const w = dimensions[u];
+  const h = dimensions[v];
+  const strides = [1, dimensions[0], dimensions[0] * dimensions[1]] as const;
+  const at = (x: number, y: number, s: number) =>
+    x * strides[u] + y * strides[v] + s * strides[axis];
+  const { voxels } = labelmap;
+  const sliceOf = (s: number) => {
+    const inside = new Uint8Array(w * h);
+    let any = false;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (voxels[at(x, y, s)] === value) {
+          inside[x + w * y] = 1;
+          any = true;
+        }
+      }
+    }
+    return any ? inside : null;
+  };
+  const labelled: { s: number; inside: Uint8Array }[] = [];
+  for (let s = 0; s < dimensions[axis]; s++) {
+    const inside = sliceOf(s);
+    if (inside) labelled.push({ s, inside });
+  }
+  const edit = new LabelmapEdit(labelmap);
+  const steps: [number, number] = [spacing[u], spacing[v]];
+  let previous: { s: number; distance: Float64Array } | undefined;
+  for (const { s, inside } of labelled) {
+    const distance = signedDistance(inside, w, h, steps);
+    if (previous && s - previous.s > 1) {
+      for (let t = previous.s + 1; t < s; t++) {
+        const weight = (t - previous.s) / (s - previous.s);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const n = x + w * y;
+            const d = (1 - weight) * (previous.distance[n] ?? 0) + weight * (distance[n] ?? 0);
+            const index = at(x, y, t);
+            if (d > 0 && voxels[index] === 0) edit.set(index, value);
+          }
+        }
+      }
+    }
+    previous = { s, distance };
+  }
+  const diff = edit.finish();
+  if (diff) labelmap.changed();
+  return diff;
+}
+
+// --- The workspace seam -------------------------------------------------------------------------
+
+/** A voxel value of a shown mask, and how it is drawn. */
+export interface LabelmapSegment {
+  readonly value: number;
+  /** `#RRGGBB`. */
+  readonly color: string;
+  readonly label: string;
+}
+
+/** A mask to show over a series. */
+export interface ShownLabelmap {
+  /** Stable while it is shown. */
+  readonly key: string;
+  readonly seriesId: string;
+  /** Null while it is loading. */
+  readonly labelmap: Labelmap | null;
+  readonly segments: readonly LabelmapSegment[];
+  /** The reader paints on it (their own, open, not accepted). */
+  readonly editable: boolean;
+  /** The reader's own, as opposed to another reader's or a processor's. */
+  readonly own: boolean;
+}
+
+/** What the brush does: paint the label, paint it only within a value range, or erase. */
+export type BrushMode = "brush" | "threshold" | "eraser";
+
+/** The segmentation tool the reader armed in the task panel. */
+export interface SegmentationTool {
+  /** The shown labelmap it paints on. */
+  readonly key: string;
+  /** The voxel value it paints (its label's). */
+  readonly value: number;
+  readonly color: string;
+  readonly label: string;
+  readonly mode: BrushMode;
+  /** The brush's diameter in millimetres. */
+  readonly size: number;
+  /** In `threshold` mode, the image values painted (either bound may be open). */
+  readonly range: { readonly lower?: number; readonly upper?: number };
+}
+
+export interface LabelmapLayer {
+  /** The masks shown; viewers draw those of their series. */
+  readonly labelmaps: readonly ShownLabelmap[];
+  /** The armed tool; null when the primary button belongs to the viewer's own tools. */
+  readonly tool: SegmentationTool | null;
+  /** The viewer of `seriesId` laid out its volume (`null`: it cannot show one). */
+  geometry(seriesId: string, geometry: VolumeGeometry | null): void;
+  /** The reader finished a stroke on labelmap `key`; `diff` is already applied. */
+  stroke(key: string, diff: LabelmapDiff): void;
+  /** Gives the primary button back to the viewer's tools. */
+  disarm(): void;
+}
+
+export const LabelmapLayerContext = createContext<LabelmapLayer | null>(null);
+
+/** The workspace's labelmaps, or null where nothing provides them. */
+export function useLabelmapLayer(): LabelmapLayer | null {
+  return useContext(LabelmapLayerContext);
+}

@@ -13,6 +13,7 @@
  * the slot.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
+import type { Selector } from "@yggdrasil/specs";
 import type { AnnotationStatus, Target } from "./api.ts";
 
 /** The reader's annotation of a slot on the server, at its current revision. */
@@ -38,6 +39,11 @@ export interface SlotInfo {
    * one per shape for geometry tasks; the slot's value is then the payload, not the body.
    */
   readonly shape?: string;
+  /**
+   * The selector of a type whose annotations cover the whole target (a labelmap's `voxel`
+   * volume): payloads carry it beside the body.
+   */
+  readonly selector?: Selector;
 }
 
 export type ConflictReason =
@@ -71,6 +77,8 @@ export interface SlotState {
   readonly conflict?: Conflict;
   /** The value came back from a draft kept on this device (a closed tab, a lost connection). */
   readonly recovered?: boolean;
+  /** Annotations the value was made from (an edited processor proposal), for its provenance. */
+  readonly derivedFrom?: readonly string[];
 }
 
 /** What the session needs from the API and the crypto worker. */
@@ -80,12 +88,14 @@ export interface Backend {
     id: string,
     body: object,
     status: "draft" | "submitted",
+    derivedFrom?: readonly string[],
   ): Promise<ServerAnnotation>;
   revise(
     info: SlotInfo,
     server: ServerAnnotation,
     body: object,
     status: "draft" | "submitted",
+    derivedFrom?: readonly string[],
   ): Promise<ServerAnnotation>;
   submit(server: ServerAnnotation): Promise<ServerAnnotation>;
   remove(server: ServerAnnotation): Promise<void>;
@@ -117,6 +127,8 @@ export interface LocalDraft {
   /** The value; undefined when the reader cleared it. */
   readonly body: unknown;
   readonly savedAt: string;
+  /** The annotations the value was made from, when it was (an edited proposal). */
+  readonly derivedFrom?: readonly string[];
 }
 
 const DRAFT_VERSION = 1;
@@ -130,6 +142,7 @@ export function encodeDraft(draft: LocalDraft): string {
     base: draft.base,
     body: draft.body ?? null,
     savedAt: draft.savedAt,
+    ...(draft.derivedFrom && { derivedFrom: draft.derivedFrom }),
   });
 }
 
@@ -147,6 +160,7 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
     ) {
       return null;
     }
+    const derivedFrom = value.derivedFrom;
     return {
       id,
       taskId: value.task,
@@ -154,6 +168,10 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
       base: value.base,
       body: value.body === null ? undefined : value.body,
       savedAt: value.savedAt,
+      ...(Array.isArray(derivedFrom) &&
+        derivedFrom.every((item) => typeof item === "string") && {
+          derivedFrom: derivedFrom as string[],
+        }),
     };
   } catch {
     return null;
@@ -301,7 +319,14 @@ export class AnnotationSession {
     const mineBase =
       (server === null && draft.base === 0) ||
       (server !== null && server.id === draft.id && server.revision === draft.base);
-    const recovered = { ...clean, value: draft.body, dirty: true, local: true, recovered: true };
+    const recovered = {
+      ...clean,
+      value: draft.body,
+      dirty: true,
+      local: true,
+      recovered: true,
+      ...(draft.derivedFrom && { derivedFrom: draft.derivedFrom }),
+    };
     if (mineBase && !(server && FINAL.has(server.status))) return { ...recovered, id: draft.id };
     // The server moved on since the draft was made.
     const reason: ConflictReason =
@@ -356,8 +381,15 @@ export class AnnotationSession {
     void this.backend.deleteLocal(id).catch(() => {});
   }
 
-  /** The reader changed a slot's value. */
-  change(key: string, value: unknown): void {
+  /**
+   * The reader changed a slot's value; `derivedFrom` names the annotations it was made from (a
+   * proposal the reader edits), kept for the slot's later revisions.
+   */
+  change(
+    key: string,
+    value: unknown,
+    { derivedFrom }: { derivedFrom?: readonly string[] } = {},
+  ): void {
     const state = this.slots.get(key);
     if (!state || !editable(state)) return;
     // A shape deleted before it reached the server: nothing to tell the server.
@@ -366,7 +398,14 @@ export class AnnotationSession {
       return;
     }
     const dirty = !sameValue(value, state.server?.body);
-    this.set(key, { ...state, value, dirty, recovered: false, error: undefined });
+    this.set(key, {
+      ...state,
+      value,
+      dirty,
+      recovered: false,
+      error: undefined,
+      ...(derivedFrom && { derivedFrom }),
+    });
     this.scheduleLocal(key);
     if (dirty) this.scheduleServer(key);
   }
@@ -399,6 +438,7 @@ export class AnnotationSession {
         base: state.server?.id === state.id ? state.server.revision : 0,
         body: state.value,
         savedAt: new Date().toISOString(),
+        ...(state.derivedFrom && { derivedFrom: state.derivedFrom }),
       };
       await this.backend.saveLocal(state.id, encodeDraft(draft));
       const now = this.slots.get(key);
@@ -458,9 +498,9 @@ export class AnnotationSession {
         // The deleted annotation's ID stays taken: a new answer is a new annotation.
         id = state.server ? uuidv7() : state.id;
       } else if (state.server) {
-        server = await this.backend.revise(info, state.server, value, status);
+        server = await this.backend.revise(info, state.server, value, status, state.derivedFrom);
       } else {
-        server = await this.backend.create(info, state.id, value, status);
+        server = await this.backend.create(info, state.id, value, status, state.derivedFrom);
       }
       this.retries.delete(key);
       const now = this.slots.get(key) ?? state;

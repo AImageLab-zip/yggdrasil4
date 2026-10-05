@@ -4,6 +4,8 @@ export type {
   ConfigEditorProps,
   GeometryType,
   InputProps,
+  LabelmapSegmentRef,
+  LabelmapTool,
   NumberKeys,
   PayloadProblem,
   References,

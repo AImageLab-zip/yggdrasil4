@@ -53,6 +53,7 @@ uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in 
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 uv run ygg-admin reset-identity <email>      # clear an account's keys; admins then re-share after comparing safety codes
+uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON, ciphertext only) as WP-29b's API will; fixtures until then
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.

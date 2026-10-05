@@ -114,6 +114,9 @@ export function volumeHook(page: Page, id: string) {
     focalPoint: (plane: string) => call<Point3>("focalPoint", plane),
     viewPlaneNormal: (plane: string) => call<Point3>("viewPlaneNormal", plane),
     voi: (plane: string) => call<{ lower: number; upper: number }>("voi", plane),
+    /** The labelmap layer's red, green, blue and alpha at a world position on `plane`. */
+    labelmapSample: (plane: string, world: Point3) =>
+      call<[number, number, number, number]>("labelmapSample", plane, world),
   };
 }
 

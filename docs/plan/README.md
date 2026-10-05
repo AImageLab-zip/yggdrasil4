@@ -77,7 +77,7 @@ Update this table in the same PR as the work.
 | [25](wp-25-annotation-backend.md) | Annotation backend | 09, 11 | done-with-followups |
 | [26](wp-26-task-panel.md) | Task panel and annotation workflow | 13b, 20, 25 | done-with-followups |
 | [27](wp-27-geometry.md) | Geometry annotations | 24, 26 | done-with-followups |
-| [28](wp-28-labelmap.md) | Labelmap segmentation | 21, 24, 26 | todo |
+| [28](wp-28-labelmap.md) | Labelmap segmentation | 21, 24, 26 | done-with-followups |
 | [29](wp-29-processor-api.md) | Processor API I: registration, jobs and leases | 10, 11 | todo |
 | [29b](wp-29b-processor-outputs.md) | Processor API II: logs, uploads and results | 25, 29 | todo |
 | [30](wp-30-processor-sdk.md) | Processor SDK and reference processors | 03, 19, 29b | todo |

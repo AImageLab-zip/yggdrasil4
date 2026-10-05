@@ -9,6 +9,7 @@
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
 import {
+  cache,
   Enums,
   eventTarget,
   setVolumesForViewports,
@@ -27,6 +28,7 @@ import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolbarGroup,
+  useLabelmapLayer,
   useShortcut,
   useUndo,
   useViewerCell,
@@ -38,6 +40,7 @@ import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { add, dicomVolume, dot, scaled, sub, type Vec3 } from "./geometry.ts";
+import { LabelmapOverlay, type Sampler } from "./LabelmapOverlay.tsx";
 import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
 import StackViewer from "./StackViewer.tsx";
 import { edgeLabels, NEAREST_FROM, scaleBar, type WindowPreset, windowPresets } from "./stack.ts";
@@ -169,8 +172,16 @@ export default function VolumeViewer(props: ViewerProps) {
     () => (assets[0]?.meta.format === "dicom" ? dicomVolume(assets) : undefined),
     [assets],
   );
+  const asStack = layout !== undefined && (!layout.ok || layout.geometry.dimensions[2] < 2);
+  // Labelmaps need a volume: a series shown as a stack has none.
+  const labelmaps = useLabelmapLayer();
+  const report = useRef(labelmaps);
+  report.current = labelmaps;
+  useEffect(() => {
+    if (asStack) report.current?.geometry(props.target.id, null);
+  }, [asStack, props.target.id]);
   // A series that is not one volume (or only one slice) is shown slice by slice (§3).
-  if (layout && (!layout.ok || layout.geometry.dimensions[2] < 2)) {
+  if (asStack) {
     return (
       <>
         <StackViewer {...props} />
@@ -226,6 +237,11 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   const [complete, setComplete] = useState(false);
   const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
   const drafts = useMemo(() => new Drafts(), []);
+  /** Image values for the threshold brush, once the volume is in. */
+  const [sampler, setSampler] = useState<Sampler | null>(null);
+  const labelmaps = useLabelmapLayer();
+  const labelmapLayer = useRef(labelmaps);
+  labelmapLayer.current = labelmaps;
 
   useEffect(() => {
     let closed = false;
@@ -468,12 +484,26 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         ),
       );
       exposeVolume(target.id, rendering ? new Map([...viewports, ["3d", rendering]]) : viewports);
+      const { volumeId } = volume;
+      setSampler(() => (world: Vec3) => {
+        const loaded = cache.getVolume(volumeId);
+        if (!loaded?.imageData) return undefined;
+        const [i = -1, j = -1, k = -1] = utilities.transformWorldToIndex(loaded.imageData, [
+          ...world,
+        ] as Types.Point3) as number[];
+        const [I, J, K] = loaded.dimensions;
+        if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) return undefined;
+        const value = loaded.voxelManager?.getAtIJK(i, j, k);
+        return typeof value === "number" ? value : undefined;
+      });
+      labelmapLayer.current?.geometry(target.id, volume.geometry);
       void volume.loaded.then(() => {
         if (!closed) setComplete(true);
       });
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
+      labelmapLayer.current?.geometry(target.id, null);
       setStatus({
         kind: "error",
         message: errorOf(error instanceof VolumeLoadError ? error.code : undefined),
@@ -483,6 +513,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
     return () => {
       closed = true;
       setShapeViews(new Map());
+      setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       leave();
       exposeVolume(target.id, null);
@@ -764,6 +795,11 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
             }}
             className="absolute inset-0 [&_canvas]:cursor-crosshair"
             data-guide="volume-canvas"
+          />
+          <LabelmapOverlay
+            view={shapeViews.get(key) ?? null}
+            seriesId={target.id}
+            sample={sampler}
           />
           <ShapeOverlay
             view={shapeViews.get(key) ?? null}

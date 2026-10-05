@@ -61,6 +61,35 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * so a type needs no rendering code of its own.
    */
   readonly shape?: ShapeTool<Body, Config>;
+  /**
+   * Segmentation (WP-28): each annotation of the type is one multi-label mask held in a derived
+   * asset (`specs/geometry/volume-v1.md` §6), painted in volume viewers. The host keeps the mask
+   * and its saving; the type says how its body names the mask and its segments.
+   */
+  readonly labelmap?: LabelmapTool<Body, Config>;
+  /**
+   * The derived assets a body references (spec §6: dense data lives in its own asset). Writers
+   * list them on the revision, so the server checks that they exist under the target's series.
+   */
+  readonly assets?: (body: Body) => readonly string[];
+}
+
+/** How a segmentation type's bodies carry their mask and labels (WP-28). */
+export interface LabelmapTool<Body, Config> {
+  /** The labels a mask may hold, in config order, with their colours (`#RRGGBB`). */
+  readonly labels: (config: Config) => readonly ShapeLabel[];
+  /** The body of mask asset `mask` whose voxel values stand for `segments`. */
+  readonly body: (mask: string, segments: readonly LabelmapSegmentRef[]) => Body;
+  /** The asset ID of a body's mask. */
+  readonly mask: (body: Body) => string;
+  /** The voxel values of a body's mask and the label IDs they stand for. */
+  readonly segments: (body: Body) => readonly LabelmapSegmentRef[];
+}
+
+/** A voxel value of a mask (1–65535; 0 is background) and the label ID it stands for. */
+export interface LabelmapSegmentRef {
+  readonly value: number;
+  readonly label: string;
 }
 
 /** How a shape type's annotations are drawn and labelled. */

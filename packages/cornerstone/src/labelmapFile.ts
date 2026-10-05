@@ -1,0 +1,223 @@
+/**
+ * Labelmap files (`specs/geometry/volume-v1.md` §6): a mask on a volume's canonical geometry as a
+ * gzipped single-file NIfTI-1 image (`nifti+gzip`), uint8 or uint16, whose sform and qform are the
+ * geometry's RAS affine. Reading checks the file against the target's geometry, as §6 requires of
+ * readers. Plaintext stays in memory (streams, never a Blob). No Cornerstone import: the host
+ * imports this module (`@yggdrasil/cornerstone/labelmap`) to save and load masks.
+ */
+import type { VolumeGeometry } from "@yggdrasil/specs";
+import { EPS_DIR, epsMm, type Vec3 } from "./geometry.ts";
+import { readVolumeFile, VolumeFileError } from "./volumeFile.ts";
+
+export type LabelmapFileErrorCode =
+  /** Not a NIfTI file, or not one this reader reads. */
+  | "format"
+  /** Not uint8 or uint16 voxels without scaling. */
+  | "datatype"
+  /** The dimensions or the affine differ from the target's geometry (§6). */
+  | "geometry";
+
+export class LabelmapFileError extends Error {
+  constructor(
+    readonly code: LabelmapFileErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "LabelmapFileError";
+  }
+}
+
+export interface LabelmapData {
+  readonly geometry: VolumeGeometry;
+  /** Voxel values, i fastest; 0 is background. */
+  readonly voxels: Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
+}
+
+const HEADER = 348;
+const VOX_OFFSET = 352;
+
+/** RAS ↔ LPS (§4). */
+const flip = (v: Vec3): Vec3 => [-v[0], -v[1], v[2]];
+
+/**
+ * The NIfTI quaternion (b, c, d) and qfac of a rotation given by its columns (nifti1_io's
+ * `mat44_to_quatern` for an orthonormal matrix): a left-handed matrix gets qfac −1 and its third
+ * column negated first.
+ */
+export function quaternionOf(columns: readonly [Vec3, Vec3, Vec3]): {
+  quatern: Vec3;
+  qfac: 1 | -1;
+} {
+  const [c0, c1, c2] = columns;
+  const det =
+    c0[0] * (c1[1] * c2[2] - c2[1] * c1[2]) -
+    c1[0] * (c0[1] * c2[2] - c2[1] * c0[2]) +
+    c2[0] * (c0[1] * c1[2] - c1[1] * c0[2]);
+  const qfac = det < 0 ? -1 : 1;
+  const third: Vec3 = qfac < 0 ? [-c2[0], -c2[1], -c2[2]] : c2;
+  // r(row, column), 1-based as in nifti1_io.
+  const m = [c0, c1, third];
+  const r = (row: number, column: number) => m[column - 1]?.[row - 1] ?? 0;
+  let a = r(1, 1) + r(2, 2) + r(3, 3) + 1;
+  let b: number;
+  let c: number;
+  let d: number;
+  if (a > 0.5) {
+    a = 0.5 * Math.sqrt(a);
+    b = (0.25 * (r(3, 2) - r(2, 3))) / a;
+    c = (0.25 * (r(1, 3) - r(3, 1))) / a;
+    d = (0.25 * (r(2, 1) - r(1, 2))) / a;
+  } else {
+    const xd = 1 + r(1, 1) - (r(2, 2) + r(3, 3));
+    const yd = 1 + r(2, 2) - (r(1, 1) + r(3, 3));
+    const zd = 1 + r(3, 3) - (r(1, 1) + r(2, 2));
+    if (xd > 1) {
+      b = 0.5 * Math.sqrt(xd);
+      c = (0.25 * (r(1, 2) + r(2, 1))) / b;
+      d = (0.25 * (r(1, 3) + r(3, 1))) / b;
+      a = (0.25 * (r(3, 2) - r(2, 3))) / b;
+    } else if (yd > 1) {
+      c = 0.5 * Math.sqrt(yd);
+      b = (0.25 * (r(1, 2) + r(2, 1))) / c;
+      d = (0.25 * (r(2, 3) + r(3, 2))) / c;
+      a = (0.25 * (r(1, 3) - r(3, 1))) / c;
+    } else {
+      d = 0.5 * Math.sqrt(zd);
+      b = (0.25 * (r(1, 3) + r(3, 1))) / d;
+      c = (0.25 * (r(2, 3) + r(3, 2))) / d;
+      a = (0.25 * (r(2, 1) - r(1, 2))) / d;
+    }
+    if (a < 0) [b, c, d] = [-b, -c, -d];
+  }
+  return { quatern: [b, c, d], qfac };
+}
+
+/** The NIfTI-1 header and voxels of a mask (§6), uncompressed. */
+export function labelmapNifti(data: LabelmapData): Uint8Array<ArrayBuffer> {
+  const { geometry, voxels } = data;
+  const { dimensions, spacing, origin, direction } = geometry;
+  if (voxels.length !== dimensions[0] * dimensions[1] * dimensions[2]) {
+    throw new RangeError("the voxels do not fill the geometry");
+  }
+  const wide = voxels instanceof Uint16Array;
+  const out = new Uint8Array(VOX_OFFSET + voxels.byteLength);
+  const view = new DataView(out.buffer);
+  const f32 = (at: number, value: number) => {
+    view.setFloat32(at, value, true);
+  };
+  const i16 = (at: number, value: number) => {
+    view.setInt16(at, value, true);
+  };
+  view.setInt32(0, HEADER, true);
+  for (const [i, n] of [3, ...dimensions, 1, 1, 1, 1].entries()) i16(40 + 2 * i, n);
+  i16(70, wide ? 512 : 2);
+  i16(72, wide ? 16 : 8);
+  const axes = direction.map((d) => flip(d)) as [Vec3, Vec3, Vec3];
+  const { quatern, qfac } = quaternionOf(axes);
+  for (const [i, v] of [qfac, ...spacing, 0, 0, 0, 0].entries()) f32(76 + 4 * i, v);
+  f32(108, VOX_OFFSET);
+  f32(112, 1);
+  f32(116, 0);
+  // Millimetres; no time unit.
+  view.setUint8(123, 2);
+  i16(252, 1);
+  i16(254, 1);
+  for (const [i, v] of quatern.entries()) f32(256 + 4 * i, v);
+  const offset = flip(origin);
+  for (const [i, v] of offset.entries()) f32(268 + 4 * i, v);
+  // srow_x, srow_y, srow_z: the RAS affine's rows.
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 3; column++) {
+      f32(280 + 16 * row + 4 * column, (axes[column]?.[row] ?? 0) * (spacing[column] ?? 1));
+    }
+    f32(280 + 16 * row + 12, offset[row] ?? 0);
+  }
+  out.set([0x6e, 0x2b, 0x31, 0x00], 344);
+  const bytes = new Uint8Array(voxels.buffer, voxels.byteOffset, voxels.byteLength);
+  if (wide && new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) {
+    // A big-endian platform: write the voxels little-endian like the header.
+    for (let n = 0; n < voxels.length; n++)
+      view.setUint16(VOX_OFFSET + 2 * n, voxels[n] ?? 0, true);
+  } else {
+    out.set(bytes, VOX_OFFSET);
+  }
+  return out;
+}
+
+async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> {
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    parts.push(read.value);
+    length += read.value.length;
+  }
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+/** A mask as the plaintext of a `nifti+gzip` asset. */
+export async function writeLabelmap(data: LabelmapData): Promise<Uint8Array<ArrayBuffer>> {
+  const nifti = labelmapNifti(data);
+  return collect(
+    new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        controller.enqueue(nifti);
+        controller.close();
+      },
+    }).pipeThrough(new CompressionStream("gzip")),
+  );
+}
+
+/**
+ * Whether two geometries are the same within §6's tolerances: equal dimensions, origin and
+ * spacing within ε_mm of the spacing, directions within ε_dir.
+ */
+export function sameGeometry(a: VolumeGeometry, b: VolumeGeometry): boolean {
+  if (a.dimensions.some((n, axis) => n !== b.dimensions[axis])) return false;
+  const smallest = Math.min(...a.spacing);
+  for (let axis = 0; axis < 3; axis++) {
+    const s = a.spacing[axis] ?? 1;
+    if (Math.abs(s - (b.spacing[axis] ?? 0)) > epsMm(s)) return false;
+    if (Math.abs((a.origin[axis] ?? 0) - (b.origin[axis] ?? 0)) > epsMm(smallest)) return false;
+    for (let c = 0; c < 3; c++) {
+      const da = a.direction[axis]?.[c] ?? 0;
+      const db = b.direction[axis]?.[c] ?? 0;
+      if (Math.abs(da - db) > EPS_DIR) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Reads a labelmap asset's plaintext (`.nii.gz` or `.nii`). With `target`, the file must lie on
+ * that geometry (§6), and the voxels come back on it.
+ */
+export async function readLabelmap(
+  file: Uint8Array,
+  target?: VolumeGeometry,
+): Promise<LabelmapData> {
+  let volume: Awaited<ReturnType<typeof readVolumeFile>>;
+  try {
+    volume = await readVolumeFile(file, "nifti");
+  } catch (error) {
+    if (error instanceof VolumeFileError && error.code === "geometry") {
+      throw new LabelmapFileError("geometry", error.message);
+    }
+    throw new LabelmapFileError("format", error instanceof Error ? error.message : String(error));
+  }
+  const { scalars } = volume;
+  let voxels: LabelmapData["voxels"];
+  if (scalars instanceof Uint8Array) voxels = new Uint8Array(scalars);
+  else if (scalars instanceof Uint16Array) voxels = new Uint16Array(scalars);
+  else throw new LabelmapFileError("datatype", "a labelmap holds uint8 or uint16 voxels");
+  if (target && !sameGeometry(target, volume.geometry)) {
+    throw new LabelmapFileError("geometry", "the labelmap does not lie on the series' geometry");
+  }
+  return { geometry: target ?? volume.geometry, voxels };
+}

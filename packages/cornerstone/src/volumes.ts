@@ -9,6 +9,7 @@
  */
 import { cache, Enums, metaData, type Types, volumeLoader } from "@cornerstonejs/core";
 import type { ViewerAsset, ViewerData } from "@yggdrasil/plugin-api";
+import type { VolumeGeometry } from "@yggdrasil/specs";
 import { dicomVolume, type NotAVolume } from "./geometry.ts";
 import {
   baseImageId,
@@ -21,6 +22,8 @@ import type { VolumeReply, VolumeRequest } from "./volume.worker.ts";
 
 export interface Volume {
   readonly volumeId: string;
+  /** The series' canonical geometry (`specs/geometry/volume-v1.md`), computed by our code. */
+  readonly geometry: VolumeGeometry;
   /** The DICOM Modality; undefined for NIfTI and NRRD, which do not record one. */
   readonly modality?: string;
   /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
@@ -76,6 +79,7 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
     const series = metaData.get(Enums.MetadataModules.GENERAL_SERIES, imageIds[0] ?? "");
     return {
       volumeId,
+      geometry: layout.geometry,
       modality: series?.modality as string | undefined,
       loaded,
       release() {
@@ -134,6 +138,7 @@ async function local(asset: ViewerAsset, read: ViewerData["read"]): Promise<Volu
   const [lower, upper] = reply.range;
   return {
     volumeId,
+    geometry,
     range: { lower, upper: Math.max(upper, lower + 1) },
     loaded: Promise.resolve(),
     release() {

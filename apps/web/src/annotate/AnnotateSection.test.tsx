@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FieldContext } from "../fields/check.ts";
 import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
+import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import {
   AnnotationSession,
   type Backend,
@@ -56,6 +57,26 @@ const seriesId = uuidv7();
 const section: Section = { level: "series", target: { kind: "series", id: seriesId }, tasks };
 const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
 const FINDING = slotKey("finding", seriesId);
+
+/** A workspace without labelmap tasks. */
+const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
+  layer: { labelmaps: [], tool: null, geometry: () => {}, stroke: () => {}, disarm: () => {} },
+  tasks: new Map(),
+  tool: null,
+  brush: { mode: "brush", size: 10, range: {} },
+  geometry: undefined,
+  store: new LabelmapStore(
+    { read: async () => new Uint8Array(), write: async () => uuidv7() },
+    session,
+  ),
+  arm: () => {},
+  disarm: () => {},
+  setBrush: () => {},
+  interpolate: () => false,
+  shown: new Set(),
+  toggle: () => {},
+  start: async () => {},
+});
 
 function backend() {
   const stamp = () => new Date().toISOString();
@@ -133,6 +154,8 @@ function renderSection(session: AnnotationSession) {
         onChange={(key, _task, value) => session.change(key, value)}
         onSubmitted={() => {}}
         shapes={noShapes}
+        labelmaps={noLabelmaps(session)}
+        annotations={[]}
         toolKeys={new Map()}
       />
     );

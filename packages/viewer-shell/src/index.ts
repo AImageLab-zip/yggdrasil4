@@ -19,6 +19,21 @@ export {
   type ViewerCell,
   type WorldPoint,
 } from "./hanging.tsx";
+export {
+  applyDiff,
+  type BrushMode,
+  interpolateSlices,
+  Labelmap,
+  type LabelmapDiff,
+  LabelmapEdit,
+  type LabelmapLayer,
+  LabelmapLayerContext,
+  type LabelmapSegment,
+  type LabelmapVoxels,
+  type SegmentationTool,
+  type ShownLabelmap,
+  useLabelmapLayer,
+} from "./labelmaps.ts";
 export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
 export {
   type DrawingTool,

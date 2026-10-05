@@ -8,7 +8,7 @@
  * and from drafts kept on the device; other tasks have one slot per target.
  */
 import type { TargetPath } from "@yggdrasil/plugin-api";
-import type { Manifest, Task } from "@yggdrasil/specs";
+import type { Manifest, Selector, Task } from "@yggdrasil/specs";
 import type { Located } from "../workspace/worklist.ts";
 import type { Target } from "./api.ts";
 import { type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts";
@@ -65,12 +65,22 @@ export function hasAssetTasks(manifest: Manifest, modality: string | undefined):
 /** Whether a task's annotations are shapes (its type has a `shape`). */
 export type IsShape = (task: Task) => boolean;
 
-const infoOf = (manifest: Manifest, task: Task, target: Target, shape?: string): SlotInfo => ({
+/** The whole-target selector a task's payloads carry (labelmaps), if any. */
+export type SelectorOf = (task: Task) => Selector | undefined;
+
+const infoOf = (
+  manifest: Manifest,
+  task: Task,
+  target: Target,
+  shape?: string,
+  selector?: Selector,
+): SlotInfo => ({
   taskId: task.id,
   taskRef: `${task.id}@${manifest.manifestVersion}`,
   type: task.type,
   target,
   ...(shape !== undefined && { shape }),
+  ...(selector && { selector }),
 });
 
 /** The slots of the sections' tasks other than geometry tasks: one per task and target. */
@@ -78,11 +88,12 @@ export function slotsOf(
   manifest: Manifest,
   sections: readonly Section[],
   isShape: IsShape = () => false,
+  selectorOf: SelectorOf = () => undefined,
 ): SlotInfo[] {
   return sections.flatMap((section) =>
     section.tasks
       .filter((task) => !isShape(task))
-      .map((task) => infoOf(manifest, task, section.target)),
+      .map((task) => infoOf(manifest, task, section.target, undefined, selectorOf(task))),
   );
 }
 

@@ -9,22 +9,32 @@
  * second admin (which makes the project active), add sites and publish a manifest, for uploads.
  * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
  * member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
+ * `propose` writes a processor's result as the processor API will (a sealed derived asset and a
+ * sealed payload, through `ygg-admin dev-processor-result`); `annotation` and `readAsset` open
+ * what members wrote.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import {
   createKeyBundle,
   createProjectEpoch,
+  decryptAsset,
   deriveObjectKey,
   type EpochKey,
+  encryptAsset,
   epochSecret,
   generateIdentity,
   generateRecoveryCode,
   type Identity,
   type LogRecord,
   type LogState,
+  openKey,
+  openSmallObject,
   type RecordBody,
+  randomObjectKey,
   ready,
   replayLog,
+  sealKey,
   sealSmallObject,
   signRecord,
   uuidv7,
@@ -334,6 +344,171 @@ export class FreshProject {
       `annotating ${target.kind} ${target.id} for ${task}`,
     );
     return id;
+  }
+
+  /**
+   * A processor's result, as the processor API will take it: `plaintext` uploaded as a derived
+   * asset of `seriesId` and `payload` as the annotation's, each under a random key sealed to the
+   * epoch's public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path).
+   * Returns the annotation's and the asset's IDs.
+   */
+  async propose(
+    file: string,
+    task: string,
+    type: string,
+    seriesId: string,
+    plaintext: Uint8Array,
+    payload: (assetId: string) => unknown,
+  ): Promise<{ annotationId: string; assetId: string }> {
+    const epoch = this.epoch;
+    if (!epoch) throw new Error("the project is not keyed");
+    const sealed = async (objectId: string) => {
+      const key = randomObjectKey();
+      const sealedKey = await sealKey(epoch.publicKey, key, {
+        purpose: "object-key",
+        subjectId: objectId,
+        epoch: 1,
+      });
+      return { key, sealedKey: toBase64(sealedKey) };
+    };
+    const { api } = this.admin.session;
+    const assetId = uuidv7();
+    const asset = await sealed(assetId);
+    const parts: Uint8Array[] = [];
+    const params = {
+      key: asset.key,
+      assetId,
+      epoch: 1,
+      keyMode: "sealed" as const,
+      plaintextLength: plaintext.length,
+    };
+    for await (const part of encryptAsset(params, [plaintext])) parts.push(part);
+    const container = Buffer.concat(parts);
+    const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" };
+    const slots = ok(
+      await api.POST("/v1/projects/{project_id}/assets", {
+        params: this.params,
+        body: {
+          assets: [
+            {
+              id: assetId,
+              seriesId,
+              role: "derived",
+              size: container.length,
+              chunkSize: 65536,
+              sha256: createHash("sha256").update(container).digest("base64"),
+              encMeta: {
+                enc: toBase64(
+                  sealSmallObject(asset.key, new TextEncoder().encode(JSON.stringify(meta)), {
+                    type: "entity-meta",
+                    objectId: assetId,
+                  }),
+                ),
+                epoch: 1,
+                keyMode: "sealed",
+                sealedKey: asset.sealedKey,
+              },
+            },
+          ],
+        },
+      }),
+      "requesting a slot for the proposal's asset",
+    );
+    const upload = slots.slots[0]?.upload;
+    if (upload?.method !== "put") throw new Error("unexpected upload slot");
+    const put = await fetch(upload.url, { method: "PUT", body: container });
+    if (!put.ok) throw new Error(`uploading the proposal's asset: ${put.status}`);
+    ok(
+      await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
+        params: { path: { project_id: this.id, asset_id: assetId } },
+      }),
+      "completing the proposal's asset",
+    );
+    const annotationId = uuidv7();
+    const key = await sealed(annotationId);
+    const enc = sealSmallObject(
+      key.key,
+      new TextEncoder().encode(JSON.stringify(payload(assetId))),
+      { type: "annotation-payload", objectId: annotationId, revision: 1 },
+    );
+    writeFileSync(
+      file,
+      JSON.stringify({
+        projectId: this.id,
+        annotationId,
+        processor: "threshold",
+        processorVersion: "1.0.0",
+        jobId: uuidv7(),
+        parametersHash: createHash("sha256").update("{}").digest("hex"),
+        task,
+        type,
+        target: { kind: "series", id: seriesId },
+        payload: { enc: toBase64(enc), epoch: 1, keyMode: "sealed", sealedKey: key.sealedKey },
+        assets: [assetId],
+      }),
+    );
+    const written = yggAdmin("dev-processor-result", file);
+    if (written !== annotationId) throw new Error(`dev-processor-result printed ${written}`);
+    return { annotationId, assetId };
+  }
+
+  /** The key of an object under epoch 1: derived, or opened from its seal. */
+  private async objectKey(objectId: string, sealedKey?: string | null): Promise<Uint8Array> {
+    if (!this.epoch) throw new Error("the project is not keyed");
+    if (sealedKey) {
+      return openKey(this.epoch.privateKey, fromBase64(sealedKey), {
+        purpose: "object-key",
+        subjectId: objectId,
+        epoch: 1,
+      });
+    }
+    return deriveObjectKey(await epochSecret(this.id, this.epoch), objectId);
+  }
+
+  /** The live annotations of `seriesId`, each with its current payload opened. */
+  async annotations(
+    seriesId: string,
+  ): Promise<{ row: Schemas["AnnotationOut"]; payload: { body: unknown } }[]> {
+    const page = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/annotations", {
+        params: { ...this.params, query: { seriesId, limit: 500 } },
+      }),
+      "listing annotations",
+    );
+    return Promise.all(
+      page.items.map(async (row) => {
+        const key = await this.objectKey(row.id, row.payload.sealedKey);
+        const plaintext = openSmallObject(key, fromBase64(row.payload.enc), {
+          type: "annotation-payload",
+          objectId: row.id,
+          revision: row.revision,
+        });
+        return { row, payload: JSON.parse(new TextDecoder().decode(plaintext)) };
+      }),
+    );
+  }
+
+  /** The plaintext of asset `assetId`, downloaded and decrypted. */
+  async readAsset(assetId: string): Promise<Uint8Array> {
+    const { api } = this.admin.session;
+    const row = ok(
+      await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
+        params: { path: { project_id: this.id, asset_id: assetId } },
+      }),
+      "reading an asset row",
+    );
+    const { downloads } = ok(
+      await api.POST("/v1/projects/{project_id}/assets/downloads", {
+        params: this.params,
+        body: { ids: [assetId] },
+      }),
+      "asking for a download URL",
+    );
+    const url = downloads[0]?.url;
+    if (!url) throw new Error("no download URL");
+    const container = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const key = await this.objectKey(assetId, row.encMeta.sealedKey);
+    return decryptAsset(key, assetId, container);
   }
 
   /** Invites `member` and admits them with their keys and a wrap of epoch 1. */

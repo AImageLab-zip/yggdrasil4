@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
+import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { AnnotationSession, type Backend } from "./session.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
 import type { Section } from "./tasks.ts";
@@ -45,6 +46,26 @@ const point = (x: number): Selector => ({
   space: "patient-LPS",
   frameOfReference: "series",
   geometry: { type: "Point", coordinates: [x, 2, 3] },
+});
+
+/** A workspace without labelmap tasks. */
+const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
+  layer: { labelmaps: [], tool: null, geometry: () => {}, stroke: () => {}, disarm: () => {} },
+  tasks: new Map(),
+  tool: null,
+  brush: { mode: "brush", size: 10, range: {} },
+  geometry: undefined,
+  store: new LabelmapStore(
+    { read: async () => new Uint8Array(), write: async () => uuidv7() },
+    session,
+  ),
+  arm: () => {},
+  disarm: () => {},
+  setBrush: () => {},
+  interpolate: () => false,
+  shown: new Set(),
+  toggle: () => {},
+  start: async () => {},
 });
 
 function backend() {
@@ -110,6 +131,8 @@ function renderShapes(
         onChange={() => {}}
         onSubmitted={() => {}}
         shapes={shapes}
+        labelmaps={noLabelmaps(session)}
+        annotations={annotations}
         toolKeys={new Map([["landmarks", "p"]])}
       />
     );

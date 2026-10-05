@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
+import { registry } from "../plugins.ts";
 import { isTransient } from "../upload/retry.ts";
 import {
   createAnnotation,
@@ -44,8 +45,17 @@ export function serverAnnotation(
 /** The payload a slot's value stands for. */
 const payloadOf = (info: SlotInfo, value: object): AnnotationPayload =>
   info.shape === undefined
-    ? { body: value as AnnotationPayload["body"] }
+    ? {
+        body: value as AnnotationPayload["body"],
+        ...(info.selector && { selector: info.selector }),
+      }
     : (value as AnnotationPayload);
+
+/** The derived assets a payload's body references, as its type names them. */
+function assetsOf(info: SlotInfo, payload: AnnotationPayload): readonly string[] {
+  const type = registry.annotationType(info.type);
+  return type?.assets?.(payload.body as never) ?? [];
+}
 
 function saveError(error: unknown): SaveError {
   if (error instanceof SaveError) return error;
@@ -70,33 +80,39 @@ async function mapped<T>(write: () => Promise<T>): Promise<T> {
 export function apiBackend(queryClient: QueryClient, projectId: string, userId: string): Backend {
   const worker = keyWorker();
   return {
-    create: (info, id, value, status) =>
-      mapped(async () =>
-        serverAnnotation(
+    create: (info, id, value, status, derivedFrom) =>
+      mapped(async () => {
+        const payload = payloadOf(info, value);
+        return serverAnnotation(
           await createAnnotation(queryClient, projectId, {
             id,
             task: info.taskRef,
             type: info.type,
             target: info.target,
-            payload: payloadOf(info, value),
+            payload,
             status,
+            assets: assetsOf(info, payload),
+            derivedFrom,
           }),
           info.shape !== undefined,
-        ),
-      ),
-    revise: (info, server, value, status) =>
-      mapped(async () =>
-        serverAnnotation(
+        );
+      }),
+    revise: (info, server, value, status, derivedFrom) =>
+      mapped(async () => {
+        const payload = payloadOf(info, value);
+        return serverAnnotation(
           await reviseAnnotation(queryClient, projectId, {
             id: server.id,
             revision: server.revision + 1,
             task: info.taskRef,
-            payload: payloadOf(info, value),
+            payload,
             status,
+            assets: assetsOf(info, payload),
+            derivedFrom,
           }),
           info.shape !== undefined,
-        ),
-      ),
+        );
+      }),
     submit: (server) =>
       mapped(async () => {
         const row = await setStatus(
