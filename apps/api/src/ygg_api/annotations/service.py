@@ -423,10 +423,12 @@ async def insert_processor_result(
     payload: Payload,
     assets: list[uuid.UUID],
     derived_from: list[uuid.UUID] | None = None,
+    site: uuid.UUID | None = None,
 ) -> Annotation:
-    """A processor's output (the path WP-29b calls): a `proposal`, or `accepted` when the task
-    auto-accepts. The payload's key is `sealed` to the epoch public key. Flushed, not committed;
-    the caller holds the project row lock, audits and commits.
+    """A processor's output (``processors.outputs`` calls it): a `proposal`, or `accepted` when
+    the task auto-accepts. The payload's key is `sealed` to the epoch public key; the target and
+    `derivedFrom` must lie in ``site`` when given (the job's). Flushed, not committed; the
+    caller holds the project row lock, audits and commits.
     """
     if payload.key_mode is not KeyMode.SEALED:
         raise _bad("/body/payload/keyMode", "invalid-key-mode", "Processors seal their keys.")
@@ -448,7 +450,7 @@ async def insert_processor_result(
     )
     row, _ = await insert(
         db,
-        Scope(project, None),
+        Scope(project, site),
         annotation_id=annotation_id,
         task_ref=task_ref,
         type_=type_,

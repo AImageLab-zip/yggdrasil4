@@ -1,5 +1,5 @@
 """The processor half of `specs/processor/api-v1.md` §4 that WP-29 implements: context, log,
-claims, heartbeats, completion and failure (logs, uploads and results are WP-29b's).
+claims, heartbeats, completion and failure (logs, uploads and results: ``outputs``).
 
 Processors authenticate with a bearer token scoped to one project and one processor, never with
 cookies, so these routes are exempt from the `Origin` check (architecture §7). A token that is
@@ -49,10 +49,10 @@ from ygg_api.processors.models import (
 from ygg_api.processors.registration import manifest_entry, token_hash
 from ygg_api.processors.schema import (
     GrantedPayload,
+    JobError,
     JobOut,
     JobTarget,
     ProcessorOut,
-    SealedPayload,
     is_none,
     utc,
 )
@@ -217,7 +217,9 @@ class AssetObject(ApiModel):
     url: str
     """Presigned GET; it serves Range requests."""
     url_expires: datetime
-    meta: Base64Bytes
+    meta: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """The asset's `entity-meta` small object; absent for assets a processor wrote, which the
+    referencing annotation's body describes."""
     key: KeyAccess
 
 
@@ -233,6 +235,22 @@ class Envelope(ApiModel):
     revision: int
     created: datetime
     modified: datetime
+
+
+def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
+    """The envelope of ``revision``: the annotation's status if it is the current one."""
+    current = revision.revision == annotation.revision
+    return Envelope(
+        id=annotation.id,
+        task=f"{annotation.task_id}@{revision.task_version}",
+        type=annotation.type,
+        target=AnnotationTarget(kind=annotation.target_kind, id=annotation.target_id),
+        provenance=provenance(annotation, revision),
+        status=annotation.status if current else revision.status,
+        revision=revision.revision,
+        created=utc(annotation.created_at),
+        modified=utc(revision.created_at),
+    )
 
 
 class AnnotationObject(ApiModel):
@@ -280,12 +298,6 @@ class HeartbeatResponse(ApiModel):
 
 class CompleteRequest(ApiModel):
     lease: UUID7
-
-
-class JobError(ApiModel):
-    id: UUID7
-    content: SealedPayload
-    """A job log entry with level `error`, as a sealed `job-log` small object."""
 
 
 class FailRequest(ApiModel):
@@ -445,7 +457,7 @@ async def lease_objects(
                     chunk_size=asset.chunk_size,
                     url=storage.presign_get(asset.object_key, expires_in=ttl),
                     url_expires=expires,
-                    meta=asset.enc_meta,
+                    meta=asset.enc_meta or None,
                     key=_key(asset.epoch, asset.key_mode, asset.sealed_key, given[asset.id]),
                 )
             )
@@ -469,22 +481,9 @@ async def lease_objects(
         )
         for revision in revisions:
             annotation = annotations[revision.annotation_id]
-            current = revision.revision == annotation.revision
             objects.append(
                 AnnotationObject(
-                    envelope=Envelope(
-                        id=annotation.id,
-                        task=f"{annotation.task_id}@{revision.task_version}",
-                        type=annotation.type,
-                        target=AnnotationTarget(
-                            kind=annotation.target_kind, id=annotation.target_id
-                        ),
-                        provenance=provenance(annotation, revision),
-                        status=annotation.status if current else revision.status,
-                        revision=revision.revision,
-                        created=utc(annotation.created_at),
-                        modified=utc(revision.created_at),
-                    ),
+                    envelope=envelope(annotation, revision),
                     payload=revision.payload,
                     key=_key(
                         revision.epoch, revision.key_mode, revision.sealed_key, given[annotation.id]
@@ -599,7 +598,27 @@ async def claim(
         await asyncio.sleep(min(CLAIM_POLL_SECONDS, remaining))
 
 
-async def _leased(
+async def writable(db: AsyncSession, caller: Caller, *, share: bool = False) -> Project:
+    """The caller's project row, locked until commit (``share``: against epoch rotations only,
+    else against every data write too), when it accepts work."""
+    project = await db.scalar(
+        select(Project)
+        .where(Project.id == caller.project.id)
+        .with_for_update(read=share)
+        .execution_options(populate_existing=True)
+    )
+    if project is None or project.status is not ProjectStatus.ACTIVE:
+        raise ProblemError(409, "project-status", "The project does not accept work now.")
+    return project
+
+
+def epoch_mismatch() -> ProblemError:
+    return ProblemError(
+        409, "epoch-mismatch", "Seal to the current epoch: reload the context and seal again."
+    )
+
+
+async def leased(
     db: AsyncSession,
     caller: Caller,
     job_id: uuid.UUID,
@@ -639,7 +658,7 @@ async def heartbeat(
 ) -> HeartbeatResponse:
     """Renew the lease, optionally moving the job to `running` or `uploading`. A cancelled job
     answers `cancelled`: stop working on it."""
-    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.CANCELLED)
+    job = await leased(db, caller, job_id, body.lease, ended=JobStatus.CANCELLED)
     if job.status is JobStatus.CANCELLED:
         expires = job.lease_expires_at or datetime.now(UTC)
         return HeartbeatResponse(status=job.status, expires=utc(expires))
@@ -659,7 +678,7 @@ async def complete(
     job_id: uuid.UUID, body: CompleteRequest, caller: ProcessorCaller, db: Session
 ) -> JobOut:
     """End a `running` or `uploading` job as `succeeded`; repeating it returns the job."""
-    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.SUCCEEDED)
+    job = await leased(db, caller, job_id, body.lease, ended=JobStatus.SUCCEEDED)
     if job.status is JobStatus.CLAIMED:
         raise ProblemError(409, "job-status", "Report the job running before completing it.")
     if job.status is not JobStatus.SUCCEEDED:
@@ -673,7 +692,7 @@ async def complete(
         )
         await db.commit()
         await db.refresh(job)
-    return JobOut.of(job)
+    return await JobOut.load(db, job)
 
 
 @router.post("/jobs/{job_id}:fail")
@@ -682,7 +701,7 @@ async def fail(
 ) -> JobOut:
     """End a leased job as `failed`, with optional sealed error details; repeating it returns
     the job."""
-    job = await _leased(db, caller, job_id, body.lease, ended=JobStatus.FAILED)
+    job = await leased(db, caller, job_id, body.lease, ended=JobStatus.FAILED)
     if job.status is not JobStatus.FAILED:
         if body.error is not None:
             # A shared lock, so the epoch cannot rotate before this commits.
@@ -693,11 +712,7 @@ async def fail(
                 .execution_options(populate_existing=True)
             )
             if project is None or body.error.content.epoch != project.epoch:
-                raise ProblemError(
-                    409,
-                    "epoch-mismatch",
-                    "Seal to the current epoch: reload the context and seal again.",
-                )
+                raise epoch_mismatch()
             job.error = body.error.model_dump(mode="json", by_alias=True)
         job.status = JobStatus.FAILED
         await audit.append(
@@ -709,4 +724,4 @@ async def fail(
         )
         await db.commit()
         await db.refresh(job)
-    return JobOut.of(job)
+    return await JobOut.load(db, job)

@@ -394,6 +394,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/jobs/{job_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Logs
+         * @description Store encrypted progress and log lines; a repeated `seq` is ignored, so retries are
+         *     safe.
+         */
+        post: operations["processor_post_logs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Results
+         * @description Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,
+         *     or `accepted` when the task auto-accepts. Posting a stored annotation again returns it.
+         */
+        post: operations["processor_post_results"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Uploads
+         * @description Reserve output assets (or get fresh URLs for pending ones) and the URLs to upload them.
+         *
+         *     The quota is checked here and again on completion. The first request moves the job to
+         *     `uploading`.
+         */
+        post: operations["processor_request_uploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/jobs/{job_id}/uploads:complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Uploads
+         * @description Confirm uploaded assets: multipart uploads are completed and each object must hold
+         *     exactly the declared bytes; the quota is checked again.
+         */
+        post: operations["processor_complete_uploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/processors/{processor_id}/jobs/{job_id}:complete": {
         parameters: {
             query?: never;
@@ -901,6 +987,26 @@ export interface paths {
          * @description A job with every object it may read.
          */
         get: operations["jobs_get_job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/jobs/{job_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Logs
+         * @description A job's log lines in `seq` order, as ciphertext; clients decrypt them.
+         */
+        get: operations["jobs_list_job_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1637,8 +1743,12 @@ export interface components {
              * @constant
              */
             kind: "asset";
-            /** Meta */
-            meta: string;
+            /**
+             * Meta
+             * @description The asset's `entity-meta` small object; absent for assets a processor wrote, which the
+             *     referencing annotation's body describes.
+             */
+            meta?: string | null;
             /**
              * Parent
              * Format: uuid
@@ -1674,7 +1784,7 @@ export interface components {
              * @description Set on tombstones, which only lists with `updatedSince` return.
              */
             deletedAt: string | null;
-            encMeta: components["schemas"]["EncMeta"];
+            encMeta: components["schemas"]["StoredAssetMeta"];
             /**
              * Id
              * Format: uuid
@@ -2222,6 +2332,8 @@ export interface components {
              * Format: uuid
              */
             createdBy: string;
+            /** @description The sealed details the processor gave when it failed the job, if any. */
+            error: components["schemas"]["JobError"] | null;
             /**
              * Id
              * Format: uuid
@@ -2234,7 +2346,7 @@ export interface components {
             inputs: components["schemas"]["JobInputOut"][];
             /**
              * Outputs
-             * @description Annotations and assets the job wrote (WP-29b).
+             * @description Annotations and assets the job wrote, in the order it requested or posted them.
              */
             outputs: string[];
             /**
@@ -2256,13 +2368,17 @@ export interface components {
              */
             updated: string;
         };
-        /** JobError */
+        /**
+         * JobError
+         * @description A failure's details (`JobError` of the fail request).
+         */
         JobError: {
             /** @description A job log entry with level `error`, as a sealed `job-log` small object. */
             content: components["schemas"]["SealedPayload"];
             /**
              * Id
              * Format: uuid
+             * @description The object ID bound into the encryption.
              */
             id: string;
         };
@@ -2285,6 +2401,74 @@ export interface components {
              */
             revision: number | null;
         };
+        /** JobLogLine */
+        JobLogLine: {
+            /**
+             * @description A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`
+             *     small object.
+             */
+            content: components["schemas"]["SealedPayload"];
+            /**
+             * Id
+             * Format: uuid
+             * @description The object ID bound into the encryption.
+             */
+            id: string;
+            /**
+             * Seq
+             * @description Increasing per job from 0; a repeated one is ignored.
+             */
+            seq: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+        };
+        /**
+         * JobLogOut
+         * @description A log line as the processor sent it (`JobLogLine` of the job-log request).
+         */
+        JobLogOut: {
+            /** @description A job log entry as a sealed `job-log` small object; open it with the epoch key. */
+            content: components["schemas"]["SealedPayload"];
+            /**
+             * Id
+             * Format: uuid
+             * @description The object ID bound into the encryption.
+             */
+            id: string;
+            /** Seq */
+            seq: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+        };
+        /** JobLogPage */
+        JobLogPage: {
+            /** Items */
+            items: components["schemas"]["JobLogOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page; null on the last.
+             */
+            next: number | null;
+        };
+        /**
+         * JobLogRequest
+         * @description `urn:ygg:schema:processor:api:job-log-request:1`.
+         */
+        JobLogRequest: {
+            /** Entries */
+            entries: components["schemas"]["JobLogLine"][];
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
         /**
          * JobOut
          * @description A job (`urn:ygg:schema:processor:api:job:1`).
@@ -2302,7 +2486,7 @@ export interface components {
             id: string;
             /**
              * Outputs
-             * @description Annotations and assets the job wrote (WP-29b).
+             * @description Annotations and assets the job wrote, in the order it requested or posted them.
              */
             outputs: string[];
             /**
@@ -2631,6 +2815,31 @@ export interface components {
          * @enum {string}
          */
         Method: "manual" | "semi-automatic" | "automatic";
+        /** MultipartSlot */
+        MultipartSlot: {
+            /**
+             * Asset
+             * Format: uuid
+             */
+            asset: string;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            mode: "multipart";
+            /**
+             * Partsize
+             * @description Bytes of every part but the last, which holds the rest.
+             */
+            partSize: number;
+            /** Parts */
+            parts: components["schemas"]["UploadPart"][];
+        };
         /** MultipartUpload */
         MultipartUpload: {
             /**
@@ -3070,7 +3279,7 @@ export interface components {
             id: string;
             /**
              * Outputs
-             * @description Annotations and assets the job wrote (WP-29b).
+             * @description Annotations and assets the job wrote, in the order it requested or posted them.
              */
             outputs: string[];
             /**
@@ -3243,6 +3452,29 @@ export interface components {
             /** @description The admin's `manifest` record for this version. */
             record: components["schemas"]["SignedRecord"];
         };
+        /** PutSlot */
+        PutSlot: {
+            /**
+             * Asset
+             * Format: uuid
+             */
+            asset: string;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            mode: "put";
+            /**
+             * Url
+             * @description PUT the whole container here.
+             */
+            url: string;
+        };
         /** PutUpload */
         PutUpload: {
             /**
@@ -3329,6 +3561,78 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
             rotation?: components["schemas"]["Rotation"] | null;
+        };
+        /** ResultAnnotation */
+        ResultAnnotation: {
+            /**
+             * Assets
+             * @description Completed output assets of this job, requested for this target, that the payload
+             *     references.
+             */
+            assets?: string[] | null;
+            /** Derivedfrom */
+            derivedFrom?: string[] | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Generated by the processor: it is bound into the ciphertext.
+             */
+            id: string;
+            /**
+             * Method
+             * @default automatic
+             * @enum {string}
+             */
+            method: "automatic" | "semi-automatic";
+            /**
+             * Parametershash
+             * @description SHA-256 of the exact plaintext parameter bytes (of the empty string when there are
+             *     none).
+             */
+            parametersHash: string;
+            payload: components["schemas"]["ResultPayload"];
+            target: components["schemas"]["JobTarget"];
+            /**
+             * Task
+             * @description A task ref from the lease's `outputs`.
+             */
+            task: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * ResultPayload
+         * @description An annotation payload (`urn:ygg:schema:annotation:payload:1`) as a sealed
+         *     `annotation-payload` small object, bound to the annotation ID and revision 1.
+         */
+        ResultPayload: {
+            /** Ciphertext */
+            ciphertext: string;
+            /** Epoch */
+            epoch: number;
+            /** Sealedkey */
+            sealedKey: string;
+        };
+        /**
+         * ResultsRequest
+         * @description `urn:ygg:schema:processor:api:results-request:1`.
+         */
+        ResultsRequest: {
+            /** Annotations */
+            annotations: components["schemas"]["ResultAnnotation"][];
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /**
+         * ResultsResponse
+         * @description `urn:ygg:schema:processor:api:results-response:1`: the stored envelopes, in order.
+         */
+        ResultsResponse: {
+            /** Annotations */
+            annotations: components["schemas"]["Envelope"][];
         };
         /** Review */
         Review: {
@@ -3725,6 +4029,25 @@ export interface components {
              */
             status: "submitted" | "accepted" | "rejected";
         };
+        /**
+         * StoredAssetMeta
+         * @description An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,
+         *     since the processor API carries none (the referencing annotation's body describes them).
+         */
+        StoredAssetMeta: {
+            /** Enc */
+            enc: string;
+            /** Epoch */
+            epoch: number;
+            /** @default derived */
+            keyMode: components["schemas"]["KeyMode"];
+            /**
+             * Sealedkey
+             * @description The object key sealed to the epoch public key (purpose `object-key`); exactly for
+             *     `sealed` rows.
+             */
+            sealedKey?: string | null;
+        };
         /** StoredKeys */
         StoredKeys: {
             /**
@@ -3876,6 +4199,80 @@ export interface components {
             summary?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /** UploadAsset */
+        UploadAsset: {
+            /** Chunksize */
+            chunkSize: number;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             * @description Generated by the processor: it is bound into the ciphertext.
+             */
+            id: string;
+            /**
+             * Sealedkey
+             * @description The asset's random key sealed to the epoch public key.
+             */
+            sealedKey: string;
+            /**
+             * Sha256
+             * @description SHA-256 of the ciphertext.
+             */
+            sha256: string;
+            /**
+             * Size
+             * @description Ciphertext bytes.
+             */
+            size: number;
+            /**
+             * @description The target of the annotation that will reference the asset: one of the job's targets,
+             *     or an object inside one, at the series level or below.
+             */
+            target: components["schemas"]["JobTarget"];
+        };
+        /**
+         * UploadCompleteRequest
+         * @description `urn:ygg:schema:processor:api:upload-complete-request:1`.
+         */
+        UploadCompleteRequest: {
+            /** Assets */
+            assets: string[];
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /** UploadPart */
+        UploadPart: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
+        };
+        /**
+         * UploadRequest
+         * @description `urn:ygg:schema:processor:api:upload-request:1`.
+         */
+        UploadRequest: {
+            /** Assets */
+            assets: components["schemas"]["UploadAsset"][];
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /**
+         * UploadResponse
+         * @description `urn:ygg:schema:processor:api:upload-response:1`: one slot per asset, in order.
+         */
+        UploadResponse: {
+            /** Slots */
+            slots: (components["schemas"]["PutSlot"] | components["schemas"]["MultipartSlot"])[];
         };
         /** UserActor */
         UserActor: {
@@ -4750,6 +5147,182 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ContextOut"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_post_logs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobLogRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_post_results: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_request_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_complete_uploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
@@ -6114,6 +6687,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    jobs_list_job_logs: {
+        parameters: {
+            query?: {
+                /** @description Lines after this `seq`. */
+                after?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLogPage"];
                 };
             };
             /** @description Client error */

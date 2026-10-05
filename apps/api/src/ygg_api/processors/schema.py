@@ -5,13 +5,24 @@ add members to the contract's payloads; member-only listings extend them in thei
 """
 
 import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.annotations.models import TargetKind
-from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorAccess, ProcessorStatus
+from ygg_api.processors.models import (
+    Job,
+    JobOutput,
+    JobStatus,
+    Processor,
+    ProcessorAccess,
+    ProcessorStatus,
+)
 from ygg_api.projects.epochs import SealedKey
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 
@@ -53,6 +64,15 @@ class SealedPayload(ApiModel):
     epoch: Epoch
     sealed_key: SealedKey
     ciphertext: Annotated[Base64Bytes, byte_length(1, MAX_SMALL_OBJECT_BYTES)]
+
+
+class JobError(ApiModel):
+    """A failure's details (`JobError` of the fail request)."""
+
+    id: UUID7
+    """The object ID bound into the encryption."""
+    content: SealedPayload
+    """A job log entry with level `error`, as a sealed `job-log` small object."""
 
 
 class DescriptorRef(ApiModel):
@@ -98,22 +118,40 @@ class JobOut(ApiModel):
     status: JobStatus
     targets: list[JobTarget]
     outputs: list[uuid.UUID]
-    """Annotations and assets the job wrote (WP-29b)."""
+    """Annotations and assets the job wrote, in the order it requested or posted them."""
     created: datetime
     updated: datetime
 
     @classmethod
-    def fields_of(cls, row: Job) -> dict[str, Any]:
+    def fields_of(cls, row: Job, outputs: Sequence[uuid.UUID] = ()) -> dict[str, Any]:
         return {
             "id": row.id,
             "processor": row.processor_id,
             "status": row.status,
             "targets": [JobTarget.model_validate(target) for target in row.targets],
-            "outputs": [],
+            "outputs": list(outputs),
             "created": utc(row.created_at),
             "updated": utc(row.updated_at),
         }
 
     @classmethod
-    def of(cls, row: Job) -> JobOut:
-        return cls(**cls.fields_of(row))
+    async def load(cls, db: AsyncSession, row: Job) -> JobOut:
+        return cls(**cls.fields_of(row, (await outputs_of(db, [row.id]))[row.id]))
+
+
+async def outputs_of(
+    db: AsyncSession, job_ids: Iterable[uuid.UUID]
+) -> defaultdict[uuid.UUID, list[uuid.UUID]]:
+    """The IDs of the objects each job wrote."""
+    found: defaultdict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    ids = list(job_ids)
+    if not ids:
+        return found
+    rows = await db.execute(
+        select(JobOutput.job_id, JobOutput.object_id)
+        .where(JobOutput.job_id.in_(ids))
+        .order_by(JobOutput.created_at, JobOutput.object_id)
+    )
+    for job_id, object_id in rows:
+        found[job_id].append(object_id)
+    return found

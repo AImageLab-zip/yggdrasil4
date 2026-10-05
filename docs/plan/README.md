@@ -79,7 +79,7 @@ Update this table in the same PR as the work.
 | [27](wp-27-geometry.md) | Geometry annotations | 24, 26 | done-with-followups |
 | [28](wp-28-labelmap.md) | Labelmap segmentation | 21, 24, 26 | done-with-followups |
 | [29](wp-29-processor-api.md) | Processor API I: registration, jobs and leases | 10, 11 | done-with-followups |
-| [29b](wp-29b-processor-outputs.md) | Processor API II: logs, uploads and results | 25, 29 | todo |
+| [29b](wp-29b-processor-outputs.md) | Processor API II: logs, uploads and results | 25, 29 | done-with-followups |
 | [30](wp-30-processor-sdk.md) | Processor SDK and reference processors | 03, 19, 29b | todo |
 | [31](wp-31-processor-ui.md) | Processor UI and triggers | 16, 22, 26, 29b, 30 | todo |
 | [32](wp-32-superadmin-backend.md) | Superadmin backend I: usage, actions, crypto-shredding | 05, 11, 25, 29 | todo |

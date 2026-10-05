@@ -76,11 +76,11 @@ class RowOut(ApiModel):
     """Set on tombstones, which only lists with `updatedSince` return."""
 
     @classmethod
-    def fields(cls, row: EncryptedRow) -> dict[str, Any]:
+    def fields(cls, row: EncryptedRow, meta: type[EncMeta] = EncMeta) -> dict[str, Any]:
         return {
             "id": row.id,
             "site_id": row.site_id,
-            "enc_meta": EncMeta.of(row),
+            "enc_meta": meta.of(row),
             "created_at": row.created_at,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,

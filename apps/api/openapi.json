@@ -378,9 +378,17 @@
             "type": "string"
           },
           "meta": {
-            "contentEncoding": "base64",
-            "title": "Meta",
-            "type": "string"
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The asset's `entity-meta` small object; absent for assets a processor wrote, which the\nreferencing annotation's body describes.",
+            "title": "Meta"
           },
           "parent": {
             "description": "The series holding the asset.",
@@ -415,7 +423,6 @@
           "chunkSize",
           "url",
           "urlExpires",
-          "meta",
           "key"
         ],
         "title": "AssetObject",
@@ -447,7 +454,7 @@
             "title": "Deletedat"
           },
           "encMeta": {
-            "$ref": "#/components/schemas/EncMeta"
+            "$ref": "#/components/schemas/StoredAssetMeta"
           },
           "id": {
             "format": "uuid",
@@ -1560,6 +1567,17 @@
             "title": "Createdby",
             "type": "string"
           },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sealed details the processor gave when it failed the job, if any."
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1574,7 +1592,7 @@
             "type": "array"
           },
           "outputs": {
-            "description": "Annotations and assets the job wrote (WP-29b).",
+            "description": "Annotations and assets the job wrote, in the order it requested or posted them.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -1618,19 +1636,22 @@
           "updated",
           "createdBy",
           "siteId",
-          "inputs"
+          "inputs",
+          "error"
         ],
         "title": "JobDetail",
         "type": "object"
       },
       "JobError": {
         "additionalProperties": false,
+        "description": "A failure's details (`JobError` of the fail request).",
         "properties": {
           "content": {
             "$ref": "#/components/schemas/SealedPayload",
             "description": "A job log entry with level `error`, as a sealed `job-log` small object."
           },
           "id": {
+            "description": "The object ID bound into the encryption.",
             "format": "uuid",
             "title": "Id",
             "type": "string"
@@ -1681,6 +1702,130 @@
         "title": "JobInputOut",
         "type": "object"
       },
+      "JobLogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SealedPayload",
+            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`\nsmall object."
+          },
+          "id": {
+            "description": "The object ID bound into the encryption.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "description": "Increasing per job from 0; a repeated one is ignored.",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "content"
+        ],
+        "title": "JobLogLine",
+        "type": "object"
+      },
+      "JobLogOut": {
+        "additionalProperties": false,
+        "description": "A log line as the processor sent it (`JobLogLine` of the job-log request).",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SealedPayload",
+            "description": "A job log entry as a sealed `job-log` small object; open it with the epoch key."
+          },
+          "id": {
+            "description": "The object ID bound into the encryption.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "time",
+          "content"
+        ],
+        "title": "JobLogOut",
+        "type": "object"
+      },
+      "JobLogPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobLogOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "JobLogPage",
+        "type": "object"
+      },
+      "JobLogRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:job-log-request:1`.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/JobLogLine"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "entries"
+        ],
+        "title": "JobLogRequest",
+        "type": "object"
+      },
       "JobOut": {
         "additionalProperties": false,
         "description": "A job (`urn:ygg:schema:processor:api:job:1`).",
@@ -1696,7 +1841,7 @@
             "type": "string"
           },
           "outputs": {
-            "description": "Annotations and assets the job wrote (WP-29b).",
+            "description": "Annotations and assets the job wrote, in the order it requested or posted them.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -2346,6 +2491,47 @@
         ],
         "title": "Method",
         "type": "string"
+      },
+      "MultipartSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "format": "uuid",
+            "title": "Asset",
+            "type": "string"
+          },
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "mode": {
+            "const": "multipart",
+            "default": "multipart",
+            "title": "Mode",
+            "type": "string"
+          },
+          "partSize": {
+            "description": "Bytes of every part but the last, which holds the rest.",
+            "title": "Partsize",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/UploadPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset",
+          "partSize",
+          "parts",
+          "expires"
+        ],
+        "title": "MultipartSlot",
+        "type": "object"
       },
       "MultipartUpload": {
         "additionalProperties": false,
@@ -3237,7 +3423,7 @@
             "type": "string"
           },
           "outputs": {
-            "description": "Annotations and assets the job wrote (WP-29b).",
+            "description": "Annotations and assets the job wrote, in the order it requested or posted them.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -3627,6 +3813,39 @@
         "title": "PublishManifest",
         "type": "object"
       },
+      "PutSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "format": "uuid",
+            "title": "Asset",
+            "type": "string"
+          },
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "mode": {
+            "const": "put",
+            "default": "put",
+            "title": "Mode",
+            "type": "string"
+          },
+          "url": {
+            "description": "PUT the whole container here.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "url",
+          "expires"
+        ],
+        "title": "PutSlot",
+        "type": "object"
+      },
       "PutUpload": {
         "additionalProperties": false,
         "properties": {
@@ -3787,6 +4006,167 @@
           "record"
         ],
         "title": "Removal",
+        "type": "object"
+      },
+      "ResultAnnotation": {
+        "additionalProperties": false,
+        "properties": {
+          "assets": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Completed output assets of this job, requested for this target, that the payload\nreferences.",
+            "title": "Assets"
+          },
+          "derivedFrom": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derivedfrom"
+          },
+          "id": {
+            "description": "Generated by the processor: it is bound into the ciphertext.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "default": "automatic",
+            "enum": [
+              "automatic",
+              "semi-automatic"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "parametersHash": {
+            "description": "SHA-256 of the exact plaintext parameter bytes (of the empty string when there are\nnone).",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Parametershash",
+            "type": "string"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ResultPayload"
+          },
+          "target": {
+            "$ref": "#/components/schemas/JobTarget"
+          },
+          "task": {
+            "description": "A task ref from the lease's `outputs`.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,8}$",
+            "title": "Task",
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 140,
+            "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+@[1-9][0-9]{0,8}$",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "type",
+          "target",
+          "parametersHash",
+          "payload"
+        ],
+        "title": "ResultAnnotation",
+        "type": "object"
+      },
+      "ResultPayload": {
+        "additionalProperties": false,
+        "description": "An annotation payload (`urn:ygg:schema:annotation:payload:1`) as a sealed\n`annotation-payload` small object, bound to the annotation ID and revision 1.",
+        "properties": {
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "title": "Ciphertext",
+            "type": "string"
+          },
+          "epoch": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "sealedKey": {
+            "contentEncoding": "base64",
+            "title": "Sealedkey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "sealedKey",
+          "ciphertext"
+        ],
+        "title": "ResultPayload",
+        "type": "object"
+      },
+      "ResultsRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:results-request:1`.",
+        "properties": {
+          "annotations": {
+            "items": {
+              "$ref": "#/components/schemas/ResultAnnotation"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Annotations",
+            "type": "array"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "annotations"
+        ],
+        "title": "ResultsRequest",
+        "type": "object"
+      },
+      "ResultsResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:results-response:1`: the stored envelopes, in order.",
+        "properties": {
+          "annotations": {
+            "items": {
+              "$ref": "#/components/schemas/Envelope"
+            },
+            "title": "Annotations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotations"
+        ],
+        "title": "ResultsResponse",
         "type": "object"
       },
       "Review": {
@@ -4620,6 +5000,45 @@
         "title": "StatusIn",
         "type": "object"
       },
+      "StoredAssetMeta": {
+        "additionalProperties": false,
+        "description": "An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,\nsince the processor API carries none (the referencing annotation's body describes them).",
+        "properties": {
+          "enc": {
+            "contentEncoding": "base64",
+            "title": "Enc",
+            "type": "string"
+          },
+          "epoch": {
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "keyMode": {
+            "$ref": "#/components/schemas/KeyMode",
+            "default": "derived"
+          },
+          "sealedKey": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object key sealed to the epoch public key (purpose `object-key`); exactly for\n`sealed` rows.",
+            "title": "Sealedkey"
+          }
+        },
+        "required": [
+          "enc",
+          "epoch"
+        ],
+        "title": "StoredAssetMeta",
+        "type": "object"
+      },
       "StoredKeys": {
         "additionalProperties": false,
         "properties": {
@@ -4979,6 +5398,165 @@
           }
         },
         "title": "UpdateProject",
+        "type": "object"
+      },
+      "UploadAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "chunkSize": {
+            "minimum": 1.0,
+            "title": "Chunksize",
+            "type": "integer"
+          },
+          "epoch": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Generated by the processor: it is bound into the ciphertext.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sealedKey": {
+            "contentEncoding": "base64",
+            "description": "The asset's random key sealed to the epoch public key.",
+            "title": "Sealedkey",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "SHA-256 of the ciphertext.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "Ciphertext bytes.",
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/JobTarget",
+            "description": "The target of the annotation that will reference the asset: one of the job's targets,\nor an object inside one, at the series level or below."
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "size",
+          "sha256",
+          "chunkSize",
+          "epoch",
+          "sealedKey"
+        ],
+        "title": "UploadAsset",
+        "type": "object"
+      },
+      "UploadCompleteRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:upload-complete-request:1`.",
+        "properties": {
+          "assets": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Assets",
+            "type": "array"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "assets"
+        ],
+        "title": "UploadCompleteRequest",
+        "type": "object"
+      },
+      "UploadPart": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "title": "UploadPart",
+        "type": "object"
+      },
+      "UploadRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:upload-request:1`.",
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/UploadAsset"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Assets",
+            "type": "array"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease",
+          "assets"
+        ],
+        "title": "UploadRequest",
+        "type": "object"
+      },
+      "UploadResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:processor:api:upload-response:1`: one slot per asset, in order.",
+        "properties": {
+          "slots": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "multipart": "#/components/schemas/MultipartSlot",
+                  "put": "#/components/schemas/PutSlot"
+                },
+                "propertyName": "mode"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PutSlot"
+                },
+                {
+                  "$ref": "#/components/schemas/MultipartSlot"
+                }
+              ]
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots"
+        ],
+        "title": "UploadResponse",
         "type": "object"
       },
       "UserActor": {
@@ -6120,6 +6698,308 @@
           }
         ],
         "summary": "Get Context",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/jobs/{job_id}/logs": {
+      "post": {
+        "description": "Store encrypted progress and log lines; a repeated `seq` is ignored, so retries are\nsafe.",
+        "operationId": "processor_post_logs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Post Logs",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/jobs/{job_id}/results": {
+      "post": {
+        "description": "Write annotations. The server sets the provenance, revision 1 and the status: `proposal`,\nor `accepted` when the task auto-accepts. Posting a stored annotation again returns it.",
+        "operationId": "processor_post_results",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Post Results",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/jobs/{job_id}/uploads": {
+      "post": {
+        "description": "Reserve output assets (or get fresh URLs for pending ones) and the URLs to upload them.\n\nThe quota is checked here and again on completion. The first request moves the job to\n`uploading`.",
+        "operationId": "processor_request_uploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Request Uploads",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/jobs/{job_id}/uploads:complete": {
+      "post": {
+        "description": "Confirm uploaded assets: multipart uploads are completed and each object must hold\nexactly the declared bytes; the quota is checked again.",
+        "operationId": "processor_complete_uploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Complete Uploads",
         "tags": [
           "processor"
         ]
@@ -8410,6 +9290,101 @@
           }
         },
         "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/jobs/{job_id}/logs": {
+      "get": {
+        "description": "A job's log lines in `seq` order, as ciphertext; clients decrypt them.",
+        "operationId": "jobs_list_job_logs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lines after this `seq`.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lines after this `seq`.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobLogPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Job Logs",
         "tags": [
           "jobs"
         ]

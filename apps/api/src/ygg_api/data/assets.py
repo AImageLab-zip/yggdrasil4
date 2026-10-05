@@ -16,6 +16,10 @@ The API never sees an asset's bytes. An upload is:
 Downloads are presigned GET URLs with a short lifetime; they serve HTTP Range requests, so
 viewers fetch only the chunks they need (specs/ygg1 §3).
 
+Processors upload their outputs through the processor API (``processors.outputs``), which
+reuses the slot, completion and quota helpers here; their assets are `derived`, `sealed` and
+carry no `enc_meta` (it is empty).
+
 **Roles.** `source` assets are uploaded data (`data.upload`); `derived` ones hold dense
 annotation data such as labelmaps (`annotations.write`, architecture §8). Derived assets are
 filed under the series of the annotation that will reference them, and are left out of that
@@ -140,7 +144,15 @@ class Slots(ApiModel):
     slots: list[Slot]
 
 
+class StoredAssetMeta(EncMeta):
+    """An asset's encrypted metadata as stored; `enc` is empty for assets a processor wrote,
+    since the processor API carries none (the referencing annotation's body describes them)."""
+
+    enc: Base64Bytes
+
+
 class AssetOut(RowOut):
+    enc_meta: StoredAssetMeta
     series_id: uuid.UUID
     size: int
     sha256: Base64Bytes
@@ -151,7 +163,7 @@ class AssetOut(RowOut):
     @classmethod
     def of(cls, row: Asset) -> AssetOut:
         return cls(
-            **cls.fields(row),
+            **cls.fields(row, StoredAssetMeta),
             series_id=row.series_id,
             size=row.size,
             sha256=row.sha256,
@@ -194,7 +206,7 @@ async def storage_used(db: AsyncSession, project: Project, *, complete_only: boo
     return int(await db.scalar(query) or 0)
 
 
-def _over_quota(project: Project, used: int, adding: int) -> ProblemError:
+def over_quota(project: Project, used: int, adding: int) -> ProblemError:
     return ProblemError(
         409,
         "quota-exceeded",
@@ -207,7 +219,7 @@ def _multipart(settings: Settings, size: int) -> bool:
     return size >= settings.upload_multipart_threshold_bytes
 
 
-def _upload_for(storage: Storage, settings: Settings, row: Asset) -> PutUpload | MultipartUpload:
+def upload_for(storage: Storage, settings: Settings, row: Asset) -> PutUpload | MultipartUpload:
     if row.upload_id is None:
         return PutUpload(url=storage.presign_put(row.object_key))
     part_size = settings.upload_part_size_bytes
@@ -231,7 +243,7 @@ def _bad(index: int, member: str, slug: str, detail: str) -> ProblemError:
     )
 
 
-async def _finish_upload(storage: Storage, row: Asset) -> str | None:
+async def finish_upload(storage: Storage, row: Asset) -> str | None:
     """Complete the object of a pending asset. Returns why its size is wrong, after deleting
     it, or None when the object holds exactly the declared bytes."""
     if row.upload_id is not None:
@@ -379,7 +391,7 @@ async def request_slots(
         adding += asset.size
 
     if used + adding > project.quota_storage_bytes:
-        raise _over_quota(project, used, adding)
+        raise over_quota(project, used, adding)
     for row in rows:
         if row.upload_id is None and _multipart(settings, row.size):
             row.upload_id = await storage.create_multipart_upload(row.object_key)
@@ -387,7 +399,7 @@ async def request_slots(
     expires_at = datetime.now(UTC) + timedelta(seconds=settings.s3_presign_expiry_seconds)
     return Slots(
         expires_at=expires_at,
-        slots=[Slot(id=row.id, upload=_upload_for(storage, settings, row)) for row in rows],
+        slots=[Slot(id=row.id, upload=upload_for(storage, settings, row)) for row in rows],
     )
 
 
@@ -403,12 +415,12 @@ async def complete_asset(
     access, row = await _writing(db, auth, project_id, asset_id)
     if row.state is AssetState.COMPLETE:
         return AssetOut.of(row)
-    if (problem := await _finish_upload(storage, row)) is not None:
+    if (problem := await finish_upload(storage, row)) is not None:
         await db.commit()  # Keep the dropped upload ID: a new slot starts afresh.
         raise ProblemError(422, "size-mismatch", problem)
     used = await storage_used(db, access.project, complete_only=True)
     if used + row.size > access.project.quota_storage_bytes:
-        raise _over_quota(access.project, used, row.size)
+        raise over_quota(access.project, used, row.size)
     row.state = AssetState.COMPLETE
     row.upload_id = None
     await _count_in_series(db, row, +1)

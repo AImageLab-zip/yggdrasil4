@@ -99,8 +99,9 @@ async def reset_account_identity(settings: Settings, email: str) -> None:
 
 
 class ProcessorResult(ApiModel):
-    """A processor's output, as WP-29b's results route will take it: ciphertext and the plaintext
-    columns of spec §4 only. For development and tests until that route exists."""
+    """A processor's output, as the results route (``processors.outputs``) writes it: ciphertext
+    and the plaintext columns of spec §4 only, without a registered processor or job. For the
+    E2E suite until a processor built on the SDK drives it (WP-30)."""
 
     project_id: uuid.UUID
     annotation_id: uuid.UUID
@@ -250,8 +251,8 @@ def main(argv: list[str] | None = None) -> None:
     result = commands.add_parser(
         "dev-processor-result",
         help="Write a processor's result (a JSON ProcessorResult: ciphertext and plaintext IDs) "
-        "as the processor API will. For development and tests until that API exists. Prints "
-        "the annotation ID.",
+        "as the processor API's results route does, without a registered processor or job. For "
+        "development and the E2E suite. Prints the annotation ID.",
     )
     result.add_argument("file", help="the JSON file, or - for standard input")
     result.set_defaults(run=_dev_processor_result)

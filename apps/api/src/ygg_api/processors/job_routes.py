@@ -8,10 +8,13 @@ key, and that the parameters were sealed under the current epoch. It stores gran
 parameters without being able to open them.
 
 Every job and its grants are audited (`job.create`, `job.grant`); the job's input list names
-each granted object, and every member can list jobs (site-scoped members, their site's).
+each granted object, and every member can list jobs (site-scoped members, their site's), with
+their outputs, failure details and log lines (ciphertext, which clients decrypt).
 """
 
 import uuid
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -29,13 +32,23 @@ from ygg_api.processors.models import (
     InputKind,
     Job,
     JobInput,
+    JobLog,
     JobStatus,
     Processor,
     ProcessorAccess,
     ProcessorStatus,
 )
 from ygg_api.processors.registration import manifest_entry
-from ygg_api.processors.schema import Epoch, GrantedPayload, JobOut, JobTarget
+from ygg_api.processors.schema import (
+    Epoch,
+    GrantedPayload,
+    JobError,
+    JobOut,
+    JobTarget,
+    SealedPayload,
+    outputs_of,
+    utc,
+)
 from ygg_api.projects import epochs
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap
@@ -82,6 +95,25 @@ class JobInputOut(ApiModel):
 class JobDetail(ProjectJob):
     inputs: list[JobInputOut]
     """Every object the job may read."""
+    error: JobError | None
+    """The sealed details the processor gave when it failed the job, if any."""
+
+
+class JobLogOut(ApiModel):
+    """A log line as the processor sent it (`JobLogLine` of the job-log request)."""
+
+    id: uuid.UUID
+    """The object ID bound into the encryption."""
+    seq: int
+    time: datetime
+    content: SealedPayload
+    """A job log entry as a sealed `job-log` small object; open it with the epoch key."""
+
+
+class JobLogPage(ApiModel):
+    items: list[JobLogOut]
+    next: int | None
+    """Pass as `after` for the next page; null on the last."""
 
 
 class JobPage(ApiModel):
@@ -90,8 +122,10 @@ class JobPage(ApiModel):
     """Pass as `after` for the next page (older jobs); null on the last."""
 
 
-def _project_job(row: Job) -> ProjectJob:
-    return ProjectJob(**JobOut.fields_of(row), created_by=row.created_by, site_id=row.site_id)
+def _project_job(row: Job, outputs: Sequence[uuid.UUID]) -> ProjectJob:
+    return ProjectJob(
+        **JobOut.fields_of(row, outputs), created_by=row.created_by, site_id=row.site_id
+    )
 
 
 def _grant_problem(slug: str, detail: str, pointers: list[str], status: int = 422) -> ProblemError:
@@ -231,7 +265,7 @@ async def create_job(
         )
     await db.commit()
     await db.refresh(job)
-    return JobOut.of(job)
+    return await JobOut.load(db, job)
 
 
 async def _job(db: Session, access: ProjectAccess, job_id: uuid.UUID, *, lock: bool = False) -> Job:
@@ -271,7 +305,7 @@ async def cancel_job(
     )
     await db.commit()
     await db.refresh(job)
-    return JobOut.of(job)
+    return await JobOut.load(db, job)
 
 
 @router.get("")
@@ -296,8 +330,9 @@ async def list_jobs(
     rows = list(await db.scalars(query.order_by(Job.id.desc()).limit(limit + 1)))
     more = len(rows) > limit
     rows = rows[:limit]
+    outputs = await outputs_of(db, (row.id for row in rows))
     return JobPage(
-        items=[_project_job(row) for row in rows],
+        items=[_project_job(row, outputs[row.id]) for row in rows],
         next=str(rows[-1].id) if more else None,
     )
 
@@ -313,8 +348,10 @@ async def get_job(
     rows = await db.scalars(
         select(JobInput).where(JobInput.job_id == job.id).order_by(JobInput.object_id)
     )
+    outputs = await outputs_of(db, [job.id])
     return JobDetail(
-        **_project_job(job).model_dump(),
+        **_project_job(job, outputs[job.id]).model_dump(),
+        error=JobError.model_validate(job.error) if job.error else None,
         inputs=[
             JobInputOut(
                 kind=row.kind,
@@ -324,4 +361,36 @@ async def get_job(
             )
             for row in rows
         ],
+    )
+
+
+@router.get("/{job_id}/logs")
+async def list_job_logs(
+    job_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+    after: Annotated[int | None, Query(ge=0, description="Lines after this `seq`.")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 500,
+) -> JobLogPage:
+    """A job's log lines in `seq` order, as ciphertext; clients decrypt them."""
+    job = await _job(db, access, job_id)
+    query = select(JobLog).where(JobLog.job_id == job.id)
+    if after is not None:
+        query = query.where(JobLog.seq > after)
+    rows = list(await db.scalars(query.order_by(JobLog.seq).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return JobLogPage(
+        items=[
+            JobLogOut(
+                id=row.id,
+                seq=row.seq,
+                time=utc(row.time),
+                content=SealedPayload(
+                    epoch=row.epoch, sealed_key=row.sealed_key, ciphertext=row.ciphertext
+                ),
+            )
+            for row in rows
+        ],
+        next=rows[-1].seq if more else None,
     )

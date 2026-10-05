@@ -20,6 +20,7 @@ from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_loggi
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.processors import api as processor_api
 from ygg_api.processors import job_routes, registration
+from ygg_api.processors import outputs as processor_outputs
 from ygg_api.projects import epochs, log, manifests, members, secrets
 from ygg_api.projects import routes as projects
 from ygg_api.settings import Settings, get_settings
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         registration.router,
         job_routes.router,
         processor_api.router,
+        processor_outputs.router,
         projects.admin_router,
         audit.admin_router,
     ):

@@ -9,6 +9,9 @@ as its SHA-256 only.
 A job lists what it runs on (targets) and every object it may read (inputs). For per-job access
 each input carries the object key its triggering client sealed to the processor (a grant); the
 server stores grants and parameters without being able to open them.
+
+What a job writes (WP-29b) is recorded as its outputs: each derived asset with the target it was
+requested for, and each result annotation. Its log lines are sealed `job-log` small objects.
 """
 
 import uuid
@@ -17,6 +20,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -24,10 +28,12 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     String,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ygg_api.annotations.models import TargetKind
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
 
 
@@ -65,6 +71,11 @@ class InputKind(StrEnum):
     PATIENT = "patient"
     STUDY = "study"
     SERIES = "series"
+    ASSET = "asset"
+    ANNOTATION = "annotation"
+
+
+class OutputKind(StrEnum):
     ASSET = "asset"
     ANNOTATION = "annotation"
 
@@ -165,3 +176,44 @@ class JobInput(Base):
     grant: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The object key HPKE-sealed to the processor (`object-key-grant`); null for full-project
     access, which derives or opens keys itself."""
+
+
+class JobOutput(Base):
+    """An object a job wrote: a derived asset (with the target the processor requested it for,
+    which results referencing it must name) or a result annotation."""
+
+    __tablename__ = "job_outputs"
+    __table_args__ = (one_of("kind", OutputKind), one_of("target_kind", TargetKind))
+
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    object_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    kind: Mapped[OutputKind] = mapped_column(enum_column(OutputKind))
+    target_kind: Mapped[TargetKind] = mapped_column(enum_column(TargetKind))
+    target_id: Mapped[uuid.UUID]
+    lease_id: Mapped[uuid.UUID]
+    """The lease it was written under: a later run of the same job (after a lost lease)
+    supersedes the unreviewed results of an earlier one."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JobLog(Base):
+    """A log line of a job: a sealed `job-log` small object (spec §4: ciphertext only)."""
+
+    __tablename__ = "job_logs"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    """Increasing per job, chosen by the processor; a repeated one is ignored."""
+    id: Mapped[uuid.UUID]
+    """The object ID bound into the ciphertext."""
+    time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """When the processor wrote the line, as it states it."""
+    epoch: Mapped[int]
+    sealed_key: Mapped[bytes] = mapped_column(LargeBinary)
+    """The line's random key sealed to the epoch public key."""
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
