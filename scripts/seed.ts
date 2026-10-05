@@ -16,28 +16,16 @@
  * worker against the development database and stops them when it ends.
  */
 
-import { type ChildProcess, execFileSync, type SpawnOptions, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import {
-  createKeyBundle,
   createProjectEpoch,
   deriveObjectKey,
-  type EpochKey,
   encryptAsset,
   epochSecret,
-  generateIdentity,
-  generateRecoveryCode,
-  type Identity,
-  type LogRecord,
-  type LogState,
-  openEpochChain,
-  type RecordBody,
   ready,
-  replayLog,
   sealSmallObject,
-  signRecord,
-  unlockBundle,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
@@ -49,241 +37,43 @@ import {
   type StudyMeta,
   validate,
 } from "@yggdrasil/specs";
-import { fromBase64, ok, type Schemas, Session, toBase64 } from "./seed/client.ts";
+import { ok, type Schemas, toBase64 } from "./seed/client.ts";
+import {
+  ADA,
+  type Person,
+  Project,
+  person,
+  readUsers,
+  SEED_DIR,
+  SLUG,
+  serverEnv,
+  startServers,
+  USERS_FILE,
+  waitForApi,
+} from "./seed/project.ts";
 import { ctSeries, niftiVolume, photoPng } from "./seed/synthetic.ts";
 
-const root = new URL("..", import.meta.url).pathname;
-/** Where recovery codes and server logs go; the E2E suite seeds its own database into another. */
-const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
-const USERS_FILE = `${SEED_DIR}/users.json`;
 const API_PORT = 8190;
 const API_URL = `http://127.0.0.1:${API_PORT}`;
-const WEB_ORIGIN = "http://localhost:5173";
-const SLUG = "seed-demo";
 
-const ADA = "ada@seed.example.org";
 const BRUNO = "bruno@seed.example.org";
 const CHIARA = "chiara@seed.example.org";
 const SUPERADMIN = "superadmin@seed.example.org";
-
-/** Settings of the API and worker this script runs: the development ones, without the
- * sign-in rate limits that repeated runs would trip. */
-const serverEnv = {
-  ...process.env,
-  YGG_WEB_ORIGINS: JSON.stringify([WEB_ORIGIN]),
-  YGG_AUTH_REQUESTS_PER_IP: "100000",
-  YGG_OTP_REQUESTS_PER_EMAIL: "1000",
-  YGG_LOG_LEVEL: "WARNING",
-};
-
-type StoredUsers = Record<string, { userId: string; recoveryCode: string }>;
-
-interface Person {
-  readonly email: string;
-  readonly session: Session;
-  readonly userId: string;
-  readonly identity: Identity;
-}
 
 function log(message: string): void {
   console.log(`seed: ${message}`);
 }
 
-// --- Processes ---------------------------------------------------------------------------------
-
 function admin(...args: string[]): string {
   return execFileSync("uv", ["run", "ygg-admin", ...args], {
-    cwd: root,
+    cwd: new URL("..", import.meta.url).pathname,
     env: serverEnv,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();
 }
 
-function startServers(): ChildProcess[] {
-  const output = openSync(`${SEED_DIR}/servers.log`, "a");
-  const options: SpawnOptions = { cwd: root, env: serverEnv, stdio: ["ignore", output, output] };
-  return [
-    spawn(
-      "uv",
-      ["run", "uvicorn", "ygg_api.app:create_app", "--factory", "--port", String(API_PORT)],
-      options,
-    ),
-    spawn("uv", ["run", "ygg-worker"], options),
-  ];
-}
-
-async function waitForApi(): Promise<void> {
-  for (let attempt = 0; attempt < 120; attempt++) {
-    try {
-      if ((await fetch(`${API_URL}/v1/health/ready`)).ok) return;
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`the API did not start; see ${SEED_DIR}/servers.log`);
-}
-
-// --- Accounts and keys -------------------------------------------------------------------------
-
-function readUsers(): StoredUsers {
-  return existsSync(USERS_FILE)
-    ? (JSON.parse(readFileSync(USERS_FILE, "utf8")) as StoredUsers)
-    : {};
-}
-
-function writeUsers(users: StoredUsers): void {
-  writeFileSync(USERS_FILE, `${JSON.stringify(users, null, 2)}\n`, { mode: 0o600 });
-}
-
-/** Signs `email` in and returns its identity, setting one up on first use. */
-async function person(email: string, users: StoredUsers): Promise<Person> {
-  const session = new Session(API_URL, WEB_ORIGIN);
-  const me = await session.signIn(email);
-  const stored = await session.api.GET("/v1/me/keys");
-  if (stored.data) {
-    const saved = users[email];
-    const slot = stored.data.slots.find((s) => s.kind === "recovery");
-    if (!saved || !slot) {
-      throw new Error(
-        `${email} has keys but ${USERS_FILE} has no recovery code for them; ` +
-          "reset the development database (`make dev-down`, remove its volume, `make dev-up`)",
-      );
-    }
-    const unlocked = await unlockBundle(
-      {
-        userId: me.id,
-        publicKeys: {
-          x25519: fromBase64(stored.data.x25519),
-          ed25519: fromBase64(stored.data.ed25519),
-        },
-        sealed: fromBase64(stored.data.bundle),
-        slots: stored.data.slots.map((s) => ({
-          kind: s.kind,
-          id: s.id,
-          wrapped: fromBase64(s.wrapped),
-        })),
-      },
-      slot.id,
-      { kind: "recovery", code: saved.recoveryCode },
-    );
-    return { email, session, userId: me.id, identity: unlocked.identity };
-  }
-  const identity = generateIdentity();
-  const recoveryCode = generateRecoveryCode();
-  users[email] = { userId: me.id, recoveryCode };
-  writeUsers(users); // Before the keys exist on the server, so the code is never lost.
-  const { bundle } = await createKeyBundle(identity, me.id, [
-    { kind: "recovery", code: recoveryCode },
-  ]);
-  ok(
-    await session.api.PUT("/v1/me/keys", {
-      body: {
-        x25519: toBase64(identity.x25519.publicKey),
-        ed25519: toBase64(identity.ed25519.publicKey),
-        bundle: toBase64(bundle.sealed),
-        slots: bundle.slots.map((s) => ({ id: s.id, kind: s.kind, wrapped: toBase64(s.wrapped) })),
-      },
-    }),
-    `setting keys of ${email}`,
-  );
-  log(`identity keys for ${email}`);
-  return { email, session, userId: me.id, identity };
-}
-
-// --- The signed log ----------------------------------------------------------------------------
-
-/** An admin's client of one project: replays the log and signs records on its head. */
-class Project {
-  readonly id: string;
-  readonly admin: Person;
-  /** The replayed log; undefined while it is empty. */
-  state: LogState | undefined;
-
-  constructor(id: string, admin: Person) {
-    this.id = id;
-    this.admin = admin;
-  }
-
-  get url(): `/v1/projects/${string}` {
-    return `/v1/projects/${this.id}`;
-  }
-
-  async replay(): Promise<LogState | undefined> {
-    const entries = ok(
-      await this.admin.session.api.GET("/v1/projects/{project_id}/log", {
-        params: { path: { project_id: this.id }, query: { limit: 1000 } },
-      }),
-      "reading the log",
-    );
-    this.state =
-      entries.length === 0
-        ? undefined
-        : await replayLog(
-            this.id,
-            entries.map((e) => ({
-              record: fromBase64(e.record),
-              signature: fromBase64(e.signature),
-            })),
-          );
-    return this.state;
-  }
-
-  /** The replayed log, which must not be empty. */
-  get log(): LogState {
-    if (!this.state) throw new Error("the project log is empty");
-    return this.state;
-  }
-
-  sign(body: RecordBody): Schemas["SignedRecord"] {
-    const record = {
-      ...body,
-      projectId: this.id,
-      seq: (this.state?.head.seq ?? 0) + 1,
-      previous: this.state?.head.hash ?? new Uint8Array(32),
-      signer: this.admin.userId,
-    } as LogRecord;
-    const signed = signRecord(this.admin.identity.ed25519.privateKey, record);
-    return {
-      record: toBase64(signed.record),
-      signature: toBase64(signed.signature),
-      signer: this.admin.userId,
-    };
-  }
-
-  async get(): Promise<Schemas["ProjectOut"]> {
-    return ok(
-      await this.admin.session.api.GET("/v1/projects/{project_id}", {
-        params: { path: { project_id: this.id } },
-      }),
-      "reading the project",
-    );
-  }
-
-  /** The current epoch key, opened from the admin's wrap. */
-  async epochKey(): Promise<EpochKey> {
-    const wrap = ok(
-      await this.admin.session.api.GET("/v1/projects/{project_id}/wrap", {
-        params: { path: { project_id: this.id } },
-      }),
-      "reading the epoch wrap",
-    );
-    const keys = await openEpochChain(
-      this.id,
-      this.admin.identity.x25519.privateKey,
-      {
-        epoch: wrap.epoch,
-        key: fromBase64(wrap.key),
-        chain: wrap.chain.map((c) => ({ epoch: c.epoch, key: fromBase64(c.key) })),
-      },
-      this.log.epochs,
-    );
-    const key = keys.get(wrap.epoch);
-    if (!key) throw new Error("the wrap did not open the current epoch");
-    return key;
-  }
-}
+// --- Setting the project up -------------------------------------------------------------------
 
 async function keyProject(project: Project): Promise<void> {
   const { api } = project.admin.session;
@@ -749,9 +539,9 @@ async function seed(): Promise<void> {
   for (const email of [ADA, BRUNO, CHIARA]) admin("create-user", email);
   admin("create-superadmin", SUPERADMIN);
   const users = readUsers();
-  const ada = await person(ADA, users);
-  const bruno = await person(BRUNO, users);
-  const chiara = await person(CHIARA, users);
+  const ada = await person(API_URL, ADA, users, { log });
+  const bruno = await person(API_URL, BRUNO, users, { log });
+  const chiara = await person(API_URL, CHIARA, users, { log });
 
   const listed = ok(await ada.session.api.GET("/v1/projects"), "listing projects");
   let projectId = listed.find((p) => p.slug === SLUG)?.id;
@@ -786,9 +576,9 @@ async function seed(): Promise<void> {
 }
 
 mkdirSync(SEED_DIR, { recursive: true });
-const servers = startServers();
+const servers = startServers(API_PORT);
 try {
-  await waitForApi();
+  await waitForApi(API_URL);
   await seed();
 } finally {
   for (const server of servers) server.kill("SIGTERM");

@@ -18,11 +18,12 @@ export type LabelmapFileErrorCode =
   | "geometry";
 
 export class LabelmapFileError extends Error {
-  constructor(
-    readonly code: LabelmapFileErrorCode,
-    message: string,
-  ) {
+  // A plain field, not a parameter property: Node's type stripping runs this module as is.
+  readonly code: LabelmapFileErrorCode;
+
+  constructor(code: LabelmapFileErrorCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "LabelmapFileError";
   }
 }

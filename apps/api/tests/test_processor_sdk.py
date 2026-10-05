@@ -1,0 +1,640 @@
+"""The processor SDK (WP-30) against the real API, storage and database.
+
+A member's client writes an encrypted NIfTI series as the web app does, registers the SDK's
+threshold processor (`sdk/python-processor/examples/threshold`) with keys from `ygg-processor
+keygen`'s code, and creates a job with grants and parameters. The SDK's `Runner` then claims it
+over HTTP (in process), and the member reads back a proposal whose labelmap decrypts to a NIfTI on
+the input's geometry. Other tests drive the runner through cancellation, failure, an epoch
+rotation mid-job and the trust checks.
+"""
+
+import asyncio
+import base64
+import gzip
+import hashlib
+import importlib
+import json
+import os
+import sys
+import threading
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AsyncExitStack
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import nibabel
+import numpy as np
+import pytest
+from conftest import ClientFactory
+from fastapi import FastAPI
+from signing import b64
+from test_annotations import LABEL, TASKS, Lab, lab, manifest_text  # noqa: F401
+from test_data import data  # noqa: F401
+from test_manifests import REPOSITORY, publication
+from test_processors import valid
+
+from ygg_api.auth.sessions import get_app_settings
+from ygg_api.settings import Settings
+from yggdrasil_processor import Job, Runner, read_labelmap
+from yggdrasil_processor.client import ApiError
+from yggdrasil_processor.crypto import (
+    EpochKey,
+    decrypt_asset,
+    derive_object_key,
+    encrypt_asset,
+    epoch_secret,
+    open_key,
+    open_small_object,
+    seal_key,
+    seal_small_object,
+)
+from yggdrasil_processor.keys import ProcessorKeys
+from yggdrasil_processor.labelmap import Geometry
+from yggdrasil_processor.trust import TrustError
+
+nib: Any = nibabel
+"""nibabel, whose calls are partly untyped."""
+
+EXAMPLE = REPOSITORY / "sdk/python-processor/examples/threshold"
+sys.path.insert(0, str(EXAMPLE))
+threshold: Any = importlib.import_module("threshold")
+
+DESCRIPTOR = (EXAMPLE / "descriptor.json").read_bytes()
+FOREGROUND = {"id": "foreground", "name": "Foreground", "color": "#30A46C"}
+VERSION = 3
+PROCESSORS = [
+    {
+        "id": "threshold",
+        "trigger": "manual",
+        "access": "per-job",
+        "outputs": [{"output": "mask", "task": "mask"}],
+    }
+]
+
+
+def sdk_manifest() -> str:
+    """The lab's tasks, with the mask task also defining the threshold's `foreground` label."""
+    tasks = [
+        {**task, "config": {"labels": [LABEL, FOREGROUND]}} if task["id"] == "mask" else task
+        for task in TASKS
+    ]
+    document = json.loads(manifest_text(VERSION, tasks))
+    document["processors"] = PROCESSORS
+    return json.dumps(document)
+
+
+def phantom() -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+    """An oblique, left-handed CT-like volume: air at -1000 HU with a 1000 HU block and a
+    gradient; and its voxel-to-RAS affine."""
+    k = np.meshgrid(np.arange(20), np.arange(16), np.arange(12), indexing="ij")[2]
+    volume = (-1000 + 40 * k).astype(np.int16)
+    volume[6:14, 4:10, 3:8] = 1000
+    angle = np.deg2rad(25)
+    rotation = np.array(
+        [[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]]
+    )
+    linear = rotation @ np.diag([0.8, 0.9, -2.5])
+    affine = np.eye(4)
+    affine[:3, :3] = linear
+    affine[:3, 3] = [-30.0, 12.5, 40.0]
+    return volume, affine
+
+
+def geometry_of(shape: tuple[int, ...], affine: np.ndarray[Any, Any]) -> dict[str, Any]:
+    """specs/geometry/volume-v1.md §4.3, computed here independently of the SDK."""
+    flip = np.array([-1.0, -1.0, 1.0])
+    spacing = [float(np.linalg.norm(affine[:3, a])) for a in range(3)]
+    return {
+        "dimensions": [int(n) for n in shape],
+        "spacing": spacing,
+        "origin": [float(v) for v in flip * affine[:3, 3]],
+        "direction": [[float(v) for v in flip * affine[:3, a] / spacing[a]] for a in range(3)],
+    }
+
+
+@dataclass
+class Member:
+    """A member's client: writes encrypted rows and assets under epoch 1, and reads results."""
+
+    lab: Lab
+    epoch_key: EpochKey
+
+    @property
+    def url(self) -> str:
+        return self.lab.url
+
+    @property
+    def http(self) -> httpx2.AsyncClient:
+        return self.lab.admin
+
+    def key(self, object_id: str) -> bytes:
+        return derive_object_key(
+            epoch_secret(self.lab.data.ring.setup.id, self.epoch_key), object_id
+        )
+
+    def meta(self, object_id: str, document: dict[str, Any]) -> dict[str, Any]:
+        sealed = seal_small_object(
+            self.key(object_id),
+            json.dumps(document).encode(),
+            object_type="entity-meta",
+            object_id=object_id,
+        )
+        return {"enc": b64(sealed), "epoch": 1}
+
+    async def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        response = await self.http.post(f"{self.url}{path}", json=body)
+        assert response.status_code == 201, response.text
+        result: dict[str, Any] = response.json()
+        return result
+
+    async def nifti_series(
+        self, volume: np.ndarray[Any, Any], affine: np.ndarray[Any, Any]
+    ) -> tuple[str, str]:
+        """A patient, study and CT series holding one gzipped NIfTI asset; returns the series'
+        and the asset's IDs."""
+        patient, study, series, asset = (str(uuid.uuid7()) for _ in range(4))
+        await self.post(
+            "/patients",
+            {
+                "id": patient,
+                "siteId": self.lab.data.sites[0],
+                "encMeta": self.meta(patient, {"kind": "patient", "pseudonym": "SDK-001"}),
+            },
+        )
+        await self.post(
+            "/studies",
+            {
+                "id": study,
+                "patientId": patient,
+                "ordinal": 0,
+                "encMeta": self.meta(study, {"kind": "study", "label": "baseline"}),
+            },
+        )
+        image = nib.Nifti1Image(volume, affine)
+        image.set_sform(affine, code=1)
+        image.set_qform(affine, code=1)
+        await self.post(
+            "/series",
+            {
+                "id": series,
+                "studyId": study,
+                "modality": "ct",
+                "plugin": "ygg.volume@1",
+                "encMeta": self.meta(
+                    series,
+                    {"kind": "series", "geometry": geometry_of(volume.shape, affine)},
+                ),
+            },
+        )
+        plaintext = gzip.compress(image.to_bytes())
+        container = b"".join(
+            encrypt_asset(
+                self.key(asset),
+                asset,
+                epoch=1,
+                key_mode="derived",
+                plaintext_length=len(plaintext),
+                source=[plaintext],
+            )
+        )
+        meta = {"kind": "asset", "format": "nifti", "mediaType": "application/gzip"}
+        slots = await self.post(
+            "/assets",
+            {
+                "assets": [
+                    {
+                        "id": asset,
+                        "seriesId": series,
+                        "size": len(container),
+                        "sha256": b64(hashlib.sha256(container).digest()),
+                        "encMeta": self.meta(asset, meta),
+                    }
+                ]
+            },
+        )
+        async with httpx2.AsyncClient() as storage:
+            put = await storage.put(slots["slots"][0]["upload"]["url"], content=container)
+            assert put.status_code == 200, put.text
+        done = await self.http.post(f"{self.url}/assets/{asset}/complete")
+        assert done.status_code == 200, done.text
+        return series, asset
+
+    async def register(
+        self, keys: ProcessorKeys, descriptor: bytes = DESCRIPTOR
+    ) -> tuple[str, str]:
+        """Signs and posts the threshold processor's registration; returns its ID and token."""
+        processor_id = str(uuid.uuid7())
+        ring = self.lab.data.ring
+        body = {
+            "processor": "threshold",
+            "descriptor": json.loads(descriptor),
+            "publicKeys": keys.public_keys(),
+            "access": "per-job",
+            "signed": ring.sign(
+                "processor",
+                processorId=processor_id,
+                entryId="threshold",
+                descriptorSha256=hashlib.sha256(descriptor).digest(),
+                x25519=keys.x25519,
+                ed25519=keys.ed25519,
+                access="per-job",
+            ),
+        }
+        valid("registration-request", body)
+        response = await self.http.post(f"{self.url}/processors", json=body)
+        assert response.status_code == 201, response.text
+        return processor_id, str(response.json()["token"])
+
+    async def job(
+        self,
+        keys: ProcessorKeys,
+        processor_id: str,
+        series: str,
+        inputs: list[str],
+        parameters: bytes,
+    ) -> str:
+        """A manual run on ``series``: each input's key re-sealed to the processor."""
+        grants = [
+            {
+                "object": object_id,
+                "epoch": 1,
+                "key": b64(
+                    seal_key(
+                        keys.x25519,
+                        self.key(object_id),
+                        purpose="object-key-grant",
+                        subject_id=object_id,
+                        epoch=1,
+                    )
+                ),
+            }
+            for object_id in inputs
+        ]
+        parameters_id, parameters_key = str(uuid.uuid7()), os.urandom(32)
+        epoch = self.lab.data.ring.epoch
+        body = {
+            "processor": processor_id,
+            "targets": [{"kind": "series", "id": series}],
+            "grants": grants,
+            "parameters": {
+                "id": parameters_id,
+                "epoch": epoch,
+                "key": b64(
+                    seal_key(
+                        keys.x25519,
+                        parameters_key,
+                        purpose="object-key-grant",
+                        subject_id=parameters_id,
+                        epoch=epoch,
+                    )
+                ),
+                "ciphertext": b64(
+                    seal_small_object(
+                        parameters_key,
+                        parameters,
+                        object_type="job-parameters",
+                        object_id=parameters_id,
+                    )
+                ),
+            },
+        }
+        valid("job-create-request", body)
+        created = await self.post("/jobs", body)
+        return str(created["id"])
+
+    async def job_detail(self, job_id: str) -> dict[str, Any]:
+        response = await self.http.get(f"{self.url}/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        result: dict[str, Any] = response.json()
+        return result
+
+    def epoch_private(self, epoch: int) -> bytes:
+        return bytes(self.lab.data.ring.epochs[epoch])
+
+    def opened(
+        self, object_id: str, sealed: dict[str, Any], object_type: str, revision: int = 0
+    ) -> Any:
+        """A processor-written small object (``SealedPayload`` or the API's stored shape)."""
+        epoch = int(sealed["epoch"])
+        key = open_key(
+            self.epoch_private(epoch),
+            base64.b64decode(sealed["sealedKey"]),
+            purpose="object-key",
+            subject_id=object_id,
+            epoch=epoch,
+        )
+        ciphertext = str(sealed.get("ciphertext", sealed.get("enc")))
+        return json.loads(
+            open_small_object(
+                key,
+                base64.b64decode(ciphertext),
+                object_type=object_type,
+                object_id=object_id,
+                revision=revision,
+            )
+        )
+
+    async def log_messages(self, job_id: str) -> list[str]:
+        page = (await self.http.get(f"{self.url}/jobs/{job_id}/logs")).json()
+        return [
+            self.opened(line["id"], line["content"], "job-log")["message"] for line in page["items"]
+        ]
+
+    async def read_asset(self, asset_id: str) -> bytes:
+        row = (await self.http.get(f"{self.url}/assets/{asset_id}")).json()
+        meta = row["encMeta"]
+        epoch = int(meta["epoch"])
+        key = open_key(
+            self.epoch_private(epoch),
+            base64.b64decode(meta["sealedKey"]),
+            purpose="object-key",
+            subject_id=asset_id,
+            epoch=epoch,
+        )
+        downloads = await self.http.post(f"{self.url}/assets/downloads", json={"ids": [asset_id]})
+        async with httpx2.AsyncClient() as storage:
+            container = (await storage.get(downloads.json()["downloads"][0]["url"])).content
+        return decrypt_asset(key, asset_id, container)
+
+
+@dataclass
+class Setup:
+    member: Member
+    make_client: ClientFactory
+    stack: AsyncExitStack
+    tmp: Path
+    keys: ProcessorKeys
+    processor_id: str
+    token: str
+
+    async def runner(
+        self,
+        function: Callable[[Job], Any] = threshold.process,
+        *,
+        descriptor: bytes = DESCRIPTOR,
+        keys: ProcessorKeys | None = None,
+    ) -> Runner:
+        api = await self.stack.enter_async_context(self.make_client(origin=None))
+        storage = await self.stack.enter_async_context(httpx2.AsyncClient())
+        return Runner(
+            function,
+            processor_id=self.processor_id,
+            token=self.token,
+            keys=keys or self.keys,
+            descriptor=descriptor,
+            state_path=self.tmp / "trust.json",
+            api=api,
+            storage=storage,
+            work_dir=self.tmp,
+            wait=1,
+        )
+
+
+@pytest.fixture
+def quick_leases(app: FastAPI, settings: Settings) -> Iterator[Settings]:
+    """Leases of 4 s, so heartbeats go out every second."""
+    changed = settings.model_copy(update={"processor_lease_seconds": 4})
+    app.dependency_overrides[get_app_settings] = lambda: changed
+    yield changed
+    app.dependency_overrides.pop(get_app_settings)
+
+
+@pytest.fixture
+async def setup(
+    lab: Lab,  # noqa: F811
+    make_client: ClientFactory,
+    tmp_path: Path,
+) -> AsyncIterator[Setup]:
+    published = await lab.admin.post(
+        f"{lab.url}/manifests", json=publication(lab.data.ring.setup, sdk_manifest())
+    )
+    assert published.status_code == 201, published.text
+    private = lab.data.ring.epochs[1]
+    member = Member(lab, EpochKey(1, bytes(private.public_key), bytes(private)))
+    keys = ProcessorKeys.generate()
+    processor_id, token = await member.register(keys)
+    async with AsyncExitStack() as stack:
+        yield Setup(member, make_client, stack, tmp_path, keys, processor_id, token)
+
+
+# --- End to end -------------------------------------------------------------------------------
+
+
+async def test_threshold_processor_end_to_end(setup: Setup) -> None:
+    """Seeded series + registered threshold processor → job → a proposal labelmap that decrypts
+    to a NIfTI on the input's geometry, with every other voxel left alone."""
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(
+        setup.keys, setup.processor_id, series, [series, asset], b'{"threshold":300}'
+    )
+
+    runner = await setup.runner()
+    await runner.run(max_jobs=1)
+
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "succeeded", detail
+    # Outputs in the order written: the mask asset, then the annotation referencing it.
+    mask_id, annotation_id = detail["outputs"]
+    annotation = (await member.http.get(f"{member.url}/annotations/{annotation_id}")).json()
+    assert (annotation["status"], annotation["task"], annotation["type"]) == (
+        "proposal",
+        f"mask@{VERSION}",
+        "ygg.segmentation.labelmap@1",
+    )
+    assert annotation["target"] == {"kind": "series", "id": series}
+    assert annotation["provenance"] == {
+        "actor": {"kind": "processor", "id": "threshold", "version": "1.0.0"},
+        "job": job_id,
+        "method": "automatic",
+        "parametersHash": hashlib.sha256(b'{"threshold":300}').hexdigest(),
+    }
+    payload = member.opened(annotation_id, annotation["payload"], "annotation-payload", revision=1)
+    assert payload == {
+        "body": {
+            "mask": {"asset": mask_id, "encoding": "nifti+gzip"},
+            "segments": [{"value": 1, "label": "foreground"}],
+        },
+        "selector": {"space": "voxel", "frameOfReference": "series"},
+    }
+    assert annotation["assets"] == [mask_id]
+
+    # The mask is a NIfTI-1 labelmap on the input's geometry (volume-v1 §6), read by nibabel.
+    plaintext = await member.read_asset(mask_id)
+    mask = nib.Nifti1Image.from_bytes(gzip.decompress(plaintext))
+    header = mask.header
+    assert mask.shape == volume.shape
+    assert header.get_data_dtype() == np.uint8
+    assert int(header["sform_code"]) == int(header["qform_code"]) == 1
+    assert np.allclose(mask.get_sform(), affine, atol=1e-4)
+    assert np.allclose(mask.get_qform(), affine, atol=1e-4)
+    assert header.get_xyzt_units()[0] == "mm"
+    assert bytes(header["descrip"]).strip(b"\0") == b""
+    expected = (volume > 300).astype(np.uint8)
+    assert np.array_equal(np.asarray(mask.dataobj), expected)
+    assert int(expected.sum()) == 8 * 6 * 5
+    # The SDK's own §6 reader agrees, against the series' geometry.
+    target = Geometry.from_json(geometry_of(volume.shape, affine))
+    read = read_labelmap(plaintext, target)
+    assert read.values() == {1}
+
+    # Log lines reached the members, sealed to the epoch.
+    messages = await member.log_messages(job_id)
+    assert "series 1 of 1: 240 voxels above 300" in messages
+    assert messages[-1] == "uploading 1 assets and 1 results"
+    # The processor pinned the project's log.
+    pin = json.loads((setup.tmp / "trust.json").read_text())
+    assert pin["project"] == str(member.lab.data.ring.setup.id)
+
+    # Running it again on the same series supersedes the first proposal.
+    job_again = await member.job(
+        setup.keys, setup.processor_id, series, [series, asset], b'{"threshold":-1000}'
+    )
+    await (await setup.runner()).run(max_jobs=1)
+    again = await member.job_detail(job_again)
+    assert again["status"] == "succeeded"
+    gone = await member.http.get(f"{member.url}/annotations/{annotation_id}")
+    assert gone.status_code == 404
+    listed = (
+        await member.http.get(f"{member.url}/annotations", params={"seriesId": series})
+    ).json()["items"]
+    (latest,) = [a for a in listed if a["task"] == f"mask@{VERSION}"]
+    body = member.opened(latest["id"], latest["payload"], "annotation-payload", revision=1)
+    second = read_labelmap(await member.read_asset(body["body"]["mask"]["asset"]), target)
+    assert second.voxels.count(1) == int((volume > -1000).sum())
+
+
+async def test_a_cancelled_job_stops_and_writes_nothing(
+    setup: Setup, quick_leases: Settings
+) -> None:
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(setup.keys, setup.processor_id, series, [series, asset], b"{}")
+    started, seen = threading.Event(), threading.Event()
+
+    def slow(job: Job) -> None:
+        assert job.parameters == {"threshold": 300}
+        started.set()
+        for _ in range(200):
+            if job.cancelled:
+                seen.set()
+                return
+            threading.Event().wait(0.05)
+        threshold.process(job)
+
+    runner = await setup.runner(slow)
+    running = asyncio.ensure_future(runner.run(max_jobs=1))
+    assert await asyncio.to_thread(started.wait, 20)
+    cancelled = await member.http.post(f"{member.url}/jobs/{job_id}:cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    await asyncio.wait_for(running, 20)
+    assert seen.is_set()
+    detail = await member.job_detail(job_id)
+    assert (detail["status"], detail["outputs"]) == ("cancelled", [])
+
+
+async def test_a_failing_function_fails_the_job_with_sealed_details(setup: Setup) -> None:
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(setup.keys, setup.processor_id, series, [series, asset], b"{}")
+
+    def broken(job: Job) -> None:
+        job.log("about to fail", "warning")
+        raise RuntimeError("the model ran out of memory")
+
+    await (await setup.runner(broken)).run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "failed"
+    error = detail["error"]
+    entry = member.opened(error["id"], error["content"], "job-log")
+    assert entry == {"level": "error", "message": "RuntimeError: the model ran out of memory"}
+    assert "about to fail" in await member.log_messages(job_id)
+
+
+async def test_invalid_parameters_fail_the_job(setup: Setup) -> None:
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(
+        setup.keys, setup.processor_id, series, [series, asset], b'{"threshold":"high"}'
+    )
+    await (await setup.runner()).run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "failed"
+    message = member.opened(detail["error"]["id"], detail["error"]["content"], "job-log")["message"]
+    assert message.startswith("ValidationError: 'high' is not of type 'number'")
+
+
+async def test_an_epoch_rotation_mid_job_is_followed(setup: Setup) -> None:
+    """The epoch changes while the function runs: the upload is refused (`epoch-mismatch`), the
+    runner reloads and verifies the context, and seals everything to the new epoch."""
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(setup.keys, setup.processor_id, series, [series, asset], b"{}")
+
+    async def rotating(job: Job) -> None:
+        await member.lab.data.ring.rotate()
+        await asyncio.to_thread(threshold.process, job)
+
+    await (await setup.runner(rotating)).run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "succeeded", detail
+    listed = (
+        await member.http.get(f"{member.url}/annotations", params={"seriesId": series})
+    ).json()["items"]
+    (result,) = [a for a in listed if a["task"] == f"mask@{VERSION}"]
+    assert result["payload"]["epoch"] == 2
+    body = member.opened(result["id"], result["payload"], "annotation-payload", revision=1)
+    row = (await member.http.get(f"{member.url}/assets/{body['body']['mask']['asset']}")).json()
+    assert row["encMeta"]["epoch"] == 2
+
+
+async def test_the_runner_refuses_what_does_not_verify(setup: Setup) -> None:
+    member = setup.member
+    # Another descriptor than the registered one (its bytes differ).
+    changed = json.dumps({**json.loads(DESCRIPTOR), "name": "Something else"}).encode()
+    with pytest.raises(TrustError, match="another descriptor"):
+        await (await setup.runner(descriptor=changed)).refresh()
+    # Other keys than the registered ones.
+    with pytest.raises(TrustError, match="other public keys"):
+        await (await setup.runner(keys=ProcessorKeys.generate())).refresh()
+    # A good start pins the log; a pin of another root is refused afterwards.
+    await (await setup.runner()).refresh()
+    pin = json.loads((setup.tmp / "trust.json").read_text())
+    pin["root"] = "00" * 32
+    (setup.tmp / "trust.json").write_text(json.dumps(pin))
+    with pytest.raises(TrustError, match="does not verify"):
+        await (await setup.runner()).refresh()
+    # A pin further than the log reaches: the log was rolled back.
+    (setup.tmp / "trust.json").unlink()
+    await (await setup.runner()).refresh()
+    pin = json.loads((setup.tmp / "trust.json").read_text())
+    pin["head"]["seq"] += 5
+    (setup.tmp / "trust.json").write_text(json.dumps(pin))
+    with pytest.raises(TrustError, match="rolled back"):
+        await (await setup.runner()).refresh()
+    # A pinned head the log no longer passes through: it was rewritten.
+    (setup.tmp / "trust.json").unlink()
+    await (await setup.runner()).refresh()
+    pin = json.loads((setup.tmp / "trust.json").read_text())
+    pin["head"]["hash"] = "11" * 32
+    (setup.tmp / "trust.json").write_text(json.dumps(pin))
+    with pytest.raises(TrustError, match="rewritten"):
+        await (await setup.runner()).refresh()
+    # A removed processor stops at once.
+    (setup.tmp / "trust.json").unlink()
+    ring = member.lab.data.ring
+    removal = await member.http.post(
+        f"{member.url}/removals",
+        json={"record": ring.sign("removal", subjectId=setup.processor_id)},
+    )
+    assert removal.status_code in (200, 201), removal.text
+    with pytest.raises(ApiError, match="invalid-token"):
+        await (await setup.runner()).refresh()

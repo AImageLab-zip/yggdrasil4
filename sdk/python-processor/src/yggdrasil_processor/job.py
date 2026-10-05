@@ -1,0 +1,338 @@
+"""What a processor function sees: one claimed job, its decrypted inputs, and the outputs it adds.
+
+The runner decrypts everything the lease lists before calling the function: entity metadata
+(``entity-meta-v1``), annotation payloads, the job parameters, and each asset into a file under
+the job's working directory, which is deleted when the job ends. The function records outputs with
+:meth:`Job.add_asset`, :meth:`Job.add_annotation` or :meth:`Job.add_labelmap`; the runner seals,
+uploads and posts them once the function returns.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from .crypto import uuid7
+from .labelmap import Geometry
+
+__all__ = [
+    "Annotation",
+    "Asset",
+    "Entity",
+    "Job",
+    "JobCancelled",
+    "OutputAnnotation",
+    "OutputAsset",
+]
+
+EntityKind = Literal["patient", "study", "series"]
+LogLevel = Literal["debug", "info", "warning", "error"]
+_MAX_MESSAGE = 10_000
+
+# File name suffixes of decrypted inputs, so that readers that go by the name (nibabel) work.
+_SUFFIXES = {
+    ("nifti", "application/gzip"): ".nii.gz",
+    ("nifti", "application/x-gzip"): ".nii.gz",
+    ("nrrd", "application/gzip"): ".nrrd",
+}
+_FORMAT_SUFFIXES = {
+    "nifti": ".nii",
+    "nrrd": ".nrrd",
+    "dicom": ".dcm",
+    "png": ".png",
+    "jpeg": ".jpg",
+}
+
+
+def input_suffix(meta: Mapping[str, Any] | None) -> str:
+    """The file name suffix of an input asset with this metadata."""
+    if not meta:
+        return ".bin"
+    fmt, media = str(meta.get("format", "")), str(meta.get("mediaType", ""))
+    return _SUFFIXES.get((fmt, media), _FORMAT_SUFFIXES.get(fmt, ".bin"))
+
+
+class JobCancelled(Exception):
+    """The job was cancelled, or its lease lost, while the function ran."""
+
+
+@dataclass
+class Entity:
+    """A patient, study or series the job reads, with its decrypted metadata."""
+
+    kind: EntityKind
+    id: str
+    parent: str | None
+    """The patient of a study, the study of a series."""
+    meta: dict[str, Any]
+    modality: str | None = None
+    """The modality plugin of a series, for example ``ygg.volume@1``."""
+    children: list[Entity] = field(default_factory=list)
+    """Studies of a patient, series of a study."""
+    assets: list[Asset] = field(default_factory=list)
+    """Assets of a series."""
+
+    @property
+    def target(self) -> dict[str, str]:
+        return {"kind": self.kind, "id": self.id}
+
+    @property
+    def geometry(self) -> Geometry | None:
+        """The canonical volume geometry of a series, when it is a volume."""
+        value = self.meta.get("geometry")
+        return Geometry.from_json(value) if isinstance(value, Mapping) else None
+
+
+@dataclass
+class Asset:
+    """An input asset, decrypted into ``path``."""
+
+    id: str
+    series: str
+    path: Path
+    meta: dict[str, Any] | None
+    """``AssetMeta`` (format, media type, DICOM placement); None for a processor's output."""
+
+    @property
+    def format(self) -> str | None:
+        return None if self.meta is None else str(self.meta.get("format"))
+
+    @property
+    def target(self) -> dict[str, str]:
+        return {"kind": "asset", "id": self.id}
+
+    def read_bytes(self) -> bytes:
+        return self.path.read_bytes()
+
+
+@dataclass
+class Annotation:
+    """An input annotation (one the descriptor's ``inputs.annotations`` asks for)."""
+
+    envelope: dict[str, Any]
+    payload: dict[str, Any]
+    """The decrypted payload: ``body`` and optional ``selector``."""
+
+    @property
+    def id(self) -> str:
+        return str(self.envelope["id"])
+
+    @property
+    def type(self) -> str:
+        return str(self.envelope["type"])
+
+    @property
+    def target(self) -> dict[str, str]:
+        return dict(self.envelope["target"])
+
+    @property
+    def body(self) -> dict[str, Any]:
+        return dict(self.payload["body"])
+
+
+@dataclass
+class OutputAsset:
+    id: str
+    target: dict[str, str]
+    source: Path | bytes
+
+
+@dataclass
+class OutputAnnotation:
+    id: str
+    output: str
+    target: dict[str, str]
+    payload: dict[str, Any]
+    assets: list[str]
+    derived_from: list[str]
+    method: Literal["automatic", "semi-automatic"]
+
+
+Targetable = Entity | Asset | Annotation | Mapping[str, str]
+
+
+def _target(value: Targetable) -> dict[str, str]:
+    if isinstance(value, (Entity, Asset, Annotation)):
+        return value.target
+    if set(value) != {"kind", "id"}:
+        raise ValueError("a target is {kind, id}")
+    return {"kind": str(value["kind"]), "id": str(value["id"])}
+
+
+class Job:
+    """One claimed job. Thread-safe where a function running in a worker thread needs it."""
+
+    def __init__(
+        self,
+        *,
+        id: str,
+        project: str,
+        targets: list[dict[str, str]],
+        parameters: dict[str, Any],
+        parameters_hash: str,
+        outputs: Mapping[str, str],
+        descriptor: Mapping[str, Any],
+        manifest: Mapping[str, Any],
+        entities: Mapping[str, Entity],
+        assets: Mapping[str, Asset],
+        annotations: Sequence[Annotation],
+        work_dir: Path,
+        cancelled: threading.Event,
+        logger: Any,
+    ) -> None:
+        self.id = id
+        self.project = project
+        self.targets = targets
+        """What the job runs on: ``{kind, id}`` at the descriptor's input level."""
+        self.parameters = parameters
+        """The job parameters, validated against the descriptor, with top-level defaults."""
+        self.parameters_hash = parameters_hash
+        self.output_tasks = dict(outputs)
+        """Output ID → the task ref it is bound to (``mask@3``)."""
+        self.descriptor = descriptor
+        self.manifest = manifest
+        self.entities = dict(entities)
+        self.assets = dict(assets)
+        self.annotations = list(annotations)
+        self.work_dir = work_dir
+        """A scratch directory for the function; deleted with the job."""
+        self._cancelled = cancelled
+        self._logger = logger
+        self._lock = threading.Lock()
+        self.output_assets: list[OutputAsset] = []
+        self.output_annotations: list[OutputAnnotation] = []
+
+    # --- Inputs ---------------------------------------------------------------------------
+
+    def _of(self, kind: EntityKind) -> list[Entity]:
+        return [e for e in self.entities.values() if e.kind == kind]
+
+    @property
+    def patients(self) -> list[Entity]:
+        return self._of("patient")
+
+    @property
+    def studies(self) -> list[Entity]:
+        return self._of("study")
+
+    @property
+    def series(self) -> list[Entity]:
+        return self._of("series")
+
+    def targets_as(self, kind: EntityKind) -> list[Entity]:
+        """The job's targets as entities (all of one kind, the descriptor's level)."""
+        return [self.entities[t["id"]] for t in self.targets if t["kind"] == kind]
+
+    def task(self, output: str) -> dict[str, Any]:
+        """The manifest task an output is bound to."""
+        ref = self.output_tasks.get(output)
+        if ref is None:
+            raise KeyError(f"output {output!r} is not bound to a task in this project")
+        task_id = ref.rsplit("@", 1)[0]
+        for task in self.manifest.get("tasks", []):
+            if task.get("id") == task_id:
+                return dict(task)
+        raise KeyError(f"task {task_id!r} is not in the manifest")
+
+    def output_type(self, output: str) -> str:
+        for entry in self.descriptor.get("outputs", []):
+            if entry.get("id") == output:
+                return str(entry["type"])
+        raise KeyError(f"output {output!r} is not in the descriptor")
+
+    # --- Progress and cancellation ----------------------------------------------------------
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether the job was cancelled or its lease lost; outputs will be discarded."""
+        return self._cancelled.is_set()
+
+    def check(self) -> None:
+        """Raises :class:`JobCancelled` if the job was cancelled; call it between steps."""
+        if self.cancelled:
+            raise JobCancelled("the job was cancelled")
+
+    def log(self, message: str, level: LogLevel = "info", progress: float | None = None) -> None:
+        """An encrypted log line for the project's members (``job-log-entry``)."""
+        entry: dict[str, Any] = {"level": level, "message": str(message)[:_MAX_MESSAGE]}
+        if progress is not None:
+            entry["progress"] = min(1.0, max(0.0, float(progress)))
+        self._logger(entry)
+
+    def progress(self, fraction: float, message: str = "") -> None:
+        self.log(message or f"{round(fraction * 100)}%", "info", fraction)
+
+    # --- Outputs ----------------------------------------------------------------------------
+
+    def add_asset(self, target: Targetable, source: Path | bytes | bytearray) -> str:
+        """An output asset for ``target`` (the series it is filed under, or an object in it);
+        returns its ID, for the body of an annotation that references it."""
+        data: Path | bytes = Path(source) if isinstance(source, Path) else bytes(source)
+        asset = OutputAsset(uuid7(), _target(target), data)
+        with self._lock:
+            self.output_assets.append(asset)
+        return asset.id
+
+    def add_annotation(
+        self,
+        output: str,
+        target: Targetable,
+        body: Mapping[str, Any],
+        *,
+        selector: Mapping[str, Any] | None = None,
+        assets: Iterable[str] = (),
+        derived_from: Iterable[str] = (),
+        method: Literal["automatic", "semi-automatic"] = "automatic",
+    ) -> str:
+        """A result of ``output`` on ``target``; ``assets`` are output assets its body references.
+        Returns the annotation's ID."""
+        self.task(output)
+        payload: dict[str, Any] = {"body": dict(body)}
+        if selector is not None:
+            payload["selector"] = dict(selector)
+        annotation = OutputAnnotation(
+            uuid7(),
+            output,
+            _target(target),
+            payload,
+            list(assets),
+            list(derived_from),
+            method,
+        )
+        with self._lock:
+            known = {a.id for a in self.output_assets}
+            if not set(annotation.assets) <= known:
+                raise ValueError("an annotation references an asset that is not an output")
+            self.output_annotations.append(annotation)
+        return annotation.id
+
+    def add_labelmap(
+        self,
+        output: str,
+        series: Entity,
+        labelmap: Path | bytes,
+        segments: Mapping[int, str] | Iterable[tuple[int, str]],
+    ) -> str:
+        """A ``ygg.segmentation.labelmap@1`` result on ``series``: ``labelmap`` is the gzipped
+        NIfTI on the series' geometry (:func:`~yggdrasil_processor.labelmap.write_labelmap`) and
+        ``segments`` maps its voxel values to label IDs of the bound task."""
+        if series.kind != "series":
+            raise ValueError("a labelmap targets a series")
+        pairs = sorted(dict(segments).items())
+        task = self.task(output)
+        labels = {label.get("id") for label in task.get("config", {}).get("labels", [])}
+        unknown = sorted({label for _, label in pairs} - labels)
+        if unknown:
+            raise ValueError(f"task {task['id']!r} has no labels {unknown}")
+        if self.output_type(output) != "ygg.segmentation.labelmap@1":
+            raise ValueError(f"output {output!r} is not a labelmap")
+        asset = self.add_asset(series, labelmap if isinstance(labelmap, Path) else bytes(labelmap))
+        body = {
+            "mask": {"asset": asset, "encoding": "nifti+gzip"},
+            "segments": [{"value": value, "label": label} for value, label in pairs],
+        }
+        selector = {"space": "voxel", "frameOfReference": "series"}
+        return self.add_annotation(output, series, body, selector=selector, assets=[asset])

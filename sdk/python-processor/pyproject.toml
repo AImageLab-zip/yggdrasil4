@@ -1,13 +1,27 @@
 [project]
 name = "yggdrasil-processor"
-version = "0.0.0"
-description = "Yggdrasil 4 processor SDK: YGG1 decryption and sealing for external processors"
+version = "0.1.0"
+description = "Yggdrasil 4 processor SDK: claim jobs, decrypt inputs, run one function, seal and post its results"
 license = "AGPL-3.0-only"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "cryptography>=47",
+    "httpx2>=2.13",
+    "jsonschema>=4.23",
     "pynacl>=1.6",
 ]
+
+[project.optional-dependencies]
+# `yggdrasil_processor.volumes`: series as numpy arrays on their canonical geometry.
+volumes = [
+    "nibabel>=5.3",
+    "numpy>=1.26",
+    "pydicom>=3.0",
+]
+
+[project.scripts]
+ygg-processor = "yggdrasil_processor.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]

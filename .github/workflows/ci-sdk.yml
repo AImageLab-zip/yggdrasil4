@@ -6,6 +6,10 @@ on:
     paths:
       - "sdk/**"
       - "packages/crypto/**"
+      - "packages/cornerstone/src/labelmapFile.ts"
+      - "packages/cornerstone/src/volumeFile.ts"
+      - "packages/cornerstone/src/geometry.ts"
+      - "packages/cornerstone/scripts/**"
       - "specs/ygg1/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -16,6 +20,10 @@ on:
     paths:
       - "sdk/**"
       - "packages/crypto/**"
+      - "packages/cornerstone/src/labelmapFile.ts"
+      - "packages/cornerstone/src/volumeFile.ts"
+      - "packages/cornerstone/src/geometry.ts"
+      - "packages/cornerstone/scripts/**"
       - "specs/ygg1/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -27,7 +35,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The processor SDK supports Python >= 3.10, apart from the workspace's 3.14.
+  # The processor SDK supports Python >= 3.10, apart from the workspace's 3.14. The `volumes`
+  # extra (numpy, nibabel, pydicom) is installed so its tests and the threshold example run too.
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -40,10 +49,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.2.0
       - run: >-
           uv run --isolated --no-project --python ${{ matrix.python }}
-          --with ./sdk/python-processor --with pytest
+          --with "./sdk/python-processor[volumes]" --with pytest
           pytest sdk/python-processor/tests
 
-  # Python encrypts what TypeScript decrypts, and the reverse.
+  # Python encrypts what TypeScript decrypts, and the reverse; both write the same labelmaps.
   interop:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,6 +66,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.2.0
       - run: pnpm install --frozen-lockfile
       - run: uv sync --all-packages --locked
-      - run: uv run pytest sdk/python-processor/tests/test_crypto_interop.py
+      - run: >-
+          uv run pytest sdk/python-processor/tests/test_crypto_interop.py
+          sdk/python-processor/tests/test_labelmap_interop.py
         env:
           YGG_REQUIRE_INTEROP: "1"

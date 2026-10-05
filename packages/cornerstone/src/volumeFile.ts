@@ -24,11 +24,12 @@ export type VolumeFileErrorCode =
   | "geometry";
 
 export class VolumeFileError extends Error {
-  constructor(
-    readonly code: VolumeFileErrorCode,
-    message: string,
-  ) {
+  // A plain field, not a parameter property: Node's type stripping runs this module as is.
+  readonly code: VolumeFileErrorCode;
+
+  constructor(code: VolumeFileErrorCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "VolumeFileError";
   }
 }

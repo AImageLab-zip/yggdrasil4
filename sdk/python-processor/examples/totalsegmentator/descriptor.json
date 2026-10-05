@@ -1,0 +1,34 @@
+{
+  "id": "ygg.totalsegmentator",
+  "version": "1.0.0",
+  "name": "TotalSegmentator",
+  "description": "Segments anatomical structures in CT with TotalSegmentator (nnU-Net). Writes the structures the bound task defines as labels, named as TotalSegmentator's classes (liver, spleen, kidney_left…).",
+  "homepage": "https://github.com/wasserth/TotalSegmentator",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "structures",
+      "type": "ygg.segmentation.labelmap@1",
+      "description": "One labelmap of the structures found"
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "fast": {
+        "type": "boolean",
+        "default": true,
+        "description": "3 mm model: much faster, and enough on a CPU"
+      },
+      "device": {
+        "enum": ["gpu", "cpu"],
+        "default": "gpu",
+        "description": "gpu falls back to the CPU when there is none"
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

@@ -1,0 +1,251 @@
+/**
+ * What the development scripts share: the API and worker they run, the seeded accounts (signed in
+ * with codes from Mailpit, keys unlocked with the recovery codes in `.seed/users.json`), and an
+ * admin's client of one project that replays its log and signs records on its head.
+ */
+import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process";
+import { existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  createKeyBundle,
+  type EpochKey,
+  generateIdentity,
+  generateRecoveryCode,
+  type Identity,
+  type LogRecord,
+  type LogState,
+  openEpochChain,
+  type RecordBody,
+  replayLog,
+  signRecord,
+  unlockBundle,
+} from "@yggdrasil/crypto";
+import { fromBase64, ok, type Schemas, Session, toBase64 } from "./client.ts";
+
+const root = new URL("../..", import.meta.url).pathname;
+/** Where recovery codes and server logs go; the E2E suite seeds its own database into another. */
+export const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
+export const USERS_FILE = `${SEED_DIR}/users.json`;
+export const WEB_ORIGIN = "http://localhost:5173";
+export const SLUG = "seed-demo";
+export const ADA = "ada@seed.example.org";
+
+/** Settings of the API and worker the scripts run: the development ones, without the sign-in
+ * rate limits that repeated runs would trip. */
+export const serverEnv = {
+  ...process.env,
+  YGG_WEB_ORIGINS: JSON.stringify([WEB_ORIGIN]),
+  YGG_AUTH_REQUESTS_PER_IP: "100000",
+  YGG_OTP_REQUESTS_PER_EMAIL: "1000",
+  YGG_LOG_LEVEL: "WARNING",
+};
+
+export type StoredUsers = Record<string, { userId: string; recoveryCode: string }>;
+
+export interface Person {
+  readonly email: string;
+  readonly session: Session;
+  readonly userId: string;
+  readonly identity: Identity;
+}
+
+// --- Processes ---------------------------------------------------------------------------------
+
+/** The API on `port` and a job worker (which sends the sign-in emails), logging to `.seed/`. */
+export function startServers(port: number): ChildProcess[] {
+  const output = openSync(`${SEED_DIR}/servers.log`, "a");
+  const options: SpawnOptions = { cwd: root, env: serverEnv, stdio: ["ignore", output, output] };
+  return [
+    spawn(
+      "uv",
+      ["run", "uvicorn", "ygg_api.app:create_app", "--factory", "--port", String(port)],
+      options,
+    ),
+    spawn("uv", ["run", "ygg-worker"], options),
+  ];
+}
+
+export async function waitForApi(apiUrl: string): Promise<void> {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    try {
+      if ((await fetch(`${apiUrl}/v1/health/ready`)).ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`the API did not start; see ${SEED_DIR}/servers.log`);
+}
+
+// --- Accounts and keys -------------------------------------------------------------------------
+
+export function readUsers(): StoredUsers {
+  return existsSync(USERS_FILE)
+    ? (JSON.parse(readFileSync(USERS_FILE, "utf8")) as StoredUsers)
+    : {};
+}
+
+function writeUsers(users: StoredUsers): void {
+  writeFileSync(USERS_FILE, `${JSON.stringify(users, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * Signs `email` in and returns its identity: unlocked with the stored recovery code, or set up on
+ * first use when `create` is true.
+ */
+export async function person(
+  apiUrl: string,
+  email: string,
+  users: StoredUsers,
+  { create = true, log = (_: string) => {} } = {},
+): Promise<Person> {
+  const session = new Session(apiUrl, WEB_ORIGIN);
+  const me = await session.signIn(email);
+  const stored = await session.api.GET("/v1/me/keys");
+  if (stored.data) {
+    const saved = users[email];
+    const slot = stored.data.slots.find((s) => s.kind === "recovery");
+    if (!saved || !slot) {
+      throw new Error(
+        `${email} has keys but ${USERS_FILE} has no recovery code for them; ` +
+          "reset the development database (`make dev-down`, remove its volume, `make dev-up`)",
+      );
+    }
+    const unlocked = await unlockBundle(
+      {
+        userId: me.id,
+        publicKeys: {
+          x25519: fromBase64(stored.data.x25519),
+          ed25519: fromBase64(stored.data.ed25519),
+        },
+        sealed: fromBase64(stored.data.bundle),
+        slots: stored.data.slots.map((s) => ({
+          kind: s.kind,
+          id: s.id,
+          wrapped: fromBase64(s.wrapped),
+        })),
+      },
+      slot.id,
+      { kind: "recovery", code: saved.recoveryCode },
+    );
+    return { email, session, userId: me.id, identity: unlocked.identity };
+  }
+  if (!create) throw new Error(`${email} has no keys yet; run \`make seed\` first`);
+  const identity = generateIdentity();
+  const recoveryCode = generateRecoveryCode();
+  users[email] = { userId: me.id, recoveryCode };
+  writeUsers(users); // Before the keys exist on the server, so the code is never lost.
+  const { bundle } = await createKeyBundle(identity, me.id, [
+    { kind: "recovery", code: recoveryCode },
+  ]);
+  ok(
+    await session.api.PUT("/v1/me/keys", {
+      body: {
+        x25519: toBase64(identity.x25519.publicKey),
+        ed25519: toBase64(identity.ed25519.publicKey),
+        bundle: toBase64(bundle.sealed),
+        slots: bundle.slots.map((s) => ({ id: s.id, kind: s.kind, wrapped: toBase64(s.wrapped) })),
+      },
+    }),
+    `setting keys of ${email}`,
+  );
+  log(`identity keys for ${email}`);
+  return { email, session, userId: me.id, identity };
+}
+
+// --- The signed log ----------------------------------------------------------------------------
+
+/** An admin's client of one project: replays the log and signs records on its head. */
+export class Project {
+  readonly id: string;
+  readonly admin: Person;
+  /** The replayed log; undefined while it is empty. */
+  state: LogState | undefined;
+
+  constructor(id: string, admin: Person) {
+    this.id = id;
+    this.admin = admin;
+  }
+
+  get url(): `/v1/projects/${string}` {
+    return `/v1/projects/${this.id}`;
+  }
+
+  async replay(): Promise<LogState | undefined> {
+    const entries = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/log", {
+        params: { path: { project_id: this.id }, query: { limit: 1000 } },
+      }),
+      "reading the log",
+    );
+    this.state =
+      entries.length === 0
+        ? undefined
+        : await replayLog(
+            this.id,
+            entries.map((e) => ({
+              record: fromBase64(e.record),
+              signature: fromBase64(e.signature),
+            })),
+          );
+    return this.state;
+  }
+
+  /** The replayed log, which must not be empty. */
+  get log(): LogState {
+    if (!this.state) throw new Error("the project log is empty");
+    return this.state;
+  }
+
+  sign(body: RecordBody): Schemas["SignedRecord"] {
+    const record = {
+      ...body,
+      projectId: this.id,
+      seq: (this.state?.head.seq ?? 0) + 1,
+      previous: this.state?.head.hash ?? new Uint8Array(32),
+      signer: this.admin.userId,
+    } as LogRecord;
+    const signed = signRecord(this.admin.identity.ed25519.privateKey, record);
+    return {
+      record: toBase64(signed.record),
+      signature: toBase64(signed.signature),
+      signer: this.admin.userId,
+    };
+  }
+
+  async get(): Promise<Schemas["ProjectOut"]> {
+    return ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}", {
+        params: { path: { project_id: this.id } },
+      }),
+      "reading the project",
+    );
+  }
+
+  /** The epoch keys the admin's wrap opens, by epoch. */
+  async epochKeys(): Promise<Map<number, EpochKey>> {
+    const wrap = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/wrap", {
+        params: { path: { project_id: this.id } },
+      }),
+      "reading the epoch wrap",
+    );
+    return openEpochChain(
+      this.id,
+      this.admin.identity.x25519.privateKey,
+      {
+        epoch: wrap.epoch,
+        key: fromBase64(wrap.key),
+        chain: wrap.chain.map((c) => ({ epoch: c.epoch, key: fromBase64(c.key) })),
+      },
+      this.log.epochs,
+    );
+  }
+
+  /** The current epoch key, opened from the admin's wrap. */
+  async epochKey(): Promise<EpochKey> {
+    const keys = await this.epochKeys();
+    const key = keys.get(Math.max(...keys.keys()));
+    if (!key) throw new Error("the wrap did not open the current epoch");
+    return key;
+  }
+}

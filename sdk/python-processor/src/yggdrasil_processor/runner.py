@@ -1,0 +1,761 @@
+"""The claim loop: claim a job, decrypt its inputs, run the processor's function, seal and upload
+what it produced, post the results and complete the job (processor API §3, §4).
+
+One job runs at a time; run several processes for parallelism. Heartbeats go out every
+``heartbeatSeconds`` while the job runs. A cancelled job, or a lost lease, stops the job: the
+function's outputs are discarded. Shutdown is graceful: :meth:`Runner.stop` (the first SIGINT or
+SIGTERM under ``ygg-processor run``) stops claiming and lets the current job finish.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import inspect
+import json
+import logging
+import tempfile
+import threading
+import time
+from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import jsonschema
+
+from .client import ApiError, Backoff, ProcessorApi, Storage, retrying
+from .crypto import (
+    CHUNK_SIZE,
+    AssetDecryptor,
+    AssetHeader,
+    ChainEntry,
+    EpochKey,
+    EpochWrap,
+    LogState,
+    derive_object_key,
+    encrypt_asset,
+    epoch_secret,
+    open_epoch_chain,
+    open_key,
+    open_small_object,
+    random_object_key,
+    seal_key,
+    seal_small_object,
+    uuid7,
+)
+from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
+from .keys import ProcessorKeys
+from .trust import Pin, TrustError, Verified, check_context, sync_log
+
+__all__ = ["ProcessorFunction", "Runner", "StopJob"]
+
+log = logging.getLogger("yggdrasil_processor")
+
+ProcessorFunction = Callable[[Job], None] | Callable[[Job], Awaitable[None]]
+
+_BATCH = 50
+"""Assets per upload request and annotations per results request."""
+_LOG_FLUSH_SECONDS = 2.0
+_EPOCH_RETRIES = 3
+_DOWNLOADS = 4
+
+
+class StopJob(Exception):
+    """The job must stop without failing it: it was cancelled or its lease was lost."""
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.b64decode(value)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+@dataclass
+class Context:
+    """The verified context: what outputs are sealed to and the epoch keys of full access."""
+
+    raw: dict[str, Any]
+    verified: Verified
+    state: LogState
+    epoch_keys: dict[int, EpochKey]
+
+    @property
+    def epoch(self) -> int:
+        return self.verified.epoch
+
+    @property
+    def manifest_version(self) -> int:
+        return int(self.raw["manifest"]["version"])
+
+    @property
+    def manifest(self) -> dict[str, Any]:
+        document: dict[str, Any] = self.raw["manifest"]["document"]
+        return document
+
+    def seal(
+        self, object_id: str, plaintext: bytes, object_type: str, revision: int = 0
+    ) -> dict[str, Any]:
+        """A ``SealedPayload``: a small object under a fresh key sealed to the epoch key."""
+        key = random_object_key()
+        return {
+            "epoch": self.epoch,
+            "sealedKey": _b64(self.seal_key(object_id, key)),
+            "ciphertext": _b64(
+                seal_small_object(
+                    key, plaintext, object_type=object_type, object_id=object_id, revision=revision
+                )
+            ),
+        }
+
+    def seal_key(self, object_id: str, key: bytes) -> bytes:
+        return seal_key(
+            self.verified.epoch_public_key,
+            key,
+            purpose="object-key",
+            subject_id=object_id,
+            epoch=self.epoch,
+        )
+
+
+def _with_defaults(schema: Any, values: Any) -> Any:
+    if not isinstance(schema, dict) or not isinstance(values, dict):
+        return values
+    out = dict(values)
+    for name, prop in (schema.get("properties") or {}).items():
+        if name not in out and isinstance(prop, dict) and "default" in prop:
+            out[name] = prop["default"]
+    return out
+
+
+@dataclass
+class _Sealed:
+    """An output asset sealed into a ciphertext file."""
+
+    asset: OutputAsset
+    path: Path
+    size: int
+    sha256: str
+    sealed_key: str
+    epoch: int
+
+
+@dataclass
+class _Run:
+    """One lease being worked on."""
+
+    runner: Runner
+    lease: dict[str, Any]
+    work: Path
+    stopped: threading.Event = field(default_factory=threading.Event)
+    reason: str = ""
+    lines: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
+    lines_lock: threading.Lock = field(default_factory=threading.Lock)
+    seq: int = field(default_factory=lambda: time.time_ns() // 1000)
+
+    @property
+    def job_id(self) -> str:
+        return str(self.lease["job"])
+
+    @property
+    def lease_id(self) -> str:
+        return str(self.lease["lease"])
+
+    @property
+    def api(self) -> ProcessorApi:
+        return self.runner.api
+
+    def stop(self, reason: str) -> None:
+        if not self.stopped.is_set():
+            self.reason = reason
+            self.stopped.set()
+            log.warning("job %s stops: %s", self.job_id, reason)
+
+    def check(self) -> None:
+        if self.stopped.is_set():
+            raise StopJob(self.reason)
+
+    def guard(self, error: ApiError) -> None:
+        """Turns a lost lease into :class:`StopJob`."""
+        if error.slug == "lease-lost":
+            self.stop("the lease was lost")
+            raise StopJob(self.reason) from error
+
+    # --- Logs ---------------------------------------------------------------------------------
+
+    def add_line(self, entry: dict[str, Any]) -> None:
+        """Queues a log line; seq numbers start from the lease's claim time in microseconds, so
+        lines of a later lease of the same job are never taken for repeats."""
+        with self.lines_lock:
+            self.lines.append((self.seq, entry))
+            self.seq += 1
+
+    async def flush(self) -> None:
+        with self.lines_lock:
+            pending, self.lines = self.lines, []
+        for start in range(0, len(pending), 1000):
+            batch = pending[start : start + 1000]
+            for attempt in range(_EPOCH_RETRIES):
+                context = self.runner.context
+                entries = []
+                for seq, entry in batch:
+                    line_id = uuid7()
+                    content = json.dumps(entry, separators=(",", ":")).encode()
+                    entries.append(
+                        {
+                            "id": line_id,
+                            "seq": seq,
+                            "time": _now(),
+                            "content": context.seal(line_id, content, "job-log"),
+                        }
+                    )
+                try:
+                    await self.api.logs(self.job_id, self.lease_id, entries)
+                    break
+                except ApiError as error:
+                    self.guard(error)
+                    if error.slug == "epoch-mismatch" and attempt + 1 < _EPOCH_RETRIES:
+                        await self.runner.refresh()
+                        continue
+                    log.warning("job %s: log lines dropped: %s", self.job_id, error)
+                    break
+
+    async def flusher(self) -> None:
+        while True:
+            await asyncio.sleep(_LOG_FLUSH_SECONDS)
+            with contextlib.suppress(ApiError, httpx2.TransportError):
+                await self.flush()
+
+    async def start(self) -> None:
+        """Reports the job running (complete needs it), which is also the first heartbeat."""
+        try:
+            beat = await self.api.heartbeat(self.job_id, self.lease_id, "running")
+        except ApiError as error:
+            self.guard(error)
+            raise
+        if beat.get("status") == "cancelled":
+            self.stop("the job was cancelled")
+            raise StopJob(self.reason)
+
+    async def heartbeats(self) -> None:
+        interval = max(1, int(self.lease["heartbeatSeconds"]))
+        while not self.stopped.is_set():
+            await asyncio.sleep(interval)
+            try:
+                beat = await self.api.heartbeat(self.job_id, self.lease_id)
+                if beat.get("status") == "cancelled":
+                    self.stop("the job was cancelled")
+                    return
+            except ApiError as error:
+                if error.slug == "lease-lost":
+                    self.stop("the lease was lost")
+                    return
+                log.warning("job %s: heartbeat failed: %s", self.job_id, error)
+            except httpx2.TransportError as error:
+                log.warning("job %s: heartbeat failed: %s", self.job_id, error)
+
+    # --- Inputs -------------------------------------------------------------------------------
+
+    def object_key(self, object_id: str, access: dict[str, Any]) -> bytes:
+        epoch = int(access["epoch"])
+        if "grant" in access:
+            return open_key(
+                self.runner.keys.x25519_private,
+                _unb64(access["grant"]),
+                purpose="object-key-grant",
+                subject_id=object_id,
+                epoch=epoch,
+            )
+        epoch_key = self.runner.context.epoch_keys.get(epoch)
+        if epoch_key is None:
+            raise TrustError(f"no key of epoch {epoch}: this processor holds no project key")
+        if access.get("mode") == "derived":
+            return derive_object_key(epoch_secret(self.runner.project, epoch_key), object_id)
+        return open_key(
+            epoch_key.private_key,
+            _unb64(access["sealedKey"]),
+            purpose="object-key",
+            subject_id=object_id,
+            epoch=epoch,
+        )
+
+    def parameters(self) -> tuple[dict[str, Any], str]:
+        granted = self.lease.get("parameters")
+        plaintext = b""
+        if granted is not None:
+            key = open_key(
+                self.runner.keys.x25519_private,
+                _unb64(granted["key"]),
+                purpose="object-key-grant",
+                subject_id=granted["id"],
+                epoch=int(granted["epoch"]),
+            )
+            plaintext = open_small_object(
+                key,
+                _unb64(granted["ciphertext"]),
+                object_type="job-parameters",
+                object_id=granted["id"],
+            )
+        values = json.loads(plaintext) if plaintext else {}
+        schema = self.runner.descriptor.get("parameters")
+        if schema is not None:
+            jsonschema.Draft202012Validator(schema).validate(values)
+            values = _with_defaults(schema, values)
+        return values, hashlib.sha256(plaintext).hexdigest()
+
+    async def download(self, obj: dict[str, Any], key: bytes, path: Path) -> None:
+        access = obj["key"]
+
+        def header_ok(header: AssetHeader) -> None:
+            if header.epoch != int(access["epoch"]):
+                raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+            mode = access.get("mode")
+            if mode is not None and header.key_mode != mode:
+                raise TrustError(f"asset {obj['id']} has another key mode than its key")
+
+        async def once() -> None:
+            digest = hashlib.sha256()
+            decryptor = AssetDecryptor(key, obj["id"], length=int(obj["size"]), on_header=header_ok)
+            async with self.runner.storage.download(obj["url"]) as response:
+                with path.open("wb") as out:
+                    async for block in response.aiter_bytes(CHUNK_SIZE * 4):
+                        digest.update(block)
+                        for part in decryptor.update(block):
+                            out.write(part)
+            decryptor.finish()
+            if digest.hexdigest() != obj["sha256"]:
+                raise TrustError(f"asset {obj['id']} does not have the SHA-256 the lease states")
+
+        # A transient failure downloads the whole asset again.
+        await retrying(once, f"downloading asset {obj['id']}")
+
+    async def prepare(self) -> Job:
+        context = self.runner.context
+        # Parameters first: invalid ones fail the job before anything is downloaded.
+        parameters, parameters_hash = self.parameters()
+        entities: dict[str, Entity] = {}
+        assets: dict[str, Asset] = {}
+        annotations: list[Annotation] = []
+        downloads: list[Awaitable[None]] = []
+        inputs = self.work / "inputs"
+        inputs.mkdir()
+        for obj in self.lease["objects"]:
+            kind = obj["kind"]
+            if kind == "annotation":
+                envelope = obj["envelope"]
+                key = self.object_key(envelope["id"], obj["key"])
+                payload = open_small_object(
+                    key,
+                    _unb64(obj["payload"]),
+                    object_type="annotation-payload",
+                    object_id=envelope["id"],
+                    revision=int(envelope["revision"]),
+                )
+                annotations.append(Annotation(envelope, json.loads(payload)))
+                continue
+            key = self.object_key(obj["id"], obj["key"])
+            meta = None
+            if obj.get("meta"):
+                meta = json.loads(
+                    open_small_object(
+                        key, _unb64(obj["meta"]), object_type="entity-meta", object_id=obj["id"]
+                    )
+                )
+            if kind == "asset":
+                path = inputs / f"{obj['id']}{input_suffix(meta)}"
+                assets[obj["id"]] = Asset(obj["id"], obj["parent"], path, meta)
+                downloads.append(self.download(obj, key, path))
+            else:
+                entities[obj["id"]] = Entity(
+                    kind, obj["id"], obj.get("parent"), meta or {}, obj.get("modality")
+                )
+        for entity in entities.values():
+            parent = entities.get(entity.parent) if entity.parent else None
+            if parent is not None:
+                parent.children.append(entity)
+        for asset in assets.values():
+            series = entities.get(asset.series)
+            if series is not None:
+                series.assets.append(asset)
+        limit = asyncio.Semaphore(_DOWNLOADS)
+
+        async def bounded(download: Awaitable[None]) -> None:
+            async with limit:
+                self.check()
+                await download
+
+        await asyncio.gather(*(bounded(d) for d in downloads))
+        outputs = {o["output"]: o["task"] for o in self.lease["outputs"]}
+        scratch = self.work / "scratch"
+        scratch.mkdir()
+        return Job(
+            id=self.job_id,
+            project=self.runner.project,
+            targets=[dict(t) for t in self.lease["targets"]],
+            parameters=parameters,
+            parameters_hash=parameters_hash,
+            outputs=outputs,
+            descriptor=self.runner.descriptor,
+            manifest=context.manifest,
+            entities=entities,
+            assets=assets,
+            annotations=annotations,
+            work_dir=scratch,
+            cancelled=self.stopped,
+            logger=self.add_line,
+        )
+
+    # --- Outputs ------------------------------------------------------------------------------
+
+    def seal_asset(self, asset: OutputAsset, context: Context) -> _Sealed:
+        """Encrypts an output into a ciphertext file under a fresh key sealed to the epoch."""
+        key = random_object_key()
+        path = self.work / "outputs" / f"{asset.id}.ygg1"
+        path.parent.mkdir(exist_ok=True)
+        blocks: Iterator[bytes]
+        if isinstance(asset.source, Path):
+            file_path = asset.source
+            length = file_path.stat().st_size
+
+            def source() -> Iterator[bytes]:
+                with file_path.open("rb") as file:
+                    while block := file.read(1 << 20):
+                        yield block
+
+            blocks = source()
+        else:
+            length = len(asset.source)
+            blocks = iter([asset.source])
+        digest = hashlib.sha256()
+        size = 0
+        with path.open("wb") as out:
+            for part in encrypt_asset(
+                key,
+                asset.id,
+                epoch=context.epoch,
+                key_mode="sealed",
+                plaintext_length=length,
+                source=blocks,
+            ):
+                digest.update(part)
+                size += len(part)
+                out.write(part)
+        return _Sealed(
+            asset,
+            path,
+            size,
+            digest.hexdigest(),
+            _b64(context.seal_key(asset.id, key)),
+            context.epoch,
+        )
+
+    async def upload(self, assets: list[OutputAsset]) -> None:
+        for start in range(0, len(assets), _BATCH):
+            batch = assets[start : start + _BATCH]
+            for attempt in range(_EPOCH_RETRIES):
+                context = self.runner.context
+                sealed = [await asyncio.to_thread(self.seal_asset, a, context) for a in batch]
+                request = [
+                    {
+                        "id": s.asset.id,
+                        "target": s.asset.target,
+                        "size": s.size,
+                        "sha256": s.sha256,
+                        "chunkSize": CHUNK_SIZE,
+                        "epoch": s.epoch,
+                        "sealedKey": s.sealed_key,
+                    }
+                    for s in sealed
+                ]
+                try:
+                    slots = await self.api.uploads(self.job_id, self.lease_id, request)
+                    break
+                except ApiError as error:
+                    self.guard(error)
+                    if error.slug == "epoch-mismatch" and attempt + 1 < _EPOCH_RETRIES:
+                        await self.runner.refresh()
+                        continue
+                    raise
+            for item, slot in zip(sealed, slots["slots"], strict=True):
+                self.check()
+                await self.put(item, slot)
+            try:
+                await self.api.uploads_complete(
+                    self.job_id, self.lease_id, [s.asset.id for s in sealed]
+                )
+            except ApiError as error:
+                self.guard(error)
+                raise
+            for item in sealed:
+                item.path.unlink(missing_ok=True)
+
+    async def put(self, item: _Sealed, slot: dict[str, Any]) -> None:
+        storage = self.runner.storage
+        if slot["mode"] == "put":
+            content = await asyncio.to_thread(item.path.read_bytes)
+            await storage.put(slot["url"], content, slot.get("headers"))
+            return
+        size = int(slot["partSize"])
+        for part in slot["parts"]:
+            offset = (int(part["number"]) - 1) * size
+
+            def read(offset: int = offset) -> bytes:
+                with item.path.open("rb") as file:
+                    file.seek(offset)
+                    return file.read(size)
+
+            await storage.put(part["url"], await asyncio.to_thread(read))
+
+    async def post_results(self, job: Job) -> None:
+        annotations = job.output_annotations
+        for start in range(0, len(annotations), _BATCH):
+            batch = annotations[start : start + _BATCH]
+            for attempt in range(_EPOCH_RETRIES):
+                context = self.runner.context
+                body = []
+                for a in batch:
+                    item: dict[str, Any] = {
+                        "id": a.id,
+                        "task": job.output_tasks[a.output],
+                        "type": job.output_type(a.output),
+                        "target": a.target,
+                        "method": a.method,
+                        "parametersHash": job.parameters_hash,
+                        "payload": context.seal(
+                            a.id,
+                            json.dumps(a.payload, separators=(",", ":")).encode(),
+                            "annotation-payload",
+                            revision=1,
+                        ),
+                    }
+                    if a.assets:
+                        item["assets"] = a.assets
+                    if a.derived_from:
+                        item["derivedFrom"] = a.derived_from
+                    body.append(item)
+                try:
+                    await self.api.results(self.job_id, self.lease_id, body)
+                    break
+                except ApiError as error:
+                    self.guard(error)
+                    if error.slug == "epoch-mismatch" and attempt + 1 < _EPOCH_RETRIES:
+                        await self.runner.refresh()
+                        continue
+                    raise
+
+    async def fail(self, message: str) -> None:
+        entry = {"level": "error", "message": message[:10_000]}
+        for attempt in range(_EPOCH_RETRIES):
+            error_id = uuid7()
+            content = json.dumps(entry, separators=(",", ":")).encode()
+            details = {
+                "id": error_id,
+                "content": self.runner.context.seal(error_id, content, "job-log"),
+            }
+            try:
+                await self.api.fail(self.job_id, self.lease_id, details)
+                return
+            except ApiError as error:
+                self.guard(error)
+                if error.slug == "epoch-mismatch" and attempt + 1 < _EPOCH_RETRIES:
+                    await self.runner.refresh()
+                    continue
+                raise
+
+
+class Runner:
+    """Claims and runs jobs for one registered processor."""
+
+    def __init__(
+        self,
+        function: ProcessorFunction,
+        *,
+        processor_id: str,
+        token: str,
+        keys: ProcessorKeys,
+        descriptor: bytes,
+        state_path: Path,
+        api: httpx2.AsyncClient,
+        storage: httpx2.AsyncClient | None = None,
+        work_dir: Path | None = None,
+        wait: int = 30,
+    ) -> None:
+        self.function = function
+        self.processor_id = processor_id
+        self.keys = keys
+        self.descriptor_bytes = descriptor
+        self.descriptor: dict[str, Any] = json.loads(descriptor)
+        self.state_path = state_path
+        self.api = ProcessorApi(api, processor_id, token)
+        self.storage = Storage(storage or api)
+        self.work_dir = work_dir
+        self.wait = wait
+        self._stopping = asyncio.Event()
+        self._context: Context | None = None
+        self.jobs_done = 0
+
+    @property
+    def context(self) -> Context:
+        if self._context is None:
+            raise RuntimeError("call refresh() first")
+        return self._context
+
+    @property
+    def project(self) -> str:
+        return self.context.verified.project
+
+    def stop(self) -> None:
+        """Stop claiming; the current job, if any, finishes first."""
+        self._stopping.set()
+
+    async def refresh(self) -> Context:
+        """Reads the context and the signed log, and verifies them (see :mod:`.trust`)."""
+        raw = await self.api.context()
+        project = str(raw["processor"]["project"])
+        entries = await self.api.log()
+        state, pin = sync_log(project, entries, Pin.load(self.state_path))
+        verified = check_context(raw, state, self.keys, self.processor_id, self.descriptor_bytes)
+        pin.save(self.state_path)
+        epoch_keys: dict[int, EpochKey] = {}
+        wrap = raw.get("wrap")
+        if verified.registration.access == "full-project":
+            if wrap is None:
+                log.warning("full-project access, but no epoch key was shared with this processor")
+            else:
+                epoch_keys = open_epoch_chain(
+                    project,
+                    self.keys.x25519_private,
+                    EpochWrap(
+                        int(wrap["epoch"]),
+                        _unb64(wrap["key"]),
+                        [ChainEntry(int(c["epoch"]), _unb64(c["key"])) for c in wrap["chain"]],
+                    ),
+                    state.epochs,
+                )
+        self._context = Context(raw, verified, state, epoch_keys)
+        log.info(
+            "processor %s verified: project %s, epoch %d, manifest version %d",
+            self.processor_id,
+            project,
+            verified.epoch,
+            self._context.manifest_version,
+        )
+        return self._context
+
+    async def run(self, *, max_jobs: int | None = None) -> None:
+        """Claims and runs jobs until :meth:`stop`, or until ``max_jobs`` were handled."""
+        await self.refresh()
+        backoff = Backoff()
+        while not self._stopping.is_set() and (max_jobs is None or self.jobs_done < max_jobs):
+            try:
+                lease = await self._claim()
+                backoff.reset()
+            except (ApiError, httpx2.TransportError) as error:
+                if isinstance(error, ApiError) and error.status in (401, 403):
+                    raise
+                delay = backoff.next()
+                log.warning("claiming failed (%s); retrying in %.0f s", error, delay)
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._stopping.wait(), delay)
+                continue
+            if lease is None:
+                continue
+            await self.handle(lease)
+            self.jobs_done += 1
+
+    async def _claim(self) -> dict[str, Any] | None:
+        claim = asyncio.ensure_future(self.api.claim(self.wait))
+        stopping = asyncio.ensure_future(self._stopping.wait())
+        done, _ = await asyncio.wait({claim, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        stopping.cancel()
+        if claim in done:
+            return claim.result()
+        # Stopping while a claim waits: a job handed out at that very moment is still run.
+        claim.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            return await claim
+        return None
+
+    async def handle(self, lease: dict[str, Any]) -> None:
+        """Runs one claimed job to its end: completed, failed, or stopped."""
+        context = self.context
+        if lease["epoch"] != context.epoch or lease["manifestVersion"] != context.manifest_version:
+            await self.refresh()
+        with tempfile.TemporaryDirectory(prefix="ygg-job-", dir=self.work_dir) as work:
+            run = _Run(self, lease, Path(work))
+            log.info("job %s claimed", run.job_id)
+            beats = asyncio.ensure_future(run.heartbeats())
+            flusher = asyncio.ensure_future(run.flusher())
+            try:
+                await run.start()
+                await self._work(run)
+            except StopJob:
+                log.warning("job %s stopped: %s", run.job_id, run.reason)
+            except (ApiError, httpx2.TransportError) as error:
+                # The lease expires and the job returns to the queue.
+                log.error("job %s abandoned: %s", run.job_id, error)
+            finally:
+                flusher.cancel()
+                beats.cancel()
+                await asyncio.gather(beats, flusher, return_exceptions=True)
+
+    async def _work(self, run: _Run) -> None:
+        try:
+            job = await run.prepare()
+            await self._call(job)
+            run.check()
+            run.add_line(
+                {
+                    "level": "info",
+                    "message": f"uploading {len(job.output_assets)} assets and "
+                    f"{len(job.output_annotations)} results",
+                }
+            )
+            await run.upload(job.output_assets)
+            await run.post_results(job)
+            run.check()
+        except StopJob:
+            raise
+        except JobCancelled as error:
+            run.stop(str(error))
+            raise StopJob(run.reason) from error
+        except Exception as error:
+            if run.stopped.is_set():
+                raise StopJob(run.reason) from error
+            log.exception("job %s failed", run.job_id)
+            await self._flush(run)
+            message = f"{type(error).__name__}: {error}"
+            try:
+                await run.fail(message)
+            except ApiError as failure:
+                log.error("job %s: could not report the failure: %s", run.job_id, failure)
+            return
+        await self._flush(run)
+        try:
+            await self.api.complete(run.job_id, run.lease_id)
+        except ApiError as error:
+            run.guard(error)
+            raise
+        log.info("job %s succeeded", run.job_id)
+
+    async def _flush(self, run: _Run) -> None:
+        with contextlib.suppress(ApiError, httpx2.TransportError):
+            await run.flush()
+
+    async def _call(self, job: Job) -> None:
+        if inspect.iscoroutinefunction(self.function):
+            await self.function(job)
+            return
+        result = await asyncio.to_thread(self.function, job)
+        if inspect.isawaitable(result):
+            await result

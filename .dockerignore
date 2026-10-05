@@ -1,0 +1,11 @@
+# Docker build contexts are the repository root (processor images, later the deployment images).
+.git
+.venv
+.seed
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/test-results
+**/playwright-report

@@ -1,0 +1,185 @@
+"""What a processor checks before it decrypts or seals anything (processor API §2.2, specs/ygg1
+§14): the project's signed log, its own registration in it, and the current epoch record.
+
+The log is replayed from ``seq`` 1 on every sync. The first contact pins the project's root (the
+genesis record's hash) and every sync pins the head it reached, in a small state file next to the
+keys. A later sync must keep the root, and must pass through the pinned head: a server that
+rewrites or rolls back the log is refused, as is one that changes the processor's registration.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .crypto import (
+    EpochEntry,
+    LogState,
+    ProcessorEntry,
+    Ygg1Error,
+    replay_log,
+    verify_epoch_record,
+)
+from .keys import ProcessorKeys
+
+__all__ = ["Pin", "TrustError", "Verified", "check_context", "sync_log"]
+
+log = logging.getLogger("yggdrasil_processor")
+
+_FORMAT = "yggdrasil-processor-trust"
+
+
+class TrustError(Exception):
+    """The log, the registration or the epoch does not verify. Do not process anything."""
+
+
+@dataclass(frozen=True)
+class Pin:
+    """What earlier syncs established: the project, its root and the furthest head seen."""
+
+    project: str
+    root: bytes
+    head_seq: int
+    head_hash: bytes
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "format": _FORMAT,
+            "version": 1,
+            "project": self.project,
+            "root": self.root.hex(),
+            "head": {"seq": self.head_seq, "hash": self.head_hash.hex()},
+        }
+
+    @classmethod
+    def from_json(cls, document: Any) -> Pin:
+        try:
+            if document["format"] != _FORMAT or document["version"] != 1:
+                raise ValueError("not a trust file")
+            head = document["head"]
+            return cls(
+                str(document["project"]),
+                bytes.fromhex(document["root"]),
+                int(head["seq"]),
+                bytes.fromhex(head["hash"]),
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise TrustError(f"unreadable trust state: {error}") from None
+
+    @classmethod
+    def load(cls, path: Path) -> Pin | None:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise TrustError(f"cannot read {path}: {error.strerror}") from None
+        try:
+            return cls.from_json(json.loads(text))
+        except ValueError:
+            raise TrustError(f"{path} is not JSON") from None
+
+    def save(self, path: Path) -> None:
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(json.dumps(self.to_json(), indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+
+
+def _pairs(entries: list[dict[str, Any]]) -> list[tuple[bytes, bytes]]:
+    pairs = []
+    for expected, entry in enumerate(entries, start=1):
+        if entry.get("seq") != expected:
+            raise TrustError(f"the log skips or repeats seq {expected}")
+        signed = entry["signed"]
+        pairs.append((base64.b64decode(signed["record"]), base64.b64decode(signed["signature"])))
+    return pairs
+
+
+def sync_log(project: str, entries: list[dict[str, Any]], pin: Pin | None) -> tuple[LogState, Pin]:
+    """Replays the whole log against the pin (TOFU on first contact). Returns the state and the
+    pin to store."""
+    pairs = _pairs(entries)
+    try:
+        if pin is None:
+            state = replay_log(project, pairs)
+            log.warning(
+                "first contact with project %s: pinned its root %s", project, state.root.hex()
+            )
+        else:
+            if pin.project != project:
+                raise TrustError(f"the trust state belongs to project {pin.project}, not {project}")
+            if len(pairs) < pin.head_seq:
+                raise TrustError(
+                    f"the log was rolled back: {len(pairs)} records, {pin.head_seq} seen before"
+                )
+            known = replay_log(project, pairs[: pin.head_seq], root=pin.root)
+            if known.head_hash != pin.head_hash:
+                raise TrustError(f"the log was rewritten before seq {pin.head_seq}")
+            state = replay_log(project, pairs[pin.head_seq :], state=known)
+    except Ygg1Error as error:
+        raise TrustError(f"the log does not verify: {error}") from None
+    return state, Pin(project, state.root, state.head_seq, state.head_hash)
+
+
+@dataclass(frozen=True)
+class Verified:
+    """A context that passed :func:`check_context`."""
+
+    project: str
+    registration: ProcessorEntry
+    epoch: int
+    epoch_entry: EpochEntry
+    epoch_public_key: bytes
+    """The key outputs are sealed to."""
+
+
+def check_context(
+    context: dict[str, Any],
+    state: LogState,
+    keys: ProcessorKeys,
+    processor_id: str,
+    descriptor: bytes,
+) -> Verified:
+    """Checks the context against the replayed log: this processor's registration (keys, entry,
+    access and the SHA-256 of ``descriptor``, the exact descriptor bytes it runs with) and the
+    current epoch's record and public key."""
+    processor = context["processor"]
+    registration = state.processors.get(processor_id)
+    if registration is None:
+        raise TrustError(f"processor {processor_id} is not registered in the signed log")
+    if not registration.active:
+        raise TrustError(f"processor {processor_id} was removed from the project")
+    if registration.x25519 != keys.x25519 or registration.ed25519 != keys.ed25519:
+        raise TrustError("the signed registration names other public keys than this processor's")
+    if registration.descriptor_sha256 != hashlib.sha256(descriptor).digest():
+        raise TrustError(
+            "the signed registration is for another descriptor: its SHA-256 differs from the "
+            "descriptor file's"
+        )
+    if processor.get("id") != processor_id or processor.get("project") != state.project_id:
+        raise TrustError("the context describes another processor or project")
+    if processor.get("processor") != registration.entry_id:
+        raise TrustError("the context names another manifest entry than the signed registration")
+    if processor.get("access") != registration.access:
+        raise TrustError("the context names another access than the signed registration")
+    parsed = json.loads(descriptor)
+    if processor.get("descriptor") != {"id": parsed.get("id"), "version": parsed.get("version")}:
+        raise TrustError("the context names another descriptor than the descriptor file")
+    if processor.get("status") != "active":
+        raise TrustError(f"processor {processor_id} is {processor.get('status')}")
+
+    epoch = context["epoch"]
+    try:
+        entry = verify_epoch_record(state, base64.b64decode(epoch["signed"]["record"]))
+    except Ygg1Error as error:
+        raise TrustError(f"the context's epoch record does not verify: {error}") from None
+    public_key = base64.b64decode(epoch["publicKey"])
+    if epoch.get("epoch") != state.epoch or entry.public_key != public_key:
+        raise TrustError("the context's epoch key is not the current one of the signed log")
+    return Verified(state.project_id, registration, state.epoch, entry, public_key)

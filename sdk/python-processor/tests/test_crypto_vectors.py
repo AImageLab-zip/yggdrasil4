@@ -133,3 +133,39 @@ def test_hpke_negative(n: dict[str, Any]) -> None:
             epoch=n.get("epoch", b["epoch"]),
         )
     assert error.value.code == n["error"]
+
+
+def _blocks(data: bytes, size: int) -> list[bytes]:
+    return [data[i : i + size] for i in range(0, len(data), size)] or [b""]
+
+
+@pytest.mark.parametrize("v", ASSETS["positive"], ids=ids(ASSETS["positive"]))
+@pytest.mark.parametrize("size", [1, 36, 65_553, 1 << 20])
+def test_asset_decrypts_as_a_stream(v: dict[str, Any], size: int) -> None:
+    container = bytes.fromhex(v["container"])
+    if size == 1 and len(container) > 70_000:
+        pytest.skip("byte by byte only for the small vectors")
+    headers: list[crypto.AssetHeader] = []
+    plaintext = b"".join(
+        crypto.decrypt_asset_stream(
+            bytes.fromhex(v["key"]),
+            v["assetId"],
+            _blocks(container, size),
+            on_header=headers.append,
+        )
+    )
+    assert hashlib.sha256(plaintext).hexdigest() == v["plaintextSha256"]
+    assert [(h.epoch, h.key_mode) for h in headers] == [(v["epoch"], v["keyMode"])]
+
+
+@pytest.mark.parametrize("n", ASSETS["negative"], ids=ids(ASSETS["negative"]))
+def test_asset_negative_as_a_stream(n: dict[str, Any]) -> None:
+    b = by_name(ASSETS["positive"], n["base"])
+    container = apply_mutations(bytes.fromhex(b["container"]), n["mutations"])
+    key = bytes.fromhex(n.get("key", b["key"]))
+    with pytest.raises(crypto.Ygg1Error) as error:
+        for _ in crypto.decrypt_asset_stream(
+            key, n.get("assetId", b["assetId"]), _blocks(container, 50_000), length=len(container)
+        ):
+            pass
+    assert error.value.code == n["error"]

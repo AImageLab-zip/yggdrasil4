@@ -1,0 +1,294 @@
+"""``ygg-processor``: generate keys, check a registration, and run a processor function.
+
+Settings come from flags or ``YGG_PROCESSOR_*`` environment variables; the token only from the
+environment (``YGG_PROCESSOR_TOKEN``) or a file (``--token-file``), so it stays out of process
+listings.
+
+    ygg-processor keygen --keys processor-keys.json
+    ygg-processor public-keys --keys processor-keys.json
+    ygg-processor check --url https://ygg.example.org --processor <id> --descriptor descriptor.json
+    ygg-processor run threshold:process --url … --processor <id> --descriptor descriptor.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib
+import json
+import logging
+import os
+import signal
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+from . import __version__
+from .client import ApiError
+from .keys import KeyFileError, ProcessorKeys
+from .runner import ProcessorFunction, Runner
+from .trust import TrustError
+
+__all__ = ["Config", "load_function", "main"]
+
+log = logging.getLogger("yggdrasil_processor")
+
+_ENV = "YGG_PROCESSOR_"
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    url: str
+    processor_id: str
+    token: str
+    keys: Path
+    descriptor: Path
+    state: Path
+    work_dir: Path | None
+    wait: int
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace, env: dict[str, str]) -> Config:
+        def setting(name: str, variable: str | None = None) -> str | None:
+            value = getattr(args, name, None)
+            if value is not None:
+                return str(value)
+            return env.get(_ENV + (variable or name.upper()))
+
+        url = setting("url")
+        processor_id = setting("processor", "ID")
+        if not url:
+            raise ConfigError("the API URL is missing (--url or YGG_PROCESSOR_URL)")
+        if not processor_id:
+            raise ConfigError("the processor ID is missing (--processor or YGG_PROCESSOR_ID)")
+        token_file = setting("token_file")
+        if token_file:
+            try:
+                token = Path(token_file).read_text(encoding="utf-8").strip()
+            except OSError as error:
+                raise ConfigError(f"cannot read {token_file}: {error.strerror}") from None
+        else:
+            token = env.get(_ENV + "TOKEN", "").strip()
+        if not token:
+            raise ConfigError("the token is missing (YGG_PROCESSOR_TOKEN or --token-file)")
+        keys = Path(setting("keys") or "processor-keys.json")
+        state = setting("state")
+        work_dir = setting("work_dir")
+        wait = int(setting("wait") or 30)
+        if not 0 <= wait <= 60:
+            raise ConfigError("--wait is 0 to 60 seconds")
+        return cls(
+            url=url.rstrip("/"),
+            processor_id=processor_id,
+            token=token,
+            keys=keys,
+            descriptor=Path(setting("descriptor") or "descriptor.json"),
+            state=Path(state) if state else keys.with_name(keys.stem + ".trust.json"),
+            work_dir=Path(work_dir) if work_dir else None,
+            wait=wait,
+        )
+
+
+def load_function(spec: str) -> ProcessorFunction:
+    """``module:function``, imported from the current directory or the Python path."""
+    module_name, _, name = spec.partition(":")
+    if not module_name or not name:
+        raise ConfigError("the function is given as module:function")
+    if "" not in sys.path:
+        sys.path.insert(0, "")
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as error:
+        raise ConfigError(f"cannot import {module_name}: {error}") from None
+    function: Any = getattr(module, name, None)
+    if not callable(function):
+        raise ConfigError(f"{module_name} has no function {name}")
+    result: ProcessorFunction = function
+    return result
+
+
+def _runner(config: Config, function: ProcessorFunction, http: httpx2.AsyncClient) -> Runner:
+    try:
+        keys = ProcessorKeys.load(config.keys)
+        descriptor = config.descriptor.read_bytes()
+    except OSError as error:
+        raise ConfigError(f"cannot read {config.descriptor}: {error.strerror}") from None
+    try:
+        json.loads(descriptor)
+    except ValueError:
+        raise ConfigError(f"{config.descriptor} is not JSON") from None
+    return Runner(
+        function,
+        processor_id=config.processor_id,
+        token=config.token,
+        keys=keys,
+        descriptor=descriptor,
+        state_path=config.state,
+        api=http,
+        work_dir=config.work_dir,
+        wait=config.wait,
+    )
+
+
+def _client(config: Config) -> httpx2.AsyncClient:
+    agent = f"yggdrasil-processor/{__version__}"
+    return httpx2.AsyncClient(
+        base_url=config.url, timeout=httpx2.Timeout(60.0), headers={"User-Agent": agent}
+    )
+
+
+async def _check(config: Config) -> int:
+    async with _client(config) as http:
+        runner = _runner(config, _never, http)
+        context = await runner.refresh()
+    verified = context.verified
+    print(
+        json.dumps(
+            {
+                "processor": config.processor_id,
+                "project": verified.project,
+                "entry": verified.registration.entry_id,
+                "access": verified.registration.access,
+                "epoch": verified.epoch,
+                "manifestVersion": context.manifest_version,
+                "descriptor": context.raw["processor"].get("descriptor"),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _never(job: Any) -> None:
+    raise RuntimeError("check does not run jobs")
+
+
+async def _run(config: Config, function: ProcessorFunction, once: bool) -> int:
+    loop = asyncio.get_running_loop()
+    async with _client(config) as http:
+        runner = _runner(config, function, http)
+        task = asyncio.ensure_future(runner.run(max_jobs=1 if once else None))
+        signals = 0
+
+        def interrupted() -> None:
+            nonlocal signals
+            signals += 1
+            if signals == 1:
+                log.warning("stopping after the current job (again to stop at once)")
+                runner.stop()
+            else:
+                log.warning("stopping now; a job in progress returns to the queue")
+                task.cancel()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, interrupted)
+            except (NotImplementedError, RuntimeError):  # Windows
+                signal.signal(sig, lambda *_: loop.call_soon_threadsafe(interrupted))
+        try:
+            await task
+        except asyncio.CancelledError:
+            return 130
+    return 0
+
+
+def _keygen(args: argparse.Namespace) -> int:
+    path = Path(args.keys)
+    keys = ProcessorKeys.generate()
+    keys.save(path, overwrite=args.force)
+    print(json.dumps(keys.public_keys(), indent=2))
+    print(
+        f"Keys written to {path}; give the public keys above to a project admin.", file=sys.stderr
+    )
+    return 0
+
+
+def _public_keys(args: argparse.Namespace) -> int:
+    print(json.dumps(ProcessorKeys.load(Path(args.keys)).public_keys(), indent=2))
+    return 0
+
+
+def _connection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--url", help="API base URL (YGG_PROCESSOR_URL)")
+    parser.add_argument("--processor", help="registration ID (YGG_PROCESSOR_ID)")
+    parser.add_argument("--token-file", help="file holding the token (else YGG_PROCESSOR_TOKEN)")
+    parser.add_argument("--keys", help="keys file (YGG_PROCESSOR_KEYS; processor-keys.json)")
+    parser.add_argument(
+        "--descriptor", help="the registered descriptor (YGG_PROCESSOR_DESCRIPTOR; descriptor.json)"
+    )
+    parser.add_argument(
+        "--state", help="trust state file (YGG_PROCESSOR_STATE; <keys>.trust.json beside the keys)"
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="ygg-processor", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    keygen = commands.add_parser("keygen", help="generate the processor's keys")
+    keygen.add_argument("--keys", default="processor-keys.json", help="where to write them")
+    keygen.add_argument("--force", action="store_true", help="overwrite an existing file")
+
+    public = commands.add_parser("public-keys", help="print the public keys of a keys file")
+    public.add_argument("--keys", default="processor-keys.json")
+
+    check = commands.add_parser("check", help="verify the registration and the project's log")
+    _connection(check)
+
+    run = commands.add_parser("run", help="claim and run jobs with module:function")
+    run.add_argument(
+        "function",
+        nargs="?",
+        help="the processor function, module:function (YGG_PROCESSOR_FUNCTION)",
+    )
+    _connection(run)
+    run.add_argument("--work-dir", help="where jobs decrypt their inputs (YGG_PROCESSOR_WORK_DIR)")
+    run.add_argument("--wait", type=int, help="seconds a claim waits for a job (0-60; 30)")
+    run.add_argument("--once", action="store_true", help="exit after one job")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    try:
+        if args.command == "keygen":
+            return _keygen(args)
+        if args.command == "public-keys":
+            return _public_keys(args)
+        config = Config.from_args(args, dict(os.environ))
+        if args.command == "check":
+            return asyncio.run(_check(config))
+        spec = args.function or os.environ.get(_ENV + "FUNCTION")
+        if not spec:
+            raise ConfigError("the function is missing (module:function or YGG_PROCESSOR_FUNCTION)")
+        return asyncio.run(_run(config, load_function(spec), args.once))
+    except (ConfigError, KeyFileError) as error:
+        print(f"ygg-processor: {error}", file=sys.stderr)
+        return 2
+    except TrustError as error:
+        print(f"ygg-processor: refusing to process: {error}", file=sys.stderr)
+        return 3
+    except ApiError as error:
+        print(f"ygg-processor: {error}", file=sys.stderr)
+        return 4
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

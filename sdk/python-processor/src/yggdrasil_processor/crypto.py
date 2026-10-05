@@ -12,7 +12,7 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -33,6 +33,7 @@ __all__ = [
     "KEY_BYTES",
     "SEALED_KEY_BYTES",
     "TAG_BYTES",
+    "AssetDecryptor",
     "AssetHeader",
     "BytesLike",
     "ChainEntry",
@@ -50,6 +51,7 @@ __all__ = [
     "Ygg1Error",
     "decode_record",
     "decrypt_asset",
+    "decrypt_asset_stream",
     "decrypt_chunk",
     "derive_object_key",
     "encode_record",
@@ -298,6 +300,94 @@ def decrypt_asset(key: BytesLike, asset_id: str | uuid.UUID, container: BytesLik
         start, end = header.chunk_span(index)
         out += decrypt_chunk(key, asset_id, header, index, view[start:end])
     return bytes(out)
+
+
+class AssetDecryptor:
+    """Decrypts a container pushed in blocks of any size (§3), for assets too large to hold in
+    memory and for callers that receive the container asynchronously.
+
+    :meth:`update` returns the plaintext of every chunk the blocks so far complete, once it is
+    authenticated; :meth:`finish` checks that the container ended with its final chunk. It holds no
+    more than a block and a sealed chunk. ``length``, the container's size when known (a lease
+    states it), is checked against the header before any chunk, as :func:`decrypt_asset` does.
+    ``on_header`` sees the parsed header before any plaintext (to check its epoch and key mode).
+    Truncation, or bytes after the final chunk, raise ``malformed``; plaintext already returned
+    then belongs to an asset that failed as a whole.
+    """
+
+    def __init__(
+        self,
+        key: BytesLike,
+        asset_id: str | uuid.UUID,
+        *,
+        length: int | None = None,
+        on_header: Callable[[AssetHeader], None] | None = None,
+    ) -> None:
+        self._key = _require_bytes(key, KEY_BYTES, "key")
+        _id_bytes(asset_id)
+        if length is not None and not _is_uint(length, MAX_PLAINTEXT_LENGTH * 2):
+            raise _invalid("container length out of range")
+        self._asset_id = asset_id
+        self._length = length
+        self._on_header = on_header
+        self._buffer = bytearray()
+        self._index = 0
+        self.header: AssetHeader | None = None
+
+    def update(self, block: BytesLike) -> list[bytes]:
+        buffer = self._buffer
+        buffer += block
+        header = self.header
+        if header is None:
+            if len(buffer) < HEADER_BYTES:
+                return []
+            header = parse_asset_header(buffer)
+            if self._length is not None and header.container_length != self._length:
+                raise _malformed("wrong container length")
+            if self._on_header is not None:
+                self._on_header(header)
+            self.header = header
+            del buffer[:HEADER_BYTES]
+        out: list[bytes] = []
+        used = 0
+        while self._index < header.chunk_count:
+            start, end = header.chunk_span(self._index)
+            if len(buffer) - used < end - start:
+                break
+            sealed = bytes(buffer[used : used + end - start])
+            used += end - start
+            out.append(decrypt_chunk(self._key, self._asset_id, header, self._index, sealed))
+            self._index += 1
+        del buffer[:used]
+        if self._index == header.chunk_count and buffer:
+            raise _malformed("bytes after the final chunk")
+        return out
+
+    def finish(self) -> None:
+        if self.header is None:
+            raise _malformed("container shorter than its header")
+        if self._index < self.header.chunk_count:
+            raise _malformed("container truncated")
+
+
+def decrypt_asset_stream(
+    key: BytesLike,
+    asset_id: str | uuid.UUID,
+    source: Iterable[BytesLike],
+    *,
+    length: int | None = None,
+    on_header: Callable[[AssetHeader], None] | None = None,
+) -> Iterator[bytes]:
+    """Decrypts a container as it streams in from ``source``, yielding the plaintext chunk by
+    chunk (see :class:`AssetDecryptor`)."""
+    decryptor = AssetDecryptor(key, asset_id, length=length, on_header=on_header)
+    return _decrypt_stream(decryptor, source)
+
+
+def _decrypt_stream(decryptor: AssetDecryptor, source: Iterable[BytesLike]) -> Iterator[bytes]:
+    for block in source:
+        yield from decryptor.update(block)
+    decryptor.finish()
 
 
 def _build_header(

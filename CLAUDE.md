@@ -30,7 +30,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/api` | FastAPI server, package `ygg_api` (uv workspace member) |
 | `apps/web` | React SPA (Vite), package `@yggdrasil/web` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
-| `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed |
+| `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
 | `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
 
@@ -54,6 +54,8 @@ uv run ygg-admin create-user <email>         # an ordinary account for developme
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 uv run ygg-admin reset-identity <email>      # clear an account's keys; admins then re-share after comparing safety codes
 uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON, ciphertext only) as WP-29b's API will; fixtures until then
+uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md)
+node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin, until the processor UI (after make seed)
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
