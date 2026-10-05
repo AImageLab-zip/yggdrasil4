@@ -1,6 +1,522 @@
 {
   "components": {
     "schemas": {
+      "ActiveUsers": {
+        "additionalProperties": false,
+        "properties": {
+          "contributed": {
+            "description": "Active members who changed something in the project in the window (an event of its\naudit chain names them).",
+            "title": "Contributed",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "seen": {
+            "description": "Active members who signed in or refreshed a session in the window.",
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "seen",
+          "contributed"
+        ],
+        "title": "ActiveUsers",
+        "type": "object"
+      },
+      "ActivityDay": {
+        "additionalProperties": false,
+        "description": "What happened in the project on one day (UTC), from its audit chain.",
+        "properties": {
+          "annotations": {
+            "description": "Annotations created (`annotation.create`).",
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "uploads": {
+            "description": "Assets uploaded (`asset.upload`), derived ones included.",
+            "title": "Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "uploads",
+          "annotations"
+        ],
+        "title": "ActivityDay",
+        "type": "object"
+      },
+      "AdminJob": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "expiries": {
+            "title": "Expiries",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "processorId": {
+            "format": "uuid",
+            "title": "Processorid",
+            "type": "string"
+          },
+          "siteId": {
+            "format": "uuid",
+            "title": "Siteid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "processorId",
+          "status",
+          "siteId",
+          "createdAt",
+          "updatedAt",
+          "expiries"
+        ],
+        "title": "AdminJob",
+        "type": "object"
+      },
+      "AdminMember": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/MemberFlags"
+          },
+          "joinedAt": {
+            "format": "date-time",
+            "title": "Joinedat",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest refresh of any of the account's sessions.",
+            "title": "Lastseenat"
+          },
+          "lastSignInAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsigninat"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "siteId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Siteid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MembershipState"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "role",
+          "state",
+          "flags",
+          "siteId",
+          "joinedAt",
+          "lastSignInAt",
+          "lastSeenAt"
+        ],
+        "title": "AdminMember",
+        "type": "object"
+      },
+      "AdminProcessor": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/ProcessorAccess"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "entryId": {
+            "title": "Entryid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/JobCounts",
+            "description": "Every job of the processor, by status."
+          },
+          "lastJobAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastjobat"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The descriptor's `name`.",
+            "title": "Name"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessorStatus"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The descriptor's `version`.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "entryId",
+          "name",
+          "version",
+          "access",
+          "status",
+          "createdAt",
+          "revokedAt",
+          "jobs",
+          "lastJobAt"
+        ],
+        "title": "AdminProcessor",
+        "type": "object"
+      },
+      "AdminProject": {
+        "additionalProperties": false,
+        "description": "A project as the superadmin console shows it: plaintext fields and usage only.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "creatorId": {
+            "format": "uuid",
+            "title": "Creatorid",
+            "type": "string"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "quotas": {
+            "$ref": "#/components/schemas/Quotas"
+          },
+          "recovery": {
+            "$ref": "#/components/schemas/RecoveryState"
+          },
+          "resumeStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While suspended, the status that resuming restores."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProjectStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ProjectUsage"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "summary",
+          "status",
+          "resumeStatus",
+          "quotas",
+          "manifestVersion",
+          "epoch",
+          "creatorId",
+          "createdAt",
+          "updatedAt",
+          "usage",
+          "recovery"
+        ],
+        "title": "AdminProject",
+        "type": "object"
+      },
+      "AdminProjectDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "activeUsers": {
+            "description": "Over the last 7 and 30 days.",
+            "items": {
+              "$ref": "#/components/schemas/ActiveUsers"
+            },
+            "title": "Activeusers",
+            "type": "array"
+          },
+          "activity": {
+            "description": "Days with uploads or new annotations, oldest first; days without are left out.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDay"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "creatorId": {
+            "format": "uuid",
+            "title": "Creatorid",
+            "type": "string"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifestVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestversion"
+          },
+          "members": {
+            "description": "Members that were not removed, by joining time.",
+            "items": {
+              "$ref": "#/components/schemas/AdminMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "processors": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProcessor"
+            },
+            "title": "Processors",
+            "type": "array"
+          },
+          "quotas": {
+            "$ref": "#/components/schemas/Quotas"
+          },
+          "recentJobs": {
+            "description": "The project's latest jobs, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AdminJob"
+            },
+            "title": "Recentjobs",
+            "type": "array"
+          },
+          "recovery": {
+            "$ref": "#/components/schemas/RecoveryState"
+          },
+          "resumeStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While suspended, the status that resuming restores."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProjectStatus"
+          },
+          "storageByModality": {
+            "items": {
+              "$ref": "#/components/schemas/StorageShare"
+            },
+            "title": "Storagebymodality",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/Progress",
+            "description": "Completion per task of the current manifest, over every site."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ProjectUsage"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "summary",
+          "status",
+          "resumeStatus",
+          "quotas",
+          "manifestVersion",
+          "epoch",
+          "creatorId",
+          "createdAt",
+          "updatedAt",
+          "usage",
+          "recovery",
+          "storageByModality",
+          "activity",
+          "activeUsers",
+          "tasks",
+          "members",
+          "processors",
+          "recentJobs"
+        ],
+        "title": "AdminProjectDetail",
+        "type": "object"
+      },
       "Admission": {
         "additionalProperties": false,
         "properties": {
@@ -679,6 +1195,82 @@
         "title": "ChainEntry",
         "type": "object"
       },
+      "ChainEventOut": {
+        "additionalProperties": false,
+        "description": "An audit event without its encrypted reason.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actorid"
+          },
+          "hasReason": {
+            "description": "The event carries an encrypted reason, which superadmins do not receive.",
+            "title": "Hasreason",
+            "type": "boolean"
+          },
+          "hash": {
+            "contentEncoding": "base64",
+            "title": "Hash",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "objectId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectid"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "title": "Occurredat",
+            "type": "string"
+          },
+          "prevHash": {
+            "contentEncoding": "base64",
+            "title": "Prevhash",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "actorId",
+          "action",
+          "objectId",
+          "occurredAt",
+          "hasReason",
+          "prevHash",
+          "hash"
+        ],
+        "title": "ChainEventOut",
+        "type": "object"
+      },
       "ClaimRequest": {
         "additionalProperties": false,
         "properties": {
@@ -968,6 +1560,54 @@
           "downloads"
         ],
         "title": "Downloads",
+        "type": "object"
+      },
+      "EmailHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "failed24H": {
+            "description": "Messages given up on in the last 24 hours.",
+            "title": "Failed24H",
+            "type": "integer"
+          },
+          "latencyMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latencyms"
+          },
+          "retried24H": {
+            "description": "Sending attempts that failed and were retried in the last 24 hours.",
+            "title": "Retried24H",
+            "type": "integer"
+          },
+          "sent24H": {
+            "title": "Sent24H",
+            "type": "integer"
+          },
+          "status": {
+            "description": "Whether the SMTP server accepts a connection and answers NOOP.",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "latencyMs",
+          "sent24H",
+          "retried24H",
+          "failed24H"
+        ],
+        "title": "EmailHealth",
         "type": "object"
       },
       "EmailVerifiedResult": {
@@ -1367,6 +2007,37 @@
         "title": "GrantedPayload",
         "type": "object"
       },
+      "HealthProbe": {
+        "additionalProperties": false,
+        "properties": {
+          "latencyMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the probe took; null when it failed.",
+            "title": "Latencyms"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "latencyMs"
+        ],
+        "title": "HealthProbe",
+        "type": "object"
+      },
       "HeartbeatRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1441,6 +2112,56 @@
           }
         ]
       },
+      "InstanceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "format": "date-time",
+            "title": "Checkedat",
+            "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/HealthProbe"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailHealth"
+          },
+          "migrations": {
+            "$ref": "#/components/schemas/MigrationState"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/QueueHealth"
+          },
+          "status": {
+            "description": "`degraded` when any probe failed, no worker is alive or migrations are pending.",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/HealthProbe"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "checkedAt",
+          "database",
+          "storage",
+          "queue",
+          "email",
+          "migrations"
+        ],
+        "title": "InstanceHealth",
+        "type": "object"
+      },
       "InvalidParam": {
         "properties": {
           "code": {
@@ -1500,6 +2221,53 @@
           "record"
         ],
         "title": "Invite",
+        "type": "object"
+      },
+      "JobCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "default": 0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "claimed": {
+            "default": 0,
+            "title": "Claimed",
+            "type": "integer"
+          },
+          "expired": {
+            "default": 0,
+            "title": "Expired",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "queued": {
+            "default": 0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running": {
+            "default": 0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "succeeded": {
+            "default": 0,
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "uploading": {
+            "default": 0,
+            "title": "Uploading",
+            "type": "integer"
+          }
+        },
+        "title": "JobCounts",
         "type": "object"
       },
       "JobCreateRequest": {
@@ -2491,6 +3259,38 @@
         ],
         "title": "Method",
         "type": "string"
+      },
+      "MigrationState": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "Revisions the database is at.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "heads": {
+            "description": "Revisions this version of the API expects.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Heads",
+            "type": "array"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current",
+          "heads",
+          "pending"
+        ],
+        "title": "MigrationState",
+        "type": "object"
       },
       "MultipartSlot": {
         "additionalProperties": false,
@@ -3658,6 +4458,80 @@
         "title": "ProjectStatus",
         "type": "string"
       },
+      "ProjectUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "description": "Live annotations, of every status.",
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "jobsFailed7d": {
+            "description": "Jobs that failed or expired in the last 7 days.",
+            "title": "Jobsfailed7D",
+            "type": "integer"
+          },
+          "lastActivityAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time of the project's latest audit event.",
+            "title": "Lastactivityat"
+          },
+          "members": {
+            "description": "Active memberships.",
+            "title": "Members",
+            "type": "integer"
+          },
+          "patients": {
+            "title": "Patients",
+            "type": "integer"
+          },
+          "pendingMembers": {
+            "description": "Invited, or waiting for a key.",
+            "title": "Pendingmembers",
+            "type": "integer"
+          },
+          "processors": {
+            "description": "Active processors.",
+            "title": "Processors",
+            "type": "integer"
+          },
+          "series": {
+            "title": "Series",
+            "type": "integer"
+          },
+          "storageBytes": {
+            "description": "Ciphertext bytes of the live assets, pending ones included: what the storage quota\ncounts.",
+            "title": "Storagebytes",
+            "type": "integer"
+          },
+          "studies": {
+            "title": "Studies",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "storageBytes",
+          "patients",
+          "studies",
+          "series",
+          "annotations",
+          "members",
+          "pendingMembers",
+          "processors",
+          "jobsFailed7d",
+          "lastActivityAt"
+        ],
+        "title": "ProjectUsage",
+        "type": "object"
+      },
       "Provenance": {
         "additionalProperties": false,
         "description": "The envelope's `provenance`; absent members are left out.",
@@ -3867,6 +4741,67 @@
         "title": "PutUpload",
         "type": "object"
       },
+      "QueueHealth": {
+        "additionalProperties": false,
+        "description": "Procrastinate's jobs (background tasks, not processor jobs).",
+        "properties": {
+          "due": {
+            "description": "Jobs waiting to run now.",
+            "title": "Due",
+            "type": "integer"
+          },
+          "failed24H": {
+            "description": "Jobs that failed for good in the last 24 hours.",
+            "title": "Failed24H",
+            "type": "integer"
+          },
+          "oldestDueSeconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the oldest due job has waited.",
+            "title": "Oldestdueseconds"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "scheduled": {
+            "description": "Jobs waiting for a later time (retries, delayed purges).",
+            "title": "Scheduled",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "no-worker"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "workers": {
+            "description": "Workers with a recent heartbeat.",
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "due",
+          "scheduled",
+          "running",
+          "oldestDueSeconds",
+          "failed24H",
+          "workers"
+        ],
+        "title": "QueueHealth",
+        "type": "object"
+      },
       "Quotas": {
         "additionalProperties": false,
         "properties": {
@@ -3890,6 +4825,50 @@
           }
         },
         "title": "Quotas",
+        "type": "object"
+      },
+      "QuotasUpdate": {
+        "additionalProperties": false,
+        "description": "Members present are changed. A quota below the current usage refuses new writes only.",
+        "properties": {
+          "members": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Members"
+          },
+          "processors": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processors"
+          },
+          "storageBytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storagebytes"
+          }
+        },
+        "title": "QuotasUpdate",
         "type": "object"
       },
       "Readiness": {
@@ -3925,6 +4904,28 @@
           "storage"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "RecoveryState": {
+        "additionalProperties": false,
+        "properties": {
+          "adminsWithKey": {
+            "description": "Active admins holding a wrap of the current epoch. At 0, nobody can re-share and the\ndata cannot be recovered.",
+            "title": "Adminswithkey",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "re-share",
+            "description": "How members who lose their keys get access back (spec \u00a78): at launch every project is\n\"re-share only\" (an admin re-wraps the project key to the member's new identity).",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "adminsWithKey"
+        ],
+        "title": "RecoveryState",
         "type": "object"
       },
       "RegistrationRequest": {
@@ -4931,6 +5932,20 @@
         "title": "Slots",
         "type": "object"
       },
+      "StatusChange": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ProjectStatus",
+            "description": "`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a\nsuspended one, the status it had before (`resumeStatus`)."
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
       "StatusCounts": {
         "additionalProperties": false,
         "properties": {
@@ -4998,6 +6013,41 @@
           "revision"
         ],
         "title": "StatusIn",
+        "type": "object"
+      },
+      "StorageShare": {
+        "additionalProperties": false,
+        "description": "Live assets of one modality entry and role.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "modality": {
+            "description": "The manifest's modality entry ID.",
+            "title": "Modality",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/AssetRole"
+          }
+        },
+        "required": [
+          "modality",
+          "plugin",
+          "role",
+          "assets",
+          "bytes"
+        ],
+        "title": "StorageShare",
         "type": "object"
       },
       "StoredAssetMeta": {
@@ -5764,7 +6814,210 @@
         ]
       }
     },
+    "/v1/admin/audit/export": {
+      "get": {
+        "description": "Export the instance chain or a project's chain with their heads, verified as it\nstreams.",
+        "operationId": "admin_export_chain",
+        "parameters": [
+          {
+            "description": "The project whose chain to export; the instance chain if absent.",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The project whose chain to export; the instance chain if absent.",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The chain as NDJSON: a header with the heads, the events, an end line."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Export Chain",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/health": {
+      "get": {
+        "description": "Probe the database, storage and SMTP server; report the job queue and migrations.",
+        "operationId": "admin_instance_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Instance Health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/projects": {
+      "get": {
+        "description": "Every project with its usage, by ID. The console sorts and filters the rows itself.",
+        "operationId": "admin_list_admin_projects",
+        "parameters": [
+          {
+            "description": "Only these statuses.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these statuses.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Return projects after this ID.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return projects after this ID.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminProject"
+                  },
+                  "title": "Response Admin List Admin Projects",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Admin Projects",
+        "tags": [
+          "admin"
+        ]
+      },
       "post": {
         "description": "Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.",
         "operationId": "admin_create_project",
@@ -5811,6 +7064,341 @@
           }
         },
         "summary": "Create Project",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/projects/{project_id}": {
+      "delete": {
+        "description": "Delete a project by crypto-shredding: its keys and rows go at once, in one transaction;\na background job then purges its objects from storage.",
+        "operationId": "admin_delete_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's slug, typed by the superadmin.",
+            "in": "query",
+            "name": "confirm",
+            "required": true,
+            "schema": {
+              "description": "The project's slug, typed by the superadmin.",
+              "title": "Confirm",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Delete Project",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "description": "A project's usage in detail: storage by modality, activity over time, active users,\ntask completion, members with their last sign-in, and processors with their jobs.",
+        "operationId": "admin_get_admin_project",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Days of activity to return, today included.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "description": "Days of activity to return, today included.",
+              "maximum": 366,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProjectDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Admin Project",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/projects/{project_id}/audit": {
+      "get": {
+        "description": "A project's audit chain, oldest first, without encrypted reasons; also for a deleted\nproject.",
+        "operationId": "admin_list_project_chain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return events after this `seq`.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Return events after this `seq`.",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChainEventOut"
+                  },
+                  "title": "Response Admin List Project Chain",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Project Chain",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/projects/{project_id}/quotas": {
+      "patch": {
+        "description": "Change a project's storage, member and processor quotas.",
+        "operationId": "admin_update_quotas",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotasUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Quotas",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/projects/{project_id}/status": {
+      "post": {
+        "description": "Set a project read-only, archive it, suspend it, or resume it.\n\nRead-only projects keep every read and admin write but refuse data writes; archived ones\nallow reads only; suspended ones nothing (architecture \u00a77).",
+        "operationId": "admin_change_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProject"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change Status",
         "tags": [
           "admin"
         ]

@@ -151,6 +151,8 @@ class AnnotationRevision(Base):
         one_of("key_mode", KeyMode),
         CheckConstraint("(key_mode = 'sealed') = (sealed_key IS NOT NULL)", name="sealed_key"),
         CheckConstraint("revision >= 1", name="revision"),
+        # Which revisions reference a derived asset (the purge's orphan check).
+        Index("ix_annotation_revisions_assets", "assets", postgresql_using="gin"),
     )
 
     annotation_id: Mapped[uuid.UUID] = mapped_column(

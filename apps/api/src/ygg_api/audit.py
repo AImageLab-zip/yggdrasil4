@@ -50,6 +50,8 @@ class AuditAction(StrEnum):
     PROJECT_GENESIS = "project.genesis"
     PROJECT_EPOCH = "project.epoch"
     PROJECT_DECLARE = "project.declare"
+    PROJECT_QUOTAS = "project.quotas"
+    PROJECT_DELETE = "project.delete"
     MEMBER_INVITE = "member.invite"
     MEMBER_KEY = "member.key"
     MEMBER_ROLE = "member.role"
@@ -152,7 +154,7 @@ def event_hash(event: AuditEvent) -> bytes:
     return hashlib.sha256(encoding).digest()
 
 
-def _in_chain(project_id: uuid.UUID | None) -> Any:
+def in_chain(project_id: uuid.UUID | None) -> Any:
     # Not IS NOT DISTINCT FROM, which cannot use the (project_id, seq) index.
     if project_id is None:
         return AuditEvent.project_id.is_(None)
@@ -175,7 +177,7 @@ async def _append_to(
     last = (
         await db.execute(
             select(AuditEvent.seq, AuditEvent.hash)
-            .where(_in_chain(project_id))
+            .where(in_chain(project_id))
             .order_by(AuditEvent.seq.desc())
             .limit(1)
         )
@@ -241,7 +243,7 @@ async def verify_chain(db: AsyncSession, project_id: uuid.UUID | None = None) ->
     """Recompute a chain from its first event: sequence, links and hashes."""
     events = await db.stream_scalars(
         select(AuditEvent)
-        .where(_in_chain(project_id))
+        .where(in_chain(project_id))
         .order_by(AuditEvent.seq)
         .execution_options(yield_per=1000)
     )
@@ -298,7 +300,7 @@ async def list_chain(
 ) -> list[AuditEventOut]:
     events = await db.scalars(
         select(AuditEvent)
-        .where(_in_chain(project_id), AuditEvent.seq > after)
+        .where(in_chain(project_id), AuditEvent.seq > after)
         .order_by(AuditEvent.seq)
         .limit(limit)
     )

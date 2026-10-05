@@ -16,6 +16,8 @@ from ygg_api.auth import keys, otp, passkeys, sessions
 from ygg_api.data import assets
 from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
+from ygg_api.instance import actions, audit_export, metrics, usage
+from ygg_api.instance import health as instance_health
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.processors import api as processor_api
@@ -89,10 +91,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         processor_api.router,
         processor_outputs.router,
         projects.admin_router,
+        usage.router,
+        actions.router,
+        audit_export.projects_router,
         audit.admin_router,
+        audit_export.router,
+        instance_health.router,
     ):
         v1.include_router(router)
     app.include_router(v1)
+    app.include_router(metrics.router)
 
     if settings.api_cors_origins:
         app.add_middleware(
@@ -110,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allowed_origins=settings.web_origins,
         exempt_prefixes=("/v1/processors/",),
     )
+    app.add_middleware(metrics.MetricsMiddleware)
     # Added last, so it wraps CORS and tags preflight responses too.
     app.add_middleware(RequestIdMiddleware)
 

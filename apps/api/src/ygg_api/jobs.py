@@ -26,6 +26,7 @@ TASK_MODULES = [
     "ygg_api.auth.housekeeping",
     "ygg_api.projects.notify",
     "ygg_api.processors.expiry",
+    "ygg_api.instance.purge",
 ]
 
 app = procrastinate.App(connector=procrastinate.PsycopgConnector(), import_paths=TASK_MODULES)
@@ -59,10 +60,21 @@ async def session() -> AsyncIterator[AsyncSession]:
         await engine.dispose()
 
 
-async def defer(session: AsyncSession, task: Task[Any, Any, Any], **kwargs: Any) -> int:
-    """Enqueue ``task`` inside ``session``'s transaction. It runs only once that commits."""
+async def defer(
+    session: AsyncSession,
+    task: Task[Any, Any, Any],
+    *,
+    delay_seconds: int | None = None,
+    **kwargs: Any,
+) -> int:
+    """Enqueue ``task`` inside ``session``'s transaction. It runs only once that commits, and
+    not before ``delay_seconds`` have passed when given."""
     connection = await db.driver_connection(session)
-    return await task.configure(connection=connection).defer_async(**kwargs)
+    if delay_seconds is None:
+        return await task.configure(connection=connection).defer_async(**kwargs)
+    return await task.configure(
+        connection=connection, schedule_in={"seconds": delay_seconds}
+    ).defer_async(**kwargs)
 
 
 async def _run_worker() -> None:

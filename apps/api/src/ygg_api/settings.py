@@ -142,6 +142,14 @@ class Settings(BaseSettings):
         "Yggdrasil <no-reply@localhost>", description="From header of outgoing email."
     )
 
+    # --- Monitoring -----------------------------------------------------------------------
+    metrics_token: SecretStr | None = Field(
+        None,
+        min_length=32,
+        description="Bearer token Prometheus sends to scrape /metrics. Unset, /metrics answers "
+        "404; serve it only on an internal network either way.",
+    )
+
     # --- Logging --------------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         "INFO", description="Minimum level of the JSON logs written to stderr."

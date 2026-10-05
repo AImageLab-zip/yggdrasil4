@@ -27,23 +27,42 @@ def message(settings: Settings, *, to: str, subject: str, text: str, html: str) 
     return msg
 
 
-def _send(settings: Settings, msg: EmailMessage) -> None:
+def _connect(settings: Settings, timeout: float) -> smtplib.SMTP:
+    """An SMTP connection, secured and logged in as the settings say."""
     host, port = settings.smtp_host, settings.smtp_port
     smtp: smtplib.SMTP
     if settings.smtp_security == "tls":
-        smtp = smtplib.SMTP_SSL(
-            host, port, timeout=SMTP_TIMEOUT_SECONDS, context=ssl.create_default_context()
-        )
+        smtp = smtplib.SMTP_SSL(host, port, timeout=timeout, context=ssl.create_default_context())
     else:
-        smtp = smtplib.SMTP(host, port, timeout=SMTP_TIMEOUT_SECONDS)
-    with smtp:
+        smtp = smtplib.SMTP(host, port, timeout=timeout)
+    try:
         if settings.smtp_security == "starttls":
             smtp.starttls(context=ssl.create_default_context())
         if settings.smtp_username:
             password = settings.smtp_password.get_secret_value() if settings.smtp_password else ""
             smtp.login(settings.smtp_username, password)
+    except BaseException:
+        smtp.close()
+        raise
+    return smtp
+
+
+def _send(settings: Settings, msg: EmailMessage) -> None:
+    with _connect(settings, SMTP_TIMEOUT_SECONDS) as smtp:
         smtp.send_message(msg)
+
+
+def _probe(settings: Settings, timeout: float) -> None:
+    with _connect(settings, timeout) as smtp:
+        code, _ = smtp.noop()
+        if code != 250:
+            raise smtplib.SMTPResponseException(code, b"NOOP refused")
 
 
 async def send(settings: Settings, msg: EmailMessage) -> None:
     await asyncio.to_thread(_send, settings, msg)
+
+
+async def probe(settings: Settings, socket_timeout: float) -> None:
+    """Raise unless the SMTP server accepts a connection (and the login) and answers NOOP."""
+    await asyncio.to_thread(_probe, settings, socket_timeout)

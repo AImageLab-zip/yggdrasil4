@@ -1,0 +1,139 @@
+"""Superadmin actions on a project (spec §13): quotas, status, and deletion by crypto-shredding.
+
+Every action locks the project row, so it serializes with the data writes that check status,
+epoch and quotas under the same lock, and is audited in the project's chain and the instance's.
+
+**Deletion is crypto-shredding.** One transaction deletes the project row, and with it (foreign
+keys cascade) every key wrap and epoch chain entry, every row's sealed key and encrypted
+metadata, annotation payloads, job parameters, grants and logs, the encrypted project texts and
+site contacts, the project secrets, the signed log and the memberships. Without the wraps no
+one can open the epoch keys any more, so the objects left in storage are unreadable at once;
+`purge.purge_project` then deletes them in the background. The audit chains stay: events have
+no foreign key, and their encrypted reasons are now ciphertext nobody can open.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
+from pydantic import Field
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit, jobs
+from ygg_api.auth.sessions import AppSettings, Superadmin
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.instance import purge
+from ygg_api.instance.usage import AdminProject, admin_project
+from ygg_api.projects import status
+from ygg_api.projects.models import Project, ProjectStatus
+from ygg_api.schema import ApiModel
+
+router = APIRouter(prefix="/admin/projects", tags=["admin"])
+
+S = ProjectStatus
+SETTABLE = frozenset({S.READ_ONLY, S.ARCHIVED, S.SUSPENDED})
+"""Statuses a superadmin may set directly. `active` only ends read-only; resuming a suspended
+project restores the status it had, whatever that was."""
+
+
+async def _locked(db: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+    if project is None:
+        raise ProblemError(404, "not-found", "No such project.")
+    return project
+
+
+class QuotasUpdate(ApiModel):
+    """Members present are changed. A quota below the current usage refuses new writes only."""
+
+    storage_bytes: Annotated[int | None, Field(ge=0)] = None
+    members: Annotated[int | None, Field(ge=1)] = None
+    processors: Annotated[int | None, Field(ge=0)] = None
+
+
+@router.patch("/{project_id}/quotas")
+async def update_quotas(
+    project_id: uuid.UUID, body: QuotasUpdate, auth: Superadmin, db: Session
+) -> AdminProject:
+    """Change a project's storage, member and processor quotas."""
+    project = await _locked(db, project_id)
+    if body.storage_bytes is not None:
+        project.quota_storage_bytes = body.storage_bytes
+    if body.members is not None:
+        project.quota_members = body.members
+    if body.processors is not None:
+        project.quota_processors = body.processors
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_QUOTAS,
+        actor_id=auth.user.id,
+        object_id=project.id,
+        project_id=project.id,
+        instance=True,
+    )
+    await db.commit()
+    return await admin_project(db, project_id)
+
+
+class StatusChange(ApiModel):
+    status: ProjectStatus
+    """`read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
+    suspended one, the status it had before (`resumeStatus`)."""
+
+
+@router.post("/{project_id}/status")
+async def change_status(
+    project_id: uuid.UUID, body: StatusChange, auth: Superadmin, db: Session
+) -> AdminProject:
+    """Set a project read-only, archive it, suspend it, or resume it.
+
+    Read-only projects keep every read and admin write but refuse data writes; archived ones
+    allow reads only; suspended ones nothing (architecture §7).
+    """
+    project = await _locked(db, project_id)
+    to = body.status
+    resuming = project.status is S.SUSPENDED and to is project.resume_status
+    if not (resuming or to in SETTABLE or (to is S.ACTIVE and project.status is S.READ_ONLY)):
+        raise ProblemError(
+            409,
+            "status-transition",
+            f"A superadmin cannot make a {project.status.value} project {to.value}.",
+        )
+    await status.set_status(db, project, to, actor_id=auth.user.id, instance=True)
+    await db.commit()
+    return await admin_project(db, project_id)
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(
+    project_id: uuid.UUID,
+    auth: Superadmin,
+    db: Session,
+    settings: AppSettings,
+    confirm: Annotated[str, Query(description="The project's slug, typed by the superadmin.")],
+) -> Response:
+    """Delete a project by crypto-shredding: its keys and rows go at once, in one transaction;
+    a background job then purges its objects from storage."""
+    project = await _locked(db, project_id)
+    if confirm != project.slug:
+        raise ProblemError(422, "confirmation-mismatch", "`confirm` must be the project's slug.")
+    await audit.append(
+        db,
+        audit.AuditAction.PROJECT_DELETE,
+        actor_id=auth.user.id,
+        object_id=project.id,
+        project_id=project.id,
+        instance=True,
+    )
+    await db.execute(delete(Project).where(Project.id == project.id))
+    await jobs.defer(db, purge.purge_project_task, project_id=str(project_id))
+    await jobs.defer(
+        db,
+        purge.purge_project_task,
+        delay_seconds=int(purge.upload_grace(settings).total_seconds()),
+        project_id=str(project_id),
+    )
+    await db.commit()
+    return Response(status_code=204)

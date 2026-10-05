@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.142.2",
     "jsonschema>=4.26.0",
     "procrastinate>=3.10.0",
+    "prometheus-client>=0.26.0",
     "psycopg[binary,pool]>=3.3.6",
     "pydantic-settings>=2.15.0",
     "sqlalchemy[asyncio]>=2.1.3",

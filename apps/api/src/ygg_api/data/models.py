@@ -8,7 +8,8 @@ small object of type `entity-meta` under the row's object key, which the row's `
 Each row repeats its project and site. Composite foreign keys tie a child to its parent's
 project *and* site, so site scoping is one indexed filter on any table and a child can never
 land in another site than its parent. Deletion sets `deleted_at` (a tombstone); bulk lists
-keep returning tombstones to clients syncing with `updated_since`, and WP-32 purges them.
+keep returning tombstones to clients syncing with `updated_since`. The purge (WP-32,
+`ygg_api.instance.purge`) deletes a tombstoned asset's object and sets `purged_at`; the rows stay.
 """
 
 import uuid
@@ -152,6 +153,12 @@ class Asset(EncryptedRow, Base):
         *_row_args("assets", ("series_id", "series")),
         one_of("state", AssetState),
         one_of("role", AssetRole),
+        # The purge's work list: tombstoned assets whose object may still exist.
+        Index(
+            "ix_assets_unpurged",
+            "deleted_at",
+            postgresql_where="deleted_at IS NOT NULL AND purged_at IS NULL",
+        ),
     )
 
     series_id: Mapped[uuid.UUID] = mapped_column(index=True)
@@ -170,3 +177,5 @@ class Asset(EncryptedRow, Base):
         enum_column(AssetRole), default=AssetRole.SOURCE, server_default=AssetRole.SOURCE.value
     )
     """`source` (uploaded data) or `derived` (referenced by annotations); plaintext."""
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    """When the purge deleted the object of this tombstoned asset (and aborted its upload)."""

@@ -26,6 +26,7 @@ if TYPE_CHECKING:  # boto3 type stubs are a development dependency
     from mypy_boto3_s3.type_defs import (
         CompletedPartTypeDef,
         HeadObjectOutputTypeDef,
+        MultipartUploadTypeDef,
         PartTypeDef,
     )
 
@@ -38,6 +39,8 @@ CORS_ALLOWED_HEADERS = ["range", "content-type"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
 ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
+DELETE_BATCH = 1000
+"""Keys per DeleteObjects request (the S3 maximum)."""
 
 
 def _client(settings: Settings, endpoint_url: str) -> S3Client:
@@ -163,6 +166,55 @@ class Storage:
         except ClientError as exc:
             if not is_no_such_upload(exc):
                 raise
+
+    async def delete_many(self, keys: list[str]) -> None:
+        """Delete objects in batches; missing ones are not an error. Raises on any failure."""
+
+        def run() -> None:
+            for start in range(0, len(keys), DELETE_BATCH):
+                self._delete_batch(keys[start : start + DELETE_BATCH])
+
+        await asyncio.to_thread(run)
+
+    def _delete_batch(self, keys: list[str]) -> None:
+        if not keys:
+            return
+        result = self.client.delete_objects(
+            Bucket=self.bucket,
+            Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True},
+        )
+        if errors := result.get("Errors"):
+            raise RuntimeError(f"Storage refused to delete {len(errors)} objects: {errors[:3]}")
+
+    async def delete_prefix(self, prefix: str) -> int:
+        """Delete every object whose key starts with ``prefix``; returns how many there were."""
+        if not prefix.endswith("/"):
+            raise ValueError("A prefix to delete must end with '/'")
+
+        def run() -> int:
+            deleted = 0
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(
+                Bucket=self.bucket, Prefix=prefix, PaginationConfig={"PageSize": DELETE_BATCH}
+            ):
+                keys = [item["Key"] for item in page.get("Contents", [])]
+                self._delete_batch(keys)
+                deleted += len(keys)
+            return deleted
+
+        return await asyncio.to_thread(run)
+
+    async def list_multipart_uploads(self, prefix: str) -> list[MultipartUploadTypeDef]:
+        """The multipart uploads in progress under ``prefix``."""
+
+        def run() -> list[MultipartUploadTypeDef]:
+            uploads: list[MultipartUploadTypeDef] = []
+            paginator = self.client.get_paginator("list_multipart_uploads")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                uploads.extend(page.get("Uploads", []))
+            return uploads
+
+        return await asyncio.to_thread(run)
 
     async def ping(self) -> None:
         """Raise unless the bucket is reachable with the configured credentials."""

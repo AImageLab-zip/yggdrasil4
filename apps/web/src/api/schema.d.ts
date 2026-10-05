@@ -24,7 +24,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Chain
+         * @description Export the instance chain or a project's chain with their heads, verified as it
+         *     streams.
+         */
+        get: operations["admin_export_chain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Instance Health
+         * @description Probe the database, storage and SMTP server; report the job queue and migrations.
+         */
+        get: operations["admin_instance_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admin Projects
+         * @description Every project with its usage, by ID. The console sorts and filters the rows itself.
+         */
+        get: operations["admin_list_admin_projects"];
+        put?: never;
+        /**
+         * Create Project
+         * @description Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.
+         */
+        post: operations["admin_create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Project
+         * @description A project's usage in detail: storage by modality, activity over time, active users,
+         *     task completion, members with their last sign-in, and processors with their jobs.
+         */
+        get: operations["admin_get_admin_project"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project
+         * @description Delete a project by crypto-shredding: its keys and rows go at once, in one transaction;
+         *     a background job then purges its objects from storage.
+         */
+        delete: operations["admin_delete_project"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Chain
+         * @description A project's audit chain, oldest first, without encrypted reasons; also for a deleted
+         *     project.
+         */
+        get: operations["admin_list_project_chain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Quotas
+         * @description Change a project's storage, member and processor quotas.
+         */
+        patch: operations["admin_update_quotas"];
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -34,10 +166,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create Project
-         * @description Create a project shell, make `adminEmail` its first admin (on-prem path) and email them.
+         * Change Status
+         * @description Set a project read-only, archive it, suspend it, or resume it.
+         *
+         *     Read-only projects keep every read and admin write but refuse data writes; archived ones
+         *     allow reads only; suspended ones nothing (architecture §7).
          */
-        post: operations["admin_create_project"];
+        post: operations["admin_change_status"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1556,6 +1691,242 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveUsers */
+        ActiveUsers: {
+            /**
+             * Contributed
+             * @description Active members who changed something in the project in the window (an event of its
+             *     audit chain names them).
+             */
+            contributed: number;
+            /** Days */
+            days: number;
+            /**
+             * Seen
+             * @description Active members who signed in or refreshed a session in the window.
+             */
+            seen: number;
+        };
+        /**
+         * ActivityDay
+         * @description What happened in the project on one day (UTC), from its audit chain.
+         */
+        ActivityDay: {
+            /**
+             * Annotations
+             * @description Annotations created (`annotation.create`).
+             */
+            annotations: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Uploads
+             * @description Assets uploaded (`asset.upload`), derived ones included.
+             */
+            uploads: number;
+        };
+        /** AdminJob */
+        AdminJob: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Expiries */
+            expiries: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Processorid
+             * Format: uuid
+             */
+            processorId: string;
+            /**
+             * Siteid
+             * Format: uuid
+             */
+            siteId: string;
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** AdminMember */
+        AdminMember: {
+            /** Email */
+            email: string;
+            flags: components["schemas"]["MemberFlags"];
+            /**
+             * Joinedat
+             * Format: date-time
+             */
+            joinedAt: string;
+            /**
+             * Lastseenat
+             * @description The latest refresh of any of the account's sessions.
+             */
+            lastSeenAt: string | null;
+            /** Lastsigninat */
+            lastSignInAt: string | null;
+            /** Role */
+            role: string;
+            /** Siteid */
+            siteId: string | null;
+            state: components["schemas"]["MembershipState"];
+            /**
+             * Userid
+             * Format: uuid
+             */
+            userId: string;
+        };
+        /** AdminProcessor */
+        AdminProcessor: {
+            access: components["schemas"]["ProcessorAccess"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Entryid */
+            entryId: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Every job of the processor, by status. */
+            jobs: components["schemas"]["JobCounts"];
+            /** Lastjobat */
+            lastJobAt: string | null;
+            /**
+             * Name
+             * @description The descriptor's `name`.
+             */
+            name: string | null;
+            /** Revokedat */
+            revokedAt: string | null;
+            status: components["schemas"]["ProcessorStatus"];
+            /**
+             * Version
+             * @description The descriptor's `version`.
+             */
+            version: string | null;
+        };
+        /**
+         * AdminProject
+         * @description A project as the superadmin console shows it: plaintext fields and usage only.
+         */
+        AdminProject: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Creatorid
+             * Format: uuid
+             */
+            creatorId: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Manifestversion */
+            manifestVersion: number | null;
+            quotas: components["schemas"]["Quotas"];
+            recovery: components["schemas"]["RecoveryState"];
+            /** @description While suspended, the status that resuming restores. */
+            resumeStatus: components["schemas"]["ProjectStatus"] | null;
+            /** Slug */
+            slug: string;
+            status: components["schemas"]["ProjectStatus"];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            usage: components["schemas"]["ProjectUsage"];
+        };
+        /** AdminProjectDetail */
+        AdminProjectDetail: {
+            /**
+             * Activeusers
+             * @description Over the last 7 and 30 days.
+             */
+            activeUsers: components["schemas"]["ActiveUsers"][];
+            /**
+             * Activity
+             * @description Days with uploads or new annotations, oldest first; days without are left out.
+             */
+            activity: components["schemas"]["ActivityDay"][];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Creatorid
+             * Format: uuid
+             */
+            creatorId: string;
+            /** Epoch */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Manifestversion */
+            manifestVersion: number | null;
+            /**
+             * Members
+             * @description Members that were not removed, by joining time.
+             */
+            members: components["schemas"]["AdminMember"][];
+            /** Processors */
+            processors: components["schemas"]["AdminProcessor"][];
+            quotas: components["schemas"]["Quotas"];
+            /**
+             * Recentjobs
+             * @description The project's latest jobs, newest first.
+             */
+            recentJobs: components["schemas"]["AdminJob"][];
+            recovery: components["schemas"]["RecoveryState"];
+            /** @description While suspended, the status that resuming restores. */
+            resumeStatus: components["schemas"]["ProjectStatus"] | null;
+            /** Slug */
+            slug: string;
+            status: components["schemas"]["ProjectStatus"];
+            /** Storagebymodality */
+            storageByModality: components["schemas"]["StorageShare"][];
+            /** Summary */
+            summary: string;
+            /** @description Completion per task of the current manifest, over every site. */
+            tasks: components["schemas"]["Progress"];
+            /** Title */
+            title: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            usage: components["schemas"]["ProjectUsage"];
+        };
         /** Admission */
         Admission: {
             /** @description The `member-key` record binding the account's current public identity. */
@@ -1887,6 +2258,39 @@ export interface components {
              */
             key: string;
         };
+        /**
+         * ChainEventOut
+         * @description An audit event without its encrypted reason.
+         */
+        ChainEventOut: {
+            /** Action */
+            action: string;
+            /** Actorid */
+            actorId: string | null;
+            /**
+             * Hasreason
+             * @description The event carries an encrypted reason, which superadmins do not receive.
+             */
+            hasReason: boolean;
+            /** Hash */
+            hash: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Objectid */
+            objectId: string | null;
+            /**
+             * Occurredat
+             * Format: date-time
+             */
+            occurredAt: string;
+            /** Prevhash */
+            prevHash: string;
+            /** Seq */
+            seq: number;
+        };
         /** ClaimRequest */
         ClaimRequest: {
             /**
@@ -2031,6 +2435,29 @@ export interface components {
              * Format: date-time
              */
             expiresAt: string;
+        };
+        /** EmailHealth */
+        EmailHealth: {
+            /**
+             * Failed24H
+             * @description Messages given up on in the last 24 hours.
+             */
+            failed24H: number;
+            /** Latencyms */
+            latencyMs: number | null;
+            /**
+             * Retried24H
+             * @description Sending attempts that failed and were retried in the last 24 hours.
+             */
+            retried24H: number;
+            /** Sent24H */
+            sent24H: number;
+            /**
+             * Status
+             * @description Whether the SMTP server accepts a connection and answers NOOP.
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
         };
         /** EmailVerifiedResult */
         EmailVerifiedResult: {
@@ -2239,6 +2666,19 @@ export interface components {
             /** Key */
             key: string;
         };
+        /** HealthProbe */
+        HealthProbe: {
+            /**
+             * Latencyms
+             * @description How long the probe took; null when it failed.
+             */
+            latencyMs: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+        };
         /** HeartbeatRequest */
         HeartbeatRequest: {
             /**
@@ -2267,6 +2707,27 @@ export interface components {
          */
         InputKind: "patient" | "study" | "series" | "asset" | "annotation";
         InputObject: components["schemas"]["EntityObject"] | components["schemas"]["AssetObject"] | components["schemas"]["AnnotationObject"];
+        /** InstanceHealth */
+        InstanceHealth: {
+            /**
+             * Checkedat
+             * Format: date-time
+             */
+            checkedAt: string;
+            database: components["schemas"]["HealthProbe"];
+            email: components["schemas"]["EmailHealth"];
+            migrations: components["schemas"]["MigrationState"];
+            queue: components["schemas"]["QueueHealth"];
+            /**
+             * Status
+             * @description `degraded` when any probe failed, no worker is alive or migrations are pending.
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
+            storage: components["schemas"]["HealthProbe"];
+            /** Version */
+            version: string;
+        };
         /** InvalidParam */
         InvalidParam: {
             /**
@@ -2300,6 +2761,49 @@ export interface components {
             record: components["schemas"]["SignedRecord"];
             /** Siteid */
             siteId?: string | null;
+        };
+        /** JobCounts */
+        JobCounts: {
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
+            /**
+             * Claimed
+             * @default 0
+             */
+            claimed: number;
+            /**
+             * Expired
+             * @default 0
+             */
+            expired: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Succeeded
+             * @default 0
+             */
+            succeeded: number;
+            /**
+             * Uploading
+             * @default 0
+             */
+            uploading: number;
         };
         /**
          * JobCreateRequest
@@ -2815,6 +3319,21 @@ export interface components {
          * @enum {string}
          */
         Method: "manual" | "semi-automatic" | "automatic";
+        /** MigrationState */
+        MigrationState: {
+            /**
+             * Current
+             * @description Revisions the database is at.
+             */
+            current: string[];
+            /**
+             * Heads
+             * @description Revisions this version of the API expects.
+             */
+            heads: string[];
+            /** Pending */
+            pending: boolean;
+        };
         /** MultipartSlot */
         MultipartSlot: {
             /**
@@ -3388,6 +3907,51 @@ export interface components {
          * @enum {string}
          */
         ProjectStatus: "shell" | "keyed" | "active" | "read-only" | "archived" | "suspended";
+        /** ProjectUsage */
+        ProjectUsage: {
+            /**
+             * Annotations
+             * @description Live annotations, of every status.
+             */
+            annotations: number;
+            /**
+             * Jobsfailed7D
+             * @description Jobs that failed or expired in the last 7 days.
+             */
+            jobsFailed7d: number;
+            /**
+             * Lastactivityat
+             * @description The time of the project's latest audit event.
+             */
+            lastActivityAt: string | null;
+            /**
+             * Members
+             * @description Active memberships.
+             */
+            members: number;
+            /** Patients */
+            patients: number;
+            /**
+             * Pendingmembers
+             * @description Invited, or waiting for a key.
+             */
+            pendingMembers: number;
+            /**
+             * Processors
+             * @description Active processors.
+             */
+            processors: number;
+            /** Series */
+            series: number;
+            /**
+             * Storagebytes
+             * @description Ciphertext bytes of the live assets, pending ones included: what the storage quota
+             *     counts.
+             */
+            storageBytes: number;
+            /** Studies */
+            studies: number;
+        };
         /**
          * Provenance
          * @description The envelope's `provenance`; absent members are left out.
@@ -3488,6 +4052,44 @@ export interface components {
              */
             url: string;
         };
+        /**
+         * QueueHealth
+         * @description Procrastinate's jobs (background tasks, not processor jobs).
+         */
+        QueueHealth: {
+            /**
+             * Due
+             * @description Jobs waiting to run now.
+             */
+            due: number;
+            /**
+             * Failed24H
+             * @description Jobs that failed for good in the last 24 hours.
+             */
+            failed24H: number;
+            /**
+             * Oldestdueseconds
+             * @description How long the oldest due job has waited.
+             */
+            oldestDueSeconds: number | null;
+            /** Running */
+            running: number;
+            /**
+             * Scheduled
+             * @description Jobs waiting for a later time (retries, delayed purges).
+             */
+            scheduled: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "no-worker";
+            /**
+             * Workers
+             * @description Workers with a recent heartbeat.
+             */
+            workers: number;
+        };
         /** Quotas */
         Quotas: {
             /**
@@ -3506,6 +4108,18 @@ export interface components {
              */
             storageBytes: number;
         };
+        /**
+         * QuotasUpdate
+         * @description Members present are changed. A quota below the current usage refuses new writes only.
+         */
+        QuotasUpdate: {
+            /** Members */
+            members?: number | null;
+            /** Processors */
+            processors?: number | null;
+            /** Storagebytes */
+            storageBytes?: number | null;
+        };
         /** Readiness */
         Readiness: {
             /**
@@ -3523,6 +4137,22 @@ export interface components {
              * @enum {string}
              */
             storage: "ok" | "unavailable";
+        };
+        /** RecoveryState */
+        RecoveryState: {
+            /**
+             * Adminswithkey
+             * @description Active admins holding a wrap of the current epoch. At 0, nobody can re-share and the
+             *     data cannot be recovered.
+             */
+            adminsWithKey: number;
+            /**
+             * Mode
+             * @description How members who lose their keys get access back (spec §8): at launch every project is
+             *     "re-share only" (an admin re-wraps the project key to the member's new identity).
+             * @constant
+             */
+            mode: "re-share";
         };
         /**
          * RegistrationRequest
@@ -3986,6 +4616,14 @@ export interface components {
             /** Slots */
             slots: components["schemas"]["ygg_api__data__assets__Slot"][];
         };
+        /** StatusChange */
+        StatusChange: {
+            /**
+             * @description `read-only`, `archived` or `suspended`; `active` for a read-only project; or, for a
+             *     suspended one, the status it had before (`resumeStatus`).
+             */
+            status: components["schemas"]["ProjectStatus"];
+        };
         /** StatusCounts */
         StatusCounts: {
             /**
@@ -4028,6 +4666,24 @@ export interface components {
              * @enum {string}
              */
             status: "submitted" | "accepted" | "rejected";
+        };
+        /**
+         * StorageShare
+         * @description Live assets of one modality entry and role.
+         */
+        StorageShare: {
+            /** Assets */
+            assets: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Modality
+             * @description The manifest's modality entry ID.
+             */
+            modality: string;
+            /** Plugin */
+            plugin: string;
+            role: components["schemas"]["AssetRole"];
         };
         /**
          * StoredAssetMeta
@@ -4379,6 +5035,129 @@ export interface operations {
             };
         };
     };
+    admin_export_chain: {
+        parameters: {
+            query?: {
+                /** @description The project whose chain to export; the instance chain if absent. */
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chain as NDJSON: a header with the heads, the events, an end line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_instance_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceHealth"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_admin_projects: {
+        parameters: {
+            query?: {
+                /** @description Only these statuses. */
+                status?: components["schemas"]["ProjectStatus"][] | null;
+                /** @description Return projects after this ID. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProject"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_create_project: {
         parameters: {
             query?: never;
@@ -4399,6 +5178,222 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_get_admin_project: {
+        parameters: {
+            query?: {
+                /** @description Days of activity to return, today included. */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProjectDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_delete_project: {
+        parameters: {
+            query: {
+                /** @description The project's slug, typed by the superadmin. */
+                confirm: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_project_chain: {
+        parameters: {
+            query?: {
+                /** @description Return events after this `seq`. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainEventOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_update_quotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotasUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProject"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_change_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProject"];
                 };
             };
             /** @description Client error */
