@@ -13,6 +13,7 @@ import ygg_api.annotations.models
 import ygg_api.audit
 import ygg_api.auth.models
 import ygg_api.data.models
+import ygg_api.instance.models
 import ygg_api.processors.models
 import ygg_api.projects.models  # noqa: F401
 from ygg_api.db import Base

@@ -1,0 +1,335 @@
+"""Project requests (spec §11 step 1, §13, §16): the public form and the superadmins' inbox.
+
+Anyone may ask for a hosted project (or for on-prem support) from the SPA's public request
+route (architecture §15, deviation 6). The address is proved first: ``POST /v1/auth/otp`` with
+purpose `verify-email`, then ``…/verify`` yields a single-use token that
+``POST /v1/project-requests`` redeems. Submissions are rate-limited per client IP and per
+address.
+
+Superadmins handle them in the inbox (``/v1/admin/project-requests``): approving creates the
+project shell with the requester as its first admin (``projects.routes.create_shell``, which
+creates the account if needed and emails the invitation); declining and asking for details
+email the requester the superadmin's message. Each decision is audited on the instance chain.
+
+Requests are plaintext (spec §4): superadmins must read them. They are about a project, never
+patient data.
+"""
+
+import html
+import logging
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+import procrastinate
+from fastapi import APIRouter, Query, Request
+from pydantic import Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit, jobs, mail
+from ygg_api.auth import ratelimit
+from ygg_api.auth.models import UserStatus
+from ygg_api.auth.otp import redeem_email_verification
+from ygg_api.auth.sessions import AppSettings, Superadmin, client_ip
+from ygg_api.auth.users import find_user
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
+from ygg_api.projects.routes import CreateProject, Quotas, Slug, Summary, Title, create_shell
+from ygg_api.schema import ApiModel
+from ygg_api.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/project-requests", tags=["requests"])
+admin_router = APIRouter(prefix="/admin/project-requests", tags=["admin"])
+
+OPEN = frozenset({RequestStatus.PENDING, RequestStatus.DETAILS_REQUESTED})
+"""Requests a superadmin can still approve, decline or ask about."""
+
+Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+Modality = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+# --- Public form ------------------------------------------------------------------------------
+
+
+class ProjectRequestIn(ApiModel):
+    """The request form (spec §16). Describe the project; never include patient data."""
+
+    verification_token: Annotated[str, Field(min_length=1, max_length=128)]
+    """From `POST /v1/auth/otp/verify` with purpose `verify-email`; proves the address."""
+    requester_name: Line
+    institution: Line
+    project_title: Title
+    summary: Text
+    """What the project studies and what it needs from the platform."""
+    modalities: Annotated[list[Modality], Field(max_length=30)]
+    """Imaging modalities and formats (catalog names or free text); empty for forms only."""
+    data_volume: Line
+    """Estimated data volume, for example "300 patients, about 200 GB"."""
+    annotators: Annotated[int, Field(ge=1, le=100_000)]
+    """Expected number of annotators."""
+    ethics: EthicsStatus
+    """Ethics approval: obtained, under review, or not required."""
+    duration: Line
+    """Expected duration, for example "2 years"."""
+    support: Support
+    """A project hosted by the operator, or support for an on-prem installation."""
+
+
+class ProjectRequestReceipt(ApiModel):
+    id: uuid.UUID
+    email: str
+    """The verified address, where replies will go."""
+    created_at: datetime
+
+
+@router.post("", status_code=201)
+async def submit_request(
+    body: ProjectRequestIn, request: Request, db: Session, settings: AppSettings
+) -> ProjectRequestReceipt:
+    """Submit a project request from a verified address. Superadmins reply by email."""
+    await ratelimit.hit(
+        db, settings, "project-request-ip", client_ip(request), settings.project_requests_per_ip
+    )
+    email = await redeem_email_verification(db, body.verification_token)
+    if email is None:
+        await db.commit()  # The attempt counts against the IP.
+        raise ProblemError(
+            400,
+            "verification-invalid",
+            "The email verification is missing, expired or already used; verify the address again.",
+        )
+    await ratelimit.hit(
+        db, settings, "project-request-email", email, settings.project_requests_per_email
+    )
+    row = ProjectRequest(
+        id=uuid.uuid7(),
+        email=email,
+        **body.model_dump(exclude={"verification_token"}, by_alias=False),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return ProjectRequestReceipt(id=row.id, email=row.email, created_at=row.created_at)
+
+
+# --- Emails -----------------------------------------------------------------------------------
+
+_EMAILS = {
+    "ask": (
+        "More details needed: {title}",
+        "Thank you for requesting the Yggdrasil project “{title}”. Before we can decide, we "
+        "need a few more details:",
+    ),
+    "decline": (
+        "Project request declined: {title}",
+        "Thank you for requesting the Yggdrasil project “{title}”. We cannot offer it.",
+    ),
+}
+
+
+@jobs.app.task(
+    name="instance.send_request_email",
+    retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
+)
+async def send_request_email(to: str, kind: str, project_title: str, message: str) -> None:
+    """Email a requester a superadmin's question or decision."""
+    settings = get_settings()
+    title = " ".join(project_title.split())  # No line breaks in headers.
+    subject, opening = (part.format(title=title) for part in _EMAILS[kind])
+    quoted = f"\n\n{message}" if message else ""
+    text = f"{opening}{quoted}\n\nReply to this email to answer.\n"
+    page = f"<p>{html.escape(opening)}</p>"
+    if message:
+        paragraphs = (html.escape(p).replace("\n", "<br>") for p in message.split("\n\n"))
+        page += "".join(f"<blockquote><p>{p}</p></blockquote>" for p in paragraphs)
+    page += "<p>Reply to this email to answer.</p>"
+    await mail.send(settings, mail.message(settings, to=to, subject=subject, text=text, html=page))
+    logger.info("Project request email sent", extra={"kind": kind})
+
+
+# --- Inbox ------------------------------------------------------------------------------------
+
+
+class ProjectRequestOut(ApiModel):
+    id: uuid.UUID
+    email: str
+    requester_name: str
+    institution: str
+    project_title: str
+    summary: str
+    modalities: list[str]
+    data_volume: str
+    annotators: int
+    ethics: EthicsStatus
+    duration: str
+    support: Support
+    status: RequestStatus
+    handled_by: uuid.UUID | None
+    """The superadmin who last approved, declined or asked for details."""
+    handled_at: datetime | None
+    reply: str | None
+    """The latest message emailed to the requester."""
+    project_id: uuid.UUID | None
+    """The shell that approval created (null once that project is deleted)."""
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, row: ProjectRequest) -> ProjectRequestOut:
+        return cls.model_validate(row, from_attributes=True)
+
+
+@admin_router.get("")
+async def list_requests(
+    _: Superadmin,
+    db: Session,
+    status: Annotated[RequestStatus | None, Query(description="Only requests in this status.")] = (
+        None
+    ),
+    after: Annotated[uuid.UUID | None, Query(description="Return requests after this ID.")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[ProjectRequestOut]:
+    """Project requests by ID (oldest first)."""
+    query = select(ProjectRequest).order_by(ProjectRequest.id).limit(limit)
+    if status is not None:
+        query = query.where(ProjectRequest.status == status)
+    if after is not None:
+        query = query.where(ProjectRequest.id > after)
+    return [ProjectRequestOut.of(row) for row in await db.scalars(query)]
+
+
+async def _get(db: AsyncSession, request_id: uuid.UUID, *, lock: bool = False) -> ProjectRequest:
+    query = select(ProjectRequest).where(ProjectRequest.id == request_id)
+    row = await db.scalar(query.with_for_update() if lock else query)
+    if row is None:
+        raise ProblemError(404, "not-found", "No such project request.")
+    return row
+
+
+async def _open(db: AsyncSession, request_id: uuid.UUID) -> ProjectRequest:
+    row = await _get(db, request_id, lock=True)
+    if row.status not in OPEN:
+        raise ProblemError(409, "request-closed", f"This request is already {row.status.value}.")
+    return row
+
+
+@admin_router.get("/{request_id}")
+async def get_request(request_id: uuid.UUID, _: Superadmin, db: Session) -> ProjectRequestOut:
+    """One project request."""
+    return ProjectRequestOut.of(await _get(db, request_id))
+
+
+async def _handled(
+    db: AsyncSession,
+    row: ProjectRequest,
+    status: RequestStatus,
+    action: audit.AuditAction,
+    actor_id: uuid.UUID,
+) -> ProjectRequestOut:
+    row.status = status
+    row.handled_by = actor_id
+    row.handled_at = datetime.now(UTC)
+    await audit.append(db, action, actor_id=actor_id, object_id=row.id, instance=True)
+    await db.commit()
+    await db.refresh(row)
+    return ProjectRequestOut.of(row)
+
+
+class Approval(ApiModel):
+    """The project shell to create for the requester."""
+
+    slug: Slug
+    """Unique URL name: lowercase letters, digits and inner hyphens."""
+    title: Title | None = None
+    """The project's title; the requested one when absent."""
+    summary: Summary = ""
+    """Public summary; the new admin can write it in the wizard."""
+    quotas: Quotas = Field(default_factory=Quotas)
+    """Storage, member and processor quotas agreed with the requester (spec §16)."""
+
+
+@admin_router.post("/{request_id}/approve")
+async def approve_request(
+    request_id: uuid.UUID, body: Approval, auth: Superadmin, db: Session
+) -> ProjectRequestOut:
+    """Approve: create the project shell with the requester as its first admin (creating the
+    account if needed) and email them the invitation."""
+    row = await _open(db, request_id)
+    requester = await find_user(db, row.email)
+    if requester is not None and requester.status is UserStatus.SUSPENDED:
+        raise ProblemError(
+            409, "requester-suspended", "The requester's account is suspended; reinstate it first."
+        )
+    project = await create_shell(
+        db,
+        CreateProject(
+            slug=body.slug,
+            title=body.title or row.project_title,
+            summary=body.summary,
+            admin_email=row.email,
+            quotas=body.quotas,
+        ),
+        actor_id=auth.user.id,
+    )
+    row.project_id = project.id
+    return await _handled(
+        db, row, RequestStatus.APPROVED, audit.AuditAction.PROJECT_REQUEST_APPROVE, auth.user.id
+    )
+
+
+class Reply(ApiModel):
+    message: Text
+    """Emailed to the requester."""
+
+
+class Decline(ApiModel):
+    message: Text | None = None
+    """Emailed to the requester with the decision; omit to send the decision alone."""
+
+
+async def _reply(
+    db: AsyncSession, row: ProjectRequest, kind: Literal["ask", "decline"], message: str | None
+) -> None:
+    row.reply = message
+    await jobs.defer(
+        db,
+        send_request_email,
+        to=row.email,
+        kind=kind,
+        project_title=row.project_title,
+        message=message or "",
+    )
+
+
+@admin_router.post("/{request_id}/ask")
+async def ask_for_details(
+    request_id: uuid.UUID, body: Reply, auth: Superadmin, db: Session
+) -> ProjectRequestOut:
+    """Ask the requester for more details by email. The request stays open; the requester
+    answers by replying to the email."""
+    row = await _open(db, request_id)
+    await _reply(db, row, "ask", body.message)
+    return await _handled(
+        db,
+        row,
+        RequestStatus.DETAILS_REQUESTED,
+        audit.AuditAction.PROJECT_REQUEST_ASK,
+        auth.user.id,
+    )
+
+
+@admin_router.post("/{request_id}/decline")
+async def decline_request(
+    request_id: uuid.UUID, body: Decline, auth: Superadmin, db: Session
+) -> ProjectRequestOut:
+    """Decline the request and tell the requester by email."""
+    row = await _open(db, request_id)
+    await _reply(db, row, "decline", body.message)
+    return await _handled(
+        db, row, RequestStatus.DECLINED, audit.AuditAction.PROJECT_REQUEST_DECLINE, auth.user.id
+    )

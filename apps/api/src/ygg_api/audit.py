@@ -94,6 +94,11 @@ class AuditAction(StrEnum):
     JOB_REQUEUE = "job.requeue"
     JOB_EXPIRE = "job.expire"
     USER_IDENTITY_RESET = "user.identity-reset"
+    USER_SUSPEND = "user.suspend"
+    USER_REINSTATE = "user.reinstate"
+    PROJECT_REQUEST_APPROVE = "project-request.approve"
+    PROJECT_REQUEST_DECLINE = "project-request.decline"
+    PROJECT_REQUEST_ASK = "project-request.ask"
 
 
 def status_action(status: str) -> str:

@@ -27,6 +27,7 @@ TASK_MODULES = [
     "ygg_api.projects.notify",
     "ygg_api.processors.expiry",
     "ygg_api.instance.purge",
+    "ygg_api.instance.requests",
 ]
 
 app = procrastinate.App(connector=procrastinate.PsycopgConnector(), import_paths=TASK_MODULES)

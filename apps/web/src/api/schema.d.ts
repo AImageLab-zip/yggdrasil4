@@ -65,6 +65,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/project-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Requests
+         * @description Project requests by ID (oldest first).
+         */
+        get: operations["admin_list_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/project-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Request
+         * @description One project request.
+         */
+        get: operations["admin_get_request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/project-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Request
+         * @description Approve: create the project shell with the requester as its first admin (creating the
+         *     account if needed) and email them the invitation.
+         */
+        post: operations["admin_approve_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/project-requests/{request_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask For Details
+         * @description Ask the requester for more details by email. The request stays open; the requester
+         *     answers by replying to the email.
+         */
+        post: operations["admin_ask_for_details"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/project-requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Request
+         * @description Decline the request and tell the requester by email.
+         */
+        post: operations["admin_decline_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -173,6 +275,89 @@ export interface paths {
          *     allow reads only; suspended ones nothing (architecture §7).
          */
         post: operations["admin_change_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Users
+         * @description Accounts by ID, optionally searched by email (case-insensitive substring).
+         */
+        get: operations["admin_list_users"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User
+         * @description An account with its memberships, passkeys and sign-in history.
+         */
+        get: operations["admin_get_user"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/reset-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset User Identity
+         * @description Clear the account's identity keys after verifying the person out of band.
+         *
+         *     Their active memberships become `awaiting_key` until a project admin re-shares the key to
+         *     the new identity they set up; their sessions keep working.
+         */
+        post: operations["admin_reset_user_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change User Status
+         * @description Suspend or reinstate an account. Setting the current status changes nothing.
+         */
+        post: operations["admin_change_user_status"];
         delete?: never;
         options?: never;
         head?: never;
@@ -713,6 +898,26 @@ export interface paths {
         get: operations["processor_get_log"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/project-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Request
+         * @description Submit a project request from a verified address. Superadmins reply by email.
+         */
+        post: operations["requests_submit_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1677,6 +1882,9 @@ export interface paths {
         /**
          * Get Public Keys
          * @description Another account's public identity, for wrapping keys to it and checking safety codes.
+         *
+         *     Only for the account itself and for people it shares a project with, where one of the two
+         *     is an active member; anyone else gets 404.
          */
         get: operations["users_get_public_keys"];
         put?: never;
@@ -1786,6 +1994,46 @@ export interface components {
              * Format: uuid
              */
             userId: string;
+        };
+        /** AdminMembership */
+        AdminMembership: {
+            /**
+             * Projectid
+             * Format: uuid
+             */
+            projectId: string;
+            projectStatus: components["schemas"]["ProjectStatus"];
+            /** Role */
+            role: string;
+            /** Slug */
+            slug: string;
+            state: components["schemas"]["MembershipState"];
+            /** Title */
+            title: string;
+        };
+        /** AdminPasskey */
+        AdminPasskey: {
+            /** Backedup */
+            backedUp: boolean;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lastusedat */
+            lastUsedAt: string | null;
+            /** Name */
+            name: string | null;
+            /**
+             * Prf
+             * @description The passkey can unlock keys (WebAuthn PRF).
+             */
+            prf: boolean;
         };
         /** AdminProcessor */
         AdminProcessor: {
@@ -1927,6 +2175,138 @@ export interface components {
             updatedAt: string;
             usage: components["schemas"]["ProjectUsage"];
         };
+        /**
+         * AdminSession
+         * @description A sign-in: open, ended or revoked.
+         */
+        AdminSession: {
+            /**
+             * Active
+             * @description Still usable: neither revoked nor idle past its deadline.
+             */
+            active: boolean;
+            /**
+             * Createdat
+             * Format: date-time
+             * @description The sign-in time.
+             */
+            createdAt: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Ipprefix
+             * @description Coarse network of the last refresh: IPv4 /24 or IPv6 /48.
+             */
+            ipPrefix: string | null;
+            /**
+             * Lastseenat
+             * Format: date-time
+             */
+            lastSeenAt: string;
+            method: components["schemas"]["SignInMethod"];
+            /** Revokedat */
+            revokedAt: string | null;
+            /** Useragent */
+            userAgent: string | null;
+        };
+        /**
+         * AdminUser
+         * @description An account as the console lists it.
+         */
+        AdminUser: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Email */
+            email: string;
+            /**
+             * Haskeys
+             * @description The identity keys and key bundle are set.
+             */
+            hasKeys: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Issuperadmin */
+            isSuperadmin: boolean;
+            /**
+             * Keygeneration
+             * @description Identities the account has had; it grows when keys are set after a reset.
+             */
+            keyGeneration: number;
+            /** Keysupdatedat */
+            keysUpdatedAt: string | null;
+            /** Lastsigninat */
+            lastSignInAt: string | null;
+            /** Passkeycount */
+            passkeyCount: number;
+            /**
+             * Projectcount
+             * @description Projects the account is a member of or invited to (removed memberships excluded).
+             */
+            projectCount: number;
+            status: components["schemas"]["UserStatus"];
+        };
+        /** AdminUserDetail */
+        AdminUserDetail: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Email */
+            email: string;
+            /**
+             * Haskeys
+             * @description The identity keys and key bundle are set.
+             */
+            hasKeys: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Issuperadmin */
+            isSuperadmin: boolean;
+            /**
+             * Keygeneration
+             * @description Identities the account has had; it grows when keys are set after a reset.
+             */
+            keyGeneration: number;
+            /** Keysupdatedat */
+            keysUpdatedAt: string | null;
+            /** Lastsigninat */
+            lastSignInAt: string | null;
+            /** Memberships */
+            memberships: components["schemas"]["AdminMembership"][];
+            /** Passkeycount */
+            passkeyCount: number;
+            /** Passkeys */
+            passkeys: components["schemas"]["AdminPasskey"][];
+            /**
+             * Projectcount
+             * @description Projects the account is a member of or invited to (removed memberships excluded).
+             */
+            projectCount: number;
+            /**
+             * Sessions
+             * @description Sign-in history, newest first: open sessions and those ended in the last 30 days.
+             */
+            sessions: components["schemas"]["AdminSession"][];
+            status: components["schemas"]["UserStatus"];
+        };
         /** Admission */
         Admission: {
             /** @description The `member-key` record binding the account's current public identity. */
@@ -2062,6 +2442,30 @@ export interface components {
          * @enum {string}
          */
         AnnotationStatus: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
+        /**
+         * Approval
+         * @description The project shell to create for the requester.
+         */
+        Approval: {
+            /** @description Storage, member and processor quotas agreed with the requester (spec §16). */
+            quotas?: components["schemas"]["Quotas"];
+            /**
+             * Slug
+             * @description Unique URL name: lowercase letters, digits and inner hyphens.
+             */
+            slug: string;
+            /**
+             * Summary
+             * @description Public summary; the new admin can write it in the wizard.
+             * @default
+             */
+            summary: string;
+            /**
+             * Title
+             * @description The project's title; the requested one when absent.
+             */
+            title?: string | null;
+        };
         /** AssetIn */
         AssetIn: {
             /**
@@ -2358,6 +2762,14 @@ export interface components {
              */
             unrecoverableData: true;
         };
+        /** Decline */
+        Decline: {
+            /**
+             * Message
+             * @description Emailed to the requester with the decision; omit to send the decision alone.
+             */
+            message?: string | null;
+        };
         /** DerivedKey */
         DerivedKey: {
             /** Epoch */
@@ -2629,6 +3041,11 @@ export interface components {
              */
             key: string;
         };
+        /**
+         * EthicsStatus
+         * @enum {string}
+         */
+        EthicsStatus: "approved" | "pending" | "not-required";
         /** FailRequest */
         FailRequest: {
             error?: components["schemas"]["JobError"] | null;
@@ -3903,6 +4320,126 @@ export interface components {
             status: components["schemas"]["ProcessorStatus"];
         };
         /**
+         * ProjectRequestIn
+         * @description The request form (spec §16). Describe the project; never include patient data.
+         */
+        ProjectRequestIn: {
+            /**
+             * Annotators
+             * @description Expected number of annotators.
+             */
+            annotators: number;
+            /**
+             * Datavolume
+             * @description Estimated data volume, for example "300 patients, about 200 GB".
+             */
+            dataVolume: string;
+            /**
+             * Duration
+             * @description Expected duration, for example "2 years".
+             */
+            duration: string;
+            /** @description Ethics approval: obtained, under review, or not required. */
+            ethics: components["schemas"]["EthicsStatus"];
+            /** Institution */
+            institution: string;
+            /**
+             * Modalities
+             * @description Imaging modalities and formats (catalog names or free text); empty for forms only.
+             */
+            modalities: string[];
+            /** Projecttitle */
+            projectTitle: string;
+            /** Requestername */
+            requesterName: string;
+            /**
+             * Summary
+             * @description What the project studies and what it needs from the platform.
+             */
+            summary: string;
+            /** @description A project hosted by the operator, or support for an on-prem installation. */
+            support: components["schemas"]["Support"];
+            /**
+             * Verificationtoken
+             * @description From `POST /v1/auth/otp/verify` with purpose `verify-email`; proves the address.
+             */
+            verificationToken: string;
+        };
+        /** ProjectRequestOut */
+        ProjectRequestOut: {
+            /** Annotators */
+            annotators: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Datavolume */
+            dataVolume: string;
+            /** Duration */
+            duration: string;
+            /** Email */
+            email: string;
+            ethics: components["schemas"]["EthicsStatus"];
+            /** Handledat */
+            handledAt: string | null;
+            /**
+             * Handledby
+             * @description The superadmin who last approved, declined or asked for details.
+             */
+            handledBy: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Institution */
+            institution: string;
+            /** Modalities */
+            modalities: string[];
+            /**
+             * Projectid
+             * @description The shell that approval created (null once that project is deleted).
+             */
+            projectId: string | null;
+            /** Projecttitle */
+            projectTitle: string;
+            /**
+             * Reply
+             * @description The latest message emailed to the requester.
+             */
+            reply: string | null;
+            /** Requestername */
+            requesterName: string;
+            status: components["schemas"]["RequestStatus"];
+            /** Summary */
+            summary: string;
+            support: components["schemas"]["Support"];
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** ProjectRequestReceipt */
+        ProjectRequestReceipt: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Email
+             * @description The verified address, where replies will go.
+             */
+            email: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
          * ProjectStatus
          * @enum {string}
          */
@@ -4192,6 +4729,19 @@ export interface components {
             /** @description The next epoch, signed after the removal; required when a member who held keys leaves. */
             rotation?: components["schemas"]["Rotation"] | null;
         };
+        /** Reply */
+        Reply: {
+            /**
+             * Message
+             * @description Emailed to the requester.
+             */
+            message: string;
+        };
+        /**
+         * RequestStatus
+         * @enum {string}
+         */
+        RequestStatus: "pending" | "details-requested" | "approved" | "declined";
         /** ResultAnnotation */
         ResultAnnotation: {
             /**
@@ -4792,6 +5342,11 @@ export interface components {
             ordinal?: number | null;
         };
         /**
+         * Support
+         * @enum {string}
+         */
+        Support: "hosted" | "on-prem";
+        /**
          * Target
          * @description What an annotation is about (`target` in specs/common).
          */
@@ -4943,6 +5498,21 @@ export interface components {
              */
             kind: "user";
         };
+        /**
+         * UserStatus
+         * @enum {string}
+         */
+        UserStatus: "active" | "suspended";
+        /** UserStatusChange */
+        UserStatusChange: {
+            /**
+             * Status
+             * @description `suspended` refuses the account everywhere and ends its sessions; `active` reinstates
+             *     it (the person signs in again).
+             * @enum {string}
+             */
+            status: "active" | "suspended";
+        };
         /** Wrap */
         Wrap: {
             /**
@@ -5092,6 +5662,222 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceHealth"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_requests: {
+        parameters: {
+            query?: {
+                /** @description Only requests in this status. */
+                status?: components["schemas"]["RequestStatus"] | null;
+                /** @description Return requests after this ID. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_get_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_approve_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_ask_for_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_decline_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decline"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestOut"];
                 };
             };
             /** @description Client error */
@@ -5394,6 +6180,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminProject"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_list_users: {
+        parameters: {
+            query?: {
+                /** @description Only accounts whose email contains this text. */
+                email?: string | null;
+                /** @description Only accounts in this status. */
+                status?: components["schemas"]["UserStatus"] | null;
+                /** @description Return accounts after this ID. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_get_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_reset_user_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_change_user_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetail"];
                 };
             };
             /** @description Client error */
@@ -6546,6 +7502,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignedLogPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requests_submit_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRequestReceipt"];
                 };
             };
             /** @description Client error */

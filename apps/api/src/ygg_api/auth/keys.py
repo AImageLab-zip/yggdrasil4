@@ -14,8 +14,9 @@ from typing import Annotated, Self
 
 from fastapi import APIRouter
 from pydantic import Field, model_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from ygg_api import audit
 from ygg_api.auth.models import KeySlot, SlotKind, User
@@ -87,18 +88,31 @@ async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | 
     """Clear the account's identity and key bundle, for a person who lost every way to unlock.
 
     Their active memberships wait for a project admin to share the key again (`awaiting_key`);
-    the next ``PUT /v1/me/keys`` sets a new identity. The caller commits.
+    the next ``PUT /v1/me/keys`` sets a new identity. The reset is audited in the instance
+    chain and in the chain of every project whose membership now waits, so its admins see why.
+    Sessions are kept: signing in still works, unlocking does not. The caller commits.
     """
     user.x25519_public = None
     user.ed25519_public = None
     user.key_bundle = None
     user.keys_updated_at = now()
     await db.execute(delete(KeySlot).where(KeySlot.user_id == user.id))
-    await db.execute(
+    waiting = await db.scalars(
         update(Membership)
         .where(Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE)
         .values(state=MembershipState.AWAITING_KEY)
+        .returning(Membership.project_id)
     )
+    # Chains are locked in one order (projects by ID, then the instance), so concurrent resets
+    # cannot deadlock.
+    for project_id in sorted(waiting):
+        await audit.append(
+            db,
+            audit.AuditAction.USER_IDENTITY_RESET,
+            actor_id=actor_id,
+            object_id=user.id,
+            project_id=project_id,
+        )
     await audit.append(
         db,
         audit.AuditAction.USER_IDENTITY_RESET,
@@ -167,11 +181,46 @@ async def get_keys(auth: CurrentAuth, db: Session) -> StoredKeys:
     )
 
 
+async def _may_see_keys(db: AsyncSession, viewer_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """The viewer is the account, or shares a project with it in which one of them is active:
+    members see invitees and pending members, invitees see the members."""
+    if viewer_id == user_id:
+        return True
+    mine = aliased(Membership)
+    theirs = aliased(Membership)
+    live = (MembershipState.INVITED, MembershipState.AWAITING_KEY, MembershipState.ACTIVE)
+    shared = await db.scalar(
+        select(mine.project_id)
+        .join(theirs, theirs.project_id == mine.project_id)
+        .where(
+            mine.user_id == viewer_id,
+            theirs.user_id == user_id,
+            mine.state.in_(live),
+            theirs.state.in_(live),
+            or_(
+                mine.state == MembershipState.ACTIVE,
+                theirs.state == MembershipState.ACTIVE,
+            ),
+        )
+        .limit(1)
+    )
+    return shared is not None
+
+
 @users_router.get("/{user_id}/public-keys")
-async def get_public_keys(user_id: uuid.UUID, _: CurrentAuth, db: Session) -> PublicKeys:
-    """Another account's public identity, for wrapping keys to it and checking safety codes."""
+async def get_public_keys(user_id: uuid.UUID, auth: CurrentAuth, db: Session) -> PublicKeys:
+    """Another account's public identity, for wrapping keys to it and checking safety codes.
+
+    Only for the account itself and for people it shares a project with, where one of the two
+    is an active member; anyone else gets 404.
+    """
     user = await db.get(User, user_id)
-    if user is None or user.x25519_public is None or user.ed25519_public is None:
+    if (
+        user is None
+        or user.x25519_public is None
+        or user.ed25519_public is None
+        or not await _may_see_keys(db, auth.user.id, user_id)
+    ):
         raise ProblemError(404, "not-found", "No such user, or the user has no keys yet.")
     return PublicKeys(
         user_id=user.id,

@@ -1,0 +1,277 @@
+"""User administration for superadmins (spec §8, §13): search, suspension, sign-in history and
+identity reset.
+
+Everything returned is the plaintext account data of spec §4 (email, status, sign-in times,
+sessions' user agent and coarse network, passkeys' PRF support, key generation): never a key
+bundle, a slot or a public key.
+
+**Suspension** sets `users.status`: every route refuses the account at once and sign-in is
+refused. It also ends the account's sessions, so reinstating needs a fresh sign-in.
+
+**Identity reset** (``auth.keys.reset_identity``) is for a person who lost every way to unlock
+their keys, once a superadmin has verified them out of band. Their keys, bundle and slots are
+cleared and their active memberships wait for a key again; sessions keep working. The person
+sets up a new identity, and a project admin re-shares each project key after comparing safety
+codes with them (spec §8 option D; architecture §15, deviation 2).
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.keys import reset_identity
+from ygg_api.auth.models import Passkey, SignInMethod, User, UserStatus
+from ygg_api.auth.models import Session as SessionRow
+from ygg_api.auth.sessions import Superadmin, revoke_user_sessions
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
+from ygg_api.schema import ApiModel
+
+router = APIRouter(prefix="/admin/users", tags=["admin"])
+
+MAX_SESSIONS = 200
+"""Sign-in history rows returned; ended sessions are kept 30 days (`auth.housekeeping`)."""
+
+
+class AdminUser(ApiModel):
+    """An account as the console lists it."""
+
+    id: uuid.UUID
+    email: str
+    status: UserStatus
+    is_superadmin: bool
+    created_at: datetime
+    last_sign_in_at: datetime | None
+    has_keys: bool
+    """The identity keys and key bundle are set."""
+    key_generation: int
+    """Identities the account has had; it grows when keys are set after a reset."""
+    keys_updated_at: datetime | None
+    passkey_count: int
+    project_count: int
+    """Projects the account is a member of or invited to (removed memberships excluded)."""
+
+
+class AdminMembership(ApiModel):
+    project_id: uuid.UUID
+    slug: str
+    title: str
+    project_status: ProjectStatus
+    role: str
+    state: MembershipState
+
+
+class AdminPasskey(ApiModel):
+    id: uuid.UUID
+    name: str | None
+    prf: bool
+    """The passkey can unlock keys (WebAuthn PRF)."""
+    backed_up: bool
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class AdminSession(ApiModel):
+    """A sign-in: open, ended or revoked."""
+
+    id: uuid.UUID
+    method: SignInMethod
+    user_agent: str | None
+    ip_prefix: str | None
+    """Coarse network of the last refresh: IPv4 /24 or IPv6 /48."""
+    created_at: datetime
+    """The sign-in time."""
+    last_seen_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+    active: bool
+    """Still usable: neither revoked nor idle past its deadline."""
+
+
+class AdminUserDetail(AdminUser):
+    memberships: list[AdminMembership]
+    passkeys: list[AdminPasskey]
+    sessions: list[AdminSession]
+    """Sign-in history, newest first: open sessions and those ended in the last 30 days."""
+
+
+def _columns() -> list[Any]:
+    """`User` with its passkey and project counts, as `_user_out` reads them."""
+    return [
+        User,
+        select(func.count())
+        .select_from(Passkey)
+        .where(Passkey.user_id == User.id)
+        .correlate(User)
+        .scalar_subquery(),
+        select(func.count())
+        .select_from(Membership)
+        .where(Membership.user_id == User.id, Membership.state != MembershipState.REMOVED)
+        .correlate(User)
+        .scalar_subquery(),
+    ]
+
+
+def _user_out(user: User, passkeys: int, projects: int) -> dict[str, Any]:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "status": user.status,
+        "is_superadmin": user.is_superadmin,
+        "created_at": user.created_at,
+        "last_sign_in_at": user.last_sign_in_at,
+        "has_keys": user.x25519_public is not None,
+        "key_generation": user.key_generation,
+        "keys_updated_at": user.keys_updated_at,
+        "passkey_count": passkeys,
+        "project_count": projects,
+    }
+
+
+@router.get("")
+async def list_users(
+    _: Superadmin,
+    db: Session,
+    email: Annotated[
+        str | None,
+        Query(max_length=254, description="Only accounts whose email contains this text."),
+    ] = None,
+    status: Annotated[UserStatus | None, Query(description="Only accounts in this status.")] = None,
+    after: Annotated[uuid.UUID | None, Query(description="Return accounts after this ID.")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[AdminUser]:
+    """Accounts by ID, optionally searched by email (case-insensitive substring)."""
+    query = select(*_columns()).order_by(User.id).limit(limit)
+    if email:
+        query = query.where(User.email.contains(email.strip().lower(), autoescape=True))
+    if status is not None:
+        query = query.where(User.status == status)
+    if after is not None:
+        query = query.where(User.id > after)
+    return [AdminUser(**_user_out(*row)) for row in await db.execute(query)]
+
+
+async def _detail(db: AsyncSession, user_id: uuid.UUID) -> AdminUserDetail:
+    row = (await db.execute(select(*_columns()).where(User.id == user_id))).one_or_none()
+    if row is None:
+        raise ProblemError(404, "not-found", "No such user.")
+    user, passkey_count, project_count = row
+    memberships = await db.execute(
+        select(Membership, Project)
+        .join(Project, Project.id == Membership.project_id)
+        .where(Membership.user_id == user_id, Membership.state != MembershipState.REMOVED)
+        .order_by(Project.slug)
+    )
+    passkeys = await db.scalars(
+        select(Passkey).where(Passkey.user_id == user_id).order_by(Passkey.created_at)
+    )
+    sessions = await db.scalars(
+        select(SessionRow)
+        .where(SessionRow.user_id == user_id)
+        .order_by(SessionRow.created_at.desc(), SessionRow.id.desc())
+        .limit(MAX_SESSIONS)
+    )
+    now = datetime.now(UTC)
+    return AdminUserDetail(
+        **_user_out(user, passkey_count, project_count),
+        memberships=[
+            AdminMembership(
+                project_id=project.id,
+                slug=project.slug,
+                title=project.title,
+                project_status=project.status,
+                role=membership.role,
+                state=membership.state,
+            )
+            for membership, project in memberships
+        ],
+        passkeys=[
+            AdminPasskey(
+                id=p.id,
+                name=p.name,
+                prf=p.prf,
+                backed_up=p.backed_up,
+                created_at=p.created_at,
+                last_used_at=p.last_used_at,
+            )
+            for p in passkeys
+        ],
+        sessions=[
+            AdminSession(
+                id=s.id,
+                method=s.method,
+                user_agent=s.user_agent,
+                ip_prefix=s.ip_prefix,
+                created_at=s.created_at,
+                last_seen_at=s.last_seen_at,
+                expires_at=s.expires_at,
+                revoked_at=s.revoked_at,
+                active=s.revoked_at is None and s.expires_at > now,
+            )
+            for s in sessions
+        ],
+    )
+
+
+@router.get("/{user_id}")
+async def get_user(user_id: uuid.UUID, _: Superadmin, db: Session) -> AdminUserDetail:
+    """An account with its memberships, passkeys and sign-in history."""
+    return await _detail(db, user_id)
+
+
+async def _locked(db: AsyncSession, user_id: uuid.UUID) -> User:
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise ProblemError(404, "not-found", "No such user.")
+    return user
+
+
+class UserStatusChange(ApiModel):
+    status: Literal["active", "suspended"]
+    """`suspended` refuses the account everywhere and ends its sessions; `active` reinstates
+    it (the person signs in again)."""
+
+
+@router.post("/{user_id}/status")
+async def change_user_status(
+    user_id: uuid.UUID, body: UserStatusChange, auth: Superadmin, db: Session
+) -> AdminUserDetail:
+    """Suspend or reinstate an account. Setting the current status changes nothing."""
+    to = UserStatus(body.status)
+    if user_id == auth.user.id:
+        raise ProblemError(409, "own-account", "Superadmins cannot change their own status.")
+    user = await _locked(db, user_id)
+    if user.status is not to:
+        user.status = to
+        if to is UserStatus.SUSPENDED:
+            await revoke_user_sessions(db, user.id)
+        await audit.append(
+            db,
+            audit.AuditAction.USER_SUSPEND
+            if to is UserStatus.SUSPENDED
+            else audit.AuditAction.USER_REINSTATE,
+            actor_id=auth.user.id,
+            object_id=user.id,
+            instance=True,
+        )
+        await db.commit()
+    return await _detail(db, user_id)
+
+
+@router.post("/{user_id}/reset-identity")
+async def reset_user_identity(user_id: uuid.UUID, auth: Superadmin, db: Session) -> AdminUserDetail:
+    """Clear the account's identity keys after verifying the person out of band.
+
+    Their active memberships become `awaiting_key` until a project admin re-shares the key to
+    the new identity they set up; their sessions keep working.
+    """
+    user = await _locked(db, user_id)
+    await reset_identity(db, user, actor_id=auth.user.id)
+    await db.commit()
+    return await _detail(db, user_id)

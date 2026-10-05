@@ -293,6 +293,11 @@ async def logout(request: Request, db: Session) -> Response:
     return response
 
 
+async def revoke_user_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """End every open session of an account (a suspension). The caller commits."""
+    await _revoke(db, SessionRow.user_id == user_id)
+
+
 async def _revoke(db: AsyncSession, condition: object) -> None:
     ids = list(
         await db.scalars(

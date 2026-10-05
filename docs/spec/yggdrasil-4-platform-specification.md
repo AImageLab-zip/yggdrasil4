@@ -145,6 +145,7 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Job | ID, processor ID, creator, site, targets, status, lease ID and expiry, expired-lease count, timestamps, input IDs (with their kind, annotation revision and key-grant epoch), output IDs (with their kind, the target each was written for and the lease it was written under), and per log line its sequence number, time and key epoch | Parameters, key grants (sealed to the processor), logs, error details |
 | Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes | Free-text reasons |
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |
+| Project request | ID, the verified email, requester name, institution, project title and summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support (section 16), status, the superadmin who handled it and when, the latest message emailed to the requester, the project it created, timestamps | |
 
 Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), and its update and deletion times.
 

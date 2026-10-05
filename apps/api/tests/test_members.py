@@ -741,10 +741,12 @@ async def test_identity_reset_waits_for_a_confirmed_key(
     listed = (await ring.admin.get(f"{ring.url}/members", params={"state": "awaiting_key"})).json()
     assert [(m["userId"], m["keys"]) for m in listed] == [(str(member.id), None)]
     async with sessionmaker() as db:
-        reset = await db.scalar(
+        resets = await db.scalars(
             select(AuditEvent).where(AuditEvent.action == "user.identity-reset")
         )
-    assert reset is not None and (reset.project_id, reset.object_id) == (None, member.id)
+        # In the instance chain and in the chain of the project that now waits.
+        chains = {(event.project_id, event.object_id) for event in resets}
+    assert chains == {(None, member.id), (ring.setup.id, member.id)}
 
     # New keys: a key change the admin confirms with a `member-key` record without invitation.
     member.identity = Identity()

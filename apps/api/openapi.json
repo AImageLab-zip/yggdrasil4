@@ -182,6 +182,101 @@
         "title": "AdminMember",
         "type": "object"
       },
+      "AdminMembership": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectStatus": {
+            "$ref": "#/components/schemas/ProjectStatus"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MembershipState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "slug",
+          "title",
+          "projectStatus",
+          "role",
+          "state"
+        ],
+        "title": "AdminMembership",
+        "type": "object"
+      },
+      "AdminPasskey": {
+        "additionalProperties": false,
+        "properties": {
+          "backedUp": {
+            "title": "Backedup",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prf": {
+            "description": "The passkey can unlock keys (WebAuthn PRF).",
+            "title": "Prf",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prf",
+          "backedUp",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "title": "AdminPasskey",
+        "type": "object"
+      },
       "AdminProcessor": {
         "additionalProperties": false,
         "properties": {
@@ -517,6 +612,283 @@
         "title": "AdminProjectDetail",
         "type": "object"
       },
+      "AdminSession": {
+        "additionalProperties": false,
+        "description": "A sign-in: open, ended or revoked.",
+        "properties": {
+          "active": {
+            "description": "Still usable: neither revoked nor idle past its deadline.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "The sign-in time.",
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ipPrefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Coarse network of the last refresh: IPv4 /24 or IPv6 /48.",
+            "title": "Ipprefix"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "title": "Lastseenat",
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SignInMethod"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "userAgent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Useragent"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "userAgent",
+          "ipPrefix",
+          "createdAt",
+          "lastSeenAt",
+          "expiresAt",
+          "revokedAt",
+          "active"
+        ],
+        "title": "AdminSession",
+        "type": "object"
+      },
+      "AdminUser": {
+        "additionalProperties": false,
+        "description": "An account as the console lists it.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "hasKeys": {
+            "description": "The identity keys and key bundle are set.",
+            "title": "Haskeys",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isSuperadmin": {
+            "title": "Issuperadmin",
+            "type": "boolean"
+          },
+          "keyGeneration": {
+            "description": "Identities the account has had; it grows when keys are set after a reset.",
+            "title": "Keygeneration",
+            "type": "integer"
+          },
+          "keysUpdatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keysupdatedat"
+          },
+          "lastSignInAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsigninat"
+          },
+          "passkeyCount": {
+            "title": "Passkeycount",
+            "type": "integer"
+          },
+          "projectCount": {
+            "description": "Projects the account is a member of or invited to (removed memberships excluded).",
+            "title": "Projectcount",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "status",
+          "isSuperadmin",
+          "createdAt",
+          "lastSignInAt",
+          "hasKeys",
+          "keyGeneration",
+          "keysUpdatedAt",
+          "passkeyCount",
+          "projectCount"
+        ],
+        "title": "AdminUser",
+        "type": "object"
+      },
+      "AdminUserDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "hasKeys": {
+            "description": "The identity keys and key bundle are set.",
+            "title": "Haskeys",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isSuperadmin": {
+            "title": "Issuperadmin",
+            "type": "boolean"
+          },
+          "keyGeneration": {
+            "description": "Identities the account has had; it grows when keys are set after a reset.",
+            "title": "Keygeneration",
+            "type": "integer"
+          },
+          "keysUpdatedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keysupdatedat"
+          },
+          "lastSignInAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastsigninat"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/AdminMembership"
+            },
+            "title": "Memberships",
+            "type": "array"
+          },
+          "passkeyCount": {
+            "title": "Passkeycount",
+            "type": "integer"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPasskey"
+            },
+            "title": "Passkeys",
+            "type": "array"
+          },
+          "projectCount": {
+            "description": "Projects the account is a member of or invited to (removed memberships excluded).",
+            "title": "Projectcount",
+            "type": "integer"
+          },
+          "sessions": {
+            "description": "Sign-in history, newest first: open sessions and those ended in the last 30 days.",
+            "items": {
+              "$ref": "#/components/schemas/AdminSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "status",
+          "isSuperadmin",
+          "createdAt",
+          "lastSignInAt",
+          "hasKeys",
+          "keyGeneration",
+          "keysUpdatedAt",
+          "passkeyCount",
+          "projectCount",
+          "memberships",
+          "passkeys",
+          "sessions"
+        ],
+        "title": "AdminUserDetail",
+        "type": "object"
+      },
       "Admission": {
         "additionalProperties": false,
         "properties": {
@@ -821,6 +1193,48 @@
         ],
         "title": "AnnotationStatus",
         "type": "string"
+      },
+      "Approval": {
+        "additionalProperties": false,
+        "description": "The project shell to create for the requester.",
+        "properties": {
+          "quotas": {
+            "$ref": "#/components/schemas/Quotas",
+            "description": "Storage, member and processor quotas agreed with the requester (spec \u00a716)."
+          },
+          "slug": {
+            "description": "Unique URL name: lowercase letters, digits and inner hyphens.",
+            "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "description": "Public summary; the new admin can write it in the wizard.",
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's title; the requested one when absent.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "Approval",
+        "type": "object"
       },
       "AssetIn": {
         "additionalProperties": false,
@@ -1396,6 +1810,27 @@
         "title": "Declarations",
         "type": "object"
       },
+      "Decline": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Emailed to the requester with the decision; omit to send the decision alone.",
+            "title": "Message"
+          }
+        },
+        "title": "Decline",
+        "type": "object"
+      },
       "DerivedKey": {
         "additionalProperties": false,
         "properties": {
@@ -1925,6 +2360,15 @@
         ],
         "title": "EpochWrap",
         "type": "object"
+      },
+      "EthicsStatus": {
+        "enum": [
+          "approved",
+          "pending",
+          "not-required"
+        ],
+        "title": "EthicsStatus",
+        "type": "string"
       },
       "FailRequest": {
         "additionalProperties": false,
@@ -4446,6 +4890,267 @@
         "title": "ProjectProcessor",
         "type": "object"
       },
+      "ProjectRequestIn": {
+        "additionalProperties": false,
+        "description": "The request form (spec \u00a716). Describe the project; never include patient data.",
+        "properties": {
+          "annotators": {
+            "description": "Expected number of annotators.",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Annotators",
+            "type": "integer"
+          },
+          "dataVolume": {
+            "description": "Estimated data volume, for example \"300 patients, about 200 GB\".",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Datavolume",
+            "type": "string"
+          },
+          "duration": {
+            "description": "Expected duration, for example \"2 years\".",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Duration",
+            "type": "string"
+          },
+          "ethics": {
+            "$ref": "#/components/schemas/EthicsStatus",
+            "description": "Ethics approval: obtained, under review, or not required."
+          },
+          "institution": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Institution",
+            "type": "string"
+          },
+          "modalities": {
+            "description": "Imaging modalities and formats (catalog names or free text); empty for forms only.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Modalities",
+            "type": "array"
+          },
+          "projectTitle": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Projecttitle",
+            "type": "string"
+          },
+          "requesterName": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Requestername",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What the project studies and what it needs from the platform.",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/Support",
+            "description": "A project hosted by the operator, or support for an on-prem installation."
+          },
+          "verificationToken": {
+            "description": "From `POST /v1/auth/otp/verify` with purpose `verify-email`; proves the address.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Verificationtoken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verificationToken",
+          "requesterName",
+          "institution",
+          "projectTitle",
+          "summary",
+          "modalities",
+          "dataVolume",
+          "annotators",
+          "ethics",
+          "duration",
+          "support"
+        ],
+        "title": "ProjectRequestIn",
+        "type": "object"
+      },
+      "ProjectRequestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "annotators": {
+            "title": "Annotators",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "dataVolume": {
+            "title": "Datavolume",
+            "type": "string"
+          },
+          "duration": {
+            "title": "Duration",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "ethics": {
+            "$ref": "#/components/schemas/EthicsStatus"
+          },
+          "handledAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handledat"
+          },
+          "handledBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The superadmin who last approved, declined or asked for details.",
+            "title": "Handledby"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "institution": {
+            "title": "Institution",
+            "type": "string"
+          },
+          "modalities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modalities",
+            "type": "array"
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shell that approval created (null once that project is deleted).",
+            "title": "Projectid"
+          },
+          "projectTitle": {
+            "title": "Projecttitle",
+            "type": "string"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest message emailed to the requester.",
+            "title": "Reply"
+          },
+          "requesterName": {
+            "title": "Requestername",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/Support"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "requesterName",
+          "institution",
+          "projectTitle",
+          "summary",
+          "modalities",
+          "dataVolume",
+          "annotators",
+          "ethics",
+          "duration",
+          "support",
+          "status",
+          "handledBy",
+          "handledAt",
+          "reply",
+          "projectId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ProjectRequestOut",
+        "type": "object"
+      },
+      "ProjectRequestReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "email": {
+            "description": "The verified address, where replies will go.",
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "createdAt"
+        ],
+        "title": "ProjectRequestReceipt",
+        "type": "object"
+      },
       "ProjectStatus": {
         "enum": [
           "shell",
@@ -5008,6 +5713,33 @@
         ],
         "title": "Removal",
         "type": "object"
+      },
+      "Reply": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Emailed to the requester.",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "Reply",
+        "type": "object"
+      },
+      "RequestStatus": {
+        "enum": [
+          "pending",
+          "details-requested",
+          "approved",
+          "declined"
+        ],
+        "title": "RequestStatus",
+        "type": "string"
       },
       "ResultAnnotation": {
         "additionalProperties": false,
@@ -6292,6 +7024,14 @@
         "title": "StudyUpdate",
         "type": "object"
       },
+      "Support": {
+        "enum": [
+          "hosted",
+          "on-prem"
+        ],
+        "title": "Support",
+        "type": "string"
+      },
       "Target": {
         "additionalProperties": false,
         "description": "What an annotation is about (`target` in specs/common).",
@@ -6630,6 +7370,33 @@
         "title": "UserActor",
         "type": "object"
       },
+      "UserStatus": {
+        "enum": [
+          "active",
+          "suspended"
+        ],
+        "title": "UserStatus",
+        "type": "string"
+      },
+      "UserStatusChange": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "description": "`suspended` refuses the account everywhere and ends its sessions; `active` reinstates\nit (the person signs in again).",
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "UserStatusChange",
+        "type": "object"
+      },
       "Wrap": {
         "additionalProperties": false,
         "properties": {
@@ -6914,6 +7681,349 @@
           }
         },
         "summary": "Instance Health",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests": {
+      "get": {
+        "description": "Project requests by ID (oldest first).",
+        "operationId": "admin_list_requests",
+        "parameters": [
+          {
+            "description": "Only requests in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RequestStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only requests in this status.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Return requests after this ID.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return requests after this ID.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectRequestOut"
+                  },
+                  "title": "Response Admin List Requests",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Requests",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests/{request_id}": {
+      "get": {
+        "description": "One project request.",
+        "operationId": "admin_get_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Request",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests/{request_id}/approve": {
+      "post": {
+        "description": "Approve: create the project shell with the requester as its first admin (creating the\naccount if needed) and email them the invitation.",
+        "operationId": "admin_approve_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Approve Request",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests/{request_id}/ask": {
+      "post": {
+        "description": "Ask the requester for more details by email. The request stays open; the requester\nanswers by replying to the email.",
+        "operationId": "admin_ask_for_details",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Ask For Details",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests/{request_id}/decline": {
+      "post": {
+        "description": "Decline the request and tell the requester by email.",
+        "operationId": "admin_decline_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Decline Request",
         "tags": [
           "admin"
         ]
@@ -7399,6 +8509,294 @@
           }
         },
         "summary": "Change Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users": {
+      "get": {
+        "description": "Accounts by ID, optionally searched by email (case-insensitive substring).",
+        "operationId": "admin_list_users",
+        "parameters": [
+          {
+            "description": "Only accounts whose email contains this text.",
+            "in": "query",
+            "name": "email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 254,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only accounts whose email contains this text.",
+              "title": "Email"
+            }
+          },
+          {
+            "description": "Only accounts in this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UserStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only accounts in this status.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Return accounts after this ID.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return accounts after this ID.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUser"
+                  },
+                  "title": "Response Admin List Users",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Users",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}": {
+      "get": {
+        "description": "An account with its memberships, passkeys and sign-in history.",
+        "operationId": "admin_get_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get User",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}/reset-identity": {
+      "post": {
+        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up; their sessions keep working.",
+        "operationId": "admin_reset_user_identity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Reset User Identity",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}/status": {
+      "post": {
+        "description": "Suspend or reinstate an account. Setting the current status changes nothing.",
+        "operationId": "admin_change_user_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change User Status",
         "tags": [
           "admin"
         ]
@@ -8978,6 +10376,58 @@
         "summary": "Get Log",
         "tags": [
           "processor"
+        ]
+      }
+    },
+    "/v1/project-requests": {
+      "post": {
+        "description": "Submit a project request from a verified address. Superadmins reply by email.",
+        "operationId": "requests_submit_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRequestReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Submit Request",
+        "tags": [
+          "requests"
         ]
       }
     },
@@ -13626,7 +15076,7 @@
     },
     "/v1/users/{user_id}/public-keys": {
       "get": {
-        "description": "Another account's public identity, for wrapping keys to it and checking safety codes.",
+        "description": "Another account's public identity, for wrapping keys to it and checking safety codes.\n\nOnly for the account itself and for people it shares a project with, where one of the two\nis an active member; anyone else gets 404.",
         "operationId": "users_get_public_keys",
         "parameters": [
           {

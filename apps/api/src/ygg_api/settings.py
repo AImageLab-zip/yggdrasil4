@@ -111,6 +111,12 @@ class Settings(BaseSettings):
         description="Unauthenticated sign-in requests (codes requested, codes checked, passkey "
         "challenges) one client IP may make per window, counted per kind.",
     )
+    project_requests_per_ip: int = Field(
+        10, ge=1, description="Project requests one client IP may submit per window."
+    )
+    project_requests_per_email: int = Field(
+        3, ge=1, description="Project requests one verified address may submit per window."
+    )
     access_token_ttl_seconds: int = Field(600, ge=30, description="Lifetime of an access token.")
     session_idle_ttl_seconds: int = Field(
         1209600,

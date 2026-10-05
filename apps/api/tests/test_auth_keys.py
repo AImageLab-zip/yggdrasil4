@@ -75,15 +75,15 @@ async def test_slots_change_but_the_identity_does_not(sign_in: SignIn) -> None:
     assert (await http.get("/v1/me/keys")).json()["x25519"] == first["x25519"]
 
 
-async def test_other_users_read_public_keys_only(sign_in: SignIn) -> None:
+async def test_public_keys_without_the_bundle(sign_in: SignIn) -> None:
     owner, body = await sign_in()
-    reader, _ = await sign_in()
     user_id = body["user"]["id"]
-    assert (await reader.get(f"/v1/users/{user_id}/public-keys")).status_code == 404
+    assert (await owner.get(f"/v1/users/{user_id}/public-keys")).status_code == 404
     sent = keys()
     await owner.put("/v1/me/keys", json=sent)
 
-    public = (await reader.get(f"/v1/users/{user_id}/public-keys")).json()
+    # Co-members and invitees read them too (test_requests_users.py); here, the owner.
+    public = (await owner.get(f"/v1/users/{user_id}/public-keys")).json()
 
     raw = base64.b64decode(sent["x25519"]) + base64.b64decode(sent["ed25519"])
     assert public == {
@@ -93,7 +93,7 @@ async def test_other_users_read_public_keys_only(sign_in: SignIn) -> None:
         "fingerprint": hashlib.sha256(raw).hexdigest(),
         "keyGeneration": 1,
     }
-    assert (await reader.get(f"/v1/users/{uuid.uuid7()}/public-keys")).status_code == 404
+    assert (await owner.get(f"/v1/users/{uuid.uuid7()}/public-keys")).status_code == 404
 
 
 @pytest.mark.parametrize(

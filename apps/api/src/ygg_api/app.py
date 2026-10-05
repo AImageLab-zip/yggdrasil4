@@ -18,6 +18,8 @@ from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.instance import actions, audit_export, metrics, usage
 from ygg_api.instance import health as instance_health
+from ygg_api.instance import requests as project_requests
+from ygg_api.instance import users as instance_users
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
 from ygg_api.origin import OriginCheckMiddleware
 from ygg_api.processors import api as processor_api
@@ -97,6 +99,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audit.admin_router,
         audit_export.router,
         instance_health.router,
+        project_requests.router,
+        project_requests.admin_router,
+        instance_users.router,
     ):
         v1.include_router(router)
     app.include_router(v1)
