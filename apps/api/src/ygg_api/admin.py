@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, db, migrations
 from ygg_api.annotations.models import Method
 from ygg_api.annotations.service import Payload, References, Target, insert_processor_result
-from ygg_api.auth.keys import reset_identity
+from ygg_api.auth.keys import reset_identity, restore_keys
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
@@ -117,6 +117,24 @@ async def reset_account_identity(settings: Settings, email: str) -> None:
 
     user_id = await _in_session(settings, run)
     logger.info("Identity reset", extra={"user_id": user_id})
+
+
+async def restore_account_keys(settings: Settings, email: str) -> None:
+    """Put back the keys an account's last change replaced (``restore_keys``), for a person who
+    lost a new recovery code or removed a way to unlock by mistake. Audited."""
+
+    async def run(session: AsyncSession) -> str:
+        user = await session.scalar(
+            select(User).where(User.email == normalize_email(email)).with_for_update()
+        )
+        if user is None:
+            raise ProblemError(404, "not-found", f"No account {email}.")
+        await restore_keys(session, user, actor_id=None)
+        await session.commit()
+        return str(user.id)
+
+    user_id = await _in_session(settings, run)
+    logger.info("Keys restored", extra={"user_id": user_id})
 
 
 class ProcessorResult(ApiModel):
@@ -221,6 +239,13 @@ def _reset_identity(settings: Settings, args: argparse.Namespace) -> None:
         sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
 
 
+def _restore_keys(settings: Settings, args: argparse.Namespace) -> None:
+    try:
+        asyncio.run(restore_account_keys(settings, args.email))
+    except ProblemError as exc:
+        sys.exit(f"ygg-admin: {exc.slug}: {exc.detail}")
+
+
 def _email(value: str) -> str:
     try:
         return normalize_email(value)
@@ -278,6 +303,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     reset.add_argument("email", type=_email)
     reset.set_defaults(run=_reset_identity)
+
+    restore = commands.add_parser(
+        "restore-keys",
+        help="Put back the keys an account's last change replaced (a lost new recovery code, a "
+        "way to unlock removed by mistake), from the last few kept. Running it again undoes it. "
+        "The identity stays the same, so projects need nothing.",
+    )
+    restore.add_argument("email", type=_email)
+    restore.set_defaults(run=_restore_keys)
 
     result = commands.add_parser(
         "dev-processor-result",

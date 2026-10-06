@@ -45,9 +45,13 @@ function fromApi(userId: string, keys: Schemas["StoredKeys"]): StoredBundle {
   };
 }
 
-function toApi(bundle: StoredBundle, previous: string | undefined): Schemas["KeysIn"] {
+function toApi(
+  bundle: StoredBundle,
+  proof?: { previous: string | undefined; signature: Uint8Array },
+): Schemas["KeysIn"] {
   return {
-    previous: previous ?? null,
+    previous: proof?.previous ?? null,
+    signature: proof ? toBase64(proof.signature) : null,
     x25519: toBase64(bundle.x25519),
     ed25519: toBase64(bundle.ed25519),
     bundle: toBase64(bundle.sealed),
@@ -82,16 +86,24 @@ export const keyStatusQuery = queryOptions({
 });
 
 /**
- * Stores a new bundle or slot set (`PUT /v1/me/keys`) and caches it. The change is refused
- * (`keys-changed`) when the stored keys changed after the ones it was made from were read
- * (`latestBundle`), so two tabs changing slots at once cannot drop each other's change.
+ * Stores a new bundle or slot set (`PUT /v1/me/keys`) and caches it. `previous` is the stored
+ * bundle the change was made from (`latestBundle`), null for the first one: the worker signs the
+ * change from it (specs/ygg1 §11.5), and the server refuses it (`keys-changed`) when the stored
+ * keys changed since, so two tabs changing slots at once cannot drop each other's change.
  */
-export async function saveBundle(queryClient: QueryClient, bundle: StoredBundle): Promise<void> {
-  const read = queryClient.getQueryData<StoredBundle | null>(keysQuery(bundle.userId).queryKey);
-  const stored = unwrap(
-    await api.PUT("/v1/me/keys", { body: toApi(bundle, bundle.updatedAt ?? read?.updatedAt) }),
-  );
-  queryClient.setQueryData(keysQuery(bundle.userId).queryKey, fromApi(bundle.userId, stored));
+export async function saveBundle(
+  queryClient: QueryClient,
+  previous: StoredBundle | null,
+  next: StoredBundle,
+): Promise<void> {
+  const proof = previous
+    ? {
+        previous: previous.updatedAt,
+        signature: await keyWorker().signBundleChange(previous, next),
+      }
+    : undefined;
+  const stored = unwrap(await api.PUT("/v1/me/keys", { body: toApi(next, proof) }));
+  queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
 }
 
 /** The latest bundle from the server, for slot changes. */
@@ -112,9 +124,10 @@ export async function persistStorage(): Promise<void> {
 /** Adds a device key for this browser to the account's bundle and stores both. */
 export async function trustThisDevice(queryClient: QueryClient, userId: string): Promise<void> {
   const worker = keyWorker();
-  const next = await worker.trustDevice(await latestBundle(queryClient, userId));
+  const latest = await latestBundle(queryClient, userId);
+  const next = await worker.trustDevice(latest);
   try {
-    await saveBundle(queryClient, next);
+    await saveBundle(queryClient, latest, next);
   } catch (error) {
     await worker.forgetDevice(userId);
     throw error;
@@ -132,7 +145,7 @@ export function setKeyStatus(queryClient: QueryClient, status: KeyStatus): void 
   queryClient.setQueryData(keyStatusQuery.queryKey, status);
 }
 
-type LockReason = "manual" | "sign-out";
+export type LockReason = "manual" | "sign-out";
 
 let autoUnlock = true;
 
@@ -147,23 +160,27 @@ export function mayAutoUnlock(): boolean {
 const channel =
   typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("ygg-keys");
 
-const lockListeners = new Set<() => void>();
+const lockListeners = new Set<(reason: LockReason) => void>();
 
 /**
  * Runs `listener` whenever this tab locks, for plaintext kept outside TanStack Query (the asset
- * loaders' caches). Returns the unsubscribe function.
+ * loaders' caches, a running upload). Returns the unsubscribe function.
  */
-export function onLock(listener: () => void): () => void {
+export function onLock(listener: (reason: LockReason) => void): () => void {
   lockListeners.add(listener);
   return () => lockListeners.delete(listener);
 }
 
 async function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
   if (reason === "manual") autoUnlock = false;
+  // First what works with the keys (a running upload stops) and plaintext kept outside TanStack
+  // Query, then the keys themselves.
+  for (const listener of lockListeners) listener(reason);
   // A worker that was never started holds nothing.
   if (worker) await worker.lock();
   queryClient.removeQueries({ queryKey: KEYED });
-  for (const listener of lockListeners) listener();
+  // Mutations keep their variables and results, a recovery code among them (review finding L9).
+  queryClient.getMutationCache().clear();
   setKeyStatus(queryClient, { unlocked: false });
 }
 

@@ -127,7 +127,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 | [40](wp-40-asset-authz.md) | Asset authorization, audit scope and storage lifecycle (M7, M10, sweep gap) | 39 | M | done-with-followups |
 | [41](wp-41-deid-dicom-complete.md) | DICOM de-identification completeness and the mapping file (M4, M5, L7) | 37 | M | done-with-followups |
 | [42](wp-42-parser-limits.md) | Other formats' residual text and parser limits (L3, L4) | 41 | M | done-with-followups |
-| [43](wp-43-key-bundle-protection.md) | Key bundle and session protection (M1, L9, L10, L11) | 38 | M | todo |
+| [43](wp-43-key-bundle-protection.md) | Key bundle and session protection (M1, L9, L10, L11) | 38 | M | done-with-followups |
 | [44](wp-44-signin-abuse.md) | Sign-in abuse resistance (M9, L2, L13, L14, L15, I4) | 43 | M | todo |
 | [45](wp-45-supply-chain.md) | Supply chain, containers and SRI (L8, L16, L17) | 38 | M | todo |
 | [46](wp-46-ygg1-v1-1.md) | YGG1 v1.1: context binding, grant binding, output signatures; vectors in both languages | 43 | M | todo |

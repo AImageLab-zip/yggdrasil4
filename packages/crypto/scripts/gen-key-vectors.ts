@@ -5,6 +5,13 @@ import { createHash } from "node:crypto";
 import { entropyToMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { type SlotSecret, sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
+import {
+  bundleUpdateMessage,
+  encodeKeys,
+  keysDigest,
+  type StoredKeys,
+  signBundleUpdate,
+} from "../src/bundleUpdate.ts";
 import { type EpochKey, epochSecret, sealChainEntry, wrapEpochKeyFor } from "../src/epoch.ts";
 import { publicKeyOf } from "../src/hpke.ts";
 import { type Identity, identityFromSecret, safetyCode } from "../src/identity.ts";
@@ -774,4 +781,127 @@ write("keys-safety-codes.json", {
       code: await safetyCode(keysOf(a), keysOf(b)),
     })),
   ),
+});
+
+// Bundle updates (§11.5).
+
+const storedSlot = (
+  slot: { kind: SlotSecret["kind"]; id: string; wrapped: Uint8Array },
+  credential: Uint8Array | null = null,
+) => ({ kind: slot.kind, id: slot.id, wrapped: slot.wrapped, credentialId: credential });
+const newRecoverySlot = await wrapSlot(
+  bundleKey,
+  "0190f8a5-0001-7000-8000-000000000004",
+  { kind: "recovery", code: otherRecoveryCode },
+  seeded("new recovery slot nonce", 24),
+);
+const storedKeys = (slots: StoredKeys["slots"], bundleBytes = bundle): StoredKeys => ({
+  userId,
+  x25519: owner.x25519.publicKey,
+  ed25519: owner.ed25519.publicKey,
+  bundle: bundleBytes,
+  slots,
+});
+// Listed out of slot ID order: the encoding sorts them.
+const previousKeys = storedKeys([
+  storedSlot(deviceSlot),
+  storedSlot(recoverySlot),
+  storedSlot(prfSlot, credentialId),
+]);
+const nextKeys = storedKeys([
+  storedSlot(newRecoverySlot),
+  storedSlot(deviceSlot),
+  storedSlot(prfSlot, credentialId),
+]);
+const keysJson = (keys: StoredKeys) => ({
+  x25519: toHex(keys.x25519),
+  ed25519: toHex(keys.ed25519),
+  bundle: toHex(keys.bundle),
+  slots: keys.slots.map((slot) => ({
+    kind: slot.kind,
+    id: slot.id,
+    wrapped: toHex(slot.wrapped),
+    credentialId: slot.credentialId ? toHex(slot.credentialId) : null,
+  })),
+});
+const updateSignature = await signBundleUpdate(owner.ed25519.privateKey, previousKeys, nextKeys);
+const stranger = identity("bundle stranger");
+const firstSlot = nextKeys.slots[0];
+if (!firstSlot) throw new Error("no slot");
+write("keys-bundle-updates.json", {
+  description:
+    "YGG1 bundle updates (specs/ygg1 §11.5, §16). Negative vectors verify the update with the listed overrides; invalid keys fail to encode.",
+  userId,
+  signerSecret: toHex(seeded("identity bundle owner", 64)),
+  signerPublicKeys: publicHex(owner),
+  previous: {
+    ...keysJson(previousKeys),
+    encoding: toHex(encodeKeys(previousKeys)),
+    digest: toHex(await keysDigest(previousKeys)),
+  },
+  next: {
+    ...keysJson(nextKeys),
+    encoding: toHex(encodeKeys(nextKeys)),
+    digest: toHex(await keysDigest(nextKeys)),
+  },
+  message: toHex(
+    bundleUpdateMessage(userId, await keysDigest(previousKeys), await keysDigest(nextKeys)),
+  ),
+  signature: toHex(updateSignature),
+  negative: [
+    {
+      name: "wrong-signer",
+      signerPublicKey: toHex(stranger.ed25519.publicKey),
+      error: "authentication-failed",
+    },
+    {
+      name: "wrong-previous",
+      previous: keysJson(storedKeys(previousKeys.slots.slice(0, 2))),
+      error: "authentication-failed",
+    },
+    {
+      name: "tampered-slot",
+      next: keysJson(
+        storedKeys([
+          { ...firstSlot, wrapped: flip(firstSlot.wrapped, 30) },
+          ...nextKeys.slots.slice(1),
+        ]),
+      ),
+      error: "authentication-failed",
+    },
+    {
+      name: "tampered-bundle",
+      next: keysJson(storedKeys(nextKeys.slots, flip(bundle, 40))),
+      error: "authentication-failed",
+    },
+    {
+      name: "reversed",
+      previous: keysJson(nextKeys),
+      next: keysJson(previousKeys),
+      error: "authentication-failed",
+    },
+    {
+      name: "other-user",
+      userId: "0190f8a5-0000-7000-8000-00000000b0b0",
+      error: "authentication-failed",
+    },
+    {
+      name: "bad-signature",
+      signature: toHex(flip(updateSignature, 10)),
+      error: "authentication-failed",
+    },
+  ],
+  invalid: [
+    { name: "no-slots", keys: keysJson(storedKeys([])) },
+    {
+      name: "duplicate-slot-ids",
+      keys: keysJson(storedKeys([storedSlot(recoverySlot), storedSlot(recoverySlot)])),
+    },
+    {
+      name: "credential-on-recovery-slot",
+      keys: keysJson(storedKeys([storedSlot(recoverySlot, credentialId)])),
+    },
+    { name: "passkey-without-credential", keys: keysJson(storedKeys([storedSlot(prfSlot)])) },
+    { name: "empty-bundle", keys: keysJson(storedKeys(nextKeys.slots, new Uint8Array())) },
+  ],
 });

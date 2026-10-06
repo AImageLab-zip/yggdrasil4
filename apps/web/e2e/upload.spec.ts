@@ -12,7 +12,7 @@ import { fromBase64 } from "../../../scripts/seed/client.ts";
 import { type StubHeader, stubFile } from "../src/upload/stub/stub.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 
 // Uploads go through the stub ingest (src/upload/stub/, enabled in this suite's web server) into
 // a fresh project, so the seed project's counts stay as other specs expect them.
@@ -325,4 +325,98 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   for (const pseudonym of ["E2E-001", "E2E-002", "E2E-003"]) {
     await expect(tree.getByText(pseudonym)).toBeVisible();
   }
+});
+
+test("a Lock during an upload ends its ingest workers; after unlocking the files are read again and it resumes", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const { project } = await FreshProject.createActive("upload-lock", MANIFEST, ["Modena"]);
+  const stubs: StubSpec[] = [
+    {
+      name: "lock-1.stub",
+      header: { ...ct("MRN-L", "S1", "CT-L"), description: "Lock CT" },
+      payload: payload(LARGE, "lock-1"),
+    },
+    { name: "lock-2.stub", header: ct("MRN-L", "S1", "CT-L"), payload: payload(3000, "lock-2") },
+  ];
+  const paths = stubs.map(({ name, header, payload: bytes }) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, stubFile(header, bytes));
+    return path;
+  });
+  const { email, recoveryCode } = project.admin;
+  await signInWithOtp(page, email);
+  await unlockWithRecoveryCode(page, recoveryCode);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  await choose(page, "upload-choose-files", paths);
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+    "2 files: 1 series of 1 patient.",
+  );
+  await patientCard(page, 0).getByRole("textbox", { name: "Pseudonym" }).fill("E2E-L01");
+
+  // Part 2 of the large asset is held, so the upload is running when the keys are locked.
+  let holdPart = true;
+  let releaseHeld: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    releaseHeld = resolve;
+  });
+  let partArrived: () => void = () => {};
+  const partHeld = new Promise<void>((resolve) => {
+    partArrived = resolve;
+  });
+  await page.route(
+    (url) => url.pathname.includes("/a/"),
+    async (route) => {
+      const request = route.request();
+      if (holdPart && isStoragePut(request) && partOf(request) === "2") {
+        partArrived();
+        await held;
+        return route.continue().catch(() => {});
+      }
+      return route.continue();
+    },
+  );
+  const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-review"]').click();
+  await expect(page.locator('[data-guide="upload-review-series"]')).toHaveAttribute(
+    "data-state",
+    "done",
+  );
+  await page.locator('[data-guide="upload-start"]').click();
+  await partHeld;
+  const ingestWorkers = () => page.workers().filter((w) => w.url().includes("/upload/stub/"));
+  expect(ingestWorkers().length).toBeGreaterThan(0);
+
+  await accountMenu(page, email, "Lock");
+  await expect(page.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  // Every ingest worker, and the de-identified data it held, is gone.
+  await expect.poll(() => ingestWorkers().length).toBe(0);
+  holdPart = false;
+  releaseHeld();
+
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode);
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.locator('[data-guide="upload-notice"]')).toContainText(
+    "Locking the keys stopped this upload",
+  );
+  await expect(status).toHaveAttribute("data-phase", "stopped");
+  const resume = page.locator('[data-guide="upload-resume"]');
+  await expect(resume).toBeEnabled();
+  expect(ingestWorkers().length).toBeGreaterThan(0);
+  await resume.click();
+  await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
+
+  // One patient, one series of two complete assets: nothing pending or duplicated is left.
+  const { api } = project.admin.session;
+  const params = { params: { path: { project_id: project.id } } };
+  const patients = (await api.GET("/v1/projects/{project_id}/patients", params)).data?.items ?? [];
+  expect(patients).toHaveLength(1);
+  const seriesRows = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
+  expect(seriesRows.map((s) => s.assetCount)).toEqual([2]);
+  const assets = (await api.GET("/v1/projects/{project_id}/assets", params)).data?.items ?? [];
+  expect(assets).toHaveLength(2);
+  expect(assets.every((a) => a.state === "complete" && !a.deletedAt)).toBe(true);
 });

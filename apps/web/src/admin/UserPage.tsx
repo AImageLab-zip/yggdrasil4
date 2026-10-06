@@ -138,7 +138,7 @@ const messages = defineMessages({
   resetSessions: {
     id: "admin.user.resetSessions",
     defaultMessage:
-      "Their sessions and passkeys keep working for sign-in, so a reset does not lock out a lost device.",
+      "Every session of the account ends, so whoever held one must sign in again. Their passkeys keep working for sign-in.",
   },
   resetConfirm: { id: "admin.user.resetConfirm", defaultMessage: "Reset identity" },
   resetDone: {

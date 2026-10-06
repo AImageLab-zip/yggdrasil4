@@ -741,7 +741,10 @@ async def test_identity_reset_waits_for_a_confirmed_key(
     member = await ring.join(sign_in, "annotator")
     await reset_account_identity(settings, member.email.upper())
 
-    # The keys are gone and the project waits for a re-share.
+    # The reset ended the member's sessions; signed in again, the keys are gone and the project
+    # waits for a re-share.
+    assert (await member.http.get("/v1/me")).status_code == 401
+    member.http, _ = await sign_in(member.email)
     assert (await member.http.get("/v1/me/keys")).status_code == 404
     assert (await member.http.get(ring.url)).status_code == 404
     [pending] = (await member.http.get("/v1/me/invitations")).json()

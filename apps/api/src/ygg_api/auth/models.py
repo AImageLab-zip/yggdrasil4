@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ygg_api.db import Base, IdMixin, TimestampMixin, enum_column, one_of
@@ -98,6 +99,25 @@ class KeySlot(Base):
     """Raw WebAuthn credential ID of a passkey-prf slot."""
 
 
+class KeyBundleVersion(IdMixin, Base):
+    """Keys an account had before a change (specs/ygg1 §11.5): the last few, newest by ID, kept
+    so an operator can restore them (``ygg-admin restore-keys``). Ciphertext and public keys
+    only, as in ``users`` and ``key_slots``; an identity reset deletes them."""
+
+    __tablename__ = "key_bundle_versions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    x25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    key_bundle: Mapped[bytes] = mapped_column(LargeBinary)
+    slots: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    """The slots as the API lists them: `id`, `kind`, `wrapped` and `credentialId` (base64)."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    """When these keys were replaced."""
+
+
 class OtpChallenge(IdMixin, Base):
     """An emailed code. Only its HMAC is stored."""
 
@@ -140,6 +160,10 @@ class Session(IdMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     method: Mapped[SignInMethod] = mapped_column(enum_column(SignInMethod))
+    passkey_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("passkeys.id", ondelete="SET NULL"), index=True
+    )
+    """The passkey that opened the session; deleting it ends the session."""
     refresh_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     previous_refresh_hash: Mapped[bytes | None] = mapped_column(LargeBinary, index=True)
     rotated_at: Mapped[datetime | None] = _ts(nullable=True)

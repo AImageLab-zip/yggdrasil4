@@ -79,10 +79,10 @@ export function KeySetup({ userId }: { userId: string }) {
   });
   const hasPasskey = stashed.data === true;
 
+  // The code goes to component state only, never into the mutation cache (review finding L9).
   const start = useMutation({
-    mutationFn: () => keyWorker().startSetup(userId),
-    onSuccess: (recoveryCode) => {
-      setCode(recoveryCode);
+    mutationFn: async () => {
+      setCode(await keyWorker().startSetup(userId));
       setStep("recovery");
     },
   });
@@ -94,7 +94,7 @@ export function KeySetup({ userId }: { userId: string }) {
       setCreated(bundle);
       setCode(undefined);
       setKeyStatus(queryClient, await worker.status());
-      await saveBundle(queryClient, bundle);
+      await saveBundle(queryClient, null, bundle);
       await persistStorage();
     },
   });

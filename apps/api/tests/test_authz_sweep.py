@@ -119,6 +119,7 @@ GATES: dict[str, GateSpec] = {
     "me_put_keys": Gate.USER,
     "me_list_sessions": Gate.USER,
     "me_revoke_session": Gate.USER,
+    "me_sign_out_others": Gate.USER,
     "projects_list_projects": Gate.USER,
     "users_get_public_keys": Gate.CO_MEMBER,
     # The processor API (specs/processor/api-v1.md).

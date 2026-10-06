@@ -157,7 +157,13 @@ export async function setUpKeys(
     checked: trustDevice,
   });
   await page.getByRole("button", { name: "Continue" }).click();
+  const code = await writeDownRecoveryCode(page);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  return code;
+}
 
+/** Reads a recovery code that is shown, then confirms it with the words asked for. */
+export async function writeDownRecoveryCode(page: Page): Promise<string> {
   const wordList = page.locator('[data-guide="recovery-word"]');
   await expect(wordList).toHaveCount(24);
   const words = await wordList.allTextContents();
@@ -173,7 +179,6 @@ export async function setUpKeys(
       .fill(words[position - 1] ?? "");
   }
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
   return words.join(" ");
 }
 

@@ -7,7 +7,7 @@ import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
-import { keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
+import { keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
 import { type PasskeyCredential, registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -63,7 +63,7 @@ const detailsMessage = defineMessage<{ created: string; lastUsed: string }>({
 const deleteTextMessage = defineMessage<{ name: string }>({
   id: "passkeys.deleteText",
   defaultMessage:
-    "{name} will no longer sign in to this account or unlock its keys. Remove it from the authenticator as well.",
+    "{name} will no longer sign in to this account or unlock its keys, and the sessions it signed in end. Remove it from the authenticator as well.",
 });
 
 export function PasskeysPage() {
@@ -86,20 +86,28 @@ export function PasskeysPage() {
   });
   const remove = useMutation({
     mutationFn: async (passkey: PasskeyCredential) => {
+      // Its key slot goes first (deleting the passkey may end this session), unless it is the
+      // last way left to unlock the keys. The change is signed, so it needs the unlocked keys;
+      // while they are locked the slot stays, listed on the Security page.
+      const status = queryClient.getQueryData(keyStatusQuery.queryKey);
+      const bundle =
+        me &&
+        status?.unlocked &&
+        status.userId === me.id &&
+        (await queryClient.fetchQuery({ ...keysQuery(me.id), staleTime: 0 }));
+      if (bundle) {
+        const slots = bundle.slots.filter(
+          (slot) => !(slot.credentialId && toBase64(slot.credentialId) === passkey.credentialId),
+        );
+        if (slots.length > 0 && slots.length < bundle.slots.length) {
+          await saveBundle(queryClient, bundle, { ...bundle, slots });
+        }
+      }
       unwrap(
         await api.DELETE("/v1/me/passkeys/{passkey_id}", {
           params: { path: { passkey_id: passkey.id } },
         }),
       );
-      // Its key slot goes too, unless it is the last way left to unlock the keys.
-      const bundle = me && (await queryClient.fetchQuery({ ...keysQuery(me.id), staleTime: 0 }));
-      if (!bundle) return;
-      const slots = bundle.slots.filter(
-        (slot) => !(slot.credentialId && toBase64(slot.credentialId) === passkey.credentialId),
-      );
-      if (slots.length > 0 && slots.length < bundle.slots.length) {
-        await saveBundle(queryClient, { ...bundle, slots });
-      }
     },
     onSuccess: async () => {
       toasts.add({ title: intl.formatMessage(messages.deleted), tone: "ok" }, { timeout: 5000 });

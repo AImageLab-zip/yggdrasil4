@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.auth.cookies import ACCESS_COOKIE, COOKIE_PATH, REFRESH_COOKIE, clear_cookies
@@ -115,14 +115,18 @@ async def start_session(
     user: User,
     method: SignInMethod,
     settings: Settings,
+    *,
+    passkey_id: uuid.UUID | None = None,
 ) -> Me:
-    """Open a session for ``user`` and set its cookies. The caller commits."""
+    """Open a session for ``user`` (with ``passkey_id``, the passkey that signed in) and set
+    its cookies. The caller commits."""
     refresh = new_token()
     timestamp = now()
     row = SessionRow(
         id=uuid.uuid7(),
         user_id=user.id,
         method=method,
+        passkey_id=passkey_id,
         refresh_hash=token_hash(refresh),
         expires_at=timestamp + timedelta(seconds=settings.session_idle_ttl_seconds),
         user_agent=(request.headers.get("user-agent") or "")[:MAX_USER_AGENT] or None,
@@ -287,8 +291,17 @@ async def logout(request: Request, db: Session) -> Response:
 
 
 async def revoke_user_sessions(db: AsyncSession, user_id: uuid.UUID) -> None:
-    """End every open session of an account (a suspension). The caller commits."""
+    """End every open session of an account (a suspension, an identity reset). The caller
+    commits."""
     await _revoke(db, SessionRow.user_id == user_id)
+
+
+async def revoke_passkey_sessions(
+    db: AsyncSession, user_id: uuid.UUID, passkey_id: uuid.UUID
+) -> None:
+    """End the sessions of an account that a passkey opened (it is being deleted). The caller
+    commits."""
+    await _revoke(db, and_(SessionRow.user_id == user_id, SessionRow.passkey_id == passkey_id))
 
 
 async def _revoke(db: AsyncSession, condition: object) -> None:
@@ -347,6 +360,14 @@ async def list_sessions(auth: CurrentAuth, db: Session) -> list[DeviceSession]:
         )
         for row in rows
     ]
+
+
+@me_router.post("/sessions/sign-out-others", status_code=204, response_class=Response)
+async def sign_out_others(auth: CurrentAuth, db: Session) -> Response:
+    """Sign every other device of the account out; this session stays."""
+    await _revoke(db, and_(SessionRow.user_id == auth.user.id, SessionRow.id != auth.session.id))
+    await db.commit()
+    return Response(status_code=204)
 
 
 @me_router.delete("/sessions/{session_id}", status_code=204, response_class=Response)

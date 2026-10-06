@@ -2,13 +2,18 @@
 
 ``PUT /v1/me/keys`` sets the identity once, which moves the account's pending invitations to
 `awaiting_key`. Later calls must carry the same public keys and may replace the bundle and its
-slots (adding or removing a way to unlock). A new identity needs an identity reset first
-(``reset_identity``), which clears the keys; project admins then re-share each project key to
-the new identity once they have compared safety codes with the person.
+slots (adding or removing a way to unlock), signed by the identity (§11.5): a session alone, such
+as one opened with an emailed code, cannot replace or wipe them. The keys a change replaced are
+kept (the last few) for ``ygg-admin restore-keys``. A new identity needs an identity reset first
+(``reset_identity``), which clears the keys and ends the account's sessions; project admins then
+re-share each project key to the new identity once they have compared safety codes with the
+person.
 """
 
+import base64
 import hashlib
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Self
 
@@ -19,14 +24,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from ygg_api import audit
-from ygg_api.auth.models import KeySlot, SlotKind, User
-from ygg_api.auth.sessions import CurrentAuth, now
+from ygg_api.auth.models import KeyBundleVersion, KeySlot, SlotKind, User
+from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Membership, MembershipState
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
+from yggdrasil_processor import crypto as ygg1
 
 MAX_SLOTS = 16
+KEPT_VERSIONS = 5
+"""Earlier keys kept per account, newest first, for ``restore-keys``."""
 
 me_router = APIRouter(prefix="/me/keys", tags=["me"])
 users_router = APIRouter(prefix="/users", tags=["users"])
@@ -68,9 +76,14 @@ class Keys(ApiModel):
 
 class KeysIn(Keys):
     previous: datetime | None = None
-    """`updatedAt` of the stored keys this change was made from. When given and the keys have
-    changed since (another tab or device saved first), nothing is stored: 409 `keys-changed`,
-    and the client starts again from the latest keys. Omitted on first-time setup."""
+    """`updatedAt` of the stored keys this change was made from. When the keys have changed
+    since (another tab or device saved first), nothing is stored: 409 `keys-changed`, and the
+    client starts again from the latest keys. Required once the account has an identity;
+    omitted on first-time setup."""
+    signature: Annotated[Base64Bytes, byte_length(64, 64)] | None = None
+    """The identity's Ed25519 signature of the change from the stored keys to these
+    (specs/ygg1 §11.5). Required once the account has an identity (422 `keys-proof-required`);
+    a signature that does not verify is 403 `keys-proof-invalid`."""
 
 
 class StoredKeys(Keys):
@@ -91,19 +104,109 @@ def fingerprint(x25519: bytes, ed25519: bytes) -> str:
     return hashlib.sha256(x25519 + ed25519).hexdigest()
 
 
+def _slot_json(slot: KeySlot) -> dict[str, str | None]:
+    return {
+        "id": str(slot.id),
+        "kind": slot.kind.value,
+        "wrapped": base64.b64encode(slot.wrapped).decode("ascii"),
+        "credentialId": (
+            base64.b64encode(slot.credential_id).decode("ascii") if slot.credential_id else None
+        ),
+    }
+
+
+def _slot_rows(user_id: uuid.UUID, slots: list[dict[str, str | None]]) -> list[KeySlot]:
+    return [
+        KeySlot(
+            user_id=user_id,
+            id=uuid.UUID(str(slot["id"])),
+            kind=SlotKind(str(slot["kind"])),
+            wrapped=base64.b64decode(str(slot["wrapped"])),
+            credential_id=(
+                base64.b64decode(slot["credentialId"]) if slot["credentialId"] else None
+            ),
+        )
+        for slot in slots
+    ]
+
+
+async def _stored_slots(db: AsyncSession, user_id: uuid.UUID) -> list[KeySlot]:
+    return list(
+        await db.scalars(select(KeySlot).where(KeySlot.user_id == user_id).order_by(KeySlot.id))
+    )
+
+
+@dataclass(frozen=True)
+class _Identity:
+    """An account's stored public identity and bundle."""
+
+    x25519: bytes
+    ed25519: bytes
+    bundle: bytes
+
+
+def _identity(user: User) -> _Identity | None:
+    if user.x25519_public is None or user.ed25519_public is None or user.key_bundle is None:
+        return None
+    return _Identity(user.x25519_public, user.ed25519_public, user.key_bundle)
+
+
+def _for_signing(
+    user_id: uuid.UUID, keys: _Identity, slots: list[KeySlot] | list[Slot]
+) -> ygg1.StoredKeys:
+    """Keys as specs/ygg1 §11.5 encodes them."""
+    return ygg1.StoredKeys(
+        user_id,
+        keys.x25519,
+        keys.ed25519,
+        keys.bundle,
+        [ygg1.StoredSlot(s.kind.value, s.id, s.wrapped, s.credential_id) for s in slots],
+    )
+
+
+async def _keep_version(
+    db: AsyncSession, user_id: uuid.UUID, keys: _Identity, slots: list[KeySlot]
+) -> None:
+    """Keeps an account's current keys as its newest earlier version, and the last few only."""
+    db.add(
+        KeyBundleVersion(
+            user_id=user_id,
+            x25519_public=keys.x25519,
+            ed25519_public=keys.ed25519,
+            key_bundle=keys.bundle,
+            slots=[_slot_json(slot) for slot in slots],
+        )
+    )
+    await db.flush()
+    kept = (
+        select(KeyBundleVersion.id)
+        .where(KeyBundleVersion.user_id == user_id)
+        .order_by(KeyBundleVersion.id.desc())
+        .limit(KEPT_VERSIONS)
+    )
+    await db.execute(
+        delete(KeyBundleVersion).where(
+            KeyBundleVersion.user_id == user_id, KeyBundleVersion.id.not_in(kept)
+        )
+    )
+
+
 async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | None) -> None:
     """Clear the account's identity and key bundle, for a person who lost every way to unlock.
 
     Their active memberships wait for a project admin to share the key again (`awaiting_key`);
-    the next ``PUT /v1/me/keys`` sets a new identity. The reset is audited in the instance
-    chain and in the chain of every project whose membership now waits, so its admins see why.
-    Sessions are kept: signing in still works, unlocking does not. The caller commits.
+    the next ``PUT /v1/me/keys`` sets a new identity. Every session of the account ends, so a
+    session the reset was meant to stop cannot set that identity; the earlier keys kept for
+    ``restore-keys`` are deleted. The reset is audited in the instance chain and in the chain of
+    every project whose membership now waits, so its admins see why. The caller commits.
     """
     user.x25519_public = None
     user.ed25519_public = None
     user.key_bundle = None
     user.keys_updated_at = now()
     await db.execute(delete(KeySlot).where(KeySlot.user_id == user.id))
+    await db.execute(delete(KeyBundleVersion).where(KeyBundleVersion.user_id == user.id))
+    await revoke_user_sessions(db, user.id)
     waiting = await db.scalars(
         update(Membership)
         .where(Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE)
@@ -129,17 +232,61 @@ async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | 
     )
 
 
+async def restore_keys(db: AsyncSession, user: User, *, actor_id: uuid.UUID | None) -> None:
+    """Put back the keys the account's last change replaced (its newest earlier version of the
+    same identity), keeping the current ones as an earlier version in their turn, so restoring
+    again undoes it. Audited in the instance chain. The caller locks ``user`` and commits."""
+    keys = _identity(user)
+    version = (
+        await db.scalar(
+            select(KeyBundleVersion)
+            .where(
+                KeyBundleVersion.user_id == user.id,
+                KeyBundleVersion.x25519_public == keys.x25519,
+                KeyBundleVersion.ed25519_public == keys.ed25519,
+            )
+            .order_by(KeyBundleVersion.id.desc())
+            .limit(1)
+        )
+        if keys
+        else None
+    )
+    if keys is None or version is None:
+        raise ProblemError(404, "no-kept-keys", "No earlier keys of this identity are kept.")
+    await db.delete(version)
+    await _keep_version(db, user.id, keys, await _stored_slots(db, user.id))
+    user.key_bundle = version.key_bundle
+    user.keys_updated_at = now()
+    await db.execute(delete(KeySlot).where(KeySlot.user_id == user.id))
+    db.add_all(_slot_rows(user.id, version.slots))
+    await audit.append(
+        db,
+        audit.AuditAction.USER_KEYS_RESTORE,
+        actor_id=actor_id,
+        object_id=user.id,
+        instance=True,
+    )
+
+
 @me_router.put("")
 async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
-    """Set the identity (first time), or replace the bundle and slots of the same identity."""
+    """Set the identity (first time), or replace the bundle and slots of the same identity with
+    a change the identity signed (specs/ygg1 §11.5)."""
     user = await db.get_one(User, auth.user.id, with_for_update=True)
+    stored = _identity(user)
+    if stored and (body.previous is None or body.signature is None):
+        raise ProblemError(
+            422,
+            "keys-proof-required",
+            "Changing existing keys needs `previous` and the identity's signature.",
+        )
     if body.previous is not None and body.previous != user.keys_updated_at:
         raise ProblemError(
             409,
             "keys-changed",
             "The keys changed since this change was prepared; start again from the latest.",
         )
-    if user.x25519_public is None:
+    if stored is None:
         user.key_generation += 1
         # Invitations now wait for an admin to wrap the project key to these keys.
         await db.execute(
@@ -147,12 +294,29 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
             .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
             .values(state=MembershipState.AWAITING_KEY)
         )
-    elif (user.x25519_public, user.ed25519_public) != (body.x25519, body.ed25519):
-        raise ProblemError(
-            409,
-            "identity-exists",
-            "This account already has an identity; only its bundle and slots can change.",
-        )
+    else:
+        current = await _stored_slots(db, user.id)
+        sent = _Identity(body.x25519, body.ed25519, body.bundle)
+        try:
+            ygg1.verify_bundle_update(
+                stored.ed25519,
+                _for_signing(user.id, stored, current),
+                _for_signing(user.id, sent, body.slots),
+                body.signature or b"",
+            )
+        except ygg1.Ygg1Error as exc:
+            raise ProblemError(
+                403,
+                "keys-proof-invalid",
+                "The change is not signed by this account's identity for the stored keys.",
+            ) from exc
+        if (stored.x25519, stored.ed25519) != (body.x25519, body.ed25519):
+            raise ProblemError(
+                409,
+                "identity-exists",
+                "This account already has an identity; only its bundle and slots can change.",
+            )
+        await _keep_version(db, user.id, stored, current)
     user.x25519_public = body.x25519
     user.ed25519_public = body.ed25519
     user.key_bundle = body.bundle
@@ -170,7 +334,7 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
     )
     await db.commit()
     return StoredKeys(
-        **body.model_dump(exclude={"previous"}),
+        **body.model_dump(exclude={"previous", "signature"}),
         key_generation=user.key_generation,
         updated_at=user.keys_updated_at,
     )

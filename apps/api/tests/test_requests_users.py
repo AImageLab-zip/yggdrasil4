@@ -7,14 +7,13 @@ from typing import Any
 import httpx2
 from conftest import ClientFactory, CodeReader, NewProject, SignIn, give_identity
 from fastapi import FastAPI
-from signing import b64
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_auth_keys import keys
 from test_projects import problem_type
 
 from ygg_api import jobs
-from ygg_api.auth.models import OtpChallenge, User
+from ygg_api.auth.models import KeySlot, OtpChallenge, SlotKind, User
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.instance import requests as project_requests
 from ygg_api.projects.models import Membership, MembershipState
@@ -527,16 +526,25 @@ async def test_suspension_stops_sessions_and_reinstating_needs_a_new_sign_in(
     assert (missing.status_code, problem_type(missing)) == (404, "not-found")
 
 
-async def test_an_identity_reset_keeps_sessions_and_waits_for_a_key(
+async def test_an_identity_reset_ends_sessions_and_waits_for_a_key(
     superadmin: httpx2.AsyncClient,
     new_project: NewProject,
+    sign_in: SignIn,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     setup = await new_project()
     admin = setup.admin
-    # Slots for the identity the fixture set.
-    same = keys(x25519=b64(setup.identity.x25519), ed25519=b64(setup.identity.ed25519))
-    assert (await admin.put("/v1/me/keys", json=same)).status_code == 200
+    # A slot for the identity the fixture set.
+    async with sessionmaker() as db:
+        db.add(
+            KeySlot(
+                user_id=setup.admin_id,
+                id=uuid.uuid7(),
+                kind=SlotKind.RECOVERY,
+                wrapped=b"wrapped",
+            )
+        )
+        await db.commit()
 
     url = f"/v1/admin/users/{setup.admin_id}"
     before = (await superadmin.get(url)).json()
@@ -558,7 +566,9 @@ async def test_an_identity_reset_keeps_sessions_and_waits_for_a_key(
     assert not after["hasKeys"] and after["keyGeneration"] == 1
     assert [m["state"] for m in after["memberships"]] == ["awaiting_key"]
 
-    # The old session still works, but the keys are gone and the project waits for a key.
+    # The old session ended. Signed in again, the keys are gone and the project waits for a key.
+    assert (await admin.get("/v1/me")).status_code == 401
+    admin, _ = await sign_in(before["email"])
     me = (await admin.get("/v1/me")).json()
     assert (me["hasKeys"], me["keyGeneration"]) == (False, 1)
     gone = await admin.get("/v1/me/keys")

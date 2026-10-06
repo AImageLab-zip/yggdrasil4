@@ -40,6 +40,7 @@ from ygg_api.auth.sessions import (
     client_ip,
     ensure_active,
     now,
+    revoke_passkey_sessions,
     start_session,
 )
 from ygg_api.auth.users import Me
@@ -242,7 +243,9 @@ async def list_passkeys(auth: SignedIn, db: Session) -> list[PasskeyCredential]:
 
 @me_router.delete("/{passkey_id}", status_code=204, response_class=Response)
 async def delete_passkey(passkey_id: uuid.UUID, auth: CurrentAuth, db: Session) -> Response:
-    """Remove a passkey from the account. Key-bundle slots are the client's to update."""
+    """Remove a passkey from the account and end the sessions it opened (the current one
+    included). Key-bundle slots are the client's to update (a signed change, specs/ygg1 §11.5)."""
+    await revoke_passkey_sessions(db, auth.user.id, passkey_id)
     deleted = await db.scalar(
         delete(Passkey)
         .where(Passkey.id == passkey_id, Passkey.user_id == auth.user.id)
@@ -284,9 +287,11 @@ async def finish_passkey_sign_in(
 ) -> Me:
     """Finish signing in with a passkey; opens a session."""
     challenge = await _take_challenge(db, body.challenge_id, CeremonyKind.AUTHENTICATE, None)
-    user = await _verify_assertion(db, body.credential, challenge, settings)
+    user, passkey = await _verify_assertion(db, body.credential, challenge, settings)
     ensure_active(user)
-    me = await start_session(db, request, response, user, SignInMethod.PASSKEY, settings)
+    me = await start_session(
+        db, request, response, user, SignInMethod.PASSKEY, settings, passkey_id=passkey.id
+    )
     await db.commit()
     return me
 
@@ -302,7 +307,7 @@ def _b64url(value: object) -> bytes:
 
 async def _verify_assertion(
     db: AsyncSession, credential: dict[str, Any], challenge: bytes, settings: Settings
-) -> User:
+) -> tuple[User, Passkey]:
     raw_id = _b64url(credential.get("rawId"))
     passkey = await db.scalar(
         select(Passkey).where(Passkey.credential_id == raw_id).with_for_update()
@@ -328,4 +333,4 @@ async def _verify_assertion(
     passkey.sign_count = verified.new_sign_count
     passkey.backed_up = verified.credential_backed_up
     passkey.last_used_at = now()
-    return await db.get_one(User, passkey.user_id)
+    return await db.get_one(User, passkey.user_id), passkey

@@ -231,3 +231,63 @@ def test_epoch_record_check_and_full_project_access() -> None:
     assert error_code(lambda: crypto.verify_epoch_record(state, stale)) == "rejected"
     processor = state.processors[LOG["processor"]["processorId"]]
     assert (processor.access, processor.active) == ("full-project", False)
+
+
+# Bundle updates (§11.5), which the server verifies.
+
+UPDATES = load("keys-bundle-updates.json")
+
+
+def _stored(h: dict[str, Any], user_id: str | None = None) -> crypto.StoredKeys:
+    return crypto.StoredKeys(
+        user_id or UPDATES["userId"],
+        bytes.fromhex(h["x25519"]),
+        bytes.fromhex(h["ed25519"]),
+        bytes.fromhex(h["bundle"]),
+        [
+            crypto.StoredSlot(
+                s["kind"],
+                s["id"],
+                bytes.fromhex(s["wrapped"]),
+                None if s["credentialId"] is None else bytes.fromhex(s["credentialId"]),
+            )
+            for s in h["slots"]
+        ],
+    )
+
+
+def test_bundle_update_vector() -> None:
+    for side in (UPDATES["previous"], UPDATES["next"]):
+        assert crypto.encode_keys(_stored(side)).hex() == side["encoding"]
+        assert crypto.keys_digest(_stored(side)).hex() == side["digest"]
+    message = crypto.bundle_update_message(
+        UPDATES["userId"],
+        bytes.fromhex(UPDATES["previous"]["digest"]),
+        bytes.fromhex(UPDATES["next"]["digest"]),
+    )
+    assert message.hex() == UPDATES["message"]
+    crypto.verify_bundle_update(
+        bytes.fromhex(UPDATES["signerPublicKeys"]["ed25519"]),
+        _stored(UPDATES["previous"]),
+        _stored(UPDATES["next"]),
+        bytes.fromhex(UPDATES["signature"]),
+    )
+
+
+@pytest.mark.parametrize("n", UPDATES["negative"], ids=lambda n: n["name"])
+def test_bundle_update_negative(n: dict[str, Any]) -> None:
+    user_id = n.get("userId")
+    code = error_code(
+        lambda: crypto.verify_bundle_update(
+            bytes.fromhex(n.get("signerPublicKey", UPDATES["signerPublicKeys"]["ed25519"])),
+            _stored(n.get("previous", UPDATES["previous"]), user_id),
+            _stored(n.get("next", UPDATES["next"]), user_id),
+            bytes.fromhex(n.get("signature", UPDATES["signature"])),
+        )
+    )
+    assert code == n["error"]
+
+
+@pytest.mark.parametrize("n", UPDATES["invalid"], ids=lambda n: n["name"])
+def test_bundle_keys_invalid(n: dict[str, Any]) -> None:
+    assert error_code(lambda: crypto.encode_keys(_stored(n["keys"]))) == "invalid-argument"

@@ -7,6 +7,7 @@ import {
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
+  writeDownRecoveryCode,
 } from "./helpers.ts";
 
 const projects = (page: Page) => page.getByRole("heading", { name: "Projects" });
@@ -135,4 +136,145 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
 
   await page.reload();
   await expect(projects(page)).toBeVisible();
+});
+
+test("a session from an email code cannot replace the keys; the trusted browser still unlocks", async ({
+  browser,
+  page,
+}) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  await setUpKeys(page);
+
+  // A mailbox thief signs in elsewhere and sends junk under the same public keys.
+  const context = await browser.newContext();
+  const thief = await context.newPage();
+  await signInWithOtp(thief, email);
+  await expect(unlockScreen(thief)).toBeVisible();
+  const statuses = await thief.evaluate(async () => {
+    const { keyGeneration: _, updatedAt, ...keys } = await (await fetch("/v1/me/keys")).json();
+    const junk = (length: number) =>
+      btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(length))));
+    const body = {
+      ...keys,
+      bundle: junk(105),
+      slots: keys.slots.map((slot: { kind: string }) => ({
+        ...slot,
+        wrapped: junk(slot.kind === "device" ? 61 : 73),
+      })),
+      previous: updatedAt,
+    };
+    const put = async (extra: object) => {
+      const response = await fetch("/v1/me/keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, ...extra }),
+      });
+      return `${response.status} ${(await response.json()).type}`;
+    };
+    return [await put({}), await put({ signature: junk(64) })];
+  });
+  expect(statuses).toEqual([
+    "422 urn:ygg:problem:keys-proof-required",
+    "403 urn:ygg:problem:keys-proof-invalid",
+  ]);
+  await context.close();
+
+  await page.reload();
+  await expect(projects(page)).toBeVisible();
+  expect(await tryKeyOperation(page)).toBe("ok");
+});
+
+test("a new recovery code replaces the old one, and the dialog says what that does not undo", async ({
+  browser,
+  page,
+}) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  const oldCode = await setUpKeys(page);
+
+  await accountMenu(page, email, "Security");
+  await page.locator('[data-guide="security-new-recovery"]').click();
+  const dialog = page.getByRole("dialog", { name: "New recovery code" });
+  await expect(dialog).toContainText(
+    "Copies of your encrypted keys made before (server backups) still open with it",
+  );
+  const newCode = await writeDownRecoveryCode(page);
+  await expect(page.getByText("New recovery code saved; the old one is removed")).toBeVisible();
+  await expect(page.locator('[data-guide="key-slot"][data-kind="recovery"]')).toHaveCount(1);
+
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signInWithOtp(other, email);
+  const field = other.getByRole("textbox", { name: "Recovery code" });
+  const submit = other.getByRole("button", { name: "Unlock with recovery code" });
+  await field.fill(oldCode);
+  await submit.click();
+  await expect(other.getByText("Wrong recovery code.")).toBeVisible();
+  await field.fill(newCode);
+  await submit.click();
+  await other.getByRole("button", { name: "Not now" }).click();
+  await expect(projects(other)).toBeVisible();
+  await context.close();
+});
+
+test("a device key whose slot is gone is kept until the user forgets it", async ({
+  browser,
+  page,
+}) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  const code = await setUpKeys(page);
+
+  // Another browser removes this one's device slot.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signInWithOtp(other, email);
+  await other.getByRole("textbox", { name: "Recovery code" }).fill(code);
+  await other.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await other.getByRole("button", { name: "Not now" }).click();
+  await accountMenu(other, email, "Security");
+  await other
+    .locator('[data-guide="key-slot"][data-kind="device"]')
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await other
+    .getByRole("alertdialog", { name: "Remove this way to unlock?" })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await context.close();
+
+  // This browser no longer unlocks by itself; it says why and offers to forget its key.
+  await page.reload();
+  await expect(unlockScreen(page)).toBeVisible();
+  await expect(
+    page.getByText("This browser holds a device key that your keys no longer list."),
+  ).toBeVisible();
+  await page.locator('[data-guide="unlock-forget-device"]').click();
+  await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(code);
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  // Without a device key, unlocking offers to trust the device again.
+  await expect(page.getByRole("heading", { name: "Trust this device?" })).toBeVisible();
+});
+
+test("sign out everywhere else ends the other sessions only", async ({ browser, page }) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  await setUpKeys(page);
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signInWithOtp(other, email);
+  await expect(unlockScreen(other)).toBeVisible();
+
+  await accountMenu(page, email, "Security");
+  await page.locator('[data-guide="security-sign-out-others"]').click();
+  await expect(page.getByText("Every other session is signed out")).toBeVisible();
+
+  await other.reload();
+  await expect(other).toHaveURL(/\/sign-in/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
+  await context.close();
 });

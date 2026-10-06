@@ -3249,8 +3249,21 @@
                 "type": "null"
               }
             ],
-            "description": "`updatedAt` of the stored keys this change was made from. When given and the keys have\nchanged since (another tab or device saved first), nothing is stored: 409 `keys-changed`,\nand the client starts again from the latest keys. Omitted on first-time setup.",
+            "description": "`updatedAt` of the stored keys this change was made from. When the keys have changed\nsince (another tab or device saved first), nothing is stored: 409 `keys-changed`, and the\nclient starts again from the latest keys. Required once the account has an identity;\nomitted on first-time setup.",
             "title": "Previous"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The identity's Ed25519 signature of the change from the stored keys to these\n(specs/ygg1 \u00a711.5). Required once the account has an identity (422 `keys-proof-required`);\na signature that does not verify is 403 `keys-proof-invalid`.",
+            "title": "Signature"
           },
           "slots": {
             "items": {
@@ -8802,7 +8815,7 @@
     },
     "/v1/admin/users/{user_id}/reset-identity": {
       "post": {
-        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up; their sessions keep working.",
+        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up. Every session of the account ends; their passkeys still sign\nthem in.",
         "operationId": "admin_reset_user_identity",
         "parameters": [
           {
@@ -9460,7 +9473,7 @@
         ]
       },
       "put": {
-        "description": "Set the identity (first time), or replace the bundle and slots of the same identity.",
+        "description": "Set the identity (first time), or replace the bundle and slots of the same identity with\na change the identity signed (specs/ygg1 \u00a711.5).",
         "operationId": "me_put_keys",
         "requestBody": {
           "content": {
@@ -9650,7 +9663,7 @@
     },
     "/v1/me/passkeys/{passkey_id}": {
       "delete": {
-        "description": "Remove a passkey from the account. Key-bundle slots are the client's to update.",
+        "description": "Remove a passkey from the account and end the sessions it opened (the current one\nincluded). Key-bundle slots are the client's to update (a signed change, specs/ygg1 \u00a711.5).",
         "operationId": "me_delete_passkey",
         "parameters": [
           {
@@ -9736,6 +9749,41 @@
           }
         },
         "summary": "List Sessions",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/sessions/sign-out-others": {
+      "post": {
+        "description": "Sign every other device of the account out; this session stays.",
+        "operationId": "me_sign_out_others",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Sign Out Others",
         "tags": [
           "me"
         ]

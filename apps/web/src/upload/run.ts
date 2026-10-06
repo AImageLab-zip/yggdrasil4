@@ -112,9 +112,30 @@ export class UploadRun {
   readonly completion = new Map<string, Record<string, boolean>>();
   /** The ID and metadata of each asset sealed, as `<series key>#<index>`. */
   readonly assetMetas = new Map<string, { readonly id: string; readonly meta: AssetMeta }>();
+  /** The ID of each asset sealed, as `<series key>#<index>`; kept when the metadata is dropped. */
+  readonly assetIds = new Map<string, string>();
+  /** Assets of batches dropped by `dropPlaintext`, to tombstone before resuming. */
+  readonly abandoned = new Set<string>();
   /** Series finished, by plan key, and whether `onUploaded` has named them. */
   readonly uploaded = new Map<string, UploadedSeries>();
   readonly announced = new Set<string>();
+
+  /**
+   * Drops everything that holds plaintext (the keys are being locked): the batches in flight,
+   * whose sealed sources keep the de-identified bytes, and the assets' metadata. Resuming
+   * tombstones the dropped batches' assets and prepares them again from the files; complete
+   * assets whose metadata a series still needs are read again for it.
+   */
+  dropPlaintext(): void {
+    for (const batch of this.batches.values()) {
+      for (const source of batch.sources) {
+        this.abandoned.add(source.slot.id);
+        this.parts.delete(source.slot.id);
+      }
+    }
+    this.batches.clear();
+    this.assetMetas.clear();
+  }
 
   id(key: string): string {
     let id = this.ids.get(key);
@@ -343,6 +364,7 @@ export async function runUpload(
             prepared.meta,
           );
           run.assetMetas.set(assetKey(i), { id: source.slot.id, meta: prepared.meta });
+          run.assetIds.set(assetKey(i), source.slot.id);
           sources.push(source);
           indices.push(i);
         }
@@ -377,6 +399,17 @@ export async function runUpload(
     // A DICOM volume's canonical geometry (specs/geometry/volume-v1.md §3), which processors
     // read from the series metadata, is known once every instance's metadata is.
     const geometryKey = `geometry:${series.key}`;
+    if (!run.written.has(geometryKey)) {
+      // Metadata a Lock dropped (`dropPlaintext`): the files are read again; their bytes are
+      // stored already.
+      for (let i = 0; i < total; i++) {
+        const id = run.assetIds.get(assetKey(i));
+        if (!id || run.assetMetas.has(assetKey(i))) continue;
+        const prepared = await host.prepare(series, i, context);
+        signal.throwIfAborted();
+        run.assetMetas.set(assetKey(i), { id, meta: prepared.meta });
+      }
+    }
     const metas = scanned.assets.map((_, i) => run.assetMetas.get(assetKey(i)));
     if (!run.written.has(geometryKey) && metas.every((m) => m?.meta.dicom)) {
       const volume = dicomVolume(metas.flatMap((m) => (m ? [m] : [])));
@@ -424,6 +457,13 @@ export async function runUpload(
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) throw error;
     }
+  }
+
+  // Batches a Lock dropped (`dropPlaintext`) may have left assets pending; they go again under
+  // new IDs.
+  for (const id of [...run.abandoned]) {
+    await dropPending(id);
+    run.abandoned.delete(id);
   }
 
   // --- Scheduling -------------------------------------------------------------------------

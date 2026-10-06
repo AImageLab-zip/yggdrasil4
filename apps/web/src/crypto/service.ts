@@ -57,9 +57,11 @@ import {
   type SlotKind,
   type SlotSecret,
   type SmallObjectContext,
+  type StoredKeys,
   safetyCode,
   sealSmallObject,
   sealUnderDeviceKey,
+  signBundleUpdate,
   signRecord,
   trustStoreKey,
   unlockBundle,
@@ -274,6 +276,22 @@ function toKeyBundle(bundle: StoredBundle): KeyBundle {
     publicKeys: { x25519: bundle.x25519, ed25519: bundle.ed25519 },
     sealed: bundle.sealed,
     slots: bundle.slots.map(({ kind, id, wrapped }) => ({ kind, id, wrapped })),
+  };
+}
+
+/** A bundle as specs/ygg1 §11.5 encodes it. */
+function storedKeys(bundle: StoredBundle): StoredKeys {
+  return {
+    userId: bundle.userId,
+    x25519: bundle.x25519,
+    ed25519: bundle.ed25519,
+    bundle: bundle.sealed,
+    slots: bundle.slots.map(({ kind, id, wrapped, credentialId }) => ({
+      kind,
+      id,
+      wrapped,
+      credentialId: credentialId ?? null,
+    })),
   };
 }
 
@@ -658,14 +676,10 @@ export function createKeyService() {
       if (!record || !bundle.slots.some((s) => s.id === record.slotId && s.kind === "device")) {
         throw keyError("no-device-key", "this browser holds no key for this bundle");
       }
-      try {
-        const secret = { kind: "device", key: record.key } as const;
-        return { userId, ...(await unlockBundle(keyBundle, record.slotId, secret)) };
-      } catch (error) {
-        // The slot was replaced: the stored key is useless from now on.
-        if (error instanceof Ygg1Error) await deleteDeviceKey(userId);
-        throw error;
-      }
+      // A slot that fails to open keeps the key: the bundle may be wrong rather than the key
+      // (review finding M1). Forgetting the device is the user's choice (`forgetDevice`).
+      const secret = { kind: "device", key: record.key } as const;
+      return { userId, ...(await unlockBundle(keyBundle, record.slotId, secret)) };
     }
     if (method.kind === "passkey") {
       const output = takePasskeyOutput();
@@ -807,7 +821,22 @@ export function createKeyService() {
       }
     },
 
-    /** A new recovery code replacing the old one; store the bundle once the user has it. */
+    /**
+     * Signs the change from the stored keys `previous` (as read from the server) to `next`
+     * (specs/ygg1 §11.5), which the server requires once the identity exists. Both must be this
+     * identity's, and `next` must still hold it under this bundle key.
+     */
+    async signBundleChange(previous: StoredBundle, next: StoredBundle): Promise<Uint8Array> {
+      const { identity } = requireUnlocked(next);
+      requireUnlocked({ ...previous, sealed: next.sealed });
+      return signBundleUpdate(identity.ed25519.privateKey, storedKeys(previous), storedKeys(next));
+    },
+
+    /**
+     * A new recovery code replacing the old one; store the bundle once the user has it. The
+     * bundle key stays: copies of the bundle made before (backups, kept versions) still open
+     * with the old code (architecture §16).
+     */
     async newRecoveryCode(bundle: StoredBundle): Promise<{ code: string; bundle: StoredBundle }> {
       const { bundleKey } = requireUnlocked(bundle);
       const code = generateRecoveryCode();

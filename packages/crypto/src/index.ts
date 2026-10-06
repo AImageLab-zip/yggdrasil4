@@ -27,6 +27,15 @@ export {
   type UnlockedBundle,
   unlockBundle,
 } from "./bundle.ts";
+export {
+  bundleUpdateMessage,
+  encodeKeys,
+  keysDigest,
+  type StoredKeys,
+  type StoredSlot,
+  signBundleUpdate,
+  verifyBundleUpdate,
+} from "./bundleUpdate.ts";
 export { openUnderDeviceKey, sealUnderDeviceKey } from "./device.ts";
 export {
   type ChainEntry,

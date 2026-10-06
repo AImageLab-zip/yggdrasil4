@@ -45,8 +45,15 @@ const messages = defineMessages({
   },
   deviceFailed: {
     id: "unlock.deviceFailed",
-    defaultMessage: "This device no longer unlocks your keys. Use a passkey or your recovery code.",
+    defaultMessage:
+      "This device's key did not unlock your keys. It is kept; use a passkey or your recovery code, and forget this device only if it stays so.",
   },
+  deviceStale: {
+    id: "unlock.deviceStale",
+    defaultMessage:
+      "This browser holds a device key that your keys no longer list. Forget it if this device was removed.",
+  },
+  forgetDevice: { id: "unlock.forgetDevice", defaultMessage: "Forget this device" },
   trustTitle: { id: "unlock.trustTitle", defaultMessage: "Trust this device?" },
   trustText: {
     id: "unlock.trustText",
@@ -64,6 +71,9 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
   const queryClient = useQueryClient();
   const { userId } = bundle;
   const [code, setCode] = useState("");
+  // The recovery code reaches the worker through this ref, never as mutation variables, which
+  // the mutation cache would keep (review finding L9).
+  const typedCode = useRef("");
   const [trustOffer, setTrustOffer] = useState<KeyStatus>();
   const [auto, setAuto] = useState(mayAutoUnlock());
   const autoStarted = useRef(false);
@@ -86,20 +96,34 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
     else setKeyStatus(queryClient, status);
   };
   const unlock = useMutation({
-    mutationFn: async (method: UnlockMethod) => {
-      if (method.kind === "passkey" && !(await evaluatePasskey(passkeySlots))) {
+    mutationFn: async (kind: UnlockMethod["kind"]) => {
+      if (kind === "passkey" && !(await evaluatePasskey(passkeySlots))) {
         throw new RpcError("no-matching-slot", "the passkey gave no PRF output");
       }
+      let method: UnlockMethod;
+      if (kind === "recovery") {
+        method = { kind, code: typedCode.current };
+        typedCode.current = "";
+      } else method = { kind };
       return keyWorker().unlock(bundle, method);
     },
-    onSuccess: (status, method) => {
-      if (method.kind === "recovery") setCode("");
-      unlocked(status, method.kind);
+    onSuccess: (status, kind) => {
+      if (kind === "recovery") setCode("");
+      unlocked(status, kind);
     },
-    onError: (_, method) => {
-      if (method.kind === "device") void deviceSlot.refetch();
+    onError: (_, kind) => {
+      if (kind === "device") void deviceSlot.refetch();
     },
   });
+  const forget = useMutation({
+    mutationFn: () => keyWorker().forgetDevice(userId),
+    onSuccess: () => {
+      unlock.reset();
+      void deviceSlot.refetch();
+    },
+  });
+  // A key this browser keeps for a slot the bundle no longer lists, or one that failed to open.
+  const staleDevice = deviceSlot.data != null && !hasDevice;
   const trust = useMutation({
     mutationFn: () => trustThisDevice(queryClient, userId),
     onSuccess: () => trustOffer && setKeyStatus(queryClient, trustOffer),
@@ -128,13 +152,15 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
 
   const onRecovery = (event: FormEvent) => {
     event.preventDefault();
-    unlock.mutate({ kind: "recovery", code });
+    typedCode.current = code;
+    unlock.mutate("recovery");
   };
 
+  const deviceFailed = unlock.isError && unlock.variables === "device";
   const failure = (() => {
     if (!unlock.isError) return null;
     const error = unlock.error;
-    const method = unlock.variables.kind;
+    const method = unlock.variables;
     if (error instanceof RpcError) {
       if (method === "recovery" && error.code === "authentication-failed") {
         return intl.formatMessage(messages.wrongRecovery);
@@ -195,8 +221,8 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
         {hasDevice && (
           <Button
             variant="primary"
-            onPress={() => unlock.mutate({ kind: "device" })}
-            isPending={unlock.isPending && unlock.variables.kind === "device"}
+            onPress={() => unlock.mutate("device")}
+            isPending={unlock.isPending && unlock.variables === "device"}
             data-guide="unlock-device"
           >
             <MonitorSmartphone aria-hidden />
@@ -206,8 +232,8 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
         {passkeySlots.length > 0 && (
           <Button
             variant={hasDevice ? "secondary" : "primary"}
-            onPress={() => unlock.mutate({ kind: "passkey" })}
-            isPending={unlock.isPending && unlock.variables.kind === "passkey"}
+            onPress={() => unlock.mutate("passkey")}
+            isPending={unlock.isPending && unlock.variables === "passkey"}
             data-guide="unlock-passkey"
           >
             <KeyRound aria-hidden />
@@ -231,7 +257,7 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
           <div>
             <Button
               type="submit"
-              isPending={unlock.isPending && unlock.variables.kind === "recovery"}
+              isPending={unlock.isPending && unlock.variables === "recovery"}
               data-guide="unlock-recovery"
             >
               <FormattedMessage {...messages.withRecovery} />
@@ -242,6 +268,26 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
       <p role="alert" className="text-xs text-error-fg empty:hidden">
         {failure}
       </p>
+      {(deviceFailed || staleDevice) && (
+        <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
+          {staleDevice && !deviceFailed && (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.deviceStale} />
+            </p>
+          )}
+          <Button
+            variant="secondary"
+            onPress={() => forget.mutate()}
+            isPending={forget.isPending}
+            data-guide="unlock-forget-device"
+          >
+            <FormattedMessage {...messages.forgetDevice} />
+          </Button>
+          <p role="alert" className="text-xs text-error-fg empty:hidden">
+            {forget.isError ? errorMessage(intl, forget.error) : null}
+          </p>
+        </div>
+      )}
     </Panel>
   );
 }

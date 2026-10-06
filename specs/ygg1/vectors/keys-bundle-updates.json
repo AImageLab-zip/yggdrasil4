@@ -1,0 +1,310 @@
+{
+  "description": "YGG1 bundle updates (specs/ygg1 §11.5, §16). Negative vectors verify the update with the listed overrides; invalid keys fail to encode.",
+  "userId": "0190f8a5-0000-7000-8000-00000000a11c",
+  "signerSecret": "e9ddc37ec712e46d99d8df4b0a12e54ff157877956a53d24b5a8dc672f7a04249bdc7ade69c99a9f3cb4abddb872ed1b7dfba0357926ccde31049e483977416b",
+  "signerPublicKeys": {
+    "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+    "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660"
+  },
+  "previous": {
+    "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+    "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+    "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+    "slots": [
+      {
+        "kind": "device",
+        "id": "0190f8a5-0001-7000-8000-000000000003",
+        "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+        "credentialId": null
+      },
+      {
+        "kind": "recovery",
+        "id": "0190f8a5-0001-7000-8000-000000000001",
+        "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+        "credentialId": null
+      },
+      {
+        "kind": "passkey-prf",
+        "id": "0190f8a5-0001-7000-8000-000000000002",
+        "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+        "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+      }
+    ],
+    "encoding": "594747312d4b455953010190f8a500007000800000000000a11c7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b029767af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad96600069014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d7203087265636f766572790190f8a5000170008000000000000001004901cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b00000b706173736b65792d7072660190f8a500017000800000000000000200490119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f080014b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3066465766963650190f8a5000170008000000000000003003d01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db0710000000",
+    "digest": "906587222fae712a4d9df655f5c3f1549da964626795af1846a379475c5a6fea"
+  },
+  "next": {
+    "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+    "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+    "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+    "slots": [
+      {
+        "kind": "recovery",
+        "id": "0190f8a5-0001-7000-8000-000000000004",
+        "wrapped": "010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd3d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab",
+        "credentialId": null
+      },
+      {
+        "kind": "device",
+        "id": "0190f8a5-0001-7000-8000-000000000003",
+        "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+        "credentialId": null
+      },
+      {
+        "kind": "passkey-prf",
+        "id": "0190f8a5-0001-7000-8000-000000000002",
+        "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+        "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+      }
+    ],
+    "encoding": "594747312d4b455953010190f8a500007000800000000000a11c7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b029767af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad96600069014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72030b706173736b65792d7072660190f8a500017000800000000000000200490119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f080014b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3066465766963650190f8a5000170008000000000000003003d01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db0710000000087265636f766572790190f8a50001700080000000000000040049010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd3d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab0000",
+    "digest": "a607e57f1e5f54ed4adaee9930790f0674b23c300b6ac64d9eddd29d79c8b6c9"
+  },
+  "message": "594747312d42554e444c45010190f8a500007000800000000000a11c906587222fae712a4d9df655f5c3f1549da964626795af1846a379475c5a6feaa607e57f1e5f54ed4adaee9930790f0674b23c300b6ac64d9eddd29d79c8b6c9",
+  "signature": "51d59b165757beb2852880e22748ba681554695bdeba1f01141bfd23fac7c6d5b058991d1765a55ac992e9e73e6787c91441b24216c69a80f1d2135d15f2100d",
+  "negative": [
+    {
+      "name": "wrong-signer",
+      "signerPublicKey": "cbeaa0efbda6291c5255445507facb5f5fcb79cf830fe53cec0ae9ad1e8bbd04",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-previous",
+      "previous": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000001",
+            "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+            "credentialId": null
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "tampered-slot",
+      "next": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000004",
+            "wrapped": "010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd2d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab",
+            "credentialId": null
+          },
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "tampered-bundle",
+      "next": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dafea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000004",
+            "wrapped": "010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd3d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab",
+            "credentialId": null
+          },
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "reversed",
+      "previous": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000004",
+            "wrapped": "010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd3d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab",
+            "credentialId": null
+          },
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      },
+      "next": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000001",
+            "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+            "credentialId": null
+          },
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-user",
+      "userId": "0190f8a5-0000-7000-8000-00000000b0b0",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "bad-signature",
+      "signature": "51d59b165757beb2852881e22748ba681554695bdeba1f01141bfd23fac7c6d5b058991d1765a55ac992e9e73e6787c91441b24216c69a80f1d2135d15f2100d",
+      "error": "authentication-failed"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no-slots",
+      "keys": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": []
+      }
+    },
+    {
+      "name": "duplicate-slot-ids",
+      "keys": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000001",
+            "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+            "credentialId": null
+          },
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000001",
+            "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+            "credentialId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "credential-on-recovery-slot",
+      "keys": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000001",
+            "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      }
+    },
+    {
+      "name": "passkey-without-credential",
+      "keys": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
+        "slots": [
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty-bundle",
+      "keys": {
+        "x25519": "7494be7d47cec8b2d320f87a90596d52f1ec0a3c980540885765dc9720b02976",
+        "ed25519": "7af05a441d29a4e9179cfa49e938d7bc63ed322912a78b3c3094ca7f00ad9660",
+        "bundle": "",
+        "slots": [
+          {
+            "kind": "recovery",
+            "id": "0190f8a5-0001-7000-8000-000000000004",
+            "wrapped": "010269c2a4d72806a90840a45553d533d3675e206b78486c8ce91a939e1fd3d88ff190c01033b81550e04e8285b2d315a01b430b8fc20ee92a444c05c912e894c4da5727e4537669ab",
+            "credentialId": null
+          },
+          {
+            "kind": "device",
+            "id": "0190f8a5-0001-7000-8000-000000000003",
+            "wrapped": "01c553c9143723d796297cfa31a95e239d1007591e91f7126f06d60e92da533a9bd3dade4f677e7fba272d7bdd099bacb95a50637bd178bcd7db071000",
+            "credentialId": null
+          },
+          {
+            "kind": "passkey-prf",
+            "id": "0190f8a5-0001-7000-8000-000000000002",
+            "wrapped": "0119b1928a264be8a306232e4e912c2564527e201df45eb1839829274d539946a07af7a756bafda699d464a50b967aa53223cd7152db0e3936bad152774680fd752be5b377525b5f08",
+            "credentialId": "b3edd2b775ff8ee1e9d3531aa67c4158e9d715e3"
+          }
+        ]
+      }
+    }
+  ]
+}

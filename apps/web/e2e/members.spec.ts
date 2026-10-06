@@ -98,9 +98,12 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await openMembers(admin, project);
   await expect(memberRow(admin, email)).toContainText("Active");
 
-  // A superadmin resets the member's identity; they set up new keys.
+  // A superadmin resets the member's identity, which ends their sessions; signed in again,
+  // they set up new keys.
   yggAdmin("reset-identity", email);
   await member.reload();
+  await expect(member).toHaveURL(/\/sign-in/);
+  await signInWithOtp(member, email);
   await setUpKeys(member);
   const invitation = member.locator('[data-guide="invitation"]').filter({ hasText: project.title });
   await expect(invitation).toContainText("Awaiting key");

@@ -335,7 +335,8 @@ export interface paths {
          * @description Clear the account's identity keys after verifying the person out of band.
          *
          *     Their active memberships become `awaiting_key` until a project admin re-shares the key to
-         *     the new identity they set up; their sessions keep working.
+         *     the new identity they set up. Every session of the account ends; their passkeys still sign
+         *     them in.
          */
         post: operations["admin_reset_user_identity"];
         delete?: never;
@@ -599,7 +600,8 @@ export interface paths {
         get: operations["me_get_keys"];
         /**
          * Put Keys
-         * @description Set the identity (first time), or replace the bundle and slots of the same identity.
+         * @description Set the identity (first time), or replace the bundle and slots of the same identity with
+         *     a change the identity signed (specs/ygg1 §11.5).
          */
         put: operations["me_put_keys"];
         post?: never;
@@ -665,7 +667,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Passkey
-         * @description Remove a passkey from the account. Key-bundle slots are the client's to update.
+         * @description Remove a passkey from the account and end the sessions it opened (the current one
+         *     included). Key-bundle slots are the client's to update (a signed change, specs/ygg1 §11.5).
          */
         delete: operations["me_delete_passkey"];
         options?: never;
@@ -687,6 +690,26 @@ export interface paths {
         get: operations["me_list_sessions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/sessions/sign-out-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Out Others
+         * @description Sign every other device of the account out; this session stays.
+         */
+        post: operations["me_sign_out_others"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3527,11 +3550,19 @@ export interface components {
             ed25519: string;
             /**
              * Previous
-             * @description `updatedAt` of the stored keys this change was made from. When given and the keys have
-             *     changed since (another tab or device saved first), nothing is stored: 409 `keys-changed`,
-             *     and the client starts again from the latest keys. Omitted on first-time setup.
+             * @description `updatedAt` of the stored keys this change was made from. When the keys have changed
+             *     since (another tab or device saved first), nothing is stored: 409 `keys-changed`, and the
+             *     client starts again from the latest keys. Required once the account has an identity;
+             *     omitted on first-time setup.
              */
             previous?: string | null;
+            /**
+             * Signature
+             * @description The identity's Ed25519 signature of the change from the stored keys to these
+             *     (specs/ygg1 §11.5). Required once the account has an identity (422 `keys-proof-required`);
+             *     a signature that does not verify is 403 `keys-proof-invalid`.
+             */
+            signature?: string | null;
             /** Slots */
             slots: components["schemas"]["Slot-Input"][];
             /** X25519 */
@@ -7128,6 +7159,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeviceSession"][];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_sign_out_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {

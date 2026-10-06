@@ -48,16 +48,21 @@ __all__ = [
     "Member",
     "ProcessorEntry",
     "Record",
+    "StoredKeys",
+    "StoredSlot",
     "Ygg1Error",
+    "bundle_update_message",
     "decode_record",
     "decrypt_asset",
     "decrypt_asset_stream",
     "decrypt_chunk",
     "derive_object_key",
+    "encode_keys",
     "encode_record",
     "encrypt_asset",
     "epoch_secret",
     "key_id",
+    "keys_digest",
     "open_epoch_chain",
     "open_key",
     "open_small_object",
@@ -69,6 +74,7 @@ __all__ = [
     "seal_key",
     "seal_small_object",
     "uuid7",
+    "verify_bundle_update",
     "verify_epoch_record",
     "verify_record",
 ]
@@ -888,6 +894,120 @@ def verify_record(record: BytesLike, signature: BytesLike, signer_public_key: by
     if not _signature_ok(signer_public_key, bytes(record), bytes(signature)):
         raise Ygg1Error("authentication-failed", "bad record signature")
     return decoded
+
+
+# Bundle updates (§11.5).
+
+_KEYS_LABEL = b"YGG1-KEYS"
+_UPDATE_LABEL = b"YGG1-BUNDLE"
+_BUNDLE_VERSION = 1
+_SLOT_KINDS = frozenset({"recovery", "passkey-prf", "device"})
+_MAX_SLOTS = 16
+_MAX_BUNDLE = 4096
+_MAX_WRAPPED = 1024
+_MAX_CREDENTIAL_ID = 1023
+
+
+@dataclass(frozen=True)
+class StoredSlot:
+    """A key-bundle slot as the server stores it (§11.2): a passkey slot names its credential."""
+
+    kind: str
+    id: str | uuid.UUID
+    wrapped: bytes
+    credential_id: bytes | None = None
+
+
+@dataclass(frozen=True)
+class StoredKeys:
+    """An account's stored keys: its public identity, bundle and slots (§11.4)."""
+
+    user_id: str | uuid.UUID
+    x25519: bytes
+    ed25519: bytes
+    bundle: bytes
+    slots: Sequence[StoredSlot]
+
+
+def _sized(value: object, minimum: int, maximum: int, what: str) -> bytes:
+    if not isinstance(value, (bytes, bytearray, memoryview)) or not (
+        minimum <= len(value) <= maximum
+    ):
+        raise _invalid(f"{what} must be {minimum} to {maximum} bytes")
+    return bytes(value)
+
+
+def _encode_slot(slot: StoredSlot, slot_id: bytes) -> bytes:
+    if slot.kind not in _SLOT_KINDS:
+        raise _invalid(f"unknown slot kind {slot.kind!r}")
+    wrapped = _sized(slot.wrapped, 1, _MAX_WRAPPED, "wrapped")
+    if (slot.kind == "passkey-prf") != (slot.credential_id is not None):
+        raise _invalid("a credential ID belongs to passkey slots, and only to them")
+    credential = (
+        b""
+        if slot.credential_id is None
+        else _sized(slot.credential_id, 1, _MAX_CREDENTIAL_ID, "credential ID")
+    )
+    kind = slot.kind.encode("ascii")
+    return (
+        bytes([len(kind)])
+        + kind
+        + slot_id
+        + len(wrapped).to_bytes(2, "big")
+        + wrapped
+        + len(credential).to_bytes(2, "big")
+        + credential
+    )
+
+
+def encode_keys(keys: StoredKeys) -> bytes:
+    """The canonical encoding ``keys(k)`` of stored keys (§11.5), slots in slot ID order."""
+    x25519 = _require_bytes(keys.x25519, PUBLIC_KEY_BYTES, "X25519 public key")
+    ed25519 = _require_bytes(keys.ed25519, PUBLIC_KEY_BYTES, "Ed25519 public key")
+    bundle = _sized(keys.bundle, 1, _MAX_BUNDLE, "the bundle")
+    if not 1 <= len(keys.slots) <= _MAX_SLOTS:
+        raise _invalid(f"a bundle has 1 to {_MAX_SLOTS} slots")
+    ordered = sorted(((_id_bytes(slot.id), slot) for slot in keys.slots), key=lambda e: e[0])
+    if len({slot_id for slot_id, _ in ordered}) != len(ordered):
+        raise _invalid("duplicate slot IDs")
+    return (
+        _KEYS_LABEL
+        + bytes([_BUNDLE_VERSION])
+        + _id_bytes(keys.user_id)
+        + x25519
+        + ed25519
+        + len(bundle).to_bytes(2, "big")
+        + bundle
+        + bytes([len(ordered)])
+        + b"".join(_encode_slot(slot, slot_id) for slot_id, slot in ordered)
+    )
+
+
+def keys_digest(keys: StoredKeys) -> bytes:
+    """``D(k)``: the SHA-256 of the canonical encoding of stored keys (§11.5)."""
+    return _sha256(encode_keys(keys))
+
+
+def bundle_update_message(user_id: str | uuid.UUID, previous: bytes, next_: bytes) -> bytes:
+    """The signed message of an update from the keys with digest ``previous`` to ``next_``."""
+    return (
+        _UPDATE_LABEL
+        + bytes([_BUNDLE_VERSION])
+        + _id_bytes(user_id)
+        + _require_bytes(previous, _HASH_BYTES, "previous digest")
+        + _require_bytes(next_, _HASH_BYTES, "next digest")
+    )
+
+
+def verify_bundle_update(
+    signer_public_key: bytes, previous: StoredKeys, next_: StoredKeys, signature: BytesLike
+) -> None:
+    """Checks an update's signature under the stored identity's Ed25519 key (§11.5)."""
+    if str(previous.user_id) != str(next_.user_id):
+        raise _invalid("an update stays with one account")
+    message = bundle_update_message(next_.user_id, keys_digest(previous), keys_digest(next_))
+    if not _signature_ok(signer_public_key, message, bytes(signature)):
+        raise Ygg1Error("authentication-failed", "bad bundle update signature")
 
 
 # The signed log (§14).

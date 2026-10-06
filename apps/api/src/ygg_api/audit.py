@@ -110,6 +110,7 @@ class AuditAction(StrEnum):
     JOB_REQUEUE = "job.requeue"
     JOB_EXPIRE = "job.expire"
     USER_IDENTITY_RESET = "user.identity-reset"
+    USER_KEYS_RESTORE = "user.keys-restore"
     USER_SUSPEND = "user.suspend"
     USER_REINSTATE = "user.reinstate"
     PROJECT_REQUEST_APPROVE = "project-request.approve"

@@ -10,7 +10,7 @@ refused. It also ends the account's sessions, so reinstating needs a fresh sign-
 
 **Identity reset** (``auth.keys.reset_identity``) is for a person who lost every way to unlock
 their keys, once a superadmin has verified them out of band. Their keys, bundle and slots are
-cleared and their active memberships wait for a key again; sessions keep working. The person
+cleared, their active memberships wait for a key again and their sessions end. The person
 sets up a new identity, and a project admin re-shares each project key after comparing safety
 codes with them (spec §8 option D; architecture §15, deviation 2).
 """
@@ -269,7 +269,8 @@ async def reset_user_identity(user_id: uuid.UUID, auth: Superadmin, db: Session)
     """Clear the account's identity keys after verifying the person out of band.
 
     Their active memberships become `awaiting_key` until a project admin re-shares the key to
-    the new identity they set up; their sessions keep working.
+    the new identity they set up. Every session of the account ends; their passkeys still sign
+    them in.
     """
     user = await _locked(db, user_id)
     await reset_identity(db, user, actor_id=auth.user.id)

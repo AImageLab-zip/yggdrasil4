@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
+import { type LockReason, onLock } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -33,6 +34,7 @@ import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
+import { forgetInterrupted, interruptedUpload, keepInterrupted } from "../upload/interrupted.ts";
 import {
   downloadMapping,
   formulaLike,
@@ -150,6 +152,11 @@ const messages = defineMessages({
     id: "upload.noSecret",
     defaultMessage:
       "The project has no de-identification key yet. A project admin creates it by uploading first.",
+  },
+  interrupted: {
+    id: "upload.interrupted",
+    defaultMessage:
+      "Locking the keys stopped this upload and dropped its de-identified data. The files are read again from your device.",
   },
   cancel: { id: "upload.cancel", defaultMessage: "Cancel" },
   resume: { id: "upload.resume", defaultMessage: "Resume" },
@@ -361,8 +368,10 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const queryClient = useQueryClient();
   const membership = project.membership;
   const fixedSite = membership?.siteId ?? undefined;
+  // An upload a Lock interrupted in this tab resumes here (`upload/interrupted.ts`).
+  const [restored] = useState(() => interruptedUpload(project.id));
   const [siteId, setSiteId] = useState<string | undefined>(
-    fixedSite ?? (sites.length === 1 ? sites[0]?.id : undefined),
+    fixedSite ?? restored?.siteId ?? (sites.length === 1 ? sites[0]?.id : undefined),
   );
   const entries = useMemo(
     () => new Map<string, ManifestModality>(manifest.modalities.map((entry) => [entry.id, entry])),
@@ -377,14 +386,16 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const host = useMemo(() => new IngestHost(registry, manifest.modalities), [manifest]);
   useEffect(() => () => host.dispose(), [host]);
 
-  const [files, setFiles] = useState<UploadFile[]>([]);
+  const [files, setFiles] = useState<UploadFile[]>(() => [...(restored?.files ?? [])]);
   const [scan, setScan] = useState<HostScan | undefined>();
-  const [scanning, setScanning] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; alert: boolean } | undefined>();
-  const [patients, setPatients] = useState<PlanPatient[]>([]);
-  const [mapping, setMapping] = useState<Mapping>(new Map());
+  const [scanning, setScanning] = useState(!!restored?.files.length);
+  const [notice, setNotice] = useState<{ text: string; alert: boolean } | undefined>(() =>
+    restored ? { text: intl.formatMessage(messages.interrupted), alert: false } : undefined,
+  );
+  const [patients, setPatients] = useState<PlanPatient[]>(() => [...(restored?.patients ?? [])]);
+  const [mapping, setMapping] = useState<Mapping>(() => restored?.mapping ?? new Map());
   const [showProblems, setShowProblems] = useState(false);
-  const [phase, setPhase] = useState<Phase>("edit");
+  const [phase, setPhase] = useState<Phase>(restored?.run ? "stopped" : "edit");
   const [series, setSeries] = useState<ReadonlyMap<string, SeriesProgress>>(new Map());
   const [patientStates, setPatientStates] = useState<
     ReadonlyMap<string, { state: PatientState; error?: unknown }>
@@ -393,8 +404,59 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const [jobs, setJobs] = useState<TriggerReport | undefined>();
   const [reviews, setReviews] = useState<ReadonlyMap<string, SeriesReview>>(new Map());
   const secret = useRef<Uint8Array | undefined>(undefined);
-  const run = useRef(new UploadRun());
+  const run = useRef(restored?.run ?? new UploadRun());
   const controller = useRef<AbortController | undefined>(undefined);
+
+  // Locking stops the upload: its ingest workers are terminated and every de-identified byte is
+  // dropped with them. The user's files, plan and the run's IDs are kept to resume after
+  // unlocking (a sign-out keeps nothing).
+  const onLocked = useRef<(reason: LockReason) => void>(() => {});
+  useEffect(() => {
+    onLocked.current = (reason) => {
+      controller.current?.abort();
+      host.dispose();
+      run.current.dropPlaintext();
+      secret.current = undefined;
+      if (reason !== "manual" || phase === "done") return;
+      if (files.length === 0 && patients.length === 0) return;
+      const started = phase === "running" || phase === "stopped";
+      keepInterrupted(project.id, {
+        files,
+        siteId,
+        patients,
+        mapping,
+        run: started ? run.current : undefined,
+      });
+    };
+  });
+  useEffect(() => onLock((reason) => onLocked.current(reason)), []);
+
+  // After unlocking: the interrupted upload's files are read again by new ingest workers.
+  useEffect(() => {
+    if (!restored) return;
+    forgetInterrupted(project.id);
+    if (restored.files.length === 0) return;
+    let live = true;
+    setScanning(true);
+    host
+      .scan(restored.files)
+      .then(
+        (result) => {
+          if (!live) return;
+          setScan(result);
+          setPatients((previous) => planFromScan(result.series, previous, timepoints));
+        },
+        (error: unknown) => {
+          if (live) setNotice({ text: errorMessage(intl, error), alert: true });
+        },
+      )
+      .finally(() => {
+        if (live) setScanning(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [restored, project.id, host, timepoints, intl]);
 
   // Leaving the page stops a running upload: warn first.
   useEffect(() => {
@@ -826,7 +888,12 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           </Button>
         )}
         {phase === "stopped" && (
-          <Button variant="primary" onPress={() => void start()} data-guide="upload-resume">
+          <Button
+            variant="primary"
+            onPress={() => void start()}
+            isDisabled={scanning}
+            data-guide="upload-resume"
+          >
             <FormattedMessage {...messages.resume} />
           </Button>
         )}

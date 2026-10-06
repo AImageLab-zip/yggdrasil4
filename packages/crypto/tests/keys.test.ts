@@ -8,17 +8,20 @@ import { identityFromSecret } from "../src/identity.ts";
 import {
   addSlot,
   adminSet,
+  bundleUpdateMessage,
   createKeyBundle,
   createProjectEpoch,
   decodeRecord,
   deriveObjectKey,
   draftStoreKey,
   type EpochWrap,
+  encodeKeys,
   encodeRecord,
   epochSecret,
   generateIdentity,
   generateRecoveryCode,
   type KeyBundle,
+  keysDigest,
   type LogRecord,
   openEpochChain,
   publicKeyOf,
@@ -29,11 +32,14 @@ import {
   rotateEpoch,
   type SignedRecordBytes,
   type SlotSecret,
+  type StoredKeys,
   safetyCode,
+  signBundleUpdate,
   signRecord,
   trustStoreKey,
   unlockBundle,
   uuidv7,
+  verifyBundleUpdate,
   verifyEpochRecord,
   verifyRecord,
   wrapEpochKeyFor,
@@ -534,6 +540,99 @@ describe("records API", () => {
     expect(decodeRecord(encodeRecord(record))).toEqual(record);
     expect(() => encodeRecord({ ...record, entryId: "-x" })).toThrow(Ygg1Error);
     expect(() => encodeRecord({ ...record, access: "all" as "per-job" })).toThrow(Ygg1Error);
+  });
+});
+
+describe("bundle update vectors", () => {
+  interface KeysHex extends Hex2 {
+    bundle: string;
+    slots: { kind: SlotSecret["kind"]; id: string; wrapped: string; credentialId: string | null }[];
+  }
+  const v = load<{
+    userId: string;
+    signerSecret: string;
+    signerPublicKeys: Hex2;
+    previous: KeysHex & { encoding: string; digest: string };
+    next: KeysHex & { encoding: string; digest: string };
+    message: string;
+    signature: string;
+    negative: {
+      name: string;
+      signerPublicKey?: string;
+      previous?: KeysHex;
+      next?: KeysHex;
+      userId?: string;
+      signature?: string;
+      error: string;
+    }[];
+    invalid: { name: string; keys: KeysHex }[];
+  }>("keys-bundle-updates.json");
+  const stored = (h: KeysHex, userId = v.userId): StoredKeys => ({
+    userId,
+    ...keys(h),
+    bundle: fromHex(h.bundle),
+    slots: h.slots.map((slot) => ({
+      kind: slot.kind,
+      id: slot.id,
+      wrapped: fromHex(slot.wrapped),
+      credentialId: slot.credentialId === null ? null : fromHex(slot.credentialId),
+    })),
+  });
+  const signerOf = () => identityFromSecret(fromHex(v.signerSecret));
+
+  test("encodings, digests, message and signature", async () => {
+    for (const side of [v.previous, v.next]) {
+      expect(toHex(encodeKeys(stored(side)))).toBe(side.encoding);
+      expect(toHex(await keysDigest(stored(side)))).toBe(side.digest);
+    }
+    expect(
+      toHex(bundleUpdateMessage(v.userId, fromHex(v.previous.digest), fromHex(v.next.digest))),
+    ).toBe(v.message);
+    const signer = signerOf();
+    expect(toHex(signer.ed25519.publicKey)).toBe(v.signerPublicKeys.ed25519);
+    const signature = await signBundleUpdate(
+      signer.ed25519.privateKey,
+      stored(v.previous),
+      stored(v.next),
+    );
+    expect(toHex(signature)).toBe(v.signature);
+    await verifyBundleUpdate(
+      signer.ed25519.publicKey,
+      stored(v.previous),
+      stored(v.next),
+      fromHex(v.signature),
+    );
+  });
+
+  test("slot order does not change the digest", async () => {
+    const reversed = { ...v.next, slots: [...v.next.slots].reverse() };
+    expect(toHex(await keysDigest(stored(reversed)))).toBe(v.next.digest);
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    const userId = n.userId ?? v.userId;
+    const code = await errorCode(() =>
+      verifyBundleUpdate(
+        fromHex(n.signerPublicKey ?? v.signerPublicKeys.ed25519),
+        stored(n.previous ?? v.previous, userId),
+        stored(n.next ?? v.next, userId),
+        fromHex(n.signature ?? v.signature),
+      ),
+    );
+    expect(code).toBe(n.error);
+  });
+
+  test.each(v.invalid)("invalid: $name", async (n) => {
+    expect(await errorCode(() => encodeKeys(stored(n.keys)))).toBe("invalid-argument");
+  });
+
+  test("an update stays with one account", async () => {
+    const other = stored(v.next, "0190f8a5-0000-7000-8000-00000000b0b0");
+    expect(
+      await errorCode(() =>
+        signBundleUpdate(signerOf().ed25519.privateKey, stored(v.previous), other),
+      ),
+    ).toBe("invalid-argument");
   });
 });
 

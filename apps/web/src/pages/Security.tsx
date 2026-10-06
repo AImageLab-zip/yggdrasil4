@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
-import { KeyRound, MonitorSmartphone, Plus, ScrollText } from "lucide-react";
+import { KeyRound, LogOut, MonitorSmartphone, Plus, ScrollText } from "lucide-react";
 import { useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { meQuery, passkeysQuery } from "../auth/session.ts";
+import { api, unwrap } from "../api/client.ts";
+import { meQuery, passkeysQuery, sessionsQuery } from "../auth/session.ts";
 import {
   type BundleSlot,
   fingerprint,
@@ -68,11 +69,23 @@ const messages = defineMessages({
   newRecoveryTitle: { id: "security.newRecoveryTitle", defaultMessage: "New recovery code" },
   newRecoveryText: {
     id: "security.newRecoveryText",
-    defaultMessage: "Once you confirm the new code, the old one stops working.",
+    defaultMessage:
+      "Once you confirm the new code, the old one is removed from your keys. Copies of your encrypted keys made before (server backups) still open with it: if someone may have seen the old code, ask an administrator to reset your keys instead.",
   },
   recoveryReplaced: {
     id: "security.recoveryReplaced",
-    defaultMessage: "New recovery code saved; the old one no longer works",
+    defaultMessage: "New recovery code saved; the old one is removed",
+  },
+  sessionsTitle: { id: "security.sessionsTitle", defaultMessage: "Sessions" },
+  sessionsText: {
+    id: "security.sessionsText",
+    defaultMessage:
+      "Signs out every other browser and device signed in to this account. This one stays signed in.",
+  },
+  signOutOthers: { id: "security.signOutOthers", defaultMessage: "Sign out everywhere else" },
+  signedOutOthers: {
+    id: "security.signedOutOthers",
+    defaultMessage: "Every other session is signed out",
   },
 });
 
@@ -100,7 +113,11 @@ export function SecurityPage() {
     queryFn: () => (status?.unlocked ? fingerprint(status.x25519, status.ed25519) : null),
     enabled: !!status?.unlocked,
   });
-  const [recovery, setRecovery] = useState<{ code: string; bundle: StoredBundle }>();
+  const [recovery, setRecovery] = useState<{
+    code: string;
+    latest: StoredBundle;
+    next: StoredBundle;
+  }>();
 
   const done = (message: { id: string; defaultMessage: string }) => () => {
     toasts.add({ title: intl.formatMessage(message), tone: "ok" }, { timeout: 5000 });
@@ -113,10 +130,8 @@ export function SecurityPage() {
       const { canUnlock } = await registerPasskey("", { unlock: true });
       void queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
       if (!canUnlock) return false;
-      await saveBundle(
-        queryClient,
-        await keyWorker().addPasskey(await latestBundle(queryClient, userId)),
-      );
+      const latest = await latestBundle(queryClient, userId);
+      await saveBundle(queryClient, latest, await keyWorker().addPasskey(latest));
       return true;
     },
     onSuccess: (canUnlock) =>
@@ -135,6 +150,7 @@ export function SecurityPage() {
       const latest = await latestBundle(queryClient, userId);
       await saveBundle(
         queryClient,
+        latest,
         withoutSlots(latest, (slot) => slot.id === slotId),
       );
       if (slotId === deviceSlot.data) await keyWorker().forgetDevice(userId);
@@ -142,16 +158,30 @@ export function SecurityPage() {
     onSuccess: done(messages.removed),
     onError: fail,
   });
+  // The new code goes to component state only, never into the mutation cache (L9).
   const newRecovery = useMutation({
-    mutationFn: async () => keyWorker().newRecoveryCode(await latestBundle(queryClient, userId)),
-    onSuccess: setRecovery,
+    mutationFn: async () => {
+      const latest = await latestBundle(queryClient, userId);
+      const { code, bundle: next } = await keyWorker().newRecoveryCode(latest);
+      setRecovery({ code, latest, next });
+    },
     onError: fail,
   });
   const saveRecovery = useMutation({
-    mutationFn: async (next: StoredBundle) => saveBundle(queryClient, next),
+    mutationFn: async () => {
+      if (recovery) await saveBundle(queryClient, recovery.latest, recovery.next);
+    },
     onSuccess: () => {
       setRecovery(undefined);
       done(messages.recoveryReplaced)();
+    },
+    onError: fail,
+  });
+  const signOutOthers = useMutation({
+    mutationFn: async () => unwrap(await api.POST("/v1/me/sessions/sign-out-others")),
+    onSuccess: async () => {
+      done(messages.signedOutOthers)();
+      await queryClient.invalidateQueries({ queryKey: sessionsQuery.queryKey });
     },
     onError: fail,
   });
@@ -308,6 +338,25 @@ export function SecurityPage() {
         </div>
       </section>
 
+      <section className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4">
+        <h2 className="text-base font-semibold">
+          <FormattedMessage {...messages.sessionsTitle} />
+        </h2>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.sessionsText} />
+        </p>
+        <div>
+          <Button
+            onPress={() => signOutOthers.mutate()}
+            isPending={signOutOthers.isPending}
+            data-guide="security-sign-out-others"
+          >
+            <LogOut aria-hidden />
+            <FormattedMessage {...messages.signOutOthers} />
+          </Button>
+        </div>
+      </section>
+
       <Modal
         isOpen={!!recovery}
         onOpenChange={(open) => !open && setRecovery(undefined)}
@@ -322,7 +371,7 @@ export function SecurityPage() {
               {recovery && (
                 <RecoveryCode
                   code={recovery.code}
-                  onConfirmed={() => saveRecovery.mutate(recovery.bundle)}
+                  onConfirmed={() => saveRecovery.mutate()}
                   isPending={saveRecovery.isPending}
                 />
               )}

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
-import { ready, uuidv7 } from "@yggdrasil/crypto";
+import { ready, uuidv7, verifyBundleUpdate } from "@yggdrasil/crypto";
 import {
   type Endpoint,
   expose,
@@ -156,6 +156,25 @@ describe("key service", () => {
       expect(await keys.unlock(bundle, { kind: "device" })).toMatchObject({ unlocked: true });
     });
 
+    it("keeps the device key when its slot fails to open", async () => {
+      // M1: a replaced bundle must not make the browser delete its own device key.
+      const record = await getDeviceKey(userId);
+      const tampered: StoredBundle = {
+        ...bundle,
+        slots: bundle.slots.map((slot) =>
+          slot.id === record?.slotId
+            ? { ...slot, wrapped: slot.wrapped.map((byte, i) => (i === 20 ? byte ^ 1 : byte)) }
+            : slot,
+        ),
+      };
+      const keys = worker();
+      expect((await rejection(keys.unlock(tampered, { kind: "device" }))).code).toBe(
+        "authentication-failed",
+      );
+      expect((await getDeviceKey(userId))?.slotId).toBe(record?.slotId);
+      expect(await keys.unlock(bundle, { kind: "device" })).toMatchObject({ unlocked: true });
+    });
+
     it("unlocks with the recovery code, in any case and spacing", async () => {
       const keys = worker();
       const typed = `  ${code.toUpperCase().replaceAll(" ", "\n ")} `;
@@ -248,6 +267,34 @@ describe("key service", () => {
       expect(await worker().unlock(trusted, { kind: "device" })).toMatchObject({ unlocked: true });
       bundle = trusted;
       code = next;
+    });
+
+    it("signs bundle changes of its own identity only (specs/ygg1 §11.5)", async () => {
+      const keys = worker();
+      await keys.unlock(bundle, { kind: "device" });
+      const { bundle: next } = await keys.newRecoveryCode(bundle);
+      const asKeys = (b: StoredBundle) => ({
+        userId: b.userId,
+        x25519: b.x25519,
+        ed25519: b.ed25519,
+        bundle: b.sealed,
+        slots: b.slots.map((slot) => ({ ...slot, credentialId: slot.credentialId ?? null })),
+      });
+      const signature = await keys.signBundleChange(bundle, next);
+      await verifyBundleUpdate(bundle.ed25519, asKeys(bundle), asKeys(next), signature);
+
+      // Junk under the same public keys, or another identity's bundle, is never signed.
+      const junk = { ...next, sealed: crypto.getRandomValues(new Uint8Array(next.sealed.length)) };
+      expect((await rejection(keys.signBundleChange(bundle, junk))).code).toMatch(
+        /^(malformed|authentication-failed)$/,
+      );
+      const other = worker();
+      await other.startSetup(uuidv7());
+      const stranger = await other.finishSetup({ trustDevice: false, recovery: true });
+      expect((await rejection(keys.signBundleChange(stranger, next))).code).toBe("wrong-bundle");
+      expect((await rejection(keys.signBundleChange(bundle, stranger))).code).toBe("wrong-bundle");
+      await keys.lock();
+      expect((await rejection(keys.signBundleChange(bundle, next))).code).toBe("locked");
     });
 
     it("forgets this browser's device key", async () => {

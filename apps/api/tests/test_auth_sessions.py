@@ -1,12 +1,15 @@
+import base64
 from datetime import timedelta
 
 import httpx2
 import pytest
-from conftest import ClientFactory, SignIn
+from conftest import WEB_ORIGIN, ClientFactory, SignIn
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_auth_keys import keys
 
 from ygg_api.auth.models import AccessToken, Session, User, UserStatus
+from ygg_api.settings import Settings
 
 # The names are part of the contract with browsers (WP-38): `__Host-` cookies cannot be set by a
 # sibling host, nor with a Domain or a narrower Path.
@@ -237,3 +240,76 @@ async def test_legacy_cookie_names_no_longer_authenticate_and_are_cleared(
             assert f"path={path};" in cleared or cleared.endswith(f"path={path}")
     plain = await with_cookies(make_client, "/v1/health", {}, method="GET")
     assert set_cookie(plain, "ygg_access") is None
+
+
+async def test_an_identity_reset_ends_every_session(
+    sign_in: SignIn, superadmin: httpx2.AsyncClient, settings: Settings
+) -> None:
+    """L11: a thief's session does not outlive the reset meant to stop them."""
+    from ygg_api.admin import reset_account_identity
+
+    owner, body = await sign_in()
+    thief, _ = await sign_in(body["user"]["email"])
+    give = await owner.put("/v1/me/keys", json=keys())
+    assert give.status_code == 200, give.text
+
+    reset = await superadmin.post(f"/v1/admin/users/{body['user']['id']}/reset-identity")
+    assert reset.status_code == 200, reset.text
+
+    for http in (owner, thief):
+        assert (await http.get("/v1/me")).status_code == 401
+        assert (await http.post("/v1/auth/refresh")).status_code == 401
+        assert (await http.put("/v1/me/keys", json=keys())).status_code == 401
+    assert (await superadmin.get("/v1/me")).status_code == 200
+
+    # The operator's command does the same.
+    again, _ = await sign_in(body["user"]["email"])
+    assert (await again.put("/v1/me/keys", json=keys())).status_code == 200
+    await reset_account_identity(settings, body["user"]["email"])
+    assert (await again.get("/v1/me")).status_code == 401
+
+
+async def test_deleting_a_passkey_ends_the_sessions_it_opened(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    from test_auth_passkeys import passkey_sign_in, register
+    from webauthn_soft import SoftAuthenticator
+
+    otp, _ = await sign_in()
+    lost = SoftAuthenticator(WEB_ORIGIN)
+    kept = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(otp, lost)).status_code == 201
+    assert (await register(otp, kept)).status_code == 201
+    async with make_client() as by_lost, make_client() as by_kept:
+        assert (await passkey_sign_in(by_lost, lost)).status_code == 200
+        assert (await passkey_sign_in(by_kept, kept)).status_code == 200
+        passkeys = (await otp.get("/v1/me/passkeys")).json()
+        lost_id = next(
+            p["id"]
+            for p in passkeys
+            if p["credentialId"] == base64.b64encode(lost.credential_id).decode()
+        )
+
+        assert (await by_kept.delete(f"/v1/me/passkeys/{lost_id}")).status_code == 204
+
+        assert (await by_lost.get("/v1/me")).status_code == 401
+        assert (await by_lost.post("/v1/auth/refresh")).status_code == 401
+        assert (await by_kept.get("/v1/me")).status_code == 200
+        assert (await otp.get("/v1/me")).status_code == 200
+
+
+async def test_sign_out_everywhere_else(sign_in: SignIn) -> None:
+    laptop, body = await sign_in()
+    phone, _ = await sign_in(body["user"]["email"])
+    tablet, _ = await sign_in(body["user"]["email"])
+    stranger, _ = await sign_in()
+
+    response = await laptop.post("/v1/me/sessions/sign-out-others")
+
+    assert response.status_code == 204
+    for http in (phone, tablet):
+        assert (await http.get("/v1/me")).status_code == 401
+        assert (await http.post("/v1/auth/refresh")).status_code == 401
+    listed = (await laptop.get("/v1/me/sessions")).json()
+    assert [s["current"] for s in listed] == [True]
+    assert (await stranger.get("/v1/me")).status_code == 200
