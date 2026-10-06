@@ -1,0 +1,35 @@
+# Garage configuration for the single-host production deployment (deploy/compose.yml).
+#
+# Secrets are not in this file: the container receives GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN
+# (and the S3 key and bucket the server creates on first start) from deploy/.env.
+#
+# One node, replication factor 1: the bucket lives on this host's `garage-data` and `garage-meta`
+# volumes only, so back them up or replicate the bucket elsewhere (docs: "Backups"). For a
+# multi-node cluster (replication factor 3, nodes in separate zones), follow Garage's own
+# deployment guide and point YGG_S3_* at it instead of this container.
+
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+# LMDB is Garage's recommended metadata engine for production.
+db_engine = "lmdb"
+# Snapshots of the metadata database, taken while running, so a backup copies a consistent file
+# (`/var/lib/garage/meta/snapshots/`).
+metadata_auto_snapshot_interval = "6h"
+# A single node has no replica to recover from: sync writes to disk before answering.
+metadata_fsync = true
+data_fsync = true
+
+replication_factor = 1
+# Every object is already ciphertext (YGG1), which does not compress.
+compression_level = "none"
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+
+[admin]
+# Reachable only on the compose network; the token comes from GARAGE_ADMIN_TOKEN.
+api_bind_addr = "[::]:3903"

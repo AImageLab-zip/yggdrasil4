@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+#
+# The web image: Caddy serving the static build of the web app (with Subresource Integrity,
+# apps/web/scripts/sri.ts) and of the landing site and docs, in front of the API and the S3 host
+# (deploy/caddy/Caddyfile). Build from the repository root:
+#
+#   docker build -f deploy/docker/web.Dockerfile \
+#     --build-arg YGG_VERSION=0.1.0 --build-arg YGG_COMMIT="$(git rev-parse HEAD)" \
+#     --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" -t yggdrasil-web .
+#
+# The web app's build depends only on these arguments, so a rebuild of a tagged commit gives the
+# same files (compare them with the release's SHA256SUMS). The landing site also bakes in its own
+# URL and the app's (YGG_SITE_URL, YGG_APP_URL): an operator who serves it builds this image with
+# their own values.
+
+ARG NODE_IMAGE=node:26-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1
+ARG CADDY_IMAGE=caddy:2.11-alpine@sha256:1a81ac3d1a49b2b385a5bfafb8bd39fb40fa1d717461d825ee0d65df91a6e97b
+
+FROM ${NODE_IMAGE} AS build
+ARG PNPM_VERSION=12.8.1
+RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
+WORKDIR /src
+# Dependencies first: `pnpm fetch` needs only the lockfile, so this layer survives code changes.
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm fetch
+COPY . .
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --offline --frozen-lockfile
+
+ARG YGG_VERSION=0.0.0
+ARG YGG_COMMIT=unknown
+ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+ARG SOURCE_DATE_EPOCH=0
+RUN YGG_VERSION="${YGG_VERSION}" YGG_COMMIT="${YGG_COMMIT}" YGG_SOURCE_URL="${YGG_SOURCE_URL}" \
+    pnpm --filter @yggdrasil/web build \
+    && mv apps/web/dist/.csp-script-hashes apps/web/csp-script-hashes \
+    && cd apps/web/dist && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z \
+       | xargs -0 sha256sum > ../SHA256SUMS
+
+ARG YGG_SITE_URL=
+ARG YGG_APP_URL=
+ARG YGG_STATUS_URL=
+ARG YGG_SECURITY_CONTACT=
+RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="${YGG_SOURCE_URL}" \
+    YGG_STATUS_URL="${YGG_STATUS_URL}" YGG_SECURITY_CONTACT="${YGG_SECURITY_CONTACT}" \
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
+    pnpm --filter @yggdrasil/landing build \
+    && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes
+
+FROM ${CADDY_IMAGE}
+ARG YGG_VERSION=0.0.0
+LABEL org.opencontainers.image.title="Yggdrasil web" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="${YGG_VERSION}"
+COPY --from=build /src/apps/web/dist /srv/app
+COPY --from=build /src/apps/web/csp-script-hashes /etc/caddy/app-script-hashes
+COPY --from=build /src/apps/web/SHA256SUMS /etc/caddy/app-SHA256SUMS
+COPY --from=build /src/apps/landing/dist /srv/site
+COPY --from=build /src/apps/landing/csp-script-hashes /etc/caddy/site-script-hashes
+COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy /etc/caddy/
+COPY --chmod=0755 deploy/caddy/entrypoint.sh /usr/local/bin/ygg-caddy
+ENTRYPOINT ["ygg-caddy"]

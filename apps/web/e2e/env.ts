@@ -2,11 +2,21 @@
  * The E2E suite runs its own API, worker and web server on ports beside the dev ones, against
  * its own database (`ygg_e2e`) on the compose Postgres, so it never touches dev data or dev
  * rate-limit windows. Mail goes to the shared Mailpit; every test uses fresh addresses.
+ *
+ * The production smoke test (`deploy/smoke.sh`, `e2e-prod/`) points the same helpers at the
+ * production stack: `YGG_E2E_WEB_URL` and `YGG_E2E_API_URL` (both the app's HTTPS URL),
+ * `YGG_MAILPIT_API`, and `YGG_E2E_ADMIN` (the `ygg-admin` command, as a JSON array).
  */
 export const WEB_PORT = 5180;
 export const API_PORT = 8180;
-export const WEB_URL = `http://localhost:${WEB_PORT}`;
-export const MAILPIT_API = "http://127.0.0.1:8025/api/v1";
+export const WEB_URL = process.env.YGG_E2E_WEB_URL ?? `http://localhost:${WEB_PORT}`;
+/** Where Node reaches the API (the browser always uses the web server's `/v1`). */
+export const API_URL = process.env.YGG_E2E_API_URL ?? `http://127.0.0.1:${API_PORT}`;
+export const MAILPIT_API = process.env.YGG_MAILPIT_API ?? "http://127.0.0.1:8025/api/v1";
+/** The `ygg-admin` command line: `uv run` against the E2E database unless overridden. */
+export const ADMIN_COMMAND: readonly string[] = process.env.YGG_E2E_ADMIN
+  ? (JSON.parse(process.env.YGG_E2E_ADMIN) as string[])
+  : ["uv", "run", "ygg-admin"];
 
 /** API settings for every server process and `ygg-admin` call of the suite. */
 export const apiEnv: Record<string, string> = {

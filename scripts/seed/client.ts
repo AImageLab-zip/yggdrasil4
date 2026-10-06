@@ -8,7 +8,7 @@ import type { components, paths } from "../../apps/web/src/api/schema.d.ts";
 export type Schemas = components["schemas"];
 export type Api = Client<paths>;
 
-const MAILPIT_API = "http://127.0.0.1:8025/api/v1";
+const MAILPIT_API = process.env.YGG_MAILPIT_API ?? "http://127.0.0.1:8025/api/v1";
 
 /** Unwraps an openapi-fetch result, failing loudly with the problem the API returned. */
 export function ok<T>(result: { data?: T; error?: unknown; response: Response }, what: string): T {

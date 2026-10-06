@@ -32,7 +32,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
-| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/` |
+| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/`; production: `compose.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
 
 ## Commands
@@ -59,6 +59,8 @@ uv run ygg-admin reset-identity <email>      # clear an account's keys; admins t
 uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON, ciphertext only) as WP-29b's API will; fixtures until then
 uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin, until the processor UI (after make seed)
+make images     # production images yggdrasil-api:local and yggdrasil-web:local (deploy/docker)
+make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
@@ -67,6 +69,8 @@ Dev services listen on 127.0.0.1:
 - Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
 - Garage S3 on 3900: region `garage`, bucket `ygg-dev`, key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
+
+Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy/init-env.sh`; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
 
 ## Invariants
 

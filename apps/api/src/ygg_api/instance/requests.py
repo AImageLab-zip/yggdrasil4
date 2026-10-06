@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api import audit, jobs, mail
 from ygg_api.auth import ratelimit
 from ygg_api.auth.models import UserStatus
-from ygg_api.auth.otp import redeem_email_verification
+from ygg_api.auth.otp import redeem_email_verification, require_requests_open
 from ygg_api.auth.sessions import AppSettings, Superadmin, client_ip
 from ygg_api.auth.users import find_user
 from ygg_api.db import Session
@@ -54,6 +54,22 @@ Modality = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 
 # --- Public form ------------------------------------------------------------------------------
+
+
+class InstanceInfo(ApiModel):
+    """What the web app shows before anyone signs in."""
+
+    project_requests: bool
+    """Whether this instance takes project requests (the public form)."""
+
+
+info_router = APIRouter(prefix="/instance", tags=["requests"])
+
+
+@info_router.get("")
+async def instance_info(settings: AppSettings) -> InstanceInfo:
+    """Public facts about this instance."""
+    return InstanceInfo(project_requests=settings.project_requests)
 
 
 class ProjectRequestIn(ApiModel):
@@ -92,6 +108,7 @@ async def submit_request(
     body: ProjectRequestIn, request: Request, db: Session, settings: AppSettings
 ) -> ProjectRequestReceipt:
     """Submit a project request from a verified address. Superadmins reply by email."""
+    require_requests_open(settings)
     await ratelimit.hit(
         db, settings, "project-request-ip", client_ip(request), settings.project_requests_per_ip
     )

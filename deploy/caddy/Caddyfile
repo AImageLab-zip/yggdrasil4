@@ -1,0 +1,87 @@
+# Caddy in front of a Yggdrasil instance (deploy/compose.yml). Every site is HTTPS with
+# certificates Caddy obtains and renews itself (ACME); names under .localhost, .internal or an IP
+# get certificates from Caddy's own local CA instead.
+#
+# Settings (environment, set by compose from deploy/.env):
+#   YGG_APP_URL     the web app and the API (/v1), e.g. https://ygg.example.org
+#   YGG_S3_URL      the S3 host browsers reach for presigned URLs (proxied to Garage)
+#   YGG_SITE_URL    optional: the landing site and docs (site.caddy)
+#   YGG_ACME_EMAIL  optional: contact address for the certificate authority
+#   YGG_HTTP_PORT, YGG_HTTPS_PORT  the ports Caddy listens on (80 and 443)
+# The entrypoint (entrypoint.sh) derives YGG_CADDY_ACME, YGG_CADDY_SITE and
+# YGG_CSP_SCRIPT_HASHES from them and from the build.
+
+{
+	http_port {$YGG_HTTP_PORT:80}
+	https_port {$YGG_HTTPS_PORT:443}
+	{$YGG_CADDY_ACME}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Permissions-Policy "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), xr-spatial-tracking=()"
+		-Server
+		-Via
+	}
+}
+
+# The web app and the API.
+{$YGG_APP_URL} {
+	import security_headers
+	# The app's scripts carry Subresource Integrity hashes; the one inline script is the import
+	# map that lists them (apps/web/scripts/sri.ts), allowed by its hash. Workers and codecs
+	# compile WebAssembly ('wasm-unsafe-eval'); nothing evaluates strings ('unsafe-eval' is absent).
+	# Presigned URLs point at the S3 host, the only other origin the app talks to. Styles may be
+	# inline: React Aria injects <style> elements and the viewers set style attributes; CSS runs
+	# no script.
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' {$YGG_CSP_SCRIPT_HASHES}; worker-src 'self'; connect-src 'self' {$YGG_S3_URL}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+	handle /v1/* {
+		reverse_proxy api:8000
+	}
+
+	# The landing build's security.txt (spec §16), here too.
+	handle /.well-known/security.txt {
+		root * /srv/site
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# Hashed file names: cache them for good. A missing one is a 404, never the app's page.
+	handle /assets/* {
+		root * /srv/app
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		file_server
+	}
+
+	# Every other path is a route of the single-page app.
+	handle {
+		root * /srv/app
+		header Cache-Control "no-cache"
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Presigned GETs and PUTs from browsers, signed for this host (YGG_S3_PUBLIC_ENDPOINT_URL). The
+# Host header passes through unchanged, so the signatures verify; Garage answers CORS itself
+# (ygg-admin storage-bootstrap). Bodies are ciphertext and stream through unbuffered.
+{$YGG_S3_URL} {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+		-Via
+	}
+	reverse_proxy garage:3900
+}
+
+{$YGG_CADDY_SITE}

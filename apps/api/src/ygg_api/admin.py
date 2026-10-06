@@ -6,11 +6,12 @@ import logging
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, db, migrations
@@ -20,6 +21,7 @@ from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
+from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
 from ygg_api.projects.models import Project
 from ygg_api.projects.routes import CreateProject, create_shell
@@ -41,6 +43,25 @@ def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
         "Bucket configured",
         extra={"bucket": settings.s3_bucket, "web_origins": settings.web_origins},
     )
+
+
+async def worker_alive(settings: Settings) -> bool:
+    """Whether a job worker sent a heartbeat recently (as the console's health page counts)."""
+
+    async def run(session: AsyncSession) -> bool:
+        since = datetime.now(UTC) - WORKER_ALIVE
+        alive = await session.scalar(
+            text("SELECT count(*) FROM procrastinate_workers WHERE last_heartbeat >= :since"),
+            {"since": since},
+        )
+        return bool(alive)
+
+    return await _in_session(settings, run)
+
+
+def _check_worker(settings: Settings, _: argparse.Namespace) -> None:
+    if not asyncio.run(worker_alive(settings)):
+        sys.exit("ygg-admin: no job worker sent a heartbeat in the last minute")
 
 
 async def _in_session[T](settings: Settings, run: Callable[[AsyncSession], Awaitable[T]]) -> T:
@@ -213,6 +234,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Set the bucket CORS rules (from the web-origins setting) and the lifecycle rule "
         "that aborts incomplete multipart uploads.",
     ).set_defaults(run=_storage_bootstrap)
+    commands.add_parser(
+        "check-worker",
+        help="Exit with an error unless a job worker sent a heartbeat in the last minute (the "
+        "worker container's health check).",
+    ).set_defaults(run=_check_worker)
 
     user = commands.add_parser(
         "create-user",

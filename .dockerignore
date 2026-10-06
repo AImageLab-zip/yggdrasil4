@@ -1,4 +1,4 @@
-# Docker build contexts are the repository root (processor images, later the deployment images).
+# Docker build contexts are the repository root (processor images and the deployment images in deploy/docker).
 .git
 .venv
 .seed
@@ -9,3 +9,8 @@
 **/.mypy_cache
 **/test-results
 **/playwright-report
+**/dist
+**/.astro
+packages/deid/.cache
+# Secrets of a deployment; never part of an image.
+deploy/.env

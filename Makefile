@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed gen lint typecheck test check fmt e2e
+.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed gen lint typecheck test check fmt e2e images smoke
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -64,3 +64,16 @@ fmt: ## Apply formatters and safe lint fixes
 	pnpm fmt
 	uv run ruff check --fix
 	uv run ruff format
+
+# Production images (deploy/docker), tagged as deploy/compose.yml expects by default. The version
+# is the nearest tag; the commit and its time make the web build reproducible.
+YGG_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
+images: ## Build the production images yggdrasil-api:local and yggdrasil-web:local
+	docker build -f deploy/docker/api.Dockerfile --build-arg YGG_VERSION=$(YGG_VERSION) -t yggdrasil-api:local .
+	docker build -f deploy/docker/web.Dockerfile --build-arg YGG_VERSION=$(YGG_VERSION) \
+		--build-arg YGG_COMMIT=$$(git rev-parse HEAD) --build-arg SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct) \
+		--build-arg YGG_SITE_URL=$${YGG_SITE_URL:-} --build-arg YGG_APP_URL=$${YGG_APP_URL:-} \
+		-t yggdrasil-web:local .
+
+smoke: ## Start the production stack with self-signed TLS and run its smoke suite (apps/web/e2e-prod)
+	deploy/smoke.sh

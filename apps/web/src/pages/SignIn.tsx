@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button, Lockup, TextField } from "@yggdrasil/ui";
 import { KeyRound } from "lucide-react";
@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, type Me, unwrap } from "../api/client.ts";
+import { instanceQuery } from "../api/instance.ts";
 import { meQuery, signInWithPasskey } from "../auth/session.ts";
 import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
@@ -50,6 +51,8 @@ export function SignInPage() {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  // Installations that take no project requests hide the form (YGG_PROJECT_REQUESTS).
+  const requests = useQuery(instanceQuery).data?.projectRequests ?? false;
 
   const finish = async (me: Me) => {
     queryClient.setQueryData(meQuery.queryKey, me);
@@ -195,16 +198,18 @@ export function SignInPage() {
               </Form>
             )}
           </section>
-          <p className="text-center text-sm text-fg-muted">
-            <FormattedMessage {...messages.noProject} />{" "}
-            <Link
-              to="/request"
-              className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
-              data-guide="sign-in-request"
-            >
-              <FormattedMessage {...messages.request} />
-            </Link>
-          </p>
+          {requests && (
+            <p className="text-center text-sm text-fg-muted">
+              <FormattedMessage {...messages.noProject} />{" "}
+              <Link
+                to="/request"
+                className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+                data-guide="sign-in-request"
+              >
+                <FormattedMessage {...messages.request} />
+              </Link>
+            </p>
+          )}
         </div>
       </main>
       <footer className="flex justify-center gap-2 px-4 py-2">

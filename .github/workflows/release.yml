@@ -1,0 +1,138 @@
+name: release
+
+# A tag `vX.Y.Z` publishes the API and web images to GHCR (spec §8 honest limits: signed releases
+# with published hashes; docs: "Reproducible builds"):
+#
+# 1. the smoke suite runs on the tagged commit (ci-deploy.yml);
+# 2. each image is built with the tag's version, commit and commit time, pushed by digest, given
+#    a build provenance attestation and a keyless Sigstore signature;
+# 3. a GitHub release lists the image digests and the SHA256SUMS of the web app's files, which
+#    anyone can compare with a rebuild of the tag.
+#
+# The landing site in the published web image is built with the repository variables
+# YGG_SITE_URL, YGG_APP_URL and YGG_STATUS_URL (Settings → Variables) when they are set.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    uses: ./.github/workflows/ci-deploy.yml
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        image: [api, web]
+    steps:
+      - uses: actions/checkout@v7
+      - id: meta
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "version=${GITHUB_REF_NAME#v}"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "epoch=$(git log -1 --format=%ct)"
+            echo "name=ghcr.io/${owner}/yggdrasil-${{ matrix.image }}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+        with:
+          context: .
+          file: deploy/docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          build-args: |
+            YGG_VERSION=${{ steps.meta.outputs.version }}
+            YGG_COMMIT=${{ steps.meta.outputs.commit }}
+            YGG_SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+            SOURCE_DATE_EPOCH=${{ steps.meta.outputs.epoch }}
+            YGG_SITE_URL=${{ vars.YGG_SITE_URL }}
+            YGG_APP_URL=${{ vars.YGG_APP_URL }}
+            YGG_STATUS_URL=${{ vars.YGG_STATUS_URL }}
+          # Layer timestamps from SOURCE_DATE_EPOCH, so a rebuild can match the digest.
+          outputs: type=image,rewrite-timestamp=true
+          provenance: mode=max
+          sbom: true
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - uses: sigstore/cosign-installer@v4
+      - run: cosign sign --yes "${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}"
+      - name: Record the digest (and the web app's file hashes)
+        run: |
+          image="${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}"
+          mkdir -p release
+          echo "$image" > "release/${{ matrix.image }}.digest"
+          if [ "${{ matrix.image }}" = web ]; then
+            container="$(docker create "$image")"
+            docker cp "$container:/etc/caddy/app-SHA256SUMS" release/web-app-SHA256SUMS
+            docker rm "$container"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.image }}
+          path: release/
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Images (pin these digests in deploy/.env: YGG_API_IMAGE, YGG_WEB_IMAGE):"
+            echo
+            echo '```'
+            cat release/api.digest release/web.digest
+            echo '```'
+            echo
+            echo "Verify a signature:"
+            echo
+            echo '```'
+            echo "cosign verify $(cat release/api.digest) \\"
+            echo "  --certificate-identity-regexp '^${{ github.server_url }}/${{ github.repository }}/' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "gh attestation verify oci://$(cat release/api.digest) --repo ${{ github.repository }}"
+            echo '```'
+            echo
+            echo "web-app-SHA256SUMS lists the web app's files; rebuilding this tag gives the same."
+          } > release/notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file release/notes.md \
+            release/web-app-SHA256SUMS release/api.digest release/web.digest

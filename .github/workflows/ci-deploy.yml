@@ -1,0 +1,75 @@
+name: deploy
+
+# The production stack (deploy/compose.yml) built from this commit, started with self-signed TLS
+# and checked by the smoke suite (apps/web/e2e-prod): security headers, SRI, the CSP, and a member
+# who signs in, uploads a file and views it.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "plugins/**"
+      - "specs/**"
+      - "sdk/**"
+      - "scripts/**"
+      - "deploy/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".dockerignore"
+      - "Makefile"
+      - ".github/workflows/ci-deploy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "plugins/**"
+      - "specs/**"
+      - "sdk/**"
+      - "scripts/**"
+      - "deploy/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".dockerignore"
+      - "Makefile"
+      - ".github/workflows/ci-deploy.yml"
+
+concurrency:
+  group: deploy-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
+      # The stack's names, for Node as well as the browser.
+      - run: echo "127.0.0.1 app.ygg.localhost s3.ygg.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
+      # Builds both images, starts the stack, runs the suite and tears everything down.
+      - run: deploy/smoke.sh
+        env:
+          CI: "1"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

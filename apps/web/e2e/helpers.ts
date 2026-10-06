@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { type CDPSession, expect, type Page } from "@playwright/test";
-import { apiEnv, MAILPIT_API } from "./env.ts";
+import { ADMIN_COMMAND, apiEnv, MAILPIT_API } from "./env.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 
@@ -10,11 +10,13 @@ export function uniqueEmail(label = "user"): string {
   return `${label}-${randomUUID()}@e2e.example.org`;
 }
 
-/** Runs `ygg-admin` against the E2E database; returns what it prints. */
+/** Runs `ygg-admin` against the E2E database (or `ADMIN_COMMAND`'s); returns what it prints. */
 export function yggAdmin(...args: string[]): string {
-  return execFileSync("uv", ["run", "ygg-admin", ...args], {
+  const [command = "uv", ...prefix] = ADMIN_COMMAND;
+  return execFileSync(command, [...prefix, ...args], {
     cwd: root,
-    env: { ...process.env, ...apiEnv },
+    // An overridden command reaches its own server's settings (`docker compose exec`).
+    env: process.env.YGG_E2E_ADMIN ? process.env : { ...process.env, ...apiEnv },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();

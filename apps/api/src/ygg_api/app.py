@@ -99,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audit_export.router,
         instance_health.router,
         project_requests.router,
+        project_requests.info_router,
         project_requests.admin_router,
         instance_users.router,
     ):

@@ -182,6 +182,38 @@ async def test_requests_are_limited_per_ip_and_per_email(
         app.dependency_overrides.pop(get_app_settings)
 
 
+async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
+    app: FastAPI,
+    client: httpx2.AsyncClient,
+    queued_code: CodeReader,
+    settings: Settings,
+) -> None:
+    info = await client.get("/v1/instance")
+    assert info.json() == {"projectRequests": True}
+    token = await verification_token(client, queued_code, new_email())
+
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"project_requests": False}
+    )
+    try:
+        assert (await client.get("/v1/instance")).json() == {"projectRequests": False}
+        closed = await client.post("/v1/project-requests", json=form(token))
+        assert (closed.status_code, problem_type(closed)) == (404, "requests-closed")
+        asked = await client.post(
+            "/v1/auth/otp", json={"email": new_email(), "purpose": "verify-email"}
+        )
+        assert (asked.status_code, problem_type(asked)) == (404, "requests-closed")
+        # Sign-in codes are not affected.
+        signing_in = await client.post(
+            "/v1/auth/otp", json={"email": new_email(), "purpose": "sign-in"}
+        )
+        assert signing_in.status_code == 202
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    # The token was not spent: the form works again once requests reopen.
+    assert (await client.post("/v1/project-requests", json=form(token))).status_code == 201
+
+
 # --- Authorization ----------------------------------------------------------------------------
 
 

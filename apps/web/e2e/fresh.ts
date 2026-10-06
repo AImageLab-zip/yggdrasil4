@@ -41,7 +41,7 @@ import {
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
-import { API_PORT, WEB_URL } from "./env.ts";
+import { API_URL, WEB_URL } from "./env.ts";
 import { createUser, uniqueEmail, yggAdmin } from "./helpers.ts";
 
 /** A signed-in account with identity keys set up from Node. */
@@ -64,7 +64,7 @@ export class Account {
   static async create(email: string): Promise<Account> {
     await ready();
     createUser(email);
-    const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
+    const session = new Session(API_URL, WEB_URL);
     const me = await session.signIn(email);
     const account = new Account(email, session, me.id, generateIdentity());
     const { bundle } = await createKeyBundle(account.identity, me.id, [

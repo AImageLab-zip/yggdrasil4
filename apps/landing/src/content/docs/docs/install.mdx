@@ -1,6 +1,6 @@
 ---
 title: Install with Docker Compose
-description: What a Yggdrasil instance needs, how to configure it, and how to back it up and upgrade it.
+description: Run a Yggdrasil instance on one machine; configure DNS, TLS, email and storage; create the first superadmin; back it up, upgrade it and verify what you run.
 ---
 
 import { Code } from "@astrojs/starlight/components";
@@ -8,75 +8,166 @@ import { sourceFile, sourceUrl } from "../../../config.ts";
 
 Yggdrasil runs on one machine with Docker Compose. The hosted service at AImageLab runs the same release, with no closed features.
 
-:::caution[Not released yet]
-The production Compose file, the container images and the reverse proxy with automatic TLS are not released yet. Until they are, run Yggdrasil from source for evaluation, as described in [Try it from source](#try-it-from-source), and use only public or synthetic data.
+:::caution[Synthetic data only, for now]
+The encryption has not had its external cryptography review yet. Until it has, use only public or synthetic data on any instance.
 :::
 
 ## What an instance needs
 
-- **A machine** with Docker and Compose. Indicative minimum: 4 vCPU, 8 GB RAM, plus storage for the encrypted data.
-- **A domain name** with DNS records for the web app, the API and the object storage endpoint that browsers reach, and TLS certificates for them. Passkeys need HTTPS on a real hostname.
-- **An SMTP server.** Sign-in codes, invitations and replies to project requests are sent by email.
-- **Object storage** that speaks S3. The bundled option is [Garage](https://garagehq.deuxfleurs.fr); any S3-compatible service works. It stores only ciphertext.
-- **PostgreSQL 17** for metadata, wrapped keys and the audit log.
+- **A machine** with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.
+- **Two host names** pointing at it, three with the landing site: the web app (for example `ygg.example.org`), the storage endpoint browsers upload to (`s3.ygg.example.org`), and optionally the landing site and docs. Passkeys need HTTPS on a real host name.
+- **Ports 80 and 443** reachable from the internet, so Caddy can obtain certificates from Let's Encrypt.
+- **An SMTP server** that sends from your domain. Sign-in codes, invitations and replies to project requests go by email.
 
-## The services
+The `example.org` names on this page are placeholders: use your own.
+
+## What runs
+
+`deploy/compose.yml` starts these containers. Only Caddy publishes ports.
 
 | Service | Role |
 | --- | --- |
-| API | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
-| Worker | Background jobs: emails, expired processor leases, session clean-up, deleted projects' storage. |
-| Web app | A static single-page app. It de-identifies, encrypts and decrypts in the browser. |
-| PostgreSQL | Projects, members, encrypted index rows and the audit log. |
-| Object storage | Encrypted files, uploaded and downloaded by browsers through presigned URLs. |
+| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` to the API and the storage host to Garage. Sets the security headers below. |
+| `api` | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
+| `worker` | Background jobs: emails, expired processor leases, session clean-up, storage of deleted projects. |
+| `migrate` | Runs on every start: database migrations, then the bucket's CORS and lifecycle rules. Then it exits. |
+| `postgres` | PostgreSQL 17: projects, members, encrypted index rows and the audit log. |
+| `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files. It creates its bucket and the API's key on first start. |
 
-## Configuration
+The database and Garage sit on an internal network with no route out. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the client's address.
 
-The API and the worker read `YGG_*` environment variables. The ones every instance sets:
+## Install
 
-| Variable | Meaning |
-| --- | --- |
-| `YGG_DATABASE_URL` | PostgreSQL connection URI. |
-| `YGG_S3_ENDPOINT_URL` | Storage endpoint the API uses. |
-| `YGG_S3_PUBLIC_ENDPOINT_URL` | Storage endpoint browsers reach; presigned URLs point here. |
-| `YGG_S3_REGION`, `YGG_S3_BUCKET` | Region for request signing and the bucket holding all objects. |
-| `YGG_S3_ACCESS_KEY_ID`, `YGG_S3_SECRET_ACCESS_KEY` | Storage credentials. |
-| `YGG_WEB_ORIGINS` | Origins the web app is served from. The bucket's CORS rules allow them. |
-| `YGG_WEBAUTHN_RP_ID` | The registrable domain of the web app, for passkeys. |
-| `YGG_AUTH_PEPPER` | A random secret of at least 32 characters that keys the sign-in code hashes. |
-| `YGG_SMTP_HOST`, `YGG_SMTP_PORT`, `YGG_SMTP_SECURITY` | SMTP server and transport security (`starttls` or `tls`). |
-| `YGG_SMTP_USERNAME`, `YGG_SMTP_PASSWORD`, `YGG_SMTP_FROM` | SMTP credentials and the sender address. |
+### 1. Get the release
 
-Every setting, with its default, is documented in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>.
+<Code
+  lang="bash"
+  code={`git clone ${sourceUrl} yggdrasil && cd yggdrasil
+git checkout vX.Y.Z      # the release you install`}
+/>
 
-After the database and the bucket exist, two commands prepare them:
+### 2. DNS
+
+Point an `A` (and `AAAA`, if the host has IPv6) record for each host name at the machine. Caddy asks Let's Encrypt for a certificate the first time each name is requested and renews it on its own; nothing else is needed for TLS.
+
+For an instance on a private network without public DNS, use names under `.internal`: Caddy then issues certificates from its own certificate authority, whose root (`/data/caddy/pki/authorities/local/root.crt` in the `caddy` container) every member's browser must trust.
+
+### 3. Configure
 
 ```bash
-ygg-admin storage-bootstrap   # bucket CORS rules for the web origins, multipart clean-up
-ygg-admin migrate             # database schema
+deploy/init-env.sh        # writes deploy/.env with fresh random secrets
 ```
+
+Then edit `deploy/.env` (its comments explain every line):
+
+- `YGG_APP_URL`: the web app, for example `https://ygg.example.org`. The API answers on the same host under `/v1`.
+- `YGG_WEBAUTHN_RP_ID`: the app's host name, or a parent domain of it. Passkeys are bound to it: changing it later invalidates every passkey.
+- `YGG_S3_URL`: the storage host browsers reach, for example `https://s3.ygg.example.org`.
+- `YGG_SITE_URL`: optional, the landing site and docs on their own host.
+- `YGG_ACME_EMAIL`: optional, where Let's Encrypt writes about your certificates.
+- `YGG_SMTP_*`: the SMTP server: host, port, `starttls` or `tls`, credentials and the sender.
+- `YGG_API_IMAGE` and `YGG_WEB_IMAGE`: the images to run (see the next step).
+- `YGG_PROJECT_REQUESTS`: `false` if the instance takes no project requests. The public form and its link disappear, and superadmins create projects themselves.
+
+`init-env.sh` fills in the secrets: the database password, the sign-in code pepper (`YGG_AUTH_PEPPER`), Garage's RPC secret and admin token, and the API's S3 key. Never change them on a running instance: the S3 key and the database password lock the API out of its own data if they change. Keep `deploy/.env` readable by root only, and back it up (see [Backups](#backups)).
+
+Every API setting, with its default, is documented in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>; `deploy/compose.yml` passes the ones an instance needs.
+
+### 4. Images
+
+From the first tagged release on, each release publishes two images to the GitHub Container Registry, `yggdrasil-api` and `yggdrasil-web`, and lists their digests in its release notes. Pin them by digest in `deploy/.env`:
+
+```bash
+YGG_API_IMAGE=ghcr.io/<owner>/yggdrasil-api:X.Y.Z@sha256:…
+YGG_WEB_IMAGE=ghcr.io/<owner>/yggdrasil-web:X.Y.Z@sha256:…
+```
+
+and pull them with `docker compose -f deploy/compose.yml pull`.
+
+Or build both from the checkout. The landing site bakes its own URL and the app's into its pages, so build the web image yourself whenever you serve the landing site:
+
+```bash
+export YGG_VERSION="$(git describe --tags | sed 's/^v//')" \
+  YGG_COMMIT="$(git rev-parse HEAD)" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+docker compose -f deploy/compose.yml build
+```
+
+`YGG_COMMIT` is what the app's About dialog links to as its source code (AGPL §13). A modified version must link its own source: set `YGG_SOURCE_URL` too.
+
+### 5. Start
+
+```bash
+docker compose -f deploy/compose.yml up -d --wait
+```
+
+The first start creates the database, the bucket and its key, migrates, and obtains the certificates. `--wait` returns once every service is healthy. Open `YGG_APP_URL`: the sign-in page should load over HTTPS.
 
 ## The first superadmin
 
-Superadmins approve project requests, set quotas and manage accounts. They cannot read project data unless a project admin adds them as members.
+Superadmins approve project requests, create projects, set quotas and manage accounts. They cannot read project data unless a project admin adds them as members.
 
 ```bash
-ygg-admin create-superadmin you@example.org
+docker compose -f deploy/compose.yml exec api ygg-admin create-superadmin you@example.org
 ```
 
-The account signs in with an email code, must register a passkey, and from then on signs in with the passkey. Prefer a hardware security key.
+The account signs in with an email code, must register a passkey, and from then on signs in with the passkey. Prefer a hardware security key, and register a second one as a spare. The console's **Instance health** page then checks the database, storage, SMTP, the job worker and the migrations.
+
+## Storage
+
+The bundled Garage runs as one node with one copy of every object, on the `garage-data` and `garage-meta` volumes of this machine. Its configuration is `deploy/garage/garage.prod.toml`: LMDB metadata with snapshots every six hours, writes synced to disk, no compression (every object is ciphertext).
+
+For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs and bucket CORS can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on. Avoid MinIO Community Edition, which is archived.
 
 ## Backups
 
-Back up both halves: a `pg_dump` of the database, and a replica of the bucket.
+Back up three things: the database, the bucket, and `deploy/.env`.
+
+```bash
+# The database, in PostgreSQL's custom format (consistent while the instance runs).
+docker compose -f deploy/compose.yml exec -T postgres pg_dump -U ygg -d ygg --format=custom > ygg-$(date +%F).dump
+
+# The bucket, copied with rclone over the compose network, using the API's key from deploy/.env.
+set -a; . deploy/.env; set +a
+docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
+  -e RCLONE_CONFIG_YGG_TYPE=s3 -e RCLONE_CONFIG_YGG_PROVIDER=Other \
+  -e RCLONE_CONFIG_YGG_ENDPOINT=http://garage:3900 -e RCLONE_CONFIG_YGG_REGION=garage \
+  -e RCLONE_CONFIG_YGG_ACCESS_KEY_ID="$YGG_S3_ACCESS_KEY_ID" \
+  -e RCLONE_CONFIG_YGG_SECRET_ACCESS_KEY="$YGG_S3_SECRET_ACCESS_KEY" \
+  rclone/rclone:1 sync ygg:"$YGG_S3_BUCKET" /backup
+```
+
+Replace `/backup` with any rclone remote (another S3 bucket, SFTP) to keep the copy off this machine. Run both on a schedule, the dump first: an object that the dump does not mention is harmless, a row whose object is missing is not.
+
+To restore, start a fresh instance with the same `deploy/.env`, stop `api` and `worker`, restore the dump (`pg_restore --clean --if-exists -U ygg -d ygg`), copy the objects back into the bucket with `rclone sync` in the other direction, and start everything again.
 
 :::danger[Backups do not hold keys]
-Every file in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code.
+Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code. The only recovery mode at launch is re-share: a member who lost their keys gets new ones, and an admin shares the project key with them again.
 :::
 
 ## Upgrades
 
-Take a backup, upgrade the API, worker and web app together, and run `ygg-admin migrate` before the new API serves requests.
+1. Read the release notes, and take a backup.
+2. `git fetch --tags && git checkout vX.Y.Z`, then pin the new image digests (or rebuild).
+3. `docker compose -f deploy/compose.yml pull` (or `build`), then `docker compose -f deploy/compose.yml up -d --wait`.
+
+`migrate` runs before the new API and worker start; migrations only move forward, so going back to an older release means restoring the backup taken before the upgrade. Upgrade one release at a time when the notes ask for it.
+
+## Security headers
+
+Caddy sends, on the app's host:
+
+- a Content Security Policy that allows scripts only from the app's own origin and the one inline import map (by its hash), allows WebAssembly compilation (`'wasm-unsafe-eval'`, for the codecs and the crypto library) but never string evaluation (`'unsafe-eval'`), lets the app connect only to itself and to the storage host, and forbids framing (`frame-ancestors 'none'`);
+- `Strict-Transport-Security` for two years, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and a `Permissions-Policy` that turns off the camera, microphone, location and other device APIs.
+
+Every script and stylesheet of the app carries a Subresource Integrity hash, and an import map lists the hash of every script the app loads later. The API's `/metrics`, `/docs` and `/openapi.json` are not exposed; Prometheus scrapes `http://api:8000/metrics` on the compose network with `YGG_METRICS_TOKEN`.
+
+## Verify what you run
+
+Because the server delivers the web app, a malicious operator could change it. Releases make that visible:
+
+- **Signed images.** Each image is signed with Sigstore and carries a build provenance attestation from GitHub Actions. Verify one with `cosign verify` or `gh attestation verify oci://<image>@<digest> --repo <owner>/yggdrasil4`; the release notes give the exact commands.
+- **Reproducible builds.** The web app's build depends only on the release's commit, version and commit time, and the base images and lockfiles are pinned. Rebuild the web image from the tag (step 4) and compare `/etc/caddy/app-SHA256SUMS` in it with the release's `web-app-SHA256SUMS`: the files must be identical.
+- **What the browser loads.** The integrity hashes in `index.html` must match those files; a browser refuses a script that does not match its hash.
 
 ## Try it from source
 
@@ -94,3 +185,5 @@ make dev-web   # the web app on http://localhost:5173`}
 />
 
 The development services use fixed credentials and a mail catcher (Mailpit on http://localhost:8025, where sign-in codes arrive). Never expose them to a network.
+
+To try the production stack itself on one machine, `make smoke` builds the images, starts `deploy/compose.yml` with self-signed certificates on `*.ygg.localhost` and runs its checks.

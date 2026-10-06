@@ -4,7 +4,7 @@
  * with an email code (`verify-email`) whose single-use token goes with the form; the request lands
  * in the superadmins' inbox, and they reply by email.
  */
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Button,
@@ -22,6 +22,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { instanceQuery } from "../api/instance.ts";
 import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -99,6 +100,12 @@ const messages = defineMessages({
   sentTitle: { id: "request.sentTitle", defaultMessage: "Request sent" },
   signIn: { id: "request.signIn", defaultMessage: "Sign in" },
   haveAccount: { id: "request.haveAccount", defaultMessage: "Already have an account?" },
+  closedTitle: { id: "request.closedTitle", defaultMessage: "No project requests here" },
+  closed: {
+    id: "request.closed",
+    defaultMessage:
+      "This instance does not take project requests. Ask its operator for a project space.",
+  },
 });
 
 const codeSent = defineMessage<{ email: string }>({
@@ -250,6 +257,7 @@ function Sent({ receipt }: { receipt: Receipt }) {
 export function RequestProjectPage() {
   usePageGuide(TOURS.request);
   const intl = useIntl();
+  const instance = useQuery(instanceQuery);
   const [fields, setFields] = useState<Fields>(EMPTY);
   const [step, setStep] = useState<"form" | "code">("form");
   const [code, setCode] = useState("");
@@ -354,6 +362,31 @@ export function RequestProjectPage() {
     return (
       <Shell>
         <Sent receipt={receipt} />
+      </Shell>
+    );
+  }
+  if (instance.data?.projectRequests === false) {
+    return (
+      <Shell>
+        <section
+          className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-6"
+          data-guide="request-closed"
+        >
+          <h1 className="text-xl font-semibold">
+            <FormattedMessage {...messages.closedTitle} />
+          </h1>
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.closed} />
+          </p>
+          <p className="text-sm">
+            <Link
+              to="/sign-in"
+              className="rounded-control text-fg underline underline-offset-2 outline-none focus-visible:focus-ring"
+            >
+              <FormattedMessage {...messages.signIn} />
+            </Link>
+          </p>
+        </section>
       </Shell>
     );
   }

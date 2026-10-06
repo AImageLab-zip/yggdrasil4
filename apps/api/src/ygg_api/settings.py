@@ -3,7 +3,8 @@
 Every setting is read from the environment with the ``YGG_`` prefix (``YGG_DATABASE_URL``), or
 from a ``.env`` file in the working directory. Defaults target the development services in
 ``deploy/compose.dev.yml``; the S3 credentials have no default and come from the environment,
-or from ``deploy/dev.env`` when the API runs from a repository checkout.
+or from ``deploy/dev.env`` when the API runs from a repository checkout. An empty variable counts
+as unset, so the production compose file can pass optional settings through as they are.
 """
 
 from functools import lru_cache
@@ -19,7 +20,11 @@ _ENV_FILES = ("deploy/dev.env", ".env")
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="YGG_", env_file=_ENV_FILES, extra="ignore", frozen=True
+        env_prefix="YGG_",
+        env_file=_ENV_FILES,
+        env_ignore_empty=True,
+        extra="ignore",
+        frozen=True,
     )
 
     # --- Database -------------------------------------------------------------------------
@@ -110,6 +115,11 @@ class Settings(BaseSettings):
         ge=1,
         description="Unauthenticated sign-in requests (codes requested, codes checked, passkey "
         "challenges) one client IP may make per window, counted per kind.",
+    )
+    project_requests: bool = Field(
+        True,
+        description="Whether the public project request form is open. Turn it off on "
+        "installations that take no requests: superadmins then create projects themselves.",
     )
     project_requests_per_ip: int = Field(
         10, ge=1, description="Project requests one client IP may submit per window."

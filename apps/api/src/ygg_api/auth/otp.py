@@ -144,11 +144,20 @@ class EmailVerifiedResult(ApiModel):
 OtpResult = Annotated[SignedInResult | EmailVerifiedResult, Field(discriminator="purpose")]
 
 
+def require_requests_open(settings: Settings) -> None:
+    """Refuse when the instance takes no project requests (``YGG_PROJECT_REQUESTS``)."""
+    if not settings.project_requests:
+        raise ProblemError(404, "requests-closed", "This instance takes no project requests.")
+
+
 @router.post("", status_code=202, response_class=Response)
 async def request_code(
     body: OtpRequest, request: Request, db: Session, settings: AppSettings
 ) -> Response:
     """Email a code. The answer is the same whether or not a code was sent."""
+    if body.purpose is OtpPurpose.VERIFY_EMAIL:
+        # Addresses are verified only for project requests.
+        require_requests_open(settings)
     await ratelimit.hit(
         db, settings, "otp-request-ip", client_ip(request), settings.auth_requests_per_ip
     )

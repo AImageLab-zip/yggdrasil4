@@ -1,11 +1,12 @@
 import uuid
+from datetime import timedelta
 
 import pytest
 from conftest import create_user
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ygg_api.admin import create_account, create_project
+from ygg_api.admin import create_account, create_project, worker_alive
 from ygg_api.audit import AuditEvent
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
@@ -56,3 +57,31 @@ async def test_create_project_makes_a_shell_for_its_first_admin(
     with pytest.raises(ProblemError) as taken:
         await create_project(settings, body)
     assert taken.value.slug == "slug-taken"
+
+
+async def test_worker_alive_needs_a_recent_heartbeat(
+    settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    assert not await worker_alive(settings)
+    async with sessionmaker() as db:
+        await db.execute(
+            text("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now() - :age)"),
+            {"age": timedelta(minutes=5)},
+        )
+        await db.commit()
+    assert not await worker_alive(settings)
+    async with sessionmaker() as db:
+        await db.execute(text("INSERT INTO procrastinate_workers DEFAULT VALUES"))
+        await db.commit()
+    assert await worker_alive(settings)
+
+
+def test_empty_settings_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The production compose file passes optional settings through even when they are empty.
+    monkeypatch.setenv("YGG_METRICS_TOKEN", "")
+    monkeypatch.setenv("YGG_SMTP_USERNAME", "")
+    monkeypatch.setenv("YGG_S3_PUBLIC_ENDPOINT_URL", "")
+    configured = Settings()
+    assert configured.metrics_token is None
+    assert configured.smtp_username is None
+    assert configured.presign_endpoint_url == configured.s3_endpoint_url

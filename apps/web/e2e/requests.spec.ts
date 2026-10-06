@@ -280,3 +280,18 @@ test("a superadmin suspends, reinstates and resets an account", async ({ page })
   await expect(page.locator('[data-guide="console-user-own"]')).toBeVisible();
   await expect(page.locator('[data-guide="console-user-actions"]')).toHaveCount(0);
 });
+
+test("an instance that takes no requests hides the form", async ({ page }) => {
+  // The server answers `projectRequests: false` when YGG_PROJECT_REQUESTS is off (pytest covers
+  // the server side); here the app's reaction to it.
+  await page.route("**/v1/instance", (route) =>
+    route.fulfill({ json: { projectRequests: false } }),
+  );
+  await page.goto("/sign-in");
+  await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
+  await expect(page.locator('[data-guide="sign-in-request"]')).toHaveCount(0);
+  await page.goto("/request");
+  await expect(page.getByRole("heading", { name: "No project requests here" })).toBeVisible();
+  await expect(page.locator('[data-guide="request-form"]')).toHaveCount(0);
+  await expectNoViolations(page);
+});

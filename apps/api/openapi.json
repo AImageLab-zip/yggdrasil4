@@ -2606,6 +2606,22 @@
         "title": "InstanceHealth",
         "type": "object"
       },
+      "InstanceInfo": {
+        "additionalProperties": false,
+        "description": "What the web app shows before anyone signs in.",
+        "properties": {
+          "projectRequests": {
+            "description": "Whether this instance takes project requests (the public form).",
+            "title": "Projectrequests",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectRequests"
+        ],
+        "title": "InstanceInfo",
+        "type": "object"
+      },
       "InvalidParam": {
         "properties": {
           "code": {
@@ -9239,6 +9255,48 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/instance": {
+      "get": {
+        "description": "Public facts about this instance.",
+        "operationId": "requests_instance_info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Instance Info",
+        "tags": [
+          "requests"
         ]
       }
     },

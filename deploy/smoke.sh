@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Smoke test of the production stack (WP-36): builds the images, starts deploy/compose.yml with
+# fresh secrets, Mailpit for email and self-signed TLS on *.ygg.localhost, then runs the
+# Playwright suite in apps/web/e2e-prod (security headers, SRI, and a member who signs in,
+# uploads a file and views it under the production CSP). Tears everything down at the end.
+#
+#   deploy/smoke.sh                 # needs Docker, pnpm install and Playwright's Chromium
+#   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
+#   YGG_SMOKE_BUILD=0 deploy/smoke.sh  # use the yggdrasil-{api,web}:local images as they are
+#
+# Ports (127.0.0.1 only): HTTPS 8443, HTTP 8080, Mailpit 18025; override with YGG_SMOKE_*.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+https_port="${YGG_SMOKE_HTTPS_PORT:-8443}"
+http_port="${YGG_SMOKE_HTTP_PORT:-8080}"
+mailpit_port="${YGG_SMOKE_MAILPIT_PORT:-18025}"
+work="$(mktemp -d)"
+env_file="$work/smoke.env"
+
+"$root/deploy/init-env.sh" "$env_file" >/dev/null
+app_url="https://app.ygg.localhost:$https_port"
+s3_url="https://s3.ygg.localhost:$https_port"
+site_url="https://www.ygg.localhost:$https_port"
+# Replaces the example's values (the last definition would win anyway; this keeps one).
+set_env() {
+  sed -i "/^$1=/d" "$env_file"
+  printf '%s=%s\n' "$1" "$2" >> "$env_file"
+}
+set_env YGG_APP_URL "$app_url"
+set_env YGG_S3_URL "$s3_url"
+set_env YGG_SITE_URL "$site_url"
+set_env YGG_WEBAUTHN_RP_ID app.ygg.localhost
+set_env YGG_SMTP_HOST mailpit
+set_env YGG_SMTP_PORT 1025
+set_env YGG_SMTP_SECURITY none
+set_env YGG_SMTP_FROM '"Yggdrasil smoke test <no-reply@ygg.localhost>"'
+set_env YGG_HTTP_PORT "$http_port"
+set_env YGG_HTTPS_PORT "$https_port"
+set_env YGG_BIND_ADDRESS 127.0.0.1
+set_env YGG_PROXY_SUBNET "${YGG_SMOKE_SUBNET:-172.30.37.0/24}"
+set_env YGG_SMOKE_MAILPIT_PORT "$mailpit_port"
+set_env YGG_VERSION 0.0.0-smoke
+set_env YGG_COMMIT "$(git -C "$root" rev-parse HEAD)"
+set_env SOURCE_DATE_EPOCH "$(git -C "$root" log -1 --format=%ct)"
+
+compose=(docker compose -p ygg-smoke --env-file "$env_file"
+  -f "$root/deploy/compose.yml" -f "$root/deploy/compose.smoke.yml")
+
+cleanup() {
+  status=$?
+  if [[ $status -ne 0 ]]; then "${compose[@]}" logs --no-color --tail 80 >&2 || true; fi
+  if [[ "${YGG_SMOKE_KEEP:-0}" == "1" ]]; then
+    echo "smoke: stack left running: ${compose[*]}"
+  else
+    "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$work"
+  fi
+  exit $status
+}
+trap cleanup EXIT
+
+if [[ "${YGG_SMOKE_BUILD:-1}" == "1" ]]; then
+  "${compose[@]}" build
+fi
+"${compose[@]}" up -d --wait --wait-timeout 300
+
+# Caddy's local CA, so Node's requests verify the stack's certificates.
+"${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"
+
+cd "$root/apps/web"
+NODE_EXTRA_CA_CERTS="$work/root.crt" \
+  YGG_E2E_WEB_URL="$app_url" \
+  YGG_E2E_API_URL="$app_url" \
+  YGG_SMOKE_S3_URL="$s3_url" \
+  YGG_SMOKE_SITE_URL="$site_url" \
+  YGG_SMOKE_HTTP_URL="http://app.ygg.localhost:$http_port" \
+  YGG_SMOKE_VERSION=0.0.0-smoke \
+  YGG_MAILPIT_API="http://127.0.0.1:$mailpit_port/api/v1" \
+  YGG_E2E_ADMIN="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- \
+    "${compose[@]}" exec -T api ygg-admin)" \
+  pnpm exec playwright test -c playwright.prod.config.ts "$@"

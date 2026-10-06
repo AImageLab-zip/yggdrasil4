@@ -63,6 +63,10 @@ const messages = defineMessages({
     id: "errors.verificationInvalid",
     defaultMessage: "The email verification expired or was already used. Verify the address again.",
   },
+  requestsClosed: {
+    id: "errors.requestsClosed",
+    defaultMessage: "This instance does not take project requests.",
+  },
   slugTaken: { id: "errors.slugTaken", defaultMessage: "Another project uses this slug." },
   adminIsSuperadmin: {
     id: "errors.adminIsSuperadmin",
@@ -123,6 +127,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.statusTransition);
       case "verification-invalid":
         return intl.formatMessage(messages.verificationInvalid);
+      case "requests-closed":
+        return intl.formatMessage(messages.requestsClosed);
       case "slug-taken":
         return intl.formatMessage(messages.slugTaken);
       case "admin-is-superadmin":
