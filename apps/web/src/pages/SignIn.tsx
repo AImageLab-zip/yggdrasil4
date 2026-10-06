@@ -32,12 +32,12 @@ const messages = defineMessages({
 const codeSentMessage = defineMessage<{ email: string }>({
   id: "signIn.codeSent",
   defaultMessage:
-    "If {email} has an account, a 6-digit code is on its way. It is valid for 10 minutes.",
+    "If {email} has an account, an 8-digit code is on its way. It is valid for 10 minutes.",
 });
 
-const CODE_LENGTH = 6;
+const CODE_LENGTH = 8;
 
-/** Keeps the digits of a typed or pasted code: "123 456", "123-456" → "123456". */
+/** Keeps the digits of a typed or pasted code: "1234 5678", "1234-5678" → "12345678". */
 function normalizeCode(value: string): string {
   return value.replace(/\D/g, "").slice(0, CODE_LENGTH);
 }

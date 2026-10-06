@@ -133,18 +133,41 @@ class Settings(BaseSettings):
         min_length=32,
     )
     otp_ttl_seconds: int = Field(600, ge=60, description="Lifetime of an email code.")
-    otp_max_attempts: int = Field(5, ge=1, description="Wrong guesses that burn an email code.")
+    otp_max_attempts: int = Field(
+        5, ge=1, description="Wrong guesses that burn an email code (each live code counts them)."
+    )
+    otp_failures_per_day: int = Field(
+        10,
+        ge=1,
+        description="Failed code checks one address may have per UTC day, across all its codes, "
+        "before each further failure delays the next check (1 minute, doubling up to "
+        "otp_failure_max_delay_seconds). Passkey sign-in is unaffected.",
+    )
+    otp_failure_max_delay_seconds: int = Field(
+        3600,
+        ge=60,
+        description="Longest delay a failed code check past the daily budget imposes.",
+    )
     rate_limit_window_seconds: int = Field(
         3600, ge=1, description="Fixed window over which the rate limits below are counted."
     )
     otp_requests_per_email: int = Field(
-        5, ge=1, description="Email codes one address may request per window."
+        5,
+        ge=1,
+        description="Email codes one address may request per window from one client network "
+        "(an IPv4 address or an IPv6 /64).",
+    )
+    otp_requests_per_email_total: int = Field(
+        20,
+        ge=1,
+        description="Email codes one address may request per window from all networks together.",
     )
     auth_requests_per_ip: int = Field(
         30,
         ge=1,
         description="Unauthenticated sign-in requests (codes requested, codes checked, passkey "
-        "challenges) one client IP may make per window, counted per kind.",
+        "challenges) one client may make per window, counted per kind. A client is its IPv4 "
+        "address or its IPv6 /64.",
     )
     project_requests: bool = Field(
         True,
@@ -152,7 +175,9 @@ class Settings(BaseSettings):
         "installations that take no requests: superadmins then create projects themselves.",
     )
     project_requests_per_ip: int = Field(
-        10, ge=1, description="Project requests one client IP may submit per window."
+        10,
+        ge=1,
+        description="Project requests one client (IPv4 address or IPv6 /64) may submit per window.",
     )
     project_requests_per_email: int = Field(
         3, ge=1, description="Project requests one verified address may submit per window."

@@ -31,8 +31,8 @@ from ygg_api import audit, jobs, mail
 from ygg_api.auth import ratelimit
 from ygg_api.auth.models import UserStatus
 from ygg_api.auth.otp import redeem_email_verification, require_requests_open
-from ygg_api.auth.sessions import AppSettings, Superadmin, client_ip
-from ygg_api.auth.users import find_user
+from ygg_api.auth.sessions import AppSettings, Superadmin, client_network
+from ygg_api.auth.users import find_user, mailbox_key
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
@@ -109,8 +109,9 @@ async def submit_request(
 ) -> ProjectRequestReceipt:
     """Submit a project request from a verified address. Superadmins reply by email."""
     require_requests_open(settings)
+    network = client_network(request)
     await ratelimit.hit(
-        db, settings, "project-request-ip", client_ip(request), settings.project_requests_per_ip
+        db, settings, "project-request-ip", network, settings.project_requests_per_ip
     )
     email = await redeem_email_verification(db, body.verification_token)
     if email is None:
@@ -121,7 +122,11 @@ async def submit_request(
             "The email verification is missing, expired or already used; verify the address again.",
         )
     await ratelimit.hit(
-        db, settings, "project-request-email", email, settings.project_requests_per_email
+        db,
+        settings,
+        "project-request-email",
+        mailbox_key(email),
+        settings.project_requests_per_email,
     )
     row = ProjectRequest(
         id=uuid.uuid7(),

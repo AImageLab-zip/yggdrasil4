@@ -1,6 +1,6 @@
 """Fixed-window request counters in PostgreSQL.
 
-Subjects (emails, IP addresses) are stored as an HMAC under the server pepper, so the table
+Subjects (emails, client networks) are stored as an HMAC under the server pepper, so the table
 does not list who tried to sign in.
 """
 
@@ -16,6 +16,15 @@ from ygg_api.errors import ProblemError
 from ygg_api.settings import Settings
 
 
+def subject_hash(settings: Settings, kind: str, subject: str) -> bytes:
+    """The keyed hash a counter, guard or tag stores in place of an email or address."""
+    return hmac.digest(
+        settings.auth_pepper.get_secret_value().encode(),
+        f"rate-limit\0{kind}\0{subject}".encode(),
+        hashlib.sha256,
+    )
+
+
 async def hit(db: AsyncSession, settings: Settings, kind: str, subject: str, limit: int) -> None:
     """Count one request by ``subject``; answer 429 once it exceeds ``limit`` this window.
 
@@ -24,11 +33,7 @@ async def hit(db: AsyncSession, settings: Settings, kind: str, subject: str, lim
     window = settings.rate_limit_window_seconds
     epoch = int(datetime.now(UTC).timestamp())
     start = epoch - epoch % window
-    bucket = hmac.digest(
-        settings.auth_pepper.get_secret_value().encode(),
-        f"rate-limit\0{kind}\0{subject}".encode(),
-        hashlib.sha256,
-    )
+    bucket = subject_hash(settings, kind, subject)
     statement = (
         insert(RateLimitCounter)
         .values(bucket=bucket, window_start=datetime.fromtimestamp(start, UTC), count=1)

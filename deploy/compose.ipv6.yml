@@ -1,0 +1,22 @@
+# IPv6 on the proxy network (install guide, "Client addresses"; review finding L14). Without it,
+# Docker relays IPv6 clients to Caddy over IPv4 (its userland proxy), and every one of them
+# reaches the API as the network's gateway: one address for all of them in the rate limits and
+# sign-in records. With it, Docker forwards them with their own address. Needs Docker 27 or later
+# and IPv6 on the host.
+#
+#   docker compose -f deploy/compose.yml -f deploy/compose.ipv6.yml up -d --wait
+#
+# The API trusts X-Forwarded-For from both of the network's subnets, wherever Caddy connects from.
+services:
+  api:
+    environment:
+      YGG_FORWARDED_ALLOW_IPS: ${YGG_PROXY_SUBNET:-172.30.36.0/24},${YGG_PROXY_SUBNET6:-fd59:6767:3036::/64}
+
+networks:
+  proxy:
+    enable_ipv6: true
+    ipam:
+      # Both subnets: an overlay's list replaces the one in compose.yml.
+      config:
+        - subnet: ${YGG_PROXY_SUBNET:-172.30.36.0/24}
+        - subnet: ${YGG_PROXY_SUBNET6:-fd59:6767:3036::/64}

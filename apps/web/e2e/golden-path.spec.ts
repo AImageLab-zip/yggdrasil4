@@ -113,7 +113,7 @@ const MARKER: Point3 = [-35, 0, 0];
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
-/** Letters only, so a title never holds the six digits that `readOtp` takes for a code. */
+/** Letters only, so a title never holds the eight digits that `readOtp` takes for a code. */
 function letters(n = 10): string {
   return Array.from({ length: n }, () =>
     String.fromCharCode(97 + Math.floor(Math.random() * 26)),

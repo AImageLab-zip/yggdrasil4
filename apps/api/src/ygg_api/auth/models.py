@@ -5,13 +5,14 @@ bundle and its slots are ciphertext only the user's own secrets open (specs/ygg1
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
     ARRAY,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -138,10 +139,30 @@ class OtpChallenge(IdMixin, Base):
     grant_hash: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
     """Hash of the single-use token proving a verified email (purpose verify-email)."""
     grant_expires_at: Mapped[datetime | None] = _ts(nullable=True)
+    network_tag: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """HMAC of the requesting client's network: a new request replaces only the live codes
+    requested from the same network (review finding L2). Null on codes from before WP-44."""
+
+
+class OtpGuard(Base):
+    """Failed code verifications of one address in one UTC day (review finding M9).
+
+    Past the daily budget each failure delays the next check of any code for the address;
+    passkey sign-in is unaffected. The address is keyed by HMAC, as the rate limits are.
+    """
+
+    __tablename__ = "otp_guards"
+
+    subject: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    day: Mapped[date] = mapped_column(Date)
+    failures: Mapped[int] = mapped_column(default=0)
+    """Failed verifications on ``day``."""
+    next_at: Mapped[datetime | None] = _ts(nullable=True)
+    """No code for the address is checked before this time."""
 
 
 class RateLimitCounter(Base):
-    """Requests per subject (an email or IP, keyed by HMAC) in one fixed window."""
+    """Requests per subject (an email or client network, keyed by HMAC) in one fixed window."""
 
     __tablename__ = "rate_limit_counters"
 

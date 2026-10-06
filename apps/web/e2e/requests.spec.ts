@@ -15,7 +15,7 @@ import {
 // The public request form, the console's requests inbox and its users pages (WP-33b). Every
 // person has a browser context of their own; requests and accounts are fresh per test.
 
-/** Letters only, so a title never holds the six digits that `readOtp` takes for a code. */
+/** Letters only, so a title never holds the eight digits that `readOtp` takes for a code. */
 function letters(n = 10): string {
   return Array.from({ length: n }, () =>
     String.fromCharCode(97 + Math.floor(Math.random() * 26)),
@@ -119,7 +119,7 @@ test("a request is approved and its requester sets the project up", async ({ bro
 
   const asked = new Date(Date.now() - 1000);
   await requester.getByRole("button", { name: "Verify email and continue" }).click();
-  await expect(requester.getByText(`A 6-digit code is on its way to ${email}`)).toBeVisible();
+  await expect(requester.getByText(`An 8-digit code is on its way to ${email}`)).toBeVisible();
   await expectNoViolations(requester);
   await requester.getByRole("textbox", { name: "Code" }).fill(await readOtp(email, asked));
   await expect(requester.getByRole("heading", { name: "Request sent" })).toBeVisible();

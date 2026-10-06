@@ -111,7 +111,7 @@ const messages = defineMessages({
 const codeSent = defineMessage<{ email: string }>({
   id: "request.codeSent",
   defaultMessage:
-    "A 6-digit code is on its way to {email}. It is valid for 10 minutes. Enter it to send the request.",
+    "An 8-digit code is on its way to {email}. It is valid for 10 minutes. Enter it to send the request.",
 });
 
 const sentText = defineMessage<{ email: string }>({
@@ -143,7 +143,7 @@ const MODALITIES = defineMessages({
   },
 });
 
-const CODE_LENGTH = 6;
+const CODE_LENGTH = 8;
 /** Reuse a verification token only while it has a minute left. */
 const TOKEN_MARGIN_MS = 60_000;
 const MAX_MODALITIES = 30;

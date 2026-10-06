@@ -42,7 +42,7 @@ test("a wrong code gets a plain error", async ({ page }) => {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send code" }).click();
   const code = await readOtp(email, requested);
-  const wrong = code === "000000" ? "111111" : "000000";
+  const wrong = code === "00000000" ? "11111111" : "00000000";
   await page.getByLabel("Code").fill(wrong);
 
   await expect(page.getByText(/^Wrong or expired code\./)).toBeVisible();

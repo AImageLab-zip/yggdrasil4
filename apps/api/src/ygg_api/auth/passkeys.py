@@ -37,7 +37,7 @@ from ygg_api.auth.sessions import (
     AppSettings,
     CurrentAuth,
     SignedIn,
-    client_ip,
+    client_network,
     ensure_active,
     now,
     revoke_passkey_sessions,
@@ -266,7 +266,7 @@ async def start_passkey_sign_in(
 ) -> CeremonyOptions:
     """Start signing in with a passkey (any discoverable credential of this site)."""
     await ratelimit.hit(
-        db, settings, "passkey-options-ip", client_ip(request), settings.auth_requests_per_ip
+        db, settings, "passkey-options-ip", client_network(request), settings.auth_requests_per_ip
     )
     options = generate_authentication_options(
         rp_id=settings.webauthn_rp_id,

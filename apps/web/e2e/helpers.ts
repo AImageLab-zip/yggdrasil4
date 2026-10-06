@@ -83,7 +83,7 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
         const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
           Text: string;
         };
-        code = /\b(\d{6})\b/.exec(message.Text)?.[1];
+        code = /\b(\d{8})\b/.exec(message.Text)?.[1];
         return code;
       },
       { message: `sign-in code for ${email}`, timeout: 20_000 },

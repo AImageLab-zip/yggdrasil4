@@ -1,8 +1,21 @@
 """Email one-time codes: ``POST /v1/auth/otp`` and ``POST /v1/auth/otp/verify``.
 
-A code is 6 digits, valid ``otp_ttl_seconds``, single use and burnt after ``otp_max_attempts``
+A code is 8 digits, valid ``otp_ttl_seconds``, single use and burnt after ``otp_max_attempts``
 wrong guesses. Only HMAC-SHA256(pepper, purpose, email, code) is stored. Requesting a code
-answers 202 whatever the address, and sign-in codes go only to existing accounts.
+answers 202 whatever the address and does the same work either way: the email job decides
+whether there is an account to mail, since sign-in codes go only to existing accounts (review
+finding L15).
+
+Abuse resistance (WP-44, review findings M9 and L2):
+
+- Requests are limited per client network, per (address, network) and, higher, per address, so
+  a third party elsewhere cannot use up the address's requests.
+- A new request replaces only the live codes requested from the same network; up to
+  ``LIVE_CODES`` stay live, each with its own attempts, and a check tries all of them.
+- Failed checks are counted per address across codes and networks (``OtpGuard``): past
+  ``otp_failures_per_day`` each one delays the next check, growing to
+  ``otp_failure_max_delay_seconds``. Passkey sign-in is unaffected. Addresses are counted by
+  their mailbox (``mailbox_key``: subaddresses count as their base address).
 
 Purpose ``verify-email`` proves control of an address that may have no account (project
 requests): a correct code yields a single-use verification token, redeemed with
@@ -16,6 +29,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import math
 import os
 import secrets
 import uuid
@@ -27,27 +41,39 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Request, Response
 from pydantic import Field, StringConstraints
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import jobs, mail
 from ygg_api.auth import ratelimit
-from ygg_api.auth.models import OtpChallenge, OtpPurpose, SignInMethod, User, UserStatus
+from ygg_api.auth.models import (
+    OtpChallenge,
+    OtpGuard,
+    OtpPurpose,
+    SignInMethod,
+    User,
+    UserStatus,
+)
 from ygg_api.auth.sessions import (
     AppSettings,
-    client_ip,
+    client_network,
     new_token,
     now,
     start_session,
     token_hash,
     user_has_passkey,
 )
-from ygg_api.auth.users import Email, Me
+from ygg_api.auth.users import Email, Me, mailbox_key
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings, get_settings
 
 EMAIL_VERIFICATION_TTL = timedelta(hours=1)
+CODE_DIGITS = 8
+LIVE_CODES = 3
+"""Live codes kept per address and purpose; a check tries each of them."""
+FIRST_FAILURE_DELAY_SECONDS = 60
 
 router = APIRouter(prefix="/auth/otp", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -96,7 +122,14 @@ _WORDING = {
     retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
 )
 async def send_otp_email(to: str, purpose: str, sealed_code: str) -> None:
+    """Mail a code. A sign-in code is mailed only when the address has an account: the request
+    queued this job either way, so its answer and timing do not tell (review finding L15)."""
     settings = get_settings()
+    if OtpPurpose(purpose) is OtpPurpose.SIGN_IN:
+        async with jobs.session() as db:
+            if not await _has_account(db, to):
+                logger.info("Sign-in code not sent: no account", extra={"purpose": purpose})
+                return
     code = open_code(settings, to, purpose, sealed_code)
     subject, noun, action = _WORDING[OtpPurpose(purpose)]
     minutes = settings.otp_ttl_seconds // 60
@@ -120,7 +153,7 @@ class OtpRequest(ApiModel):
     purpose: OtpPurpose
 
 
-Code = Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+Code = Annotated[str, StringConstraints(pattern=rf"^[0-9]{{{CODE_DIGITS}}}$")]
 
 
 class OtpVerify(ApiModel):
@@ -154,44 +187,56 @@ def require_requests_open(settings: Settings) -> None:
 async def request_code(
     body: OtpRequest, request: Request, db: Session, settings: AppSettings
 ) -> Response:
-    """Email a code. The answer is the same whether or not a code was sent."""
+    """Email a code. The answer, and the work done, are the same whether or not a code is sent."""
     if body.purpose is OtpPurpose.VERIFY_EMAIL:
         # Addresses are verified only for project requests.
         require_requests_open(settings)
+    network = client_network(request)
+    mailbox = mailbox_key(body.email)
+    await ratelimit.hit(db, settings, "otp-request-ip", network, settings.auth_requests_per_ip)
     await ratelimit.hit(
-        db, settings, "otp-request-ip", client_ip(request), settings.auth_requests_per_ip
+        db, settings, "otp-email-network", f"{mailbox}\0{network}", settings.otp_requests_per_email
     )
-    await ratelimit.hit(db, settings, "otp-email", body.email, settings.otp_requests_per_email)
+    await ratelimit.hit(db, settings, "otp-email", mailbox, settings.otp_requests_per_email_total)
 
-    if body.purpose is OtpPurpose.VERIFY_EMAIL or await _has_account(db, body.email):
-        timestamp = now()
-        # A new code replaces any earlier one for the same address and purpose.
-        await db.execute(
-            update(OtpChallenge)
-            .where(
-                OtpChallenge.email == body.email,
-                OtpChallenge.purpose == body.purpose,
-                OtpChallenge.used_at.is_(None),
-            )
-            .values(used_at=timestamp)
+    timestamp = now()
+    tag = ratelimit.subject_hash(settings, "otp-network", network)
+    live = (
+        OtpChallenge.email == body.email,
+        OtpChallenge.purpose == body.purpose,
+        OtpChallenge.used_at.is_(None),
+    )
+    # A new code replaces the live ones requested from the same network, not anyone else's.
+    await db.execute(
+        update(OtpChallenge).where(*live, OtpChallenge.network_tag == tag).values(used_at=timestamp)
+    )
+    code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
+    db.add(
+        OtpChallenge(
+            id=uuid.uuid7(),
+            email=body.email,
+            purpose=body.purpose,
+            code_hash=code_hash(settings, body.purpose, body.email, code),
+            expires_at=timestamp + timedelta(seconds=settings.otp_ttl_seconds),
+            network_tag=tag,
         )
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        db.add(
-            OtpChallenge(
-                id=uuid.uuid7(),
-                email=body.email,
-                purpose=body.purpose,
-                code_hash=code_hash(settings, body.purpose, body.email, code),
-                expires_at=timestamp + timedelta(seconds=settings.otp_ttl_seconds),
-            )
-        )
-        await jobs.defer(
-            db,
-            send_otp_email,
-            to=body.email,
-            purpose=body.purpose.value,
-            sealed_code=seal_code(settings, body.email, body.purpose, code),
-        )
+    )
+    await db.flush()
+    # At most LIVE_CODES stay live: the newest.
+    newest = select(OtpChallenge.id).where(*live).order_by(OtpChallenge.id.desc()).limit(LIVE_CODES)
+    await db.execute(
+        update(OtpChallenge)
+        .where(*live, OtpChallenge.id.not_in(newest.scalar_subquery()))
+        .values(used_at=timestamp)
+    )
+    # Queued for every address; the job mails sign-in codes to existing accounts only.
+    await jobs.defer(
+        db,
+        send_otp_email,
+        to=body.email,
+        purpose=body.purpose.value,
+        sealed_code=seal_code(settings, body.email, body.purpose, code),
+    )
     await db.commit()
     return Response(status_code=202)
 
@@ -206,30 +251,48 @@ async def verify_code(
 ) -> OtpResult:
     """Check a code. Sign-in codes open a session; verify-email codes yield a token."""
     await ratelimit.hit(
-        db, settings, "otp-verify-ip", client_ip(request), settings.auth_requests_per_ip
+        db, settings, "otp-verify-ip", client_network(request), settings.auth_requests_per_ip
     )
     timestamp = now()
-    challenge = await db.scalar(
-        select(OtpChallenge)
-        .where(
-            OtpChallenge.email == body.email,
-            OtpChallenge.purpose == body.purpose,
-            OtpChallenge.used_at.is_(None),
-            OtpChallenge.expires_at > timestamp,
+    guard = await _guard(db, settings, body.email, timestamp)
+    if guard.next_at is not None and guard.next_at > timestamp:
+        await db.commit()  # the attempt counts against the client network
+        wait = math.ceil((guard.next_at - timestamp).total_seconds())
+        raise ProblemError(
+            429,
+            "rate-limited",
+            "Too many wrong codes for this address; try again later.",
+            headers={"Retry-After": str(wait)},
         )
-        .order_by(OtpChallenge.id.desc())
-        .limit(1)
-        .with_for_update()
-    )
+    challenges = (
+        await db.scalars(
+            select(OtpChallenge)
+            .where(
+                OtpChallenge.email == body.email,
+                OtpChallenge.purpose == body.purpose,
+                OtpChallenge.used_at.is_(None),
+                OtpChallenge.expires_at > timestamp,
+            )
+            .order_by(OtpChallenge.id.desc())
+            .limit(LIVE_CODES)
+            .with_for_update()
+        )
+    ).all()
     expected = code_hash(settings, body.purpose, body.email, body.code)
-    if challenge is None or not hmac.compare_digest(challenge.code_hash, expected):
-        if challenge is not None:
+    matches = [c for c in challenges if hmac.compare_digest(c.code_hash, expected)]
+    if not matches:
+        # The guess was tried against every live code, so each counts it.
+        for challenge in challenges:
             challenge.attempts += 1
             if challenge.attempts >= settings.otp_max_attempts:
                 challenge.used_at = timestamp
+        _count_failure(guard, settings, timestamp)
         await db.commit()
         raise _invalid_code()
-    challenge.used_at = timestamp
+    challenge = matches[0]
+    # The address is proven: the other live codes are void too.
+    for live in challenges:
+        live.used_at = timestamp
 
     if body.purpose is OtpPurpose.VERIFY_EMAIL:
         token = new_token()
@@ -250,6 +313,35 @@ async def verify_code(
     me = await start_session(db, request, response, user, SignInMethod.OTP, settings)
     await db.commit()
     return SignedInResult(purpose="sign-in", user=me)
+
+
+async def _guard(db: AsyncSession, settings: Settings, email: str, timestamp: datetime) -> OtpGuard:
+    """The address's failure count, locked until the caller commits."""
+    subject = ratelimit.subject_hash(settings, "otp-failures", mailbox_key(email))
+    await db.execute(
+        insert(OtpGuard)
+        .values(subject=subject, day=timestamp.date(), failures=0)
+        .on_conflict_do_nothing(index_elements=[OtpGuard.subject])
+    )
+    guard = await db.scalar(select(OtpGuard).where(OtpGuard.subject == subject).with_for_update())
+    if guard is None:  # pragma: no cover - the insert above guarantees a row
+        raise RuntimeError("OTP guard row missing after insert")
+    return guard
+
+
+def _count_failure(guard: OtpGuard, settings: Settings, timestamp: datetime) -> None:
+    """One more failed check; past the daily budget, delay the next one (1 minute, doubling)."""
+    if guard.day != timestamp.date():
+        guard.day = timestamp.date()
+        guard.failures = 0
+    guard.failures += 1
+    over = guard.failures - settings.otp_failures_per_day
+    if over > 0:
+        delay = min(
+            FIRST_FAILURE_DELAY_SECONDS * 2 ** min(over - 1, 16),
+            settings.otp_failure_max_delay_seconds,
+        )
+        guard.next_at = timestamp + timedelta(seconds=delay)
 
 
 def _invalid_code() -> ProblemError:

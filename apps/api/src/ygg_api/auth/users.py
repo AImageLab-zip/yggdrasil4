@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from email.utils import parseaddr
 from typing import Annotated
 
 from pydantic import AfterValidator
@@ -12,16 +13,44 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ygg_api.auth.models import User
 from ygg_api.schema import ApiModel
 
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]+")
+# A strict subset of RFC 5322's addr-spec (review finding L13): a dot-atom local part and a host
+# name of at least two labels. No comments, display names, quoted strings, lists or domain
+# literals, so one mailbox has one spelling (apart from subaddresses, see `mailbox_key`) and the
+# stored address is where mail goes. Matched after lower-casing.
+_ATEXT = r"[a-z0-9!#$%&'*+/=?^_`{|}~-]"
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_EMAIL = re.compile(rf"(?P<local>{_ATEXT}+(?:\.{_ATEXT}+)*)@(?P<domain>{_LABEL}(?:\.{_LABEL})+)")
 MAX_EMAIL_LENGTH = 254
+MAX_LOCAL_LENGTH = 64
 
 
 def normalize_email(value: str) -> str:
-    """Trim and lowercase; reject what is clearly not an address."""
+    """Trim and lower-case; reject anything but a plain ``local@domain`` address.
+
+    The whole address is lower-cased, not only the domain: mail servers treat local parts
+    case-insensitively in practice, and two spellings of one mailbox would be two accounts and
+    two subjects of the rate limits.
+    """
     email = value.strip().lower()
-    if len(email) > MAX_EMAIL_LENGTH or not _EMAIL.fullmatch(email):
+    match = _EMAIL.fullmatch(email)
+    if (
+        match is None
+        or len(email) > MAX_EMAIL_LENGTH
+        or len(match["local"]) > MAX_LOCAL_LENGTH
+        or match["domain"].rsplit(".", 1)[1].isdigit()
+        # The standard library's parser must read the same single address back.
+        or parseaddr(email, strict=True) != ("", email)
+    ):
         raise ValueError("Not an email address")
     return email
+
+
+def mailbox_key(email: str) -> str:
+    """The mailbox a normalized address reaches, for per-address limits: subaddresses
+    (``name+tag@domain``) count as their base address."""
+    local, domain = email.rsplit("@", 1)
+    base = local.split("+", 1)[0]
+    return f"{base or local}@{domain}"
 
 
 Email = Annotated[str, AfterValidator(normalize_email)]

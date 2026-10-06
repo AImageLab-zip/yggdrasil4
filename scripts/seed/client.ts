@@ -74,7 +74,7 @@ async function readCode(email: string, after: Date): Promise<string> {
       const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
         Text: string;
       };
-      const code = /\b(\d{6})\b/.exec(message.Text)?.[1];
+      const code = /\b(\d{8})\b/.exec(message.Text)?.[1];
       if (code) return code;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));

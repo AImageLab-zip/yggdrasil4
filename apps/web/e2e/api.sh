@@ -20,4 +20,6 @@ PY
 uv run ygg-admin migrate
 # The bucket is shared with the dev app: let both web origins read and write it.
 YGG_WEB_ORIGINS="[\"http://localhost:5173\",\"$2\"]" uv run ygg-admin storage-bootstrap
-exec uv run uvicorn ygg_api.app:create_app --factory --host 127.0.0.1 --port "$1"
+# Forwarded headers are trusted from the Vite proxy only (127.0.0.1), which sets them itself.
+exec uv run uvicorn ygg_api.app:create_app --factory --host 127.0.0.1 --port "$1" \
+  --proxy-headers --forwarded-allow-ips 127.0.0.1

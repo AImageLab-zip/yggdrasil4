@@ -21,7 +21,8 @@ dev-down: ## Stop the dev services (data volumes are kept)
 	$(COMPOSE) down
 
 dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
-	uv run uvicorn ygg_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+	uv run uvicorn ygg_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000 \
+		--proxy-headers --forwarded-allow-ips 127.0.0.1
 
 migrate: ## Upgrade the database to the latest migration
 	uv run ygg-admin migrate

@@ -61,7 +61,19 @@ export default defineConfig({
     port,
     strictPort: true,
     proxy: {
-      "/v1": apiUrl,
+      "/v1": {
+        target: apiUrl,
+        // The API trusts forwarded headers from 127.0.0.1 only (`make dev-api`, e2e/api.sh),
+        // which is where this proxy connects from. It sets them from the connection itself, so
+        // a client's own X-Forwarded-For never reaches the API (review finding I4).
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq, req) => {
+            proxyReq.removeHeader("forwarded");
+            proxyReq.removeHeader("x-forwarded-proto");
+            proxyReq.setHeader("x-forwarded-for", req.socket.remoteAddress ?? "unknown");
+          });
+        },
+      },
     },
   },
   test: {

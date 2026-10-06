@@ -4013,7 +4013,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "pattern": "^[0-9]{6}$",
+            "pattern": "^[0-9]{8}$",
             "title": "Code",
             "type": "string"
           },
@@ -8968,7 +8968,7 @@
     },
     "/v1/auth/otp": {
       "post": {
-        "description": "Email a code. The answer is the same whether or not a code was sent.",
+        "description": "Email a code. The answer, and the work done, are the same whether or not a code is sent.",
         "operationId": "auth_request_code",
         "requestBody": {
           "content": {

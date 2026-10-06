@@ -396,7 +396,7 @@ export interface paths {
         put?: never;
         /**
          * Request Code
-         * @description Email a code. The answer is the same whether or not a code was sent.
+         * @description Email a code. The answer, and the work done, are the same whether or not a code is sent.
          */
         post: operations["auth_request_code"];
         delete?: never;

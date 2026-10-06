@@ -34,7 +34,24 @@ The `example.org` names on this page are placeholders: use your own.
 | `postgres` | PostgreSQL 17: projects, members, encrypted index rows and the audit log. |
 | `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files. It creates its bucket and the API's key on first start. |
 
-The database and Garage sit on an internal network with no route out. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the client's address.
+The database and Garage sit on an internal network with no route out. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the address Caddy received; [Client addresses](#client-addresses) explains how to make that the client's.
+
+### Client addresses
+
+Sign-in limits count requests per client: an IPv4 address, or an IPv6 client's whole `/64`. They work as intended only when Caddy receives each client's own address:
+
+- **IPv4 clients** on other hosts keep their address: Docker forwards them to Caddy with its NAT rules.
+- **IPv6 clients** keep theirs only if the compose network has IPv6. Without it, Docker's userland proxy relays them to Caddy over IPv4, and every one of them arrives as the network's gateway, sharing one limit. Start the stack with the IPv6 overlay (Docker 27 or later, IPv6 on the host; `YGG_PROXY_SUBNET6` in `deploy/.env` sets its subnet):
+
+  ```bash
+  docker compose -f deploy/compose.yml -f deploy/compose.ipv6.yml up -d --wait
+  ```
+
+  Or turn the userland proxy off (`"userland-proxy": false` in `/etc/docker/daemon.json`, then restart Docker). IPv6 clients then cannot reach an IPv4-only network at all, so publish an `AAAA` record only with the overlay.
+- **Connections from the host itself**, or from containers through the host's address, always arrive as the gateway.
+- **Behind a load balancer or another proxy**, Caddy sees only the balancer. Caddy trusts no `X-Forwarded-For` it receives; add the balancer's addresses to the global `servers { trusted_proxies static … }` option of `deploy/caddy/Caddyfile`, and make sure the balancer replaces the header rather than passing on a client's own.
+
+To check, sign in and open **Devices**: your session's network should be yours, not the proxy network (`172.30.36.0/24` unless `YGG_PROXY_SUBNET` says otherwise). Clients behind one NAT share an address whatever you do; requests for email codes are therefore also limited per address and network, under a higher ceiling per address, so one network cannot use up another's.
 
 ## Install
 

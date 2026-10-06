@@ -17,3 +17,36 @@ services:
     depends_on:
       mailpit:
         condition: service_healthy
+
+  # Caddy also sits on `client`, where the client probe reaches it directly, with its own
+  # address: what a client sees when the host keeps client addresses (install guide).
+  caddy:
+    networks:
+      proxy: {}
+      client:
+        ipv4_address: ${YGG_SMOKE_CADDY_CLIENT_IP:-172.30.38.10}
+
+  # WP-44 (review finding L14): signs in from `client` and prints the network the API recorded
+  # (deploy/smoke-client-address.py). Run by smoke.sh only.
+  client-probe:
+    image: ${YGG_API_IMAGE:-yggdrasil-api:local}
+    profiles: [probe]
+    command: ["python", "/probe/smoke-client-address.py"]
+    environment:
+      PROBE_APP_URL: ${YGG_APP_URL}
+      PROBE_EMAIL: ${YGG_SMOKE_PROBE_EMAIL:-client-probe@ygg.localhost}
+    extra_hosts:
+      - "app.ygg.localhost:${YGG_SMOKE_CADDY_CLIENT_IP:-172.30.38.10}"
+    volumes:
+      - ./smoke-client-address.py:/probe/smoke-client-address.py:ro
+      - ${YGG_SMOKE_PROBE_CA:-/dev/null}:/probe/root.crt:ro
+    networks:
+      client:
+        ipv4_address: ${YGG_SMOKE_PROBE_IP:-172.30.38.50}
+      egress: {}
+
+networks:
+  client:
+    ipam:
+      config:
+        - subnet: ${YGG_SMOKE_CLIENT_SUBNET:-172.30.38.0/24}

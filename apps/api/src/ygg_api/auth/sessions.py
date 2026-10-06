@@ -68,8 +68,23 @@ def ip_prefix(request: Request) -> str | None:
     return str(ipaddress.ip_network(f"{address}/{prefix}", strict=False))
 
 
-def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+def client_network(request: Request) -> str:
+    """The client as per-IP rate limits count it: an IPv4 address, or an IPv6 client's /64.
+
+    One IPv6 host usually holds a whole /64 and can rotate through it at will (review finding
+    M9), so the /64 is the smallest unit a limit can rely on. IPv4-mapped addresses count as
+    IPv4.
+    """
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if address.version == 4:
+        return str(address)
+    return str(ipaddress.IPv6Network(f"{address}/64", strict=False))
 
 
 def _set_cookie(response: Response, name: str, value: str, *, max_age: int) -> None:

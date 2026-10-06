@@ -10,6 +10,7 @@ from ygg_api import jobs
 from ygg_api.auth.models import (
     AccessToken,
     OtpChallenge,
+    OtpGuard,
     RateLimitCounter,
     Session,
     WebAuthnChallenge,
@@ -26,7 +27,8 @@ logger = logging.getLogger(__name__)
 @jobs.app.periodic(cron="*/15 * * * *")
 @jobs.app.task(name="auth.cleanup", queueing_lock="auth.cleanup")
 async def cleanup(timestamp: int) -> None:
-    """Delete expired codes, ceremonies, rate-limit windows, access tokens and old sessions."""
+    """Delete expired codes, past days' failure counts, ceremonies, rate-limit windows, access
+    tokens and old sessions."""
     del timestamp  # the scheduled time; cleanup is relative to now
     settings = get_settings()
     current = now()
@@ -34,6 +36,11 @@ async def cleanup(timestamp: int) -> None:
         "otp_challenges": delete(OtpChallenge).where(
             OtpChallenge.expires_at < current,
             or_(OtpChallenge.grant_expires_at.is_(None), OtpChallenge.grant_expires_at < current),
+        ),
+        # A guard matters for its day (and a delay may run into the next one).
+        "otp_guards": delete(OtpGuard).where(
+            OtpGuard.day < (current - timedelta(days=1)).date(),
+            or_(OtpGuard.next_at.is_(None), OtpGuard.next_at < current),
         ),
         "webauthn_challenges": delete(WebAuthnChallenge).where(
             WebAuthnChallenge.expires_at < current

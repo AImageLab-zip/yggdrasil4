@@ -8,6 +8,7 @@
 #   deploy/smoke.sh                 # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
 #   YGG_SMOKE_BUILD=0 deploy/smoke.sh  # use the yggdrasil-{api,web}:local images as they are
+#   YGG_SMOKE_IPV6=1 deploy/smoke.sh   # with deploy/compose.ipv6.yml (IPv6 on the proxy network)
 #
 # Ports (127.0.0.1 only): HTTPS 8443, HTTP 8080, Mailpit 18025; override with YGG_SMOKE_*.
 set -euo pipefail
@@ -46,8 +47,12 @@ set_env YGG_VERSION 0.0.0-smoke
 set_env YGG_COMMIT "$(git -C "$root" rev-parse HEAD)"
 set_env SOURCE_DATE_EPOCH "$(git -C "$root" log -1 --format=%ct)"
 
-compose=(docker compose -p ygg-smoke --env-file "$env_file"
-  -f "$root/deploy/compose.yml" -f "$root/deploy/compose.smoke.yml")
+compose=(docker compose -p ygg-smoke --env-file "$env_file" -f "$root/deploy/compose.yml")
+if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
+  set_env YGG_PROXY_SUBNET6 "${YGG_SMOKE_SUBNET6:-fd59:6767:3037::/64}"
+  compose+=(-f "$root/deploy/compose.ipv6.yml")
+fi
+compose+=(-f "$root/deploy/compose.smoke.yml")
 
 cleanup() {
   status=$?
@@ -69,6 +74,20 @@ fi
 
 # Caddy's local CA, so Node's requests verify the stack's certificates.
 "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"
+chmod 644 "$work/root.crt"
+
+# WP-44 (review finding L14): a client that reaches Caddy with its own address, on the smoke
+# network `client`, signs in; the API must record that address's network, not Caddy's (the
+# proxy network) nor the X-Forwarded-For the client sent itself.
+probe_email="client-probe@ygg.localhost"
+"${compose[@]}" exec -T api ygg-admin create-user "$probe_email" >/dev/null
+seen="$(YGG_SMOKE_PROBE_CA="$work/root.crt" YGG_SMOKE_PROBE_EMAIL="$probe_email" \
+  "${compose[@]}" --profile probe run --rm --no-deps client-probe | tail -n 1)"
+if [[ "$seen" != "${YGG_SMOKE_CLIENT_SUBNET:-172.30.38.0/24}" ]]; then
+  echo "smoke: the API recorded the client network '$seen', not the client's" >&2
+  exit 1
+fi
+echo "smoke: the API sees the client address Caddy received ($seen)"
 
 cd "$root/apps/web"
 NODE_EXTRA_CA_CERTS="$work/root.crt" \

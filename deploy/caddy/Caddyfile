@@ -31,7 +31,11 @@
 	}
 }
 
-# The web app and the API.
+# The web app and the API. Caddy trusts no proxy in front of it (no `trusted_proxies`): it sets
+# X-Forwarded-For to the address it received, replacing any the client sent, and the API trusts
+# that header only from the proxy network (YGG_FORWARDED_ALLOW_IPS). Behind a load balancer, add
+# its addresses with the global `servers { trusted_proxies static … }` option, or every client
+# counts as the balancer in the rate limits.
 {$YGG_APP_URL} {
 	import security_headers
 	# The app's scripts carry Subresource Integrity hashes; the one inline script is the import
