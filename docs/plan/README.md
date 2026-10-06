@@ -15,12 +15,13 @@ It then implements, verifies and records handoff notes for the next session. Sta
 The phases follow spec §18.
 
 ```
-Phase 0 Foundations ─▶ G1 specs v1 frozen + re-plan ─▶ Phase 1 MVP ─▶ G2 external crypto review ─▶ Phase 2 ─▶ G3 ─▶ Phase 3
+Phase 0 Foundations ─▶ G1 specs v1 frozen + re-plan ─▶ Phase 1 MVP ─▶ Phase 1b pre-G2 hardening ─▶ G2 external crypto review ─▶ Phase 2 ─▶ G3 ─▶ Phase 3
 ```
 
 - **Phase 0:** contracts, the YGG1 crypto format, API, auth, design system, projects and storage, plus the Cornerstone3D loader spike. Its WP files are written in full detail.
 - **G1:** a planning-only session. It freezes the contracts (tag `specs-v1.0.0`) and **re-validates every Phase 1 WP file** against what Phase 0 actually produced.
 - **Phase 1:** the MVP in spec §18. G1 re-planned its WP files against what Phase 0 produced; each lists the inputs it inherits from earlier WPs.
+- **Phase 1b:** fixes the findings of the internal security review (`docs/security/internal-review-2026-10.md`), makes annotation work autosave everywhere, drafts the legal texts, and closes the Phase 1 follow-ups, before the G2 package is sent.
 - **G2:** real patient data waits for an external cryptography review. Before G2, use only public or synthetic data.
 - **Phase 2/3:** epics in [later-phases.md](later-phases.md), broken into WPs when reached.
 
@@ -92,6 +93,96 @@ Update this table in the same PR as the work.
 | [37](wp-37-hardening.md) | MVP hardening and G2 package | all | done-with-followups |
 
 G1 split six WPs that no longer fit one session; the halves carry a `b` suffix so earlier references stay valid. The [G1 handoff notes](g1-gate.md#handoff-notes) list every change.
+
+### Phase 1b — pre-G2 hardening and completion
+
+Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485`: the internal security review ([`docs/security/internal-review-2026-10.md`](../security/internal-review-2026-10.md), findings H1–H2, M1–M10, L1–L23, I1–I4 and eleven unconfirmed items) and the list of open follow-ups and autosave gaps. Every WP file is self-contained: it repeats the evidence (file and line at `a308485`) it needs.
+
+**Decisions by the owner (binding):**
+
+1. **Order:** (1) security fixes, SEC-A (implementation) and SEC-B (YGG1 protocol); (2) autosave and known bugs; (3) retention, terms of use and privacy notice drafts; (4) the remaining Phase 1 follow-ups in themed batches. The Phase 2/3 epics ([later-phases.md](later-phases.md)) come after Phase 1b and G2.
+2. **Autosave is a product invariant** (`CLAUDE.md`): every answer, shape and stroke autosaves, to an encrypted device draft first and then to the server. There are no Save buttons, ever. Nothing is lost on tab close, crash, going offline, Lock, sign-out or session expiry. The annotation **Submit** stays: it is the spec §6 status change, not a save. The Save buttons that hold local unsaved text (`wizard/BasicsStep.tsx`: title and summary, protocol and notes; `pages/Members.tsx`: two) become autosave too.
+3. **SEC-B is fixed before G2**, not documented as a limit: H2, M2, M3 and the unconfirmed "server flips the access mode at registration". This bumps the YGG1 spec and the contracts under the frozen-spec rules (`specs/README.md`): a new version and changelog entry, `make gen`, vectors in both languages, the live interop check, and the threat model and G2 package updated. The contracts release is tagged at the end of SEC-B (WP-50).
+4. **Retention defaults:** `YGG_TOMBSTONE_RETENTION_DAYS=90`, `YGG_PROJECT_REQUEST_RETENTION_DAYS=365`.
+5. **Terms of use and privacy notice** are standard drafts marked "DRAFT, pending review", which the owner reviews before the hosted service uses them (the privacy notice also goes to a DPO). Both are linked from the footer, the request form and sign-in.
+6. **Not planned as WPs** (owner's actions, below): deployment to real infrastructure, the release tag, the G2 reviewers, and the content placeholders.
+
+**Ordering dependencies.** `after NN` in the *Depends on* column is an ordering dependency from decision 1, not a technical one; `/wp` treats it like any other dependency. Within a group, the other entries are the technical dependencies, so sessions in separate worktrees may run WPs of the same group in parallel when those allow it.
+
+**Sizes:** S is under about 30 minutes, M is one session of 30–70 minutes. A WP that grows beyond one session ends `partial` at the split point its file names.
+
+#### 1. Security (SEC-A: implementation findings; SEC-B: YGG1 protocol)
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [38](wp-38-storage-isolation.md) | Storage host isolation, cookie prefix and the JPEG Blob leak (H1, L12, M8, I1) | 37 | M | todo |
+| [39](wp-39-upload-integrity.md) | Upload integrity: bound presigned PUTs, pending ownership, aborted uploads (M6, L5, L6, L21) | 37 | M | todo |
+| [40](wp-40-asset-authz.md) | Asset authorization, audit scope and storage lifecycle (M7, M10, sweep gap) | 39 | M | todo |
+| [41](wp-41-deid-dicom-complete.md) | DICOM de-identification completeness and the mapping file (M4, M5, L7) | 37 | M | todo |
+| [42](wp-42-parser-limits.md) | Other formats' residual text and parser limits (L3, L4) | 41 | M | todo |
+| [43](wp-43-key-bundle-protection.md) | Key bundle and session protection (M1, L9, L10, L11) | 38 | M | todo |
+| [44](wp-44-signin-abuse.md) | Sign-in abuse resistance (M9, L2, L13, L14, L15, I4) | 43 | M | todo |
+| [45](wp-45-supply-chain.md) | Supply chain, containers and SRI (L8, L16, L17) | 38 | M | todo |
+| [46](wp-46-ygg1-v1-1.md) | YGG1 v1.1: context binding, grant binding, output signatures; vectors in both languages | 43 | M | todo |
+| [47](wp-47-context-binding.md) | Context binding of member-written data in the web app, API and seed (M2) | 46 | M | todo |
+| [48](wp-48-processor-anchor.md) | Processor trust I: trust anchor, bound grants, access confirmation (H2) | 46, 47 | M | todo |
+| [49](wp-49-processor-outputs-scope.md) | Processor trust II: signed outputs and verified grant scope (M2, M3) | 48 | M | todo |
+| [50](wp-50-protocol-lows-g2.md) | Protocol lows, threat model, G2 package and `specs-v1.1.0` (L1, L18–L20, L22, L23, I2, I3) | 38–49 | M | todo |
+
+#### 2. Autosave and known bugs
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [51](wp-51-autosave-labelmaps-lock.md) | Autosave I: labelmaps, Lock, sign-out and session expiry | 43; after 50 | M | todo |
+| [52](wp-52-autosave-everything.md) | Autosave II: shapes, numbers, reviews, background sync; no Save buttons | 51 | M | todo |
+| [53](wp-53-known-bugs.md) | Known bugs: passkey slots, create-only secrets, E2E flake and database | after 50 | S | todo |
+
+#### 3. Legal and retention
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [54](wp-54-legal-retention.md) | Retention defaults, terms of use and privacy notice drafts | after 52, 53 | M | todo |
+
+#### 4. Phase 1 follow-ups (themed batches: annotation, processors, viewer and formats, ingest and de-identification, keys, console, deployment, UX, close-out)
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [55](wp-55-region-tasks.md) | Region-level tasks I: the panel and annotating | 52; after 54 | M | todo |
+| [56](wp-56-region-tasks-review.md) | Region-level tasks II: queue, review, proposals and tour | 55 | M | todo |
+| [57](wp-57-labelmap-2d.md) | 2D labelmaps I: selector, storage and display | 51; after 54 | M | todo |
+| [58](wp-58-labelmap-2d-paint.md) | 2D labelmaps II: painting on the stack viewer | 57 | M | todo |
+| [59](wp-59-shape-editing.md) | Shape editing and accessibility: relabel, holes, single-pointer edits | 52; after 54 | M | todo |
+| [60](wp-60-proposals-3d-shapes.md) | Proposals and 3D shapes in annotate mode; viewer ↔ panel link | 59 | M | todo |
+| [61](wp-61-touch-labelmap-tools.md) | Touch, stylus and labelmap tools | 58 | M | todo |
+| [62](wp-62-manifest-edit-checks.md) | Manifest edit checks and hidden-task drafts | 52; after 54 | M | todo |
+| [63](wp-63-series-geometry.md) | Series geometry for NIfTI and NRRD; SDK volume formats | 42, 49; after 54 | M | todo |
+| [64](wp-64-sdk-robustness.md) | SDK robustness and packaging | 63 | M | todo |
+| [65](wp-65-processor-ui.md) | Processor UI and reference processors | 49; after 54 | M | todo |
+| [66](wp-66-multiframe-volumes.md) | Multi-frame DICOM volumes | 63 | M | todo |
+| [67](wp-67-multivolume-series.md) | Multi-volume series and 4D NIfTI | 66 | M | todo |
+| [68](wp-68-formats.md) | More file formats in the viewer and ingest | 42; after 54 | M | todo |
+| [69](wp-69-decode-memory.md) | Decode paths and viewer memory | 38, 68 | M | todo |
+| [70](wp-70-ingest-review.md) | Ingest review and grouping | 41; after 54 | M | todo |
+| [71](wp-71-ingest-resume.md) | Ingest cost and resume | 70 | M | todo |
+| [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54 | M | todo |
+| [73](wp-73-worklist-preview.md) | Worklist form filters, wizard live preview, multi-sequence seed | after 54 | M | todo |
+| [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54 | M | todo |
+| [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54 | M | todo |
+| [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54 | M | todo |
+| [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54 | S | todo |
+| [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 | M | todo |
+
+#### Owner's actions (no WPs)
+
+These need the owner, real infrastructure or third parties, so no session plans them:
+
+- **G2:** choose the external reviewers and the date (spec §18), tag the reviewed commit after WP-78 (`docs/security/README.md`), send the archive, and track each finding to a fix or a documented limit; then mark G2 passed here.
+- **Terms of use and privacy notice:** review the WP-54 drafts (the privacy notice with a DPO) and remove the draft marks before the hosted service relies on them.
+- **Deployment:** provider and machine, host names and DNS (with the S3 host on a domain separate from the WebAuthn RP ID, WP-38), ACME contact, SMTP provider and sender, the off-site backup target and schedule.
+- **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, and check `cosign verify` and `gh attestation verify`; publish the processor SDK to PyPI (WP-64 prepares the workflow).
+- **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
+- **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
+- **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).
 
 ## Session protocol
 

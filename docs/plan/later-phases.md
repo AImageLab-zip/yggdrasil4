@@ -1,10 +1,10 @@
 # Later phases (backlog)
 
-These epics follow the MVP (spec §18). Each one is broken into session-sized WPs, in the same format as `wp-NN-*.md`, when the previous gate passes. Items deferred from the MVP are listed here so they are not lost.
+These epics follow the MVP (spec §18) and **Phase 1b** (pre-G2 hardening and completion, `README.md`): none of them starts before Phase 1b is done and G2 has passed. Each one is broken into session-sized WPs, in the same format as `wp-NN-*.md`, when the previous gate passes. Items deferred from the MVP are listed here so they are not lost.
 
 ## Gate G2 — external cryptography review
 
-Real patient data is allowed on the hosted service only after the review of the WP-37 package has passed and its findings are fixed.
+Real patient data is allowed on the hosted service only after the review of the WP-37 package has passed and its findings are fixed. Phase 1b first fixes the findings of our own review (`docs/security/internal-review-2026-10.md`) and completes Phase 1, then the owner sends the package.
 
 ## Phase 2 — Parity and migration
 
@@ -45,6 +45,6 @@ Real patient data is allowed on the hosted service only after the review of the 
 
 ## Still open in the spec (§18)
 
-- Write the terms of use.
+- Write the terms of use: drafted in WP-54 (marked draft, pending the owner's and the DPO's review).
 - Who performs the external cryptography review, and when.
 - Will AImageLab offer shared GPU processors, and on what terms?

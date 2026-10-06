@@ -4,6 +4,8 @@ Yggdrasil 4 stores medical images that browsers de-identify and encrypt before u
 
 Status: **prepared, not yet sent.** The project owner reviews this package, picks the reviewers and the revision, and sends it. Nothing here has been seen by an external reviewer yet.
 
+Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. They are fixed, or recorded as documented limits, by the Phase 1b work packages (`docs/plan/README.md`), which also update this package; send it only once Phase 1b is done.
+
 ## What we ask the reviewers
 
 1. Is the **YGG1 format** sound as specified: the asset container, small objects, HPKE key sealing, key derivation, key bundles, epochs and their chain, the signed log and safety codes?
@@ -21,6 +23,7 @@ The questions we would most like answered are at the end of [threat-model.md](th
 | [threat-model.md](threat-model.md) | Assets, adversaries, trust boundaries, what each protection holds against, the honest limits, and the questions for the reviewers. |
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
+| [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the work package that fixes or documents it. |
 | [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made) and the honest limits as users are told them. |
 | [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10). |
 

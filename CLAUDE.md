@@ -78,6 +78,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy
 - **Plaintext patient data and private keys never reach the server.**
   - In the browser, private keys live only in the crypto worker.
   - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
+- **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry. Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too.
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
