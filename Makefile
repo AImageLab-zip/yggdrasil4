@@ -43,8 +43,9 @@ gen: ## Regenerate code, YGG1 test vectors, de-identification rules, the OpenAPI
 	pnpm --filter @yggdrasil/api gen
 	pnpm --filter @yggdrasil/web messages
 
-lint: ## Lint and check formatting (JS/TS/JSON and Python)
+lint: ## Lint and check formatting (JS/TS/JSON and Python), and the workflows' pinning and permissions
 	pnpm lint
+	node scripts/check-workflows.ts
 	uv run ruff check
 	uv run ruff format --check
 

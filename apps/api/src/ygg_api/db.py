@@ -89,7 +89,7 @@ async def locked_now(db: AsyncSession) -> datetime:
 def create_pool(settings: Settings) -> AsyncConnectionPool:
     """A closed pool; open it with ``await pool.open()``."""
     return AsyncConnectionPool(
-        settings.database_url,
+        settings.database_dsn,
         min_size=settings.database_pool_min_size,
         max_size=settings.database_pool_max_size,
         open=False,

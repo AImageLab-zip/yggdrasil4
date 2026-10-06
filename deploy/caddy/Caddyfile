@@ -12,9 +12,22 @@
 # YGG_CSP_SCRIPT_HASHES from them and from the build.
 
 {
+	# No admin API (review unconfirmed item 11): it would let any process in the container
+	# replace this configuration. Configuration changes take a restart, which nothing needs at
+	# run time.
+	admin off
+	# The local CA (names under .localhost or .internal) stays in /data; the container's root
+	# filesystem is read-only, so Caddy does not try to add it to the system's trust store.
+	skip_install_trust
 	http_port {$YGG_HTTP_PORT:80}
 	https_port {$YGG_HTTPS_PORT:443}
 	{$YGG_CADDY_ACME}
+}
+
+# The container's health check (deploy/compose.yml), on the loopback interface only.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	respond "ok" 200
 }
 
 (security_headers) {

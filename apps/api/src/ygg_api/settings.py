@@ -5,18 +5,66 @@ from a ``.env`` file in the working directory. Defaults target the development s
 ``deploy/compose.dev.yml``; the S3 credentials have no default and come from the environment,
 or from ``deploy/dev.env`` when the API runs from a repository checkout. An empty variable counts
 as unset, so the production compose file can pass optional settings through as they are.
+
+Secrets may come from files instead (WP-45, review finding L17): ``YGG_AUTH_PEPPER_FILE`` names
+a file holding ``YGG_AUTH_PEPPER``, and so on for every setting in ``SECRET_FILE_SETTINGS``.
+The production compose file mounts them as Compose secrets, so no secret is in a container's
+environment, where ``docker inspect`` shows it.
 """
 
+import os
 from functools import lru_cache
-from typing import Literal, Self
-from urllib.parse import urlsplit
+from pathlib import Path
+from typing import Any, Literal, Self
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 # Later files win. A missing file is skipped, so outside a checkout only the environment and
 # `.env` apply.
 _ENV_FILES = ("deploy/dev.env", ".env")
+
+# Settings that may be read from the file `YGG_<NAME>_FILE` names.
+SECRET_FILE_SETTINGS = (
+    "database_password",
+    "s3_secret_access_key",
+    "auth_pepper",
+    "smtp_password",
+    "metrics_token",
+    "garage_admin_token",
+)
+
+
+class _SecretFiles(PydanticBaseSettingsSource):
+    """``YGG_<NAME>_FILE``: the setting's value is the content of that file (one trailing line
+    break removed). An empty file counts as unset, as an empty variable does."""
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False  # unused: __call__ reads every file itself
+
+    def __call__(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        for name in SECRET_FILE_SETTINGS:
+            variable = f"YGG_{name.upper()}"
+            path = os.environ.get(f"{variable}_FILE")
+            if not path:
+                continue
+            if os.environ.get(variable):
+                raise ValueError(f"Set {variable} or {variable}_FILE, not both.")
+            try:
+                value = Path(path).read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ValueError(f"{variable}_FILE: cannot read {path}: {exc.strerror}") from exc
+            value = value.removesuffix("\n").removesuffix("\r")
+            if value:
+                values[name] = value
+        return values
 
 
 class Settings(BaseSettings):
@@ -32,6 +80,11 @@ class Settings(BaseSettings):
     database_url: str = Field(
         "postgresql://ygg:ygg@127.0.0.1:5432/ygg",
         description="libpq connection URI of the PostgreSQL database.",
+    )
+    database_password: SecretStr | None = Field(
+        None,
+        description="Password of the database user, when database_url carries none "
+        "(YGG_DATABASE_PASSWORD_FILE in production; libpq's PGPASSWORD works too).",
     )
     database_pool_min_size: int = Field(1, ge=0, description="Connections kept open.")
     database_pool_max_size: int = Field(10, ge=1, description="Upper bound on connections.")
@@ -50,6 +103,15 @@ class Settings(BaseSettings):
     s3_bucket: str = Field("ygg-dev", description="Bucket holding all encrypted objects.")
     s3_access_key_id: str = Field(description="S3 access key ID.")
     s3_secret_access_key: SecretStr = Field(description="S3 secret access key.")
+    garage_admin_url: str | None = Field(
+        None,
+        description="Garage's admin API (`unix:/run/garage/admin.sock` or `http://host:3903`). "
+        "Set, `ygg-admin storage-bootstrap` creates the bucket and imports the S3 key there "
+        "before configuring the bucket (the production stack's single Garage node).",
+    )
+    garage_admin_token: SecretStr | None = Field(
+        None, description="Bearer token of Garage's admin API (with garage_admin_url)."
+    )
     s3_presign_expiry_seconds: int = Field(
         900, ge=1, le=604800, description="Lifetime of presigned upload URLs."
     )
@@ -226,9 +288,57 @@ class Settings(BaseSettings):
         "INFO", description="Minimum level of the JSON logs written to stderr."
     )
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Files rank with the environment, above the .env files of a checkout.
+        return (
+            init_settings,
+            env_settings,
+            _SecretFiles(settings_cls),
+            dotenv_settings,
+            file_secret_settings,
+        )
+
     @property
     def presign_endpoint_url(self) -> str:
         return self.s3_public_endpoint_url or self.s3_endpoint_url
+
+    @property
+    def database_dsn(self) -> str:
+        """``database_url`` with ``database_password`` in it, when that is set."""
+        if self.database_password is None:
+            return self.database_url
+        parts = urlsplit(self.database_url)
+        user = parts.netloc.rpartition("@")[0]
+        host = parts.netloc.rpartition("@")[2]
+        secret = quote(self.database_password.get_secret_value(), safe="")
+        return urlunsplit(parts._replace(netloc=f"{user}:{secret}@{host}"))
+
+    @model_validator(mode="after")
+    def _one_database_password(self) -> Self:
+        if self.database_password is not None:
+            parts = urlsplit(self.database_url)
+            if parts.scheme not in ("postgresql", "postgres") or "@" not in parts.netloc:
+                raise ValueError(
+                    "YGG_DATABASE_PASSWORD needs YGG_DATABASE_URL as a URI with a user "
+                    "(postgresql://user@host/db)."
+                )
+            if ":" in parts.netloc.rpartition("@")[0]:
+                raise ValueError("YGG_DATABASE_URL already carries a password; drop one of them.")
+        return self
+
+    @model_validator(mode="after")
+    def _garage_admin_with_token(self) -> Self:
+        if self.garage_admin_url is not None and self.garage_admin_token is None:
+            raise ValueError("YGG_GARAGE_ADMIN_URL needs YGG_GARAGE_ADMIN_TOKEN (or its _FILE).")
+        return self
 
     @model_validator(mode="after")
     def _pending_assets_outlive_their_urls(self) -> Self:

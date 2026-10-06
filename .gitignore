@@ -18,6 +18,7 @@ test-results/
 .env
 .env.*
 !.env.example
+deploy/secrets/
 
 # Editors and OS
 .idea/

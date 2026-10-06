@@ -1,5 +1,6 @@
 """Settings checks that keep a deployment's layout safe (WP-38)."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -54,3 +55,79 @@ def test_the_internal_endpoint_counts_when_no_public_one_is_set() -> None:
             webauthn_rp_id="ygg.example.org",
             **REQUIRED,
         )
+
+
+# --- Secrets from files (WP-45, review finding L17) ----------------------------------------
+
+
+def secret_file(tmp_path: Path, name: str, text: str) -> str:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_secrets_are_read_from_the_files_their_file_variables_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "auth_pepper": "f" * 40 + "\n",
+        "s3_secret_access_key": "s3-secret-from-a-file",
+        "database_password": "pa ss/w@rd:%\n",
+        "smtp_password": "smtp-secret\r\n",
+        "metrics_token": "m" * 32,
+        "garage_admin_token": "garage-token\n",
+    }
+    for name, text in files.items():
+        monkeypatch.delenv(f"YGG_{name.upper()}", raising=False)
+        monkeypatch.setenv(f"YGG_{name.upper()}_FILE", secret_file(tmp_path, name, text))
+    monkeypatch.setenv("YGG_GARAGE_ADMIN_URL", "unix:/run/garage/admin.sock")
+    monkeypatch.setenv("YGG_DATABASE_URL", "postgresql://ygg@postgres:5432/ygg")
+
+    loaded = Settings(s3_access_key_id="GK0000")
+
+    assert loaded.auth_pepper.get_secret_value() == "f" * 40
+    assert loaded.s3_secret_access_key.get_secret_value() == "s3-secret-from-a-file"
+    assert loaded.smtp_password is not None
+    assert loaded.smtp_password.get_secret_value() == "smtp-secret"
+    assert loaded.metrics_token is not None
+    assert loaded.metrics_token.get_secret_value() == "m" * 32
+    assert loaded.garage_admin_token is not None
+    assert loaded.garage_admin_token.get_secret_value() == "garage-token"
+    # The password joins the URL libpq gets, escaped; the URL setting itself carries none.
+    assert loaded.database_url == "postgresql://ygg@postgres:5432/ygg"
+    assert loaded.database_dsn == "postgresql://ygg:pa%20ss%2Fw%40rd%3A%25@postgres:5432/ygg"
+
+
+def test_an_empty_secret_file_counts_as_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("YGG_SMTP_PASSWORD", raising=False)
+    monkeypatch.setenv("YGG_SMTP_PASSWORD_FILE", secret_file(tmp_path, "smtp", ""))
+    assert Settings(**REQUIRED).smtp_password is None
+
+
+def test_a_secret_set_twice_or_unreadable_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("YGG_AUTH_PEPPER", "e" * 32)
+    monkeypatch.setenv("YGG_AUTH_PEPPER_FILE", secret_file(tmp_path, "pepper", "f" * 32))
+    with pytest.raises(ValueError, match="YGG_AUTH_PEPPER or YGG_AUTH_PEPPER_FILE, not both"):
+        Settings(**{key: value for key, value in REQUIRED.items() if key != "auth_pepper"})
+    monkeypatch.delenv("YGG_AUTH_PEPPER")
+    monkeypatch.setenv("YGG_AUTH_PEPPER_FILE", str(tmp_path / "missing"))
+    with pytest.raises(ValueError, match="YGG_AUTH_PEPPER_FILE: cannot read"):
+        Settings(**{key: value for key, value in REQUIRED.items() if key != "auth_pepper"})
+
+
+def test_the_database_password_needs_a_url_without_one() -> None:
+    assert Settings(**REQUIRED).database_dsn == Settings(**REQUIRED).database_url
+    password: dict[str, Any] = {"database_password": "x", **REQUIRED}
+    with pytest.raises(ValidationError, match="already carries a password"):
+        Settings(database_url="postgresql://ygg:ygg@127.0.0.1/ygg", **password)
+    with pytest.raises(ValidationError, match="as a URI with a user"):
+        Settings(database_url="host=db user=ygg", **password)
+
+
+def test_a_garage_admin_url_needs_its_token() -> None:
+    with pytest.raises(ValidationError, match="YGG_GARAGE_ADMIN_URL needs"):
+        Settings(garage_admin_url="unix:/run/garage/admin.sock", **REQUIRED)

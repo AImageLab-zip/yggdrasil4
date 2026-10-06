@@ -19,8 +19,9 @@ http_port="${YGG_SMOKE_HTTP_PORT:-8080}"
 mailpit_port="${YGG_SMOKE_MAILPIT_PORT:-18025}"
 work="$(mktemp -d)"
 env_file="$work/smoke.env"
+secrets_dir="$work/secrets"
 
-"$root/deploy/init-env.sh" "$env_file" >/dev/null
+"$root/deploy/init-env.sh" "$env_file" "$secrets_dir" >/dev/null
 app_url="https://app.ygg.localhost:$https_port"
 # Storage on a domain of its own, as the install guide asks: not under the RP ID (WP-38).
 s3_url="https://ygg-data.localhost:$https_port"
@@ -71,6 +72,68 @@ if [[ "${YGG_SMOKE_BUILD:-1}" == "1" ]]; then
   "${compose[@]}" build
 fi
 "${compose[@]}" up -d --wait --wait-timeout 300
+
+# WP-45 (review finding L17, unconfirmed item 11): every service runs with the least it needs.
+# No secret in what `docker inspect` shows (environment, command), read-only root filesystems,
+# no capabilities, no privilege gain, Caddy not root and without its admin API, and nothing of
+# Garage but its S3 port reachable from the proxy network (Caddy's).
+check_hardening() {
+  local failed=0 service id shown value uid port
+  local -a secrets=()
+  fail() { echo "smoke: hardening: $*" >&2; failed=1; }
+  if [[ -d "$secrets_dir" ]]; then
+    for value in "$secrets_dir"/*; do
+      [[ -s "$value" ]] && secrets+=("$(<"$value")")
+    done
+  fi
+  # The variables that held them before secrets moved to files.
+  for value in POSTGRES_PASSWORD YGG_AUTH_PEPPER GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN \
+    YGG_S3_SECRET_ACCESS_KEY; do
+    value="$(sed -n "s/^$value=//p" "$env_file" | tail -n 1)"
+    [[ -n "$value" ]] && secrets+=("$value")
+  done
+  (( ${#secrets[@]} >= 5 )) || fail "found ${#secrets[@]} secrets to look for, expected 5 or more"
+  for service in caddy api worker migrate postgres garage; do
+    id="$("${compose[@]}" ps --all --quiet "$service")"
+    if [[ -z "$id" ]]; then fail "$service has no container"; continue; fi
+    shown="$(docker inspect --format \
+      '{{json .Config.Env}} {{json .Config.Cmd}} {{json .Config.Entrypoint}} {{json .Args}}' "$id")"
+    for value in "${secrets[@]}"; do
+      if [[ "$shown" == *"$value"* ]]; then
+        fail "$service: docker inspect shows a secret (${value:0:4}…) in its environment or command"
+      fi
+    done
+    [[ "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$id")" == true ]] \
+      || fail "$service: the root filesystem is writable"
+    [[ "$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$id")" == '["ALL"]' ]] \
+      || fail "$service: capabilities are not all dropped"
+    [[ "$(docker inspect --format '{{json .HostConfig.CapAdd}}' "$id")" == null ]] \
+      || fail "$service: adds capabilities $(docker inspect --format '{{json .HostConfig.CapAdd}}' "$id")"
+    [[ "$(docker inspect --format '{{json .HostConfig.SecurityOpt}}' "$id")" == *no-new-privileges:true* ]] \
+      || fail "$service: may gain privileges (no no-new-privileges)"
+  done
+  uid="$("${compose[@]}" exec -T caddy awk '/^Uid:/ { print $2 }' /proc/1/status)"
+  [[ -n "$uid" && "$uid" != 0 ]] || fail "caddy: runs as root (uid '$uid')"
+  # Reachability from Caddy's container, on the proxy network; S3 is the control.
+  if ! "${compose[@]}" exec -T caddy nc -z -w 3 garage 3900; then
+    fail "caddy: cannot reach Garage's S3 port, so the checks below prove nothing"
+  fi
+  for port in 3901 3903; do
+    if "${compose[@]}" exec -T caddy nc -z -w 3 garage "$port"; then
+      fail "caddy: Garage's port $port is reachable from the proxy network"
+    fi
+  done
+  if "${compose[@]}" exec -T caddy nc -z -w 3 127.0.0.1 2019; then
+    fail "caddy: its admin API listens on 127.0.0.1:2019"
+  fi
+  if (( failed )); then return 1; fi
+  echo "smoke: hardening: no secrets in docker inspect, read-only roots, no capabilities, Caddy" \
+    "not root and without its admin API, Garage's admin and RPC ports unreachable from Caddy"
+}
+check_hardening
+# A second `migrate` (as every `up` runs it) finds Garage's key and bucket in place.
+"${compose[@]}" run --rm --no-deps migrate >/dev/null
+echo "smoke: migrate ran again (storage bootstrap is idempotent)"
 
 # Caddy's local CA, so Node's requests verify the stack's certificates.
 "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt"

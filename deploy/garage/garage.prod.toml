@@ -1,7 +1,9 @@
 # Garage configuration for the single-host production deployment (deploy/compose.yml).
 #
-# Secrets are not in this file: the container receives GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN
-# (and the S3 key and bucket the server creates on first start) from deploy/.env.
+# Secrets are not in this file: the container reads the RPC secret and the admin token from the
+# files GARAGE_RPC_SECRET_FILE and GARAGE_ADMIN_TOKEN_FILE name (Compose secrets, deploy/secrets/).
+# The API's key and the bucket are created through the admin API by `ygg-admin storage-bootstrap`
+# (the `migrate` service), so the S3 secret key never enters this container's environment.
 #
 # One node, replication factor 1: the bucket lives on this host's `garage-data` and `garage-meta`
 # volumes only, so back them up or replicate the bucket elsewhere (docs: "Backups"). For a
@@ -23,13 +25,23 @@ replication_factor = 1
 # Every object is already ciphertext (YGG1), which does not compress.
 compression_level = "none"
 
-rpc_bind_addr = "[::]:3901"
+# One node: RPC (and the `garage status` health check) stays on the container's loopback.
+rpc_bind_addr = "127.0.0.1:3901"
 rpc_public_addr = "127.0.0.1:3901"
+
+# The secret files are mode 644 inside a directory only their owner may open (compose.yml): the
+# services read them under their own users, and Garage, as root without capabilities, cannot
+# read a file of another owner that is not readable by all.
+allow_world_readable_secrets = true
 
 [s3_api]
 s3_region = "garage"
 api_bind_addr = "[::]:3900"
 
 [admin]
-# Reachable only on the compose network; the token comes from GARAGE_ADMIN_TOKEN.
-api_bind_addr = "[::]:3903"
+# A Unix socket in the garage-admin volume, which only the `migrate` service mounts: no network
+# reaches the admin API (review finding L17). The token comes from GARAGE_ADMIN_TOKEN_FILE.
+api_bind_addr = "/run/garage/admin.sock"
+# /metrics answers only to a token, and none is configured: Garage's metrics are off (it served
+# them to anyone who reached the port, review unconfirmed item 11).
+metrics_require_token = true

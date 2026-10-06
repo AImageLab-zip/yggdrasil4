@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 #
 # The web image: Caddy serving the static build of the web app (with Subresource Integrity,
-# apps/web/scripts/sri.ts) and of the landing site and docs, in front of the API and the S3 host
+# apps/web/scripts/sri.ts, and SHA256SUMS of every file, checked by apps/web/scripts/sums.ts to
+# list every script and codec, workers' included) and of the landing site and docs, in front of the API and the S3 host
 # (deploy/caddy/Caddyfile). Build from the repository root:
 #
 #   docker build -f deploy/docker/web.Dockerfile \
@@ -37,7 +38,8 @@ RUN YGG_VERSION="${YGG_VERSION}" YGG_COMMIT="${YGG_COMMIT}" YGG_SOURCE_URL="${YG
     pnpm --filter @yggdrasil/web build \
     && mv apps/web/dist/.csp-script-hashes apps/web/csp-script-hashes \
     && cd apps/web/dist && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z \
-       | xargs -0 sha256sum > ../SHA256SUMS
+       | xargs -0 sha256sum > ../SHA256SUMS \
+    && cd .. && node scripts/sums.ts dist SHA256SUMS
 
 ARG YGG_SITE_URL=
 ARG YGG_APP_URL=
@@ -61,4 +63,14 @@ COPY --from=build /src/apps/landing/dist /srv/site
 COPY --from=build /src/apps/landing/csp-script-hashes /etc/caddy/site-script-hashes
 COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy /etc/caddy/
 COPY --chmod=0755 deploy/caddy/entrypoint.sh /usr/local/bin/ygg-caddy
+# Caddy runs as its own user without capabilities (review finding L17). The base image gives the
+# binary the file capability cap_net_bind_service, which a container without capabilities cannot
+# execute at all ("Operation not permitted"); compose.yml lets it bind ports 80 and 443 through
+# the network namespace's ip_unprivileged_port_start instead. Its state (certificates, the local
+# CA) lives in /data and /config, which new volumes copy, owner included, from here.
+RUN setcap -r /usr/bin/caddy \
+    && addgroup -S -g 10002 caddy \
+    && adduser -S -D -H -u 10002 -G caddy -h /data -s /sbin/nologin caddy \
+    && chown -R caddy:caddy /data /config
+USER 10002:10002
 ENTRYPOINT ["ygg-caddy"]

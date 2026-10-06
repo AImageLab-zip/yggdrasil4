@@ -21,6 +21,7 @@ from ygg_api.auth.keys import reset_identity, restore_keys
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
+from ygg_api.garage import GarageAdmin
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
 from ygg_api.projects.models import Project
@@ -33,11 +34,23 @@ logger = logging.getLogger("ygg_api.admin")
 
 
 def _migrate(settings: Settings, _: argparse.Namespace) -> None:
-    migrations.upgrade(settings.database_url)
+    migrations.upgrade(settings.database_dsn)
     logger.info("Database at the latest migration")
 
 
 def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
+    if settings.garage_admin_url is not None and settings.garage_admin_token is not None:
+        GarageAdmin(
+            settings.garage_admin_url, settings.garage_admin_token.get_secret_value()
+        ).provision(
+            access_key_id=settings.s3_access_key_id,
+            secret_access_key=settings.s3_secret_access_key.get_secret_value(),
+            bucket=settings.s3_bucket,
+        )
+        logger.info(
+            "Garage key and bucket provisioned",
+            extra={"bucket": settings.s3_bucket, "access_key_id": settings.s3_access_key_id},
+        )
     asyncio.run(Storage.from_settings(settings).bootstrap(settings.web_origins))
     logger.info(
         "Bucket configured",
@@ -262,7 +275,8 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser(
         "storage-bootstrap",
         help="Set the bucket CORS rules (from the web-origins setting) and the lifecycle rule "
-        "that aborts incomplete multipart uploads.",
+        "that aborts incomplete multipart uploads; with YGG_GARAGE_ADMIN_URL, first create "
+        "the bucket and import the S3 key on that Garage server.",
     ).set_defaults(run=_storage_bootstrap)
     commands.add_parser(
         "check-worker",

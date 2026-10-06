@@ -6,31 +6,35 @@
 #   make images                   # or `docker compose pull` with released images
 #   docker compose -f deploy/compose.yml up -d --wait
 #
-# Settings come from deploy/.env (see .env.example). Only Caddy publishes ports. Add
+# Settings come from deploy/.env (see .env.example), secrets from files in deploy/secrets/
+# (YGG_SECRETS_DIR), which init-env.sh writes. Only Caddy publishes ports. Add
 # `-f deploy/compose.ipv6.yml` for IPv6 clients (install guide, "Client addresses").
+#
+# Every service runs with the least it needs (WP-45, review finding L17): no capabilities, no
+# privilege gain, a read-only root filesystem with tmpfs and volumes where it writes, and no
+# secret in its environment, where `docker inspect` shows it: Compose mounts each secret it
+# needs as a file under /run/secrets/, and the settings name the file (`*_FILE`).
 name: yggdrasil
 
 x-api-env: &api-env
-  # libpq takes the password from PGPASSWORD, so the URL carries none.
+  # The password joins the URL from YGG_DATABASE_PASSWORD_FILE.
   YGG_DATABASE_URL: postgresql://ygg@postgres:5432/ygg
-  PGPASSWORD: ${POSTGRES_PASSWORD}
+  YGG_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
   YGG_S3_ENDPOINT_URL: http://garage:3900
   YGG_S3_PUBLIC_ENDPOINT_URL: ${YGG_S3_URL:?set YGG_S3_URL in deploy/.env}
   YGG_S3_REGION: garage
   YGG_S3_BUCKET: ${YGG_S3_BUCKET:-ygg}
   YGG_S3_ACCESS_KEY_ID: ${YGG_S3_ACCESS_KEY_ID:?set YGG_S3_ACCESS_KEY_ID in deploy/.env}
-  YGG_S3_SECRET_ACCESS_KEY: ${YGG_S3_SECRET_ACCESS_KEY:?set YGG_S3_SECRET_ACCESS_KEY in deploy/.env}
+  YGG_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret_access_key
   YGG_WEB_ORIGINS: '["${YGG_APP_URL:?set YGG_APP_URL in deploy/.env}"]'
   YGG_WEBAUTHN_RP_ID: ${YGG_WEBAUTHN_RP_ID:?set YGG_WEBAUTHN_RP_ID in deploy/.env}
   YGG_WEBAUTHN_RP_NAME: ${YGG_WEBAUTHN_RP_NAME:-Yggdrasil}
-  YGG_AUTH_PEPPER: ${YGG_AUTH_PEPPER:?set YGG_AUTH_PEPPER in deploy/.env}
+  YGG_AUTH_PEPPER_FILE: /run/secrets/auth_pepper
   YGG_SMTP_HOST: ${YGG_SMTP_HOST:?set YGG_SMTP_HOST in deploy/.env}
   YGG_SMTP_PORT: ${YGG_SMTP_PORT:-587}
   YGG_SMTP_SECURITY: ${YGG_SMTP_SECURITY:-starttls}
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
-  YGG_SMTP_PASSWORD: ${YGG_SMTP_PASSWORD:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
-  YGG_METRICS_TOKEN: ${YGG_METRICS_TOKEN:-}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
   YGG_MAX_REQUEST_BYTES: ${YGG_MAX_REQUEST_BYTES:-}
   YGG_TOMBSTONE_RETENTION_DAYS: ${YGG_TOMBSTONE_RETENTION_DAYS:-}
@@ -41,6 +45,8 @@ x-hardening: &hardening
   restart: unless-stopped
   security_opt:
     - no-new-privileges:true
+  cap_drop: [ALL]
+  read_only: true
 
 services:
   caddy:
@@ -74,8 +80,12 @@ services:
       - "${YGG_BIND_ADDRESS:-0.0.0.0}:${YGG_HTTP_PORT:-80}:${YGG_HTTP_PORT:-80}"
       - "${YGG_BIND_ADDRESS:-0.0.0.0}:${YGG_HTTPS_PORT:-443}:${YGG_HTTPS_PORT:-443}"
       - "${YGG_BIND_ADDRESS:-0.0.0.0}:${YGG_HTTPS_PORT:-443}:${YGG_HTTPS_PORT:-443}/udp"
-    cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
+    # The image runs Caddy as uid 10002, without capabilities (the binary's file capability is
+    # removed): it binds ports 80 and 443 because the container's own network namespace lets
+    # every user bind low ports (Docker's default, made explicit).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    tmpfs: [/tmp]
     volumes:
       - caddy-data:/data
       - caddy-config:/config
@@ -85,8 +95,9 @@ services:
         condition: service_healthy
       garage:
         condition: service_healthy
+    # Caddy's admin API is off; the Caddyfile answers this on the loopback interface only.
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/reverse_proxy/upstreams"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2080/"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -101,11 +112,12 @@ services:
         YGG_VERSION: ${YGG_VERSION:-0.0.0}
     environment:
       <<: *api-env
+      YGG_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      YGG_METRICS_TOKEN_FILE: /run/secrets/metrics_token
       # X-Forwarded-For is trusted from the proxy network only, where Caddy sets it.
       YGG_FORWARDED_ALLOW_IPS: ${YGG_PROXY_SUBNET:-172.30.36.0/24}
       YGG_API_WORKERS: ${YGG_API_WORKERS:-2}
-    cap_drop: [ALL]
-    read_only: true
+    secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token]
     tmpfs: [/tmp]
     # Egress: the console's health page probes the SMTP server.
     networks: [proxy, data, egress]
@@ -127,9 +139,10 @@ services:
     <<: *hardening
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["ygg-worker"]
-    environment: *api-env
-    cap_drop: [ALL]
-    read_only: true
+    environment:
+      <<: *api-env
+      YGG_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password]
     tmpfs: [/tmp]
     # Egress: the worker's way out to the SMTP server.
     networks: [egress, data]
@@ -143,17 +156,23 @@ services:
       retries: 3
       start_period: 30s
 
-  # Runs on every `up`: database migrations, then the bucket's CORS and lifecycle rules (from
-  # YGG_APP_URL). Both are idempotent.
+  # Runs on every `up`: database migrations, then storage: the API's key and the bucket on Garage
+  # (through Garage's admin API, on a socket in the garage-admin volume), then the bucket's CORS
+  # and lifecycle rules (from YGG_APP_URL). All idempotent.
   migrate:
+    <<: *hardening
     image: ${YGG_API_IMAGE:-yggdrasil-api:local}
     command: ["sh", "-c", "ygg-admin migrate && ygg-admin storage-bootstrap"]
-    environment: *api-env
-    security_opt:
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    read_only: true
+    environment:
+      <<: *api-env
+      YGG_GARAGE_ADMIN_URL: unix:/run/garage/admin.sock
+      YGG_GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
+    secrets: [postgres_password, s3_secret_access_key, auth_pepper, garage_admin_token]
+    # Garage makes its admin socket writable by its owner and group only: this one.
+    group_add: ["10003"]
     tmpfs: [/tmp]
+    volumes:
+      - garage-admin:/run/garage:ro
     networks: [data]
     depends_on:
       postgres:
@@ -165,10 +184,17 @@ services:
   postgres:
     <<: *hardening
     image: postgres:17-trixie@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+    # The image's own postgres user from the start: the entrypoint then neither changes owners
+    # nor switches user, so it needs no capability. The data volume is that user's already.
+    user: "999:999"
     environment:
       POSTGRES_USER: ygg
       POSTGRES_DB: ygg
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=999,gid=999,mode=0775
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks: [data]
@@ -179,22 +205,28 @@ services:
       timeout: 3s
       retries: 30
 
-  # Single-node Garage: on first start it lays itself out and creates the bucket and the API's
-  # key (with owner rights, which `storage-bootstrap` needs for CORS and lifecycle rules).
+  # Single-node Garage: on first start it lays itself out; `migrate` creates the bucket and the
+  # API's key through the admin API (owner rights, which `storage-bootstrap` needs for CORS and
+  # lifecycle rules). Its image has no shell and runs as root, here without any capability. Only
+  # the S3 port listens on the networks; RPC is on loopback and the admin API on a Unix socket
+  # in the garage-admin volume (deploy/garage/garage.prod.toml).
   garage:
     <<: *hardening
     image: dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
-    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    command: ["/garage", "server", "--single-node"]
+    # Root (the image has no other user), in group 10003, which owns the admin socket (mode 0220)
+    # and which `migrate` joins.
+    user: "0:10003"
     environment:
-      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set GARAGE_RPC_SECRET in deploy/.env}
-      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set GARAGE_ADMIN_TOKEN in deploy/.env}
-      GARAGE_DEFAULT_ACCESS_KEY: ${YGG_S3_ACCESS_KEY_ID}
-      GARAGE_DEFAULT_SECRET_KEY: ${YGG_S3_SECRET_ACCESS_KEY}
-      GARAGE_DEFAULT_BUCKET: ${YGG_S3_BUCKET:-ygg}
+      GARAGE_RPC_SECRET_FILE: /run/secrets/garage_rpc_secret
+      GARAGE_ADMIN_TOKEN_FILE: /run/secrets/garage_admin_token
+    secrets: [garage_rpc_secret, garage_admin_token]
+    tmpfs: [/tmp]
     volumes:
       - ./garage/garage.prod.toml:/etc/garage.toml:ro
       - garage-meta:/var/lib/garage/meta
       - garage-data:/var/lib/garage/data
+      - garage-admin:/run/garage
     networks: [proxy, data]
     healthcheck:
       test: ["CMD", "/garage", "status"]
@@ -218,5 +250,27 @@ volumes:
   postgres-data:
   garage-meta:
   garage-data:
+  # Garage's admin API socket, shared with `migrate` only.
+  garage-admin:
   caddy-data:
   caddy-config:
+
+# Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
+# private to its owner (mode 700) and the files are readable by all (mode 644), since the
+# services read them under their own users (10001, 999, 10002 and Garage's root without
+# capabilities). Empty smtp_password and metrics_token files mean unset.
+secrets:
+  postgres_password:
+    file: ${YGG_SECRETS_DIR:-./secrets}/postgres_password
+  auth_pepper:
+    file: ${YGG_SECRETS_DIR:-./secrets}/auth_pepper
+  s3_secret_access_key:
+    file: ${YGG_SECRETS_DIR:-./secrets}/s3_secret_access_key
+  garage_rpc_secret:
+    file: ${YGG_SECRETS_DIR:-./secrets}/garage_rpc_secret
+  garage_admin_token:
+    file: ${YGG_SECRETS_DIR:-./secrets}/garage_admin_token
+  smtp_password:
+    file: ${YGG_SECRETS_DIR:-./secrets}/smtp_password
+  metrics_token:
+    file: ${YGG_SECRETS_DIR:-./secrets}/metrics_token

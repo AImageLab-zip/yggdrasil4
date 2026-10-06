@@ -9,8 +9,11 @@
  * - `<dist>/.csp-script-hashes` holds the CSP source expression of that inline import map, which
  *   the reverse proxy adds to `script-src` (deploy/caddy). Nothing else on the page is inline.
  *
- * Workers fetch their own imports without the document's import map; their entry files are
- * named by hashed URLs in chunks that are themselves checked.
+ * Not covered (review finding L8): workers, the modules they import and the `.wasm` codecs they
+ * fetch. Browsers check no integrity for a worker's script (`new Worker(url)` takes none, and
+ * workers do not see the document's import map), and a hash inside an unchecked worker would
+ * prove nothing. Checked chunks name their URLs, but nothing in the browser checks the bytes
+ * served there: `SHA256SUMS` and the reproducible build are the check (`scripts/sums.ts`).
  *
  *   node scripts/sri.ts [dist]
  */

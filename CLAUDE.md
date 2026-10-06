@@ -72,7 +72,7 @@ Dev services listen on 127.0.0.1:
 - Garage S3 on 3900: region `garage`, bucket `ygg-dev`, key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
-Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy/init-env.sh`; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
+Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
 
 ## Invariants
 
@@ -91,6 +91,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Superadmin routes (`/v1/admin/…`, `Superadmin`) answer plaintext metadata only** (spec §4): never a project's ciphertext, reasons included.
+- **Workflows pin every action by commit SHA** (release in a comment), images by digest, with top-level `permissions: contents: read` (`scripts/check-workflows.ts`, part of `make lint`). **Production secrets are files** (`deploy/secrets/`, `YGG_*_FILE`), never container environment variables.
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.
 - **Every API operation has a reviewed gate** in `apps/api/tests/test_authz_sweep.py` (`GATES`), and every web route is in `apps/web/e2e/a11y-routes.spec.ts` (`ROUTES`); both tests fail until a new one is listed.
 

@@ -39,7 +39,7 @@ def run_migrations(connection: Connection) -> None:
 
 
 async def run_online() -> None:
-    url = context.config.attributes.get("database_url") or get_settings().database_url
+    url = context.config.attributes.get("database_url") or get_settings().database_dsn
     engine = create_async_engine(
         make_url(url).set(drivername="postgresql+psycopg"), poolclass=NullPool
     )
