@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: viewer and formats)
-- **Depends on:** WP-42 (NRRD and parser limits); after WP-54
+- **Depends on:** WP-42 (NRRD and parser limits); after WP-54g (the last export WP)
 - **Spec:** §5, §7, §12; `docs/architecture.md` §3 (Other formats), §11
 
 ## Goal

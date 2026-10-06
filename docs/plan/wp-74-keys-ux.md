@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: keys)
-- **Depends on:** WP-50 (corrupt trust entries alert); after WP-54
+- **Depends on:** WP-50 (corrupt trust entries alert); after WP-54g (the last export WP)
 - **Spec:** §8; `specs/ygg1/README.md` §10.1, §10.3, §14.2, §14.3, §15; `docs/architecture.md` §4.5, §5
 
 ## Goal

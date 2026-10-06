@@ -9,9 +9,9 @@ Real patient data is allowed on the hosted service only after the review of the 
 ## Phase 2 — Parity and migration
 
 1. **Voice captions:** push-to-talk Opus recording as an annotation type, plus a Whisper transcription processor ("right after" the MVP types, spec §18).
-2. **Export:** in-browser export (Yggdrasil Native Export: manifest + W3C-shaped annotations + de-identified originals), CSV/Parquet/JSON for classifications and forms, NIfTI labelmaps, and a dataset card in every export.
-3. **`ygg` CLI** (TypeScript compiled with Deno): bulk upload reusing `@yggdrasil/deid` and `packages/crypto`, and `ygg export` for large datasets.
-4. **Standard exports:** DICOM SEG (including Label Map Segmentation, Sup 243) and DICOM SR (TID 1500); dataset layouts for nnU-Net, BIDS, MONAI, COCO and Hugging Face.
+2. **Export: moved to Phase 1b** (owner decision, 6 October 2026; WP-54b to WP-54g, `docs/architecture.md` §18). Exports are asynchronous jobs packaged by an export worker, not in the browser; Phase 1b ships the Yggdrasil Native Export, CSV/Parquet/JSON for classifications and forms, NIfTI labelmaps and the dataset card. What stays here: a public **exporter plugin API** for the export worker (Python entry points, the contract the built-in formats use), the export of Phase 2 modalities as they land (video originals, OME-TIFF, GeoJSON for slides), and exports of dataset snapshots (item 6).
+3. **`ygg` CLI** (TypeScript compiled with Deno): **bulk upload only**, reusing `@yggdrasil/deid` and `packages/crypto`. `ygg export` is dropped: the export worker replaces it, and an export downloads with any HTTP client that resumes (`curl -L -C - -O <link>`). A small download helper for multi-part exports (fetch every part, resume, check the SHA-256s) may be added if users need one.
+4. **Standard exports, as exporter plugins running in the export worker:** DICOM SEG (including Label Map Segmentation, Sup 243) and DICOM SR (TID 1500); dataset layouts for nnU-Net, BIDS, MONAI, COCO and Hugging Face. They read the same granted objects as the native export and stream into the same archive parts.
 5. **Multi-reader review:** per-reader annotations and consensus rules (majority vote, STAPLE for masks, adjudicator).
 6. **Dataset snapshots:** frozen releases with consensus applied, reproducible from revisions.
 7. **Whole-slide images:**

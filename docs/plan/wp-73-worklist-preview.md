@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: ingest and de-identification)
-- **Depends on:** after WP-54
+- **Depends on:** after WP-54g (the last export WP)
 - **Spec:** §11 (live viewer preview), §12 (worklist); `docs/architecture.md` §5, §11
 
 ## Goal

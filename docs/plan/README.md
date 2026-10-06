@@ -96,16 +96,23 @@ G1 split six WPs that no longer fit one session; the halves carry a `b` suffix s
 
 ### Phase 1b — pre-G2 hardening and completion
 
-Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485`: the internal security review ([`docs/security/internal-review-2026-10.md`](../security/internal-review-2026-10.md), findings H1–H2, M1–M10, L1–L23, I1–I4 and eleven unconfirmed items) and the list of open follow-ups and autosave gaps. Every WP file is self-contained: it repeats the evidence (file and line at `a308485`) it needs.
+Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485`: the internal security review ([`docs/security/internal-review-2026-10.md`](../security/internal-review-2026-10.md), findings H1–H2, M1–M10, L1–L23, I1–I4 and eleven unconfirmed items) and the list of open follow-ups and autosave gaps. Every WP file is self-contained: it repeats the evidence (file and line at `a308485`) it needs. The export group (3b, WP-54b to WP-54g) was added later the same day, by the owner's decision 7.
 
 **Decisions by the owner (binding):**
 
-1. **Order:** (1) security fixes, SEC-A (implementation) and SEC-B (YGG1 protocol); (2) autosave and known bugs; (3) retention, terms of use and privacy notice drafts; (4) the remaining Phase 1 follow-ups in themed batches. The Phase 2/3 epics ([later-phases.md](later-phases.md)) come after Phase 1b and G2.
+1. **Order:** (1) security fixes, SEC-A (implementation) and SEC-B (YGG1 protocol); (2) autosave and known bugs; (3) retention, terms of use and privacy notice drafts; (3b) export (decision 7); (4) the remaining Phase 1 follow-ups in themed batches. The Phase 2/3 epics ([later-phases.md](later-phases.md)) come after Phase 1b and G2.
 2. **Autosave is a product invariant** (`CLAUDE.md`): every answer, shape and stroke autosaves, to an encrypted device draft first and then to the server. There are no Save buttons, ever. Nothing is lost on tab close, crash, going offline, Lock, sign-out or session expiry. The annotation **Submit** stays: it is the spec §6 status change, not a save. The Save buttons that hold local unsaved text (`wizard/BasicsStep.tsx`: title and summary, protocol and notes; `pages/Members.tsx`: two) become autosave too.
 3. **SEC-B is fixed before G2**, not documented as a limit: H2, M2, M3 and the unconfirmed "server flips the access mode at registration". This bumps the YGG1 spec and the contracts under the frozen-spec rules (`specs/README.md`): a new version and changelog entry, `make gen`, vectors in both languages, the live interop check, and the threat model and G2 package updated. The contracts release is tagged at the end of SEC-B (WP-50).
 4. **Retention defaults:** `YGG_TOMBSTONE_RETENTION_DAYS=90`, `YGG_PROJECT_REQUEST_RETENTION_DAYS=365`.
 5. **Terms of use and privacy notice** are standard drafts marked "DRAFT, pending review", which the owner reviews before the hosted service uses them (the privacy notice also goes to a DPO). Both are linked from the footer, the request form and sign-in.
 6. **Not planned as WPs** (owner's actions, below): deployment to real infrastructure, the release tag, the G2 reviewers, and the content placeholders.
+7. **Export is an asynchronous export job** (decided 6 October 2026; `docs/architecture.md` §18, spec §14, WP-54b to WP-54g). It replaces the Phase 2 in-browser export and `ygg export`:
+   - only project admins start one, on a chosen subset (patients, studies, series and assets; tasks and labels; optionally statuses);
+   - the admin's browser grants the exact objects' keys to an **export worker** the project registered like a processor (the same signed record, bound grants and trust as WP-46 to WP-49), and the job runs without the browser;
+   - the worker is the hosting server's (the operator can see the data while packaging: stated before confirming, and audited) or run by the institution (the host never holds its keys);
+   - the archive is a **plain zip** streamed (ZIP64, multipart, numbered parts) into a separate export bucket, excluded from backups, behind a bearer link `/x/<token>` (token stored as a hash; expiry and revocation checked on every request; redirect to a presigned GET with WP-38's isolation; Range and resume);
+   - a fixed expiry (1–30 days, default 7), after which, or on revocation, the files are deleted; every step audited;
+   - contents: Yggdrasil Native Export, CSV (optionally Parquet and JSON), NIfTI labelmaps, the dataset card with the AImageLab attribution; the standard formats stay Phase 2 as exporter plugins of the worker.
 
 **Ordering dependencies.** `after NN` in the *Depends on* column is an ordering dependency from decision 1, not a technical one; `/wp` treats it like any other dependency. Within a group, the other entries are the technical dependencies, so sessions in separate worktrees may run WPs of the same group in parallel when those allow it.
 
@@ -143,34 +150,47 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 | --- | --- | --- | --- | --- |
 | [54](wp-54-legal-retention.md) | Retention defaults, terms of use and privacy notice drafts | after 52, 53 | M | todo |
 
+#### 3b. Export (decision 7)
+
+The suffixes keep the later numbers stable. Each WP leaves `main` green on its own; export is visible to users only from WP-54f.
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [54b](wp-54b-export-jobs-api.md) | Export I: contracts, admin-only permission, export workers and export jobs | 38, 39, 48, 49; after 54 | M | todo |
+| [54c](wp-54c-export-links-expiry.md) | Export II: archive parts, links, downloads, expiry, revocation, purge and quotas | 54b | M | todo |
+| [54d](wp-54d-export-worker.md) | Export III: the streaming export worker and the native archive | 54c | M | todo |
+| [54e](wp-54e-export-deployments.md) | Export IV: the hosting server's export worker and institution-run workers | 54d | M | todo |
+| [54f](wp-54f-export-ui.md) | Export V: Export page, selection and grants, export list, link page; E2E and smoke | 54e | M | todo |
+| [54g](wp-54g-export-formats.md) | Export VI: tables, NIfTI labelmaps, the full dataset card, guides and legal texts | 54f | M | todo |
+
 #### 4. Phase 1 follow-ups (themed batches: annotation, processors, viewer and formats, ingest and de-identification, keys, console, deployment, UX, close-out)
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [55](wp-55-region-tasks.md) | Region-level tasks I: the panel and annotating | 52; after 54 | M | todo |
+| [55](wp-55-region-tasks.md) | Region-level tasks I: the panel and annotating | 52; after 54g | M | todo |
 | [56](wp-56-region-tasks-review.md) | Region-level tasks II: queue, review, proposals and tour | 55 | M | todo |
-| [57](wp-57-labelmap-2d.md) | 2D labelmaps I: selector, storage and display | 51; after 54 | M | todo |
+| [57](wp-57-labelmap-2d.md) | 2D labelmaps I: selector, storage and display | 51; after 54g | M | todo |
 | [58](wp-58-labelmap-2d-paint.md) | 2D labelmaps II: painting on the stack viewer | 57 | M | todo |
-| [59](wp-59-shape-editing.md) | Shape editing and accessibility: relabel, holes, single-pointer edits | 52; after 54 | M | todo |
+| [59](wp-59-shape-editing.md) | Shape editing and accessibility: relabel, holes, single-pointer edits | 52; after 54g | M | todo |
 | [60](wp-60-proposals-3d-shapes.md) | Proposals and 3D shapes in annotate mode; viewer ↔ panel link | 59 | M | todo |
 | [61](wp-61-touch-labelmap-tools.md) | Touch, stylus and labelmap tools | 58 | M | todo |
-| [62](wp-62-manifest-edit-checks.md) | Manifest edit checks and hidden-task drafts | 52; after 54 | M | todo |
-| [63](wp-63-series-geometry.md) | Series geometry for NIfTI and NRRD; SDK volume formats | 42, 49; after 54 | M | todo |
+| [62](wp-62-manifest-edit-checks.md) | Manifest edit checks and hidden-task drafts | 52; after 54g | M | todo |
+| [63](wp-63-series-geometry.md) | Series geometry for NIfTI and NRRD; SDK volume formats | 42, 49; after 54g | M | todo |
 | [64](wp-64-sdk-robustness.md) | SDK robustness and packaging | 63 | M | todo |
-| [65](wp-65-processor-ui.md) | Processor UI and reference processors | 49; after 54 | M | todo |
+| [65](wp-65-processor-ui.md) | Processor UI and reference processors | 49; after 54g | M | todo |
 | [66](wp-66-multiframe-volumes.md) | Multi-frame DICOM volumes | 63 | M | todo |
 | [67](wp-67-multivolume-series.md) | Multi-volume series and 4D NIfTI | 66 | M | todo |
-| [68](wp-68-formats.md) | More file formats in the viewer and ingest | 42; after 54 | M | todo |
+| [68](wp-68-formats.md) | More file formats in the viewer and ingest | 42; after 54g | M | todo |
 | [69](wp-69-decode-memory.md) | Decode paths and viewer memory | 38, 68 | M | todo |
-| [70](wp-70-ingest-review.md) | Ingest review and grouping | 41; after 54 | M | todo |
+| [70](wp-70-ingest-review.md) | Ingest review and grouping | 41; after 54g | M | todo |
 | [71](wp-71-ingest-resume.md) | Ingest cost and resume | 70 | M | todo |
-| [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54 | M | todo |
-| [73](wp-73-worklist-preview.md) | Worklist form filters, wizard live preview, multi-sequence seed | after 54 | M | todo |
-| [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54 | M | todo |
-| [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54 | M | todo |
-| [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54 | M | todo |
-| [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54 | S | todo |
-| [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 | M | todo |
+| [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54g | M | todo |
+| [73](wp-73-worklist-preview.md) | Worklist form filters, wizard live preview, multi-sequence seed | after 54g | M | todo |
+| [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54g | M | todo |
+| [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | todo |
+| [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54g | M | todo |
+| [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | todo |
+| [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | todo |
 
 #### Owner's actions (no WPs)
 
@@ -183,6 +203,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
 - **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).
+- **The hosted service's export worker:** whether the hosted service runs the bundled export worker (WP-54e; the operator can then see exports while they are packaged) or offers only institution-run workers, and what the terms of use say about it; check that the off-site backups exclude the export bucket.
 
 ## Session protocol
 

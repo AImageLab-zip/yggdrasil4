@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: annotation)
-- **Depends on:** WP-52; after WP-54
+- **Depends on:** WP-52; after WP-54g (the last export WP)
 - **Spec:** §6 (geometry), §12 (WCAG 2.2 AA; precision tools); `docs/architecture.md` §11
 
 ## Goal

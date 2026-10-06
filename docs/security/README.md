@@ -12,6 +12,7 @@ Before sending, an internal review ([internal-review-2026-10.md](internal-review
 2. Do the **two reference implementations** (TypeScript for browsers, Python for processors) implement it faithfully, using their libraries correctly?
 3. Does the **web app** keep the promises the design rests on: private keys only inside the crypto worker, plaintext only in memory, verification before use of anything the server sends?
 4. Are the **honest limits** in the threat model complete and correctly stated? Is anything there worse than we think, or anything missing?
+5. Is **export** in scope and sound? Since the owner's decision of 6 October 2026 (WP-54b to WP-54g), exports are asynchronous jobs: an export worker (on the hosting server, or run by the institution) receives per-export key grants, and the archive is a **plain zip stored until a fixed expiry** behind a bearer link. It is the one place where plaintext rests server-side ([threat-model.md](threat-model.md) §3, limits 14–16; `docs/architecture.md` §18).
 
 The questions we would most like answered are at the end of [threat-model.md](threat-model.md#questions-for-the-reviewers).
 
@@ -24,8 +25,8 @@ The questions we would most like answered are at the end of [threat-model.md](th
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
 | [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the work package that fixes or documents it. |
-| [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made) and the honest limits as users are told them. |
-| [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10). |
+| [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16, §18 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made), the honest limits as users are told them, and export (§18). |
+| [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10, §14 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10), export (§14). |
 
 ### Changes to YGG1 since `specs-v1.0.0`
 

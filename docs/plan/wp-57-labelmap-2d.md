@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: annotation)
-- **Depends on:** WP-51; after WP-54
+- **Depends on:** WP-51; after WP-54g (the last export WP)
 - **Spec:** §5 (2D image modality), §6 (segmentation), §12; `specs/annotation/selectors-v1.schema.json` (`pixel`); `specs/geometry/volume-v1.md` §6; `docs/architecture.md` §11
 
 ## Goal

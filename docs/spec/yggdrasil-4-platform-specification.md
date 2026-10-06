@@ -30,14 +30,14 @@ Status: final baseline for the MVP · Code license: AGPL-3.0
 
 ## 1. Summary and principles
 
-Yggdrasil is an AGPL-3.0, patient-centred platform for collecting, viewing, annotating, processing and exporting 2D and 3D medical images. A project's configuration (its **Project Manifest**) generates the whole experience: only the modalities, annotation tasks and processors the project enabled ever appear. Data is de-identified and encrypted in the uploader's browser, so the hosting operator, including AImageLab, stores only ciphertext.
+Yggdrasil is an AGPL-3.0, patient-centred platform for collecting, viewing, annotating, processing and exporting 2D and 3D medical images. A project's configuration (its **Project Manifest**) generates the whole experience: only the modalities, annotation tasks and processors the project enabled ever appear. Data is de-identified and encrypted in the uploader's browser, so the hosting operator, including AImageLab, stores only ciphertext. The one exception is an export archive a project admin requests, kept unencrypted until it expires (section 14).
 
 This is a from-scratch rewrite of the current platform (Yggdrasil 3.3 at yggdrasil.ing.unimore.it). The new major version is **Yggdrasil 4**.
 
 **Design principles**
 
 1. **The manifest is the product.** Project creation writes a declarative, versioned JSON manifest. Upload forms, worklists, viewers, toolbars, guides and exports are rendered from it.
-2. **Zero-knowledge by default.** De-identification and encryption happen client-side. The server holds ciphertext plus the minimum metadata needed to run the service, and that metadata is listed explicitly (section 4).
+2. **Zero-knowledge by default.** De-identification and encryption happen client-side. The server holds ciphertext plus the minimum metadata needed to run the service, and that metadata is listed explicitly (section 4). Exports leave this boundary only where and as a project admin chooses (section 14).
 3. **Everything is a plugin.** Modalities, annotation types, processors and exporters share one public contract. Built-in plugins use the same contract as third-party ones.
 4. **Machines are annotators too.** An external processor is a project member with a key, a declared input/output contract and an audit trail.
 5. **Standards in, standards out.** Ingest DICOM, NIfTI, pyramidal TIFF, video, meshes and signals. Export DICOM SEG/SR, NIfTI, COCO, BIDS and nnU-Net layouts. The annotation shape follows the W3C Web Annotation model.
@@ -73,6 +73,8 @@ There are four human roles plus one machine role. **Superadmins run the instance
 | Authorize processors and run jobs | No | Yes | Run only, if allowed | No | No |
 | Export datasets | No | Yes | No | If allowed | No |
 
+**Export is for project admins only** (owner decision, 6 Oct 2026): the viewer's "If allowed" flag is removed, so the row becomes "No" for viewers. WP-54b changes the row, the code and the test that checks this table against the code (`apps/api/tests/test_authz.py`) together; until then the row shows what the code does. An **export worker** is a processor that packages exports (section 14): it decrypts only the objects an admin granted for each export.
+
 Members can also be **scoped to a site**. A multi-centre project lets each hospital or lab upload and see only its own patients, while project admins see all sites.
 
 **Glossary**
@@ -92,7 +94,7 @@ Members can also be **scoped to a site**. A multi-centre project lets each hospi
 
 ## 3. System architecture
 
-**The server never handles plaintext: browsers de-identify and encrypt, object storage holds ciphertext, and processors decrypt only what they are granted.** Bulk bytes go straight between clients and object storage through presigned URLs; the API moves only metadata and wrapped keys. This keeps the application decoupled from the data store, as in Yggdrasil 3.
+**The server never handles plaintext: browsers de-identify and encrypt, object storage holds ciphertext, and processors decrypt only what they are granted.** The one exception (owner decision, 6 Oct 2026) is an export archive: an export worker, which may run on the hosting server, stores it unencrypted until it expires (section 14). The API itself never decrypts. Bulk bytes go straight between clients and object storage through presigned URLs; the API moves only metadata and wrapped keys. This keeps the application decoupled from the data store, as in Yggdrasil 3.
 
 ```mermaid
 flowchart LR
@@ -121,7 +123,7 @@ flowchart LR
 
 *Figure 1. Plaintext exists only on member devices and authorized processors.*
 
-The browser and processors are the only places with keys. The API, database, queue and storage can be operated, backed up or moved to another provider without any access to content.
+The browser and processors are the only places with keys. The API, database, queue and storage can be operated, backed up or moved to another provider without any access to content, except export archives until they expire (section 14).
 
 ## 4. Core data model
 
@@ -129,7 +131,7 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 
 | Entity | Server can read (plaintext) | Encrypted with project keys |
 | --- | --- | --- |
-| Project | ID, slug, title, public summary, status (and, while suspended, the status to resume), quotas, manifest version, current key epoch, creator | Full protocol text, internal notes |
+| Project | ID, slug, title, public summary, status (and, while suspended, the status to resume), quotas (the export quota included), manifest version, current key epoch, creator | Full protocol text, internal notes |
 | Site | ID, display name | Contact details |
 | Membership | Project ID, user ID, role, per-member flags, site scope, state, invitation ID, the signed record that last changed it | |
 | Signed log record | Project ID, sequence number, type, signer, the exact record bytes and signature (public keys, invitee emails, roles, epoch public keys, manifest and descriptor hashes) | |
@@ -141,8 +143,10 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Series | ID, study ID, site ID, modality entry and plugin ID, asset count, total bytes, de-identification receipt (profile, options, tool versions) | Description, acquisition parameters, de-identified DICOM header |
 | Asset | ID, series ID, site ID, object key, ciphertext size, ciphertext SHA-256, chunk size, upload state, role (`source`, or `derived` when an annotation body references it), the member or processor that reserved it, the time its object was purged after deletion | Content, MIME type, original structure |
 | Annotation | ID, target kind and ID, the site, patient, study, series and asset the target lies in, task ID, type ID, author ID (user, or processor ID and version), status, reviewer and review time, and per revision: revision number, manifest version, status, provenance method, job ID, parameters hash, derived-from annotation IDs, referenced derived asset IDs, key epoch and key mode, timestamps | Body (labels, geometry, text, audio, masks) and selector; the reviewer's reason |
-| Processor | ID (the registration ID of its signed record), project ID, manifest entry ID, descriptor (the JSON document) and the SHA-256 its record states, public keys, access mode, status, the signed record, creator, the hash of its bearer token, timestamps | |
+| Processor | ID (the registration ID of its signed record), project ID, manifest entry ID, descriptor (the JSON document) and the SHA-256 its record states, public keys, access mode, kind (processor or export worker) and deployment (on the hosting server or external), status, the signed record, creator, the hash of its bearer token, timestamps | |
 | Job | ID, processor ID, creator, site, targets, status, lease ID and expiry, expired-lease count, timestamps, input IDs (with their kind, annotation revision and key-grant epoch), output IDs (with their kind, the target each was written for and the lease it was written under), and per log line its sequence number, time and key epoch | Parameters, key grants (sealed to the processor), logs, error details |
+| Export (owner decision, 6 Oct 2026) | ID, project ID, creator, export worker ID, whether the hosting server's worker decrypts it, destination (host storage or the worker's own), status, lease ID and expiry, expired-lease count, the chosen number of days and the expiry time, timestamps (created, started, ready, revoked, purged), progress (objects and bytes done, of the totals), the input IDs (with their kind, annotation revision and key-grant epoch), the archive parts (number, object key, size, SHA-256), the SHA-256 of the link token, download count and per download its time and coarse network | Parameters (formats, selected tasks, labels and statuses, licence, dataset card text), key grants (sealed to the export worker), the link token (sealed for the project's admins), where a worker-stored archive lives, error details |
+| Export archive (owner decision, 6 Oct 2026) | **Everything, until it expires**: a plain zip of the selected de-identified data and annotations, in the export bucket, deleted at expiry or revocation (section 14) | Nothing: the deliberate exception to "storage holds ciphertext only" |
 | Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes | Free-text reasons |
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens |
 | Project request | ID, the verified email, requester name, institution, project title and summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support (section 16), status, the superadmin who handled it and when, the latest message emailed to the requester, the project it created, timestamps | |
@@ -168,7 +172,7 @@ A modality is a versioned frontend package that owns everything from "files drop
 3. **Ingest pipeline** (runs in a Web Worker): parse, validate, de-identify with the project's profile (section 7), normalize, generate thumbnails, then hand plaintext chunks to the encryption worker.
 4. **Viewers**: one or more React components rendered inside the core Viewer Shell (2D stack, MPR, 3D volume, slide, video, mesh, waveform). Viewers read data through a **decrypting loader**, so plaintext lives only in memory.
 5. **Annotation compatibility**: which annotation types and selectors it can draw and edit.
-6. **Exporters**: format adapters for its data (section 14).
+6. **Exporters**: format adapters for its data (section 14). They run in the export worker, not in the browser (owner decision, 6 Oct 2026).
 
 The core provides the Viewer Shell: layout, toolbar slots, task panel, keyboard shortcut registry, hanging protocols, undo stack, and the guide anchors (section 12). Plugins fill slots; they never build their own page chrome.
 
@@ -440,7 +444,22 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 
 ## 14. Export and interoperability
 
-**Exports are decrypted on the exporting member's machine**, in the browser for small sets or with the `ygg export` CLI for large ones, because the server cannot decrypt. Exporters are plugins, like modalities.
+**Exports are asynchronous jobs: an export worker decrypts and packages them, never the API** (owner decision, 6 Oct 2026). This replaces the earlier design, in which exports were decrypted on the exporting member's machine, in the browser or with the `ygg export` CLI. Exporters are plugins that run in the export worker.
+
+- **Who:** project admins only (section 2).
+- **What:** a chosen subset, never necessarily everything:
+  - patients, studies, series and assets, by filters and by explicit selection;
+  - annotation tasks and labels;
+  - optionally annotation statuses (for example accepted only).
+- **How:** the admin's browser computes the exact set of objects and grants their keys to the project's export worker, as it does for a processor job (section 10), with the same audited grants. The export then runs on its own: the admin can sign out or close the browser. The worker decrypts object by object, writes a streaming zip (ZIP64; very large exports are split into numbered parts) and uploads it. Nothing is assembled in the browser, so exports scale to terabytes. Progress is shown; an export can be cancelled; an interrupted worker resumes from its last complete part.
+- **Which worker:** each project registers the export worker it trusts, signed by an admin, like a processor (section 10).
+  - **The hosting server's export worker**, if the operator runs one: **the hosting operator can see the exported data while it is packaged.** The admin is told so plainly before confirming, and the audit log records it.
+  - **An export worker run by the institution** on its own machine (the same software): the host never holds its keys. If it also keeps the archive on its own storage, the export stays zero-knowledge towards the host.
+- **The archive on the host is a plain, unencrypted zip** until it expires (accepted by the owner): whoever holds the link, the operator, backups and anyone with access to the storage can read it until it is deleted. This is the one deliberate exception to "the server stores only ciphertext". Mitigations: a separate bucket or prefix, excluded from backups; never listed; deleted at expiry or revocation, by a purge that is tested.
+- **The link** works without signing in, under the app's domain (`/x/<token>`). The server keeps only a hash of the token (and a copy the project's admins can open), checks expiry and revocation on every request, then redirects to a short-lived download URL on the storage host. Downloads are inert attachments and resume (HTTP range requests).
+- **Expiry:** every export has a fixed expiry, 7 days by default, 1–30 days chosen by the admin when starting it. When it passes, the link stops working and the files are deleted. Admins can revoke a link earlier, which also deletes the files.
+- **Audit:** creation, the key grants, the disclosure of the hosting server's worker, readiness, downloads (a count, with the time and coarse network only), revocation and expiry.
+- **Quotas:** export archives count against a per-project export quota.
 
 | Data | Formats |
 | --- | --- |
@@ -451,8 +470,10 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 | Dataset layouts | nnU-Net (`imagesTr`/`labelsTr` + `dataset.json`), BIDS, MONAI datalist, COCO, Hugging Face datasets |
 | Lossless native | Yggdrasil Native Export: manifest + W3C Web Annotation-shaped JSON + assets, re-importable |
 
+The first release of export (Phase 1b) writes the Yggdrasil Native Export, CSV (optionally Parquet and JSON) for classifications and forms, NIfTI labelmaps and the dataset card. The standard formats (DICOM SEG/SR, nnU-Net, BIDS, MONAI, COCO, Hugging Face) follow in Phase 2 as exporter plugins of the export worker.
+
 - **Snapshots**: a project admin freezes a release ("v1.0"), applying the consensus rules, so a published dataset can always be rebuilt exactly. Zenodo DOIs can be added later.
-- Every export includes an auto-generated dataset card: counts, modalities, de-identification profile, annotation protocol and licence.
+- Every export includes an auto-generated dataset card: counts, modalities, de-identification profile, annotation protocol and licence, with the "Yggdrasil by AImageLab" attribution (section 17).
 - Read-only DICOMweb and FHIR ImagingStudy endpoints are a later option for hospital integration, served by a local gateway that holds the keys.
 
 ## 15. Tech stack
@@ -493,7 +514,8 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 
 - `docker compose up` on one machine (indicative minimum: 4 vCPU, 8 GB RAM, plus storage for the data), or the Helm chart on Kubernetes.
 - The install guide covers DNS and TLS, SMTP, object storage choice, the first superadmin passkey, backups and upgrades.
-- Backups: PostgreSQL dumps plus bucket replication. Backups are useless without keys, so the guide stresses project recovery modes.
+- Backups: PostgreSQL dumps plus bucket replication. Backups are useless without keys, so the guide stresses project recovery modes. The export bucket holds plaintext archives and is excluded from backups and replication (section 14).
+- The hosting server's export worker is optional; an operator who runs it can see exports while they are packaged (section 14).
 
 **Hosted by AImageLab**
 
@@ -604,6 +626,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 | Hosting terms | Non-profit; requesters ask to be contacted and terms are agreed case by case |
 | Name | Yggdrasil 4 |
 | Branding | AImageLab credited across landing, sign-in, app, docs and exports |
+| Export (6 Oct 2026) | Asynchronous export jobs started by project admins only, packaged by an export worker the project trusts (on the hosting server, with the operator able to see the data while packaging, or run by the institution); a plain zip on the host until a fixed expiry (1–30 days, default 7), behind a link that works without signing in; revocable; every step audited (section 14) |
 
 **Still open**
 

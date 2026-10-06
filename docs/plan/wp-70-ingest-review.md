@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: ingest and de-identification)
-- **Depends on:** WP-41; after WP-54
+- **Depends on:** WP-41; after WP-54g (the last export WP)
 - **Spec:** §7 (upload steps 1–5); `docs/architecture.md` §3 (Ingest seam, Built-in ingest, Upload review)
 
 ## Goal

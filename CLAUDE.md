@@ -4,7 +4,7 @@ Orientation for AI agents. Short on purpose: the spec, the decisions and the pla
 
 ## What this is
 
-Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, process and export medical images ("Yggdrasil by AImageLab"). Browsers de-identify and encrypt; the server stores only ciphertext plus the metadata listed in spec §4. It is a from-scratch rewrite: never copy code, config or docs from Yggdrasil 3.
+Yggdrasil 4: an AGPL-3.0, zero-knowledge platform to collect, view, annotate, process and export medical images ("Yggdrasil by AImageLab"). Browsers de-identify and encrypt; the server stores only ciphertext plus the metadata listed in spec §4 (and, as the one documented exception, export archives until they expire). It is a from-scratch rewrite: never copy code, config or docs from Yggdrasil 3.
 
 | Read | For |
 | --- | --- |
@@ -78,6 +78,8 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy
 - **Plaintext patient data and private keys never reach the server.**
   - In the browser, private keys live only in the crypto worker.
   - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
+  - The API never decrypts, exports included.
+  - **The one documented exception: export archives** (`docs/architecture.md` §18, from WP-54b). An export worker decrypts what an admin granted and stores a plain zip in the export bucket, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry. Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too.
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).

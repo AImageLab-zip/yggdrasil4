@@ -14,8 +14,9 @@ This is the model the G2 review is asked to check. It states what Yggdrasil 4 pr
 | The project secret of the de-identification UID mapping | Postgres | A small object under the epoch key; uploaders derive UIDs and per-patient date shifts from it (arch §3) |
 | The integrity of membership, keys and manifests | Postgres, the signed log | Admin-signed records in one hash chain per project, replayed and pinned by every client (YGG1 §13, §14) |
 | Real patient identifiers | Never on the platform | Pseudonyms are typed by the uploader; the mapping file stays on the uploader's device (spec §4) |
+| Export archives (owner decision, 6 October 2026; planned in WP-54b to WP-54g) | The export bucket on the host (destination `host`), or the export worker's own storage (destination `worker`) | **None at rest: a plain zip**, deliberately. Only project admins start exports; the keys reach only the export worker the project registered; the link's token is stored as a hash; the archive expires (1–30 days) and is then deleted, or earlier on revocation (arch §18) |
 
-The server keeps, in plaintext, exactly the columns spec §4 lists: sizes, counts, timing, modality types, task progress, membership, the signed records, and the account data needed to sign people in. Superadmins and anyone with the database see these.
+The server keeps, in plaintext, exactly the columns spec §4 lists: sizes, counts, timing, modality types, task progress, membership, the signed records, the export metadata, and the account data needed to sign people in. Superadmins and anyone with the database see these. The export archives stored on the host are the one place where the platform keeps content in plaintext (§5, limits 14–16).
 
 ## 2. Adversaries
 
@@ -29,6 +30,8 @@ The server keeps, in plaintext, exactly the columns spec §4 lists: sizes, count
 | **Malicious or compromised processor** | Its token and its private keys; the inputs granted to it | Read more than it was granted; tamper with results |
 | **Thief of a device or mailbox** | A trusted browser profile, or the email account | Unlock keys; sign in |
 | **Malicious dependency or injected script** | Code running in the page | Exfiltrate keys or plaintext |
+| **Holder of an export link** | A link someone shared, forwarded or leaked; no account | Download an export, or keep downloading it after it should have stopped |
+| **Malicious or compromised export worker** | Its token, its private keys and the grants of the exports it runs | Read more than an export granted; keep archives past their expiry |
 
 ## 3. Trust boundaries and flows
 
@@ -36,7 +39,11 @@ The server keeps, in plaintext, exactly the columns spec §4 lists: sizes, count
 - **Plaintext stays in memory** (ArrayBuffers, canvases); never in a Blob, File, object URL, Cache Storage, localStorage or unencrypted IndexedDB. Local stores (trust state, drafts, the index cache, annotation drafts) are YGG1 small objects or AES-GCM under keys derived from the identity or the device key (YGG1 §10).
 - **The server is not trusted for confidentiality** and only partly for integrity: it checks records structurally (it replays the log with the same reference code), enforces permissions and quotas, and stores bytes exactly. Clients verify signatures, the hash chain and every epoch record before they use or encrypt to a key.
 - **Processors** pull work over HTTPS with a bearer token. Per-job access (the default) gives them only the object keys the triggering client re-seals to them; full-project access gives them epoch wraps like a member and shows a badge to every member (YGG1 §6.1, arch §4.6, §12).
-- **Object storage** sees only ciphertext under meaningless keys (`p/{project}/a/{asset}`), through presigned URLs; the API never proxies content.
+- **Object storage** sees only ciphertext under meaningless keys (`p/{project}/a/{asset}`), through presigned URLs; the API never proxies content. The export bucket is the exception (below).
+- **Export workers** (owner decision, 6 October 2026; arch §18; planned in WP-54b to WP-54g) are a trust boundary of their own. An export is started by a project admin, whose browser grants exactly the selected objects' keys to the export worker the project registered (the same signed `processor` record, bound grants and anchor as processors). The API never decrypts. Two deployments of the same worker:
+  - **the hosting server's worker** (bundled): inside the operator's domain. The operator can see the data while it is packaged; the admin is told before confirming and the audit log records it;
+  - **an institution-run worker**: keys made and kept on the institution's machine, anchored to the project's root; the host never holds them.
+- **Export archives** are plain zips, stored on the host's export bucket (destination `host`, behind a bearer link) or on the worker's own storage (destination `worker`). A link is `https://<app>/x/<token>`: 256 random bits, stored as a hash, checked for expiry and revocation on every request, then redirected to a short-lived presigned GET with WP-38's inert download headers.
 
 ## 4. Protections by adversary
 
@@ -49,6 +56,8 @@ The server keeps, in plaintext, exactly the columns spec §4 lists: sizes, count
 **Removed member.** Removal is a signed record followed by a new epoch (compare-and-swap on the current one); writes under an old epoch are refused, so new data is encrypted under keys the removed member never received.
 
 **Processor.** It receives only granted keys (per-job) or epoch wraps (full-project, visible to all). It pins the project's log, checks its own registration record (keys, entry, access, the SHA-256 of its descriptor) and verifies the epoch record before sealing outputs. Its results are proposals until a reviewer accepts them (unless the task auto-accepts).
+
+**Export link holder and export worker** (planned, arch §18). Only admins start exports (`data.export`, admin role only). The browser grants keys only for objects its verified index holds, so the server cannot widen an export by listing extra IDs; the worker's grants are bound to the project's root. Tokens carry 256 random bits and only their SHA-256 is stored; misses are rate-limited; access logs redact tokens. Expiry and revocation are checked before every redirect, presigned URLs never outlive the expiry, and the export sweep deletes expired and revoked archives and any object in the export bucket without a live export. Downloads are octet-stream attachments under a sandbox CSP on the separate storage host (WP-38). Every step, the disclosure of the bundled worker included, is in the project audit log that all members read.
 
 **Device or mailbox thief.** The mailbox gives an empty account: unlocking needs a passkey, a trusted device or the recovery code. Superadmins must use passkeys.
 
@@ -71,6 +80,9 @@ These are known and accepted, and users are told (arch §16, YGG1 §14.4). The r
 11. **The descriptor members see is the server's copy**; only the processor checks it against the hash in its signed record (WP-29).
 12. **Manifest edits race orphan checks.** An annotation written between the client's orphan count and the publication can still use a removed option (WP-16b); only a server that could read bodies could close this.
 13. **Data writes serialize per project**: every data write locks the project row, so the current-epoch check and the quota hold until commit. This bounds write throughput per project, not safety.
+14. **Export archives are plaintext at rest until they expire** (owner decision, 6 October 2026; arch §18). An archive on the host can be read by whoever holds its link, by the operator, by anyone with access to the export bucket, and by any backup that includes it, until it is deleted (at most 30 days after it is ready, or at revocation). Mitigations: a separate bucket or prefix, excluded from backups and never listed; deletion at expiry, verified by tests; a link that works only through the API's checks. A link is a bearer secret: forwarding it shares the data.
+15. **The hosting server's export worker sees what it packages.** With the bundled worker, the operator can read every object of an export while it is packaged, and the worker takes the project's root from the server, so no anchor protects it from the operator. The admin is told before confirming and the audit log records it. An institution-run worker that stores the archive on its own storage keeps the export zero-knowledge towards the host.
+16. **Deletion outside the host is not enforced.** An archive at the `worker` destination, or any copy someone downloaded, is deleted (or not) by whoever holds it; the host only records the worker's confirmation.
 
 ## 6. Changes made in WP-37 (hardening)
 
@@ -93,3 +105,4 @@ These are known and accepted, and users are told (arch §16, YGG1 §14.4). The r
 8. **Safety codes** (YGG1 §15): 30 decimal digits (about 99.7 bits) over both identities. Adequate for out-of-band comparison?
 9. **Browser key isolation** (arch §4.7): is one dedicated worker, receiving the PRF output once from the page, a meaningful boundary against script running in the page?
 10. **Implementation review** of `packages/crypto` and `yggdrasil_processor.crypto` against the format, and of the worker's verification paths (`apps/web/src/crypto/`).
+11. **Export** (arch §18, limits 14–16): per-export key grants to an export worker registered like a processor, a bearer link stored as a hash, and a plaintext archive with a fixed expiry. Is anything worse than the limits state: grant scope, the link (token, redirect, presigned URL lifetime, logs), or deletion at expiry?

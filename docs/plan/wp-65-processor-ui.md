@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: processors)
-- **Depends on:** WP-49; after WP-54
+- **Depends on:** WP-49; after WP-54g (the last export WP)
 - **Spec:** §10, §12; `docs/architecture.md` §12
 
 ## Goal

@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: processors)
-- **Depends on:** WP-42 (SDK parser limits), WP-49 (SDK changes); after WP-54
+- **Depends on:** WP-42 (SDK parser limits), WP-49 (SDK changes); after WP-54g (the last export WP)
 - **Spec:** §5, §10; `specs/geometry/volume-v1.md`; `specs/data/entity-meta-v1`; `docs/architecture.md` §3 (Series geometry), §12
 
 ## Goal

@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: annotation)
-- **Depends on:** WP-52; after WP-54
+- **Depends on:** WP-52; after WP-54g (the last export WP)
 - **Spec:** §6, §11 (editing a published manifest); `specs/README.md` (rule 6); `docs/architecture.md` §3 (Manifest edits after publishing)
 
 ## Goal

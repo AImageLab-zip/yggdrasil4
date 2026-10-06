@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 1b — pre-G2 hardening and completion (4. Phase 1 follow-ups: console)
-- **Depends on:** WP-43 (session revocation on reset); after WP-54
+- **Depends on:** WP-43 (session revocation on reset); after WP-54g (the last export WP)
 - **Spec:** §13 (superadmin console); `docs/architecture.md` §6, §7
 
 ## Goal
