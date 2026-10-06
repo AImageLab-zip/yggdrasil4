@@ -89,7 +89,7 @@ Update this table in the same PR as the work.
 | [34](wp-34-guides.md) | In-page guides | 16, 22, 26, 27, 28 | done-with-followups |
 | [35](wp-35-landing.md) | Landing page and docs site | 06, 33b | done-with-followups |
 | [36](wp-36-deployment.md) | Production deployment | 33, 33b, 35 | done-with-followups |
-| [37](wp-37-hardening.md) | MVP hardening and G2 package | all | todo |
+| [37](wp-37-hardening.md) | MVP hardening and G2 package | all | done-with-followups |
 
 G1 split six WPs that no longer fit one session; the halves carry a `b` suffix so earlier references stay valid. The [G1 handoff notes](g1-gate.md#handoff-notes) list every change.
 

@@ -94,6 +94,24 @@ export class ProjectIndex {
   /** The newest `updatedAt` seen per kind (ISO strings sort by time). */
   private readonly newest: Partial<Record<IndexedKind, string>> = {};
 
+  /**
+   * Forgets every row, so the next sync lists everything again: the server answers
+   * `sync-expired` to an `updatedSince` older than the deletions it still keeps.
+   */
+  clear(): void {
+    for (const map of [
+      this.patients,
+      this.studies,
+      this.series,
+      this.unreadable,
+      this.studiesByPatient,
+      this.seriesByStudy,
+    ]) {
+      map.clear();
+    }
+    for (const kind of Object.keys(this.newest) as IndexedKind[]) delete this.newest[kind];
+  }
+
   /** Where the next sync of `kind` lists from: a minute before the newest row seen. */
   since(kind: IndexedKind): string | undefined {
     const newest = this.newest[kind];

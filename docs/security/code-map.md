@@ -1,0 +1,76 @@
+# Code map
+
+Where each part of YGG1 and of the key handling lives. YGG1 is implemented once per language (`CLAUDE.md`): **TypeScript** in `packages/crypto` (`@yggdrasil/crypto`, used by the web app, the seed script and the E2E helpers) and **Python** in `sdk/python-processor/src/yggdrasil_processor/crypto.py` (used by processors and, for replaying the signed log, by the API). Nothing else implements a primitive.
+
+## Libraries
+
+| Primitive | TypeScript | Python |
+| --- | --- | --- |
+| XChaCha20-Poly1305, X25519, Ed25519, keyed BLAKE2b | libsodium.js (`libsodium-wrappers`, `src/sodium.ts`) | PyNaCl |
+| HPKE (RFC 9180) | `@hpke/core`, `@hpke/dhkem-x25519`, `@hpke/chacha20poly1305` | pyca `cryptography` ≥ 47 |
+| HKDF-SHA256, SHA-256 | WebCrypto (`src/bytes.ts`) | pyca `cryptography`, `hashlib` |
+| AES-256-GCM (device slots, index cache) | WebCrypto (`src/device.ts`) | not used |
+| BIP39 recovery codes | `@scure/bip39` (`src/bundle.ts`) | not used |
+
+Pinned versions: `pnpm-workspace.yaml` (`catalog:`) with `pnpm-lock.yaml`, and `uv.lock`.
+
+## The format, part by part
+
+| YGG1 | TypeScript (`packages/crypto/src/`) | Python (`yggdrasil_processor/crypto.py`) |
+| --- | --- | --- |
+| §2 object keys | `keys.ts`: `deriveObjectKey`, `randomObjectKey` | `derive_object_key`, `random_object_key` |
+| §3 asset container | `asset.ts`: `buildHeader`, `parseAssetHeader`, `sealChunk`, `decryptChunk`, `encryptAsset`, `decryptAsset`, `chunkSpan`, `chunksForRange`, `containerDigest` | `AssetHeader`, `parse_asset_header`, `encrypt_asset`, `decrypt_asset`, `decrypt_chunk`, `AssetDecryptor` (streaming), `decrypt_asset_stream` |
+| §4 small objects | `small.ts`: `aadFor`, `sealSmallObject`, `openSmallObject` | `seal_small_object`, `open_small_object` |
+| §6 HPKE | `hpke.ts`: `hpkeInfo`, `keyId`, `sealKey`, `openKey` | `hpke_info`, `key_id`, `seal_key`, `open_key` |
+| §7 object IDs | `uuid.ts`: `uuidv7`, `isUuidv7` | `uuid7` |
+| §10 identity, local stores | `identity.ts`: `generateIdentity`, `trustStoreKey`, `draftStoreKey`, `sign`, `verifySignature` | not used (processors keep no identity bundle) |
+| §11 key bundles | `bundle.ts`: `createKeyBundle`, `wrapSlot`, `slotKey`, `unlockBundle`, `addSlot`, `removeSlot`; `device.ts` | not used |
+| §12 epochs and chain | `epoch.ts`: `createProjectEpoch`, `epochSecret`, `wrapEpochKeyFor`, `sealChainEntry`, `rotateEpoch`, `openEpochChain` | `epoch_secret`, `open_epoch_chain` |
+| §13 signed records | `record.ts`: `encodeRecord`, `decodeRecord`, `signRecord`, `recordHash` | `encode_record`, `decode_record`, `record_hash`, `verify_record` |
+| §14 the signed log | `log.ts`: `replayLog`, `adminSet`, `verifyEpochRecord` | `replay_log`, `verify_epoch_record` |
+| §15 safety codes | `identity.ts`: `safetyCode` | not used |
+
+## In the browser (`apps/web/src/crypto/`)
+
+| File | Role |
+| --- | --- |
+| `worker.ts`, `service.ts` | The crypto worker: the only holder of private keys. `service.ts` is its whole RPC surface; every key operation sits behind `requireUnlocked()`. |
+| `keys.ts` | The page's side: starts the worker, reads and saves the key bundle (`PUT /v1/me/keys` with `previous`, compare-and-swap), locks across tabs. |
+| `passkeys.ts`, `deviceKeys.ts` | WebAuthn PRF evaluation on the page (the output crosses into the worker once); device keys in IndexedDB `ygg-keys`, opened only by the worker. |
+| `trust.ts` | The trust store (YGG1 §10.1): pinned roots and heads, log alerts, member keys seen. |
+| `drafts.ts`, `annotationDrafts.ts`, `indexCache.ts` | Encrypted local stores (§10.2–§10.4). |
+| `data.ts` | Opening rows and asset chunks, sealing uploads and metadata. |
+| `processors.ts` | Processor registrations, full-project wraps, per-job key grants, sealed job parameters, job logs. |
+| `../projects/members.ts` | Admin operations driven from the page: reads the log into the worker, then asks it to sign, wrap, rotate. |
+| `../data/assets.ts`, `../upload/` | Fetching and uploading ciphertext; plaintext only as transferred ArrayBuffers. |
+| `apps/web/scripts/sri.ts` | Subresource Integrity and the import map of every built script (arch §17). |
+
+Tests: `apps/web/src/crypto/*.test.ts` (worker operations, members, processors, setup), the E2E suite (`apps/web/e2e/`; `viewer.ts` instruments Blob, File and object-URL creation and CSP violations, and specs assert none happen).
+
+## On the server (`apps/api/src/ygg_api/`)
+
+The server never decrypts. What it checks:
+
+| Module | Checks |
+| --- | --- |
+| `projects/log.py` | Appends signed records with compare-and-swap on the head after replaying them with `yggdrasil_processor.crypto.replay_log` (defence in depth; clients verify themselves). |
+| `projects/epochs.py` | Epoch records with their chain entry and wraps in one transaction; refuses writes under a stale epoch (`check_current`). |
+| `projects/members.py` | Invitations, admissions (a `member-key` record plus the wrap), removals (a `removal` record plus the rotation). |
+| `auth/keys.py` | Stores the bundle and slots as opaque bytes; the identity is set once; slot changes are compare-and-swap (`previous`). |
+| `projects/authz.py` | Every project route: one permission against role, flags, status and site (`require`, `allowed`). Swept by `tests/test_authz_sweep.py`. |
+| `auth/otp.py`, `auth/sessions.py`, `auth/passkeys.py` | Email codes (HMAC with a pepper, rate-limited), sessions (hashed tokens, rotating refresh), passkeys (py_webauthn). |
+| `origin.py`, `hardening.py` | The `Origin` check for unsafe methods; request size limit and response headers. |
+| `processors/` | Registration against the signed `processor` record, per-job grants covering exactly a job's inputs, leases, sealed outputs under the current epoch. |
+
+## In processors (`sdk/python-processor/src/yggdrasil_processor/`)
+
+| File | Role |
+| --- | --- |
+| `crypto.py` | YGG1 (above). |
+| `trust.py` | Pins the root and the furthest head (TOFU), replays from seq 1 on start, checks its own `processor` record (keys, entry, access, descriptor SHA-256). |
+| `keys.py` | The processor's key file (`ygg-processor keygen`). |
+| `runner.py`, `job.py` | Decrypts granted inputs (streaming assets into a per-job directory deleted with the job), seals outputs to the epoch key from the verified log. |
+
+## De-identification (`packages/deid`)
+
+Not cryptography, but part of what the review may want to see: DICOM PS3.15 Annex E Basic Profile rules generated from a pinned edition of the standard, UID replacement by `2.25.` + HMAC-SHA256 under the project's `deid-uid` secret, a per-patient date shift derived from the same secret (arch §3), and metadata stripping for NIfTI, NRRD, PNG and JPEG.

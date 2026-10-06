@@ -68,6 +68,7 @@ Then edit `deploy/.env` (its comments explain every line):
 - `YGG_SMTP_*`: the SMTP server: host, port, `starttls` or `tls`, credentials and the sender.
 - `YGG_API_IMAGE` and `YGG_WEB_IMAGE`: the images to run (see the next step).
 - `YGG_PROJECT_REQUESTS`: `false` if the instance takes no project requests. The public form and its link disappear, and superadmins create projects themselves.
+- `YGG_TOMBSTONE_RETENTION_DAYS` and `YGG_PROJECT_REQUEST_RETENTION_DAYS`: optional retention periods. Unset, deleted rows (kept as tombstones with their encrypted metadata, so members' apps learn of deletions) and handled project requests (the requester's name, institution and email) are kept for good. Set, a daily job deletes them that many days after the deletion or the decision; an app that last synced before then lists the project again in full.
 
 `init-env.sh` fills in the secrets: the database password, the sign-in code pepper (`YGG_AUTH_PEPPER`), Garage's RPC secret and admin token, and the API's S3 key. Never change them on a running instance: the S3 key and the database password lock the API out of its own data if they change. Keep `deploy/.env` readable by root only, and back it up (see [Backups](#backups)).
 

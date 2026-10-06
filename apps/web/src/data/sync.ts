@@ -5,7 +5,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
-import { api, unwrap } from "../api/client.ts";
+import { ApiError, api, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { type IndexedKind, type ListedRow, ProjectIndex } from "./projectIndex.ts";
@@ -33,8 +33,22 @@ async function listPage(
   return unwrap(await api.GET("/v1/projects/{project_id}/series", { params }));
 }
 
-/** Brings `index` up to date, in place. Returns whether anything changed. */
+/**
+ * Brings `index` up to date, in place. Returns whether anything changed. An index last synced
+ * before the server's sync horizon (it deletes tombstones after a while) is rebuilt from scratch.
+ */
 export async function syncIndex(projectId: string, index: ProjectIndex): Promise<boolean> {
+  try {
+    return await syncKinds(projectId, index);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.slug === "sync-expired")) throw error;
+    index.clear();
+    await syncKinds(projectId, index);
+    return true;
+  }
+}
+
+async function syncKinds(projectId: string, index: ProjectIndex): Promise<boolean> {
   const worker = keyWorker();
   let changed = false;
   for (const kind of KINDS) {

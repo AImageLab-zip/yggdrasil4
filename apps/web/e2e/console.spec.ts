@@ -101,8 +101,9 @@ test("deleting a project crypto-shreds it and removes it from the table", async 
   await dialog.getByRole("textbox").fill(slug);
   await confirm.click();
 
-  await expect(page).toHaveURL("/admin/projects");
+  // The toast lasts 5 s from the deletion, which a loaded machine can spend navigating.
   await expect(page.getByText("Project deleted.")).toBeVisible();
+  await expect(page).toHaveURL("/admin/projects");
   await expect(await findProject(page, project.title)).toHaveCount(0);
   await expect(page.getByText("No projects match.")).toBeVisible();
   await page.reload();

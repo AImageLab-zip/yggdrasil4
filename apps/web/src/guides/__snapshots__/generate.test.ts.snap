@@ -86,7 +86,7 @@ exports[`the dermatology-photo template > generates the workspace tour > workspa
   "workspace-task-panel | Tasks for the open item, one section per level. Answers are saved as you go, on this device first.",
   "task-diagnosis | Diagnosis | Click an option, or press 1 to 6. | Required before the section can be submitted.",
   "task-abcd | ABCD criteria | Click an option, or press 1 to 4.",
-  "shape-label-lesion (in task-lesion) | Lesion | Pick Lesion, then drag a box on the image (O).",
+  "shape-label-lesion (in task-lesion) | Lesion | Pick Lesion, then drag a box on the image, or click two opposite corners (O).",
   "task-notes | Notes | Type the answer.",
   "submit-tasks | Submit sends a section's answers for review. Until then they stay drafts.",
   "next-item | Next item (N) opens the next item that still needs your answers.",

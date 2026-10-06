@@ -5,9 +5,15 @@ log with the reference implementation (`yggdrasil_processor.crypto`): the record
 the head (compare-and-swap, 409 otherwise), be signed by an admin of the replayed admin set and
 follow every replay rule. Clients replay and verify the log themselves; this is defence in
 depth, not the trust anchor.
+
+The replayed state is cached per process (WP-37), so an append replays only the records added
+since, not the whole log with every signature. A cached state is used only while the record at
+its head is still stored with the same hash: a transaction that appended and then rolled back,
+or another process that appended meanwhile, never leaves a stale state in use.
 """
 
 import uuid
+from collections import OrderedDict
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -22,9 +28,20 @@ from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import LogRecord, Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
-from yggdrasil_processor.crypto import LogState, Record, Ygg1Error, decode_record, replay_log
+from yggdrasil_processor.crypto import (
+    LogState,
+    Record,
+    Ygg1Error,
+    decode_record,
+    record_hash,
+    replay_log,
+)
 
 MAX_RECORD_BYTES = 4096
+CACHED_LOGS = 512
+"""Replayed states kept per process, least recently used first out."""
+
+_states: OrderedDict[uuid.UUID, LogState] = OrderedDict()
 
 
 class SignedRecord(ApiModel):
@@ -63,19 +80,46 @@ def decode(signed: SignedRecord, project: Project, signer: User) -> Record:
     return record
 
 
+async def _cached(db: AsyncSession, project_id: uuid.UUID) -> LogState | None:
+    """The cached state, if the record at its head is still the one it replayed."""
+    state = _states.get(project_id)
+    if state is None:
+        return None
+    head = await db.scalar(
+        select(LogRecord.record).where(
+            LogRecord.project_id == project_id, LogRecord.seq == state.head_seq
+        )
+    )
+    if head is None or record_hash(head) != state.head_hash:
+        del _states[project_id]
+        return None
+    _states.move_to_end(project_id)
+    return state
+
+
 async def log_state(db: AsyncSession, project_id: uuid.UUID) -> LogState | None:
     """The replayed log, or None while it is empty."""
+    state = await _cached(db, project_id)
     rows = (
         await db.execute(
             select(LogRecord.record, LogRecord.signature)
-            .where(LogRecord.project_id == project_id)
+            .where(
+                LogRecord.project_id == project_id,
+                LogRecord.seq > (state.head_seq if state else 0),
+            )
             .order_by(LogRecord.seq)
         )
     ).all()
-    if not rows:
-        return None
-    # Every stored record passed this replay when appended; a failure here is corruption.
-    return replay_log(project_id, [(record, signature) for record, signature in rows])
+    if rows:
+        # Every stored record passed this replay when appended; a failure here is corruption.
+        entries = [(record, signature) for record, signature in rows]
+        state = replay_log(project_id, entries, state=state)
+    if state is not None:
+        _states[project_id] = state
+        _states.move_to_end(project_id)
+        while len(_states) > CACHED_LOGS:
+            _states.popitem(last=False)
+    return state
 
 
 async def append(

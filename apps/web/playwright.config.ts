@@ -8,6 +8,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // Twice Playwright's defaults: on a loaded machine (CI runners, or many local workers each
+  // running WebGL in SwiftShader and WebAssembly crypto) several specs came close to them.
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: WEB_URL,

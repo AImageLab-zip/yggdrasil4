@@ -1,6 +1,7 @@
 """The signed log: genesis by the creator, compare-and-swap, structural checks, reading."""
 
 import base64
+import dataclasses
 import uuid
 
 from conftest import NewProject, SignIn, give_identity
@@ -8,6 +9,8 @@ from signing import Identity, Log, b64
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_authz import add_member
 from test_projects import problem_type
+
+from ygg_api.projects import log
 
 
 async def test_genesis_roots_the_log(new_project: NewProject) -> None:
@@ -74,3 +77,23 @@ async def test_only_the_creator_signs_genesis(
     reader, _ = await sign_in(viewer.email)
     assert (await reader.get(f"{setup.url}/log")).json() == []
     assert (await reader.post(f"{setup.url}/genesis", json=record)).status_code == 403
+
+
+async def test_replayed_state_is_cached_only_while_its_head_is_stored(
+    new_project: NewProject, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    setup = await new_project()
+    async with sessionmaker() as db:
+        fresh = await log.log_state(db, setup.id)
+    assert fresh is not None and fresh.head_seq == 1
+    assert log._states[setup.id] == fresh
+    # A state whose head record is not the stored one (a rolled-back append, another
+    # process's record at that seq) is dropped and the log replayed again.
+    for stale in (
+        dataclasses.replace(fresh, head_hash=bytes(32)),
+        dataclasses.replace(fresh, head_seq=5),
+    ):
+        log._states[setup.id] = stale
+        async with sessionmaker() as db:
+            assert await log.log_state(db, setup.id) == fresh
+        assert log._states[setup.id] == fresh

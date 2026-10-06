@@ -443,8 +443,8 @@ async def complete_asset(
 async def list_assets(
     access: Reader,
     db: Session,
+    updated_since: UpdatedSince,
     series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
-    updated_since: UpdatedSince = None,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> AssetPage:

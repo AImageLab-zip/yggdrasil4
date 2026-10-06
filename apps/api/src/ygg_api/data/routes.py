@@ -269,7 +269,7 @@ async def create_patient(
 async def list_patients(
     access: Reader,
     db: Session,
-    updated_since: UpdatedSince = None,
+    updated_since: UpdatedSince,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> PatientPage:
@@ -342,8 +342,8 @@ async def create_study(
 async def list_studies(
     access: Reader,
     db: Session,
+    updated_since: UpdatedSince,
     patient_id: Annotated[uuid.UUID | None, Query(alias="patientId")] = None,
-    updated_since: UpdatedSince = None,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> StudyPage:
@@ -421,8 +421,8 @@ async def create_series(
 async def list_series(
     access: Reader,
     db: Session,
+    updated_since: UpdatedSince,
     study_id: Annotated[uuid.UUID | None, Query(alias="studyId")] = None,
-    updated_since: UpdatedSince = None,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> SeriesPage:

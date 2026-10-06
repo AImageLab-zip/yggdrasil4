@@ -49,6 +49,25 @@ describe("ProjectIndex", () => {
     expect(index.since("patient")).toBe("2026-10-04T10:02:00.000Z");
   });
 
+  it("clears everything, so the next sync starts over", () => {
+    const index = new ProjectIndex();
+    index.apply(
+      "patient",
+      [patient("a", "2026-10-04T10:00:00Z"), patient("b", "2026-10-04T10:01:00Z")],
+      [named("a", "MO-001"), { id: "b", error: "authentication-failed" }],
+    );
+    index.apply(
+      "study",
+      [study("s", "a", 0, "2026-10-04T10:02:00Z")],
+      [{ id: "s", meta: { kind: "study" } }],
+    );
+    index.clear();
+    expect(index.patients.size + index.studies.size + index.unreadable.size).toBe(0);
+    expect(index.since("patient")).toBeUndefined();
+    expect(index.since("study")).toBeUndefined();
+    expect(index.studiesOf("a")).toEqual([]);
+  });
+
   it("searches pseudonyms and form fields, and walks studies", () => {
     const index = new ProjectIndex();
     index.apply(

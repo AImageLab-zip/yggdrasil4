@@ -1,7 +1,8 @@
 /**
  * Shapes over one view (spec §6, §12): the workspace's geometry annotations drawn as an SVG layer
  * on the viewport, and the drawing tools. With a tool armed, the primary button draws (a point is
- * a click, a box a drag, a polygon clicks closed on its first vertex, a double click or Enter);
+ * a click, a box a drag or two clicks on opposite corners, a polygon clicks closed on its first
+ * vertex, a double click or Enter);
  * without one, the reader drags a shape's handles or body to edit it. The workspace saves, undoes
  * and deletes; this layer converts between the screen and selectors (`shapes.ts`).
  *
@@ -151,7 +152,13 @@ interface Visible {
 }
 
 type Draft =
-  | { readonly kind: "box"; readonly from: Vec3; readonly to: Vec3 }
+  | {
+      readonly kind: "box";
+      readonly from: Vec3;
+      readonly to: Vec3;
+      /** Started by a click: the next click sets the opposite corner (no drag needed). */
+      readonly pending?: boolean;
+    }
   | { readonly kind: "polygon"; readonly vertices: readonly Vec3[]; readonly hover?: Vec3 };
 
 interface Drag {
@@ -335,6 +342,15 @@ function Overlay({
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
       const { geometry } = shapes.tool ?? {};
+      if (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending) {
+        // The second click of a box drawn without dragging: its opposite corner.
+        const [x, y] = project(inProgress.from);
+        const plane = planeOf(view);
+        if (Math.hypot(x - start[0], y - start[1]) < DRAG_PX || !plane) return;
+        setDraft(null);
+        shapes.add(now.target, drawBox(now.space, plane, inProgress.from, world));
+        return;
+      }
       if (geometry === "Polygon") {
         const vertices = inProgress?.kind === "polygon" ? inProgress.vertices : [];
         const first = vertices[0];
@@ -356,7 +372,7 @@ function Overlay({
     };
     const move = (event: PointerEvent) => {
       const { draft: inProgress } = current.current;
-      if (inProgress?.kind === "box" && pressed) {
+      if (inProgress?.kind === "box" && (pressed || inProgress.pending)) {
         setDraft({ ...inProgress, to: current.current.worldAt(event) });
       } else if (inProgress?.kind === "polygon") {
         setDraft({ ...inProgress, hover: current.current.worldAt(event) });
@@ -374,9 +390,14 @@ function Overlay({
       if (shapes.tool?.geometry === "Point") {
         shapes.add(now.target, drawPoint(now.space, from));
       } else if (shapes.tool?.geometry === "Box") {
-        setDraft(null);
         const plane = planeOf(view);
-        if (far && plane)
+        if (!far) {
+          // A click starts a box whose opposite corner the next click sets (WCAG 2.5.7).
+          setDraft({ kind: "box", from, to: from, pending: true });
+          return;
+        }
+        setDraft(null);
+        if (plane)
           shapes.add(now.target, drawBox(now.space, plane, from, current.current.worldAt(event)));
       }
     };

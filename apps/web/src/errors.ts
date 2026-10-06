@@ -84,6 +84,10 @@ const messages = defineMessages({
     id: "errors.ownAccount",
     defaultMessage: "You cannot change the status of your own account.",
   },
+  keysChanged: {
+    id: "errors.keysChanged",
+    defaultMessage: "Your keys changed in another tab or device meanwhile. Try again.",
+  },
   network: {
     id: "errors.network",
     defaultMessage: "The server is unreachable. Check the connection.",
@@ -131,6 +135,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.requestsClosed);
       case "slug-taken":
         return intl.formatMessage(messages.slugTaken);
+      case "keys-changed":
+        return intl.formatMessage(messages.keysChanged);
       case "admin-is-superadmin":
         return intl.formatMessage(messages.adminIsSuperadmin);
       case "requester-suspended":

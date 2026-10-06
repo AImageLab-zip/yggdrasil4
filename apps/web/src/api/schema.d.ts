@@ -3506,11 +3506,8 @@ export interface components {
          * @enum {string}
          */
         KeyMode: "derived" | "sealed";
-        /**
-         * Keys
-         * @description The account's public identity and its key bundle.
-         */
-        Keys: {
+        /** KeysIn */
+        KeysIn: {
             /**
              * Bundle
              * @description The identity secret sealed under the bundle key (a `key-bundle` small object).
@@ -3518,6 +3515,13 @@ export interface components {
             bundle: string;
             /** Ed25519 */
             ed25519: string;
+            /**
+             * Previous
+             * @description `updatedAt` of the stored keys this change was made from. When given and the keys have
+             *     changed since (another tab or device saved first), nothing is stored: 409 `keys-changed`,
+             *     and the client starts again from the latest keys. Omitted on first-time setup.
+             */
+            previous?: string | null;
             /** Slots */
             slots: components["schemas"]["Slot-Input"][];
             /** X25519 */
@@ -6891,7 +6895,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Keys"];
+                "application/json": components["schemas"]["KeysIn"];
             };
         };
         responses: {
@@ -7777,11 +7781,11 @@ export interface operations {
                 seriesId?: string | null;
                 /** @description A task ID. */
                 task?: string | null;
-                /** @description Rows changed at or after this time, tombstones included. */
-                updatedSince?: string | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it. */
+                updatedSince?: string | null;
             };
             header?: never;
             path: {
@@ -8176,11 +8180,11 @@ export interface operations {
         parameters: {
             query?: {
                 seriesId?: string | null;
-                /** @description Rows changed at or after this time, tombstones included. */
-                updatedSince?: string | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it. */
+                updatedSince?: string | null;
             };
             header?: never;
             path: {
@@ -9218,11 +9222,11 @@ export interface operations {
     data_list_patients: {
         parameters: {
             query?: {
-                /** @description Rows changed at or after this time, tombstones included. */
-                updatedSince?: string | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it. */
+                updatedSince?: string | null;
             };
             header?: never;
             path: {
@@ -9827,11 +9831,11 @@ export interface operations {
         parameters: {
             query?: {
                 studyId?: string | null;
-                /** @description Rows changed at or after this time, tombstones included. */
-                updatedSince?: string | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it. */
+                updatedSince?: string | null;
             };
             header?: never;
             path: {
@@ -10218,11 +10222,11 @@ export interface operations {
         parameters: {
             query?: {
                 patientId?: string | null;
-                /** @description Rows changed at or after this time, tombstones included. */
-                updatedSince?: string | null;
                 /** @description `next` of the previous page, to continue from it. */
                 cursor?: string | null;
                 limit?: number;
+                /** @description Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it. */
+                updatedSince?: string | null;
             };
             header?: never;
             path: {

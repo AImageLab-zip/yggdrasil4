@@ -56,6 +56,7 @@ uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in 
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 uv run ygg-admin reset-identity <email>      # clear an account's keys; admins then re-share after comparing safety codes
+YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT)
 uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON, ciphertext only) as WP-29b's API will; fixtures until then
 uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin, until the processor UI (after make seed)
@@ -87,6 +88,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` (`deploy
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Superadmin routes (`/v1/admin/…`, `Superadmin`) answer plaintext metadata only** (spec §4): never a project's ciphertext, reasons included.
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.
+- **Every API operation has a reviewed gate** in `apps/api/tests/test_authz_sweep.py` (`GATES`), and every web route is in `apps/web/e2e/a11y-routes.spec.ts` (`ROUTES`); both tests fail until a new one is listed.
 
 ## House style
 

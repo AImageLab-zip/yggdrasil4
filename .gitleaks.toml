@@ -1,0 +1,22 @@
+# Secrets scan (gitleaks, workflow `security`). The default rules, minus files that hold public
+# test material or development-only values on purpose.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "YGG1 test vectors and contract fixtures: keys made up for tests, published on purpose"
+paths = [
+  '''(^|/)specs/ygg1/vectors/''',
+  '''(^|/)specs/fixtures/''',
+]
+
+[[allowlists]]
+description = "The list of reviewed false positives itself (fingerprints, not secrets)"
+paths = ['''(^|/)\.gitleaksignore$''']
+
+[[allowlists]]
+description = "Development-only service credentials for deploy/compose.dev.yml (127.0.0.1 only)"
+paths = [
+  '''(^|/)deploy/dev\.env$''',
+  '''(^|/)deploy/garage/garage\.toml$''',
+]

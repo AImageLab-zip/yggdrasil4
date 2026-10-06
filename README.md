@@ -2,7 +2,7 @@
 
 **Yggdrasil by AImageLab** is an open-source, patient-centred platform to collect, view, annotate, process and export 2D and 3D medical images. Files are de-identified and end-to-end encrypted in the browser, so the hosting operator stores only ciphertext.
 
-> **Status: pre-alpha (Yggdrasil 4, from-scratch rewrite).** Nothing here is ready for patient data. Until the external cryptography review passes, only public or synthetic datasets may be used.
+> **Status: MVP complete, awaiting the external cryptography review (gate G2).** Yggdrasil 4 is a from-scratch rewrite; its Phase 1 (the MVP) is built and tested end to end. Nothing here is ready for patient data: until the external cryptography review passes and its findings are fixed, only public or synthetic datasets may be used. The review package is in [docs/security/](docs/security/README.md).
 
 ## How it works
 
@@ -22,7 +22,7 @@ The full specification is in [docs/spec/yggdrasil-4-platform-specification.md](d
 | `apps/landing` | Landing page and documentation site (Astro + Starlight) |
 | `packages/`, `plugins/`, `specs/`, `sdk/` | Shared libraries, plugins, public contracts and the processor SDK (built work package by work package) |
 | `deploy/` | Docker Compose files and service configuration |
-| `docs/` | Specification, architecture decisions and the implementation plan |
+| `docs/` | Specification, architecture decisions, the implementation plan and the security review package |
 
 ## Development
 

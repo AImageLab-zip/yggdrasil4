@@ -66,6 +66,13 @@ class Keys(ApiModel):
         return self
 
 
+class KeysIn(Keys):
+    previous: datetime | None = None
+    """`updatedAt` of the stored keys this change was made from. When given and the keys have
+    changed since (another tab or device saved first), nothing is stored: 409 `keys-changed`,
+    and the client starts again from the latest keys. Omitted on first-time setup."""
+
+
 class StoredKeys(Keys):
     key_generation: int
     updated_at: datetime
@@ -123,9 +130,15 @@ async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | 
 
 
 @me_router.put("")
-async def put_keys(body: Keys, auth: CurrentAuth, db: Session) -> StoredKeys:
+async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
     """Set the identity (first time), or replace the bundle and slots of the same identity."""
     user = await db.get_one(User, auth.user.id, with_for_update=True)
+    if body.previous is not None and body.previous != user.keys_updated_at:
+        raise ProblemError(
+            409,
+            "keys-changed",
+            "The keys changed since this change was prepared; start again from the latest.",
+        )
     if user.x25519_public is None:
         user.key_generation += 1
         # Invitations now wait for an admin to wrap the project key to these keys.
@@ -157,7 +170,9 @@ async def put_keys(body: Keys, auth: CurrentAuth, db: Session) -> StoredKeys:
     )
     await db.commit()
     return StoredKeys(
-        **body.model_dump(), key_generation=user.key_generation, updated_at=user.keys_updated_at
+        **body.model_dump(exclude={"previous"}),
+        key_generation=user.key_generation,
+        updated_at=user.keys_updated_at,
     )
 
 

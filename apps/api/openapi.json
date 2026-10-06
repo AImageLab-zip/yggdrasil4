@@ -3225,9 +3225,8 @@
         "title": "KeyMode",
         "type": "string"
       },
-      "Keys": {
+      "KeysIn": {
         "additionalProperties": false,
-        "description": "The account's public identity and its key bundle.",
         "properties": {
           "bundle": {
             "contentEncoding": "base64",
@@ -3239,6 +3238,19 @@
             "contentEncoding": "base64",
             "title": "Ed25519",
             "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`updatedAt` of the stored keys this change was made from. When given and the keys have\nchanged since (another tab or device saved first), nothing is stored: 409 `keys-changed`,\nand the client starts again from the latest keys. Omitted on first-time setup.",
+            "title": "Previous"
           },
           "slots": {
             "items": {
@@ -3261,7 +3273,7 @@
           "bundle",
           "slots"
         ],
-        "title": "Keys",
+        "title": "KeysIn",
         "type": "object"
       },
       "LeaseOut": {
@@ -9436,7 +9448,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Keys"
+                "$ref": "#/components/schemas/KeysIn"
               }
             }
           },
@@ -10839,25 +10851,6 @@
             }
           },
           {
-            "description": "Rows changed at or after this time, tombstones included.",
-            "in": "query",
-            "name": "updatedSince",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Rows changed at or after this time, tombstones included.",
-              "title": "Updatedsince"
-            }
-          },
-          {
             "description": "`next` of the previous page, to continue from it.",
             "in": "query",
             "name": "cursor",
@@ -10885,6 +10878,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+              "title": "Updatedsince"
             }
           }
         ],
@@ -11486,25 +11498,6 @@
             }
           },
           {
-            "description": "Rows changed at or after this time, tombstones included.",
-            "in": "query",
-            "name": "updatedSince",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Rows changed at or after this time, tombstones included.",
-              "title": "Updatedsince"
-            }
-          },
-          {
             "description": "`next` of the previous page, to continue from it.",
             "in": "query",
             "name": "cursor",
@@ -11532,6 +11525,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+              "title": "Updatedsince"
             }
           }
         ],
@@ -13231,25 +13243,6 @@
             }
           },
           {
-            "description": "Rows changed at or after this time, tombstones included.",
-            "in": "query",
-            "name": "updatedSince",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Rows changed at or after this time, tombstones included.",
-              "title": "Updatedsince"
-            }
-          },
-          {
             "description": "`next` of the previous page, to continue from it.",
             "in": "query",
             "name": "cursor",
@@ -13277,6 +13270,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+              "title": "Updatedsince"
             }
           }
         ],
@@ -14187,25 +14199,6 @@
             }
           },
           {
-            "description": "Rows changed at or after this time, tombstones included.",
-            "in": "query",
-            "name": "updatedSince",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Rows changed at or after this time, tombstones included.",
-              "title": "Updatedsince"
-            }
-          },
-          {
             "description": "`next` of the previous page, to continue from it.",
             "in": "query",
             "name": "cursor",
@@ -14233,6 +14226,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+              "title": "Updatedsince"
             }
           }
         ],
@@ -14807,25 +14819,6 @@
             }
           },
           {
-            "description": "Rows changed at or after this time, tombstones included.",
-            "in": "query",
-            "name": "updatedSince",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Rows changed at or after this time, tombstones included.",
-              "title": "Updatedsince"
-            }
-          },
-          {
             "description": "`next` of the previous page, to continue from it.",
             "in": "query",
             "name": "cursor",
@@ -14853,6 +14846,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+            "in": "query",
+            "name": "updatedSince",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows changed at or after this time, tombstones included. Older than the instance's sync horizon (deleted rows are kept for a limited time): 410 `sync-expired`; list everything again without it.",
+              "title": "Updatedsince"
             }
           }
         ],

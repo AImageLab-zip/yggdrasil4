@@ -113,6 +113,8 @@ export interface BundleSlot {
 /** An account's public identity and key bundle, as `/v1/me/keys` stores it. */
 export interface StoredBundle {
   readonly userId: string;
+  /** When the server stored this bundle (`updatedAt`), for the next change's `previous`. */
+  readonly updatedAt?: string;
   readonly x25519: Uint8Array;
   readonly ed25519: Uint8Array;
   /** The identity secret sealed under the bundle key. */

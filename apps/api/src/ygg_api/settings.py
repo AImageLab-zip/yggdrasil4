@@ -69,6 +69,22 @@ class Settings(BaseSettings):
         "5 MiB to 5 GiB). With S3's 10,000 parts it also caps the size of one asset.",
     )
 
+    # --- Retention ------------------------------------------------------------------------
+    tombstone_retention_days: int | None = Field(
+        None,
+        ge=2,
+        description="Days deleted patients, studies, series, assets and annotations are kept "
+        "as tombstones (encrypted metadata included) before their rows are deleted for good. "
+        "Clients that last synced longer ago list everything again (410 `sync-expired`). "
+        "Unset: tombstones are kept for good.",
+    )
+    project_request_retention_days: int | None = Field(
+        None,
+        ge=1,
+        description="Days approved and declined project requests (the requester's name, "
+        "institution and email) are kept after the decision. Unset: kept for good.",
+    )
+
     # --- Processors -----------------------------------------------------------------------
     processor_lease_seconds: int = Field(
         120,
@@ -89,6 +105,12 @@ class Settings(BaseSettings):
     web_origins: list[str] = Field(
         ["http://localhost:5173"],
         description="Origins the web app is served from. The bucket CORS rules allow them.",
+    )
+    max_request_bytes: int = Field(
+        16 * 2**20,
+        ge=2**20,
+        description="Largest request body the API reads (16 MiB by default); larger ones get "
+        "413. Bulk bytes go to object storage through presigned URLs, never through the API.",
     )
     api_cors_origins: list[str] = Field(
         [],

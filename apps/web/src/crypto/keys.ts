@@ -32,6 +32,7 @@ export function toBase64(bytes: Uint8Array): string {
 function fromApi(userId: string, keys: Schemas["StoredKeys"]): StoredBundle {
   return {
     userId,
+    updatedAt: keys.updatedAt,
     x25519: fromBase64(keys.x25519),
     ed25519: fromBase64(keys.ed25519),
     sealed: fromBase64(keys.bundle),
@@ -44,8 +45,9 @@ function fromApi(userId: string, keys: Schemas["StoredKeys"]): StoredBundle {
   };
 }
 
-function toApi(bundle: StoredBundle): Schemas["Keys"] {
+function toApi(bundle: StoredBundle, previous: string | undefined): Schemas["KeysIn"] {
   return {
+    previous: previous ?? null,
     x25519: toBase64(bundle.x25519),
     ed25519: toBase64(bundle.ed25519),
     bundle: toBase64(bundle.sealed),
@@ -79,9 +81,16 @@ export const keyStatusQuery = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-/** Stores a new bundle or slot set (`PUT /v1/me/keys`) and caches it. */
+/**
+ * Stores a new bundle or slot set (`PUT /v1/me/keys`) and caches it. The change is refused
+ * (`keys-changed`) when the stored keys changed after the ones it was made from were read
+ * (`latestBundle`), so two tabs changing slots at once cannot drop each other's change.
+ */
 export async function saveBundle(queryClient: QueryClient, bundle: StoredBundle): Promise<void> {
-  const stored = unwrap(await api.PUT("/v1/me/keys", { body: toApi(bundle) }));
+  const read = queryClient.getQueryData<StoredBundle | null>(keysQuery(bundle.userId).queryKey);
+  const stored = unwrap(
+    await api.PUT("/v1/me/keys", { body: toApi(bundle, bundle.updatedAt ?? read?.updatedAt) }),
+  );
   queryClient.setQueryData(keysQuery(bundle.userId).queryKey, fromApi(bundle.userId, stored));
 }
 

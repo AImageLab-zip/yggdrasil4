@@ -98,6 +98,7 @@ class AuditAction(StrEnum):
     PROJECT_REQUEST_APPROVE = "project-request.approve"
     PROJECT_REQUEST_DECLINE = "project-request.decline"
     PROJECT_REQUEST_ASK = "project-request.ask"
+    PROJECT_REQUEST_PURGE = "project-request.purge"
 
 
 def status_action(status: str) -> str:

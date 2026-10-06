@@ -1,0 +1,259 @@
+/**
+ * Accessibility sweep (WP-37): axe (WCAG 2.2 A/AA, light and dark) on every route of the app
+ * with real content, and a keyboard-only pass of the golden path's member side: sign in, unlock,
+ * open the project and its workspace, answer a task and submit it without the mouse.
+ *
+ * Other specs check the dialogs and states of each page; this one makes sure no route is left out.
+ * The route list mirrors `src/router.tsx`: `ROUTES` must name each of its paths.
+ */
+import { readFileSync } from "node:fs";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { ok, Session } from "../../../scripts/seed/client.ts";
+import { expectNoViolations } from "./axe.ts";
+import { API_PORT, WEB_URL } from "./env.ts";
+import { FreshProject } from "./fresh.ts";
+import {
+  readOtp,
+  signInAsSuperadmin,
+  signInWithOtp,
+  uniqueEmail,
+  unlockWithRecoveryCode,
+} from "./helpers.ts";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: [] },
+      layout: "mpr",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "grade",
+      name: "Grade",
+      type: "ygg.classification.single@1",
+      level: "patient",
+      required: true,
+      config: {
+        options: [
+          { id: "low", name: "Low grade" },
+          { id: "high", name: "High grade" },
+        ],
+      },
+    },
+  ],
+});
+
+/** Every path of `src/router.tsx`, as declared there. */
+const ROUTES = [
+  "sign-in",
+  "request",
+  "/",
+  "projects/$projectId",
+  "projects/$projectId/members",
+  "projects/$projectId/processors",
+  "projects/$projectId/workspace",
+  "projects/$projectId/upload",
+  "projects/$projectId/setup",
+  "devices",
+  "passkeys",
+  "security",
+  "admin",
+  "projects",
+  "health",
+  "requests",
+  "requests/$requestId",
+  "users",
+  "users/$userId",
+  "audit",
+];
+
+test("the sweep names every route of the router", () => {
+  const source = readFileSync(new URL("../src/router.tsx", import.meta.url), "utf8");
+  const declared = [...source.matchAll(/path: "([^"]+)"/g)].map((m) => m[1]);
+  expect(new Set(declared)).toEqual(new Set(ROUTES));
+});
+
+async function visit(page: Page, path: string, ready: Locator): Promise<void> {
+  await page.goto(path);
+  await expect(ready).toBeVisible({ timeout: 30_000 });
+  await expectNoViolations(page);
+}
+
+test("axe on every signed-out route", async ({ page }) => {
+  await visit(page, "/sign-in", page.getByRole("heading", { name: "Sign in" }));
+  await visit(page, "/request", page.getByRole("heading", { name: "Request a project" }));
+  // An unknown path inside the app.
+  await visit(page, "/no-such-page", page.getByRole("heading", { name: "Page not found" }));
+});
+
+test("axe on every member route, with content", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { project, sites } = await FreshProject.createActive("a11y", MANIFEST, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+  const { patient } = await project.createSeries(site, "A11Y-001", "ct", "ygg.volume@1");
+  await project.annotate(
+    "grade@1",
+    "ygg.classification.single@1",
+    { kind: "patient", id: patient },
+    {
+      body: { choice: "high" },
+    },
+  );
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  const base = `/projects/${project.id}`;
+
+  await visit(page, "/", page.getByRole("heading", { name: "Projects" }));
+  await visit(page, base, page.getByRole("heading", { name: project.title }));
+  await visit(
+    page,
+    `${base}/members`,
+    page.getByRole("grid", { name: "Project members" }).getByRole("row").nth(1),
+  );
+  await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
+  await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="task-grade"]'));
+  await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
+  await visit(
+    page,
+    `${base}/setup`,
+    page.getByRole("heading", { name: `Set up ${project.title}` }),
+  );
+  await visit(page, "/devices", page.getByText("This device"));
+  await visit(page, "/passkeys", page.getByRole("heading", { name: "Passkeys" }));
+  await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());
+});
+
+test("axe on every console route, with content", async ({ page }) => {
+  test.setTimeout(180_000);
+  const project = await FreshProject.create("a11y-console");
+  // A request to open, submitted as the form does.
+  const requester = uniqueEmail("a11y-requester");
+  const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
+  const asked = new Date(Date.now() - 1000);
+  await session.api.POST("/v1/auth/otp", { body: { email: requester, purpose: "verify-email" } });
+  const verified = ok(
+    await session.api.POST("/v1/auth/otp/verify", {
+      body: { email: requester, code: await readOtp(requester, asked), purpose: "verify-email" },
+    }),
+    "verifying the requester",
+  );
+  if (verified.purpose !== "verify-email") throw new Error("unexpected verification purpose");
+  const request = ok(
+    await session.api.POST("/v1/project-requests", {
+      body: {
+        verificationToken: verified.verificationToken,
+        requesterName: "Ada Access",
+        institution: "E2E Institute",
+        projectTitle: "Accessible requests",
+        summary: "Synthetic data only.",
+        modalities: ["CT"],
+        dataVolume: "1 patient",
+        annotators: 1,
+        ethics: "pending",
+        duration: "1 month",
+        support: "hosted",
+      },
+    }),
+    "submitting a request",
+  );
+
+  await signInAsSuperadmin(page);
+  await visit(page, "/admin/projects", page.getByRole("heading", { name: "Console" }));
+  await visit(
+    page,
+    `/admin/projects/${project.id}`,
+    page.getByRole("heading", { name: project.title }),
+  );
+  await visit(page, "/admin/health", page.getByRole("heading", { name: "Instance health" }));
+  await visit(page, "/admin/requests", page.getByRole("heading", { name: "Project requests" }));
+  await visit(
+    page,
+    `/admin/requests/${request.id}`,
+    page.getByRole("heading", { name: "Accessible requests" }),
+  );
+  await visit(page, "/admin/users", page.getByRole("heading", { name: "Users" }));
+  await visit(
+    page,
+    `/admin/users/${project.admin.userId}`,
+    page.getByRole("heading", { name: project.admin.email }),
+  );
+  await visit(page, "/admin/audit", page.getByRole("heading", { name: "Audit log" }));
+});
+
+/**
+ * Presses Tab until `target` has the focus, as a keyboard user would reach it; fails if it
+ * never does within `limit` presses.
+ */
+async function tabTo(page: Page, target: Locator, limit = 60): Promise<void> {
+  for (let i = 0; i < limit; i++) {
+    if (await target.evaluate((element) => element === document.activeElement).catch(() => false)) {
+      return;
+    }
+    await page.keyboard.press("Tab");
+  }
+  throw new Error(`not reachable with Tab: ${target}`);
+}
+
+test("keyboard only: sign in, unlock, open the workspace, answer and submit", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { project, sites } = await FreshProject.createActive("keyboard", MANIFEST, ["Modena"]);
+  await project.createSeries(sites.get("Modena") ?? "", "KEY-001", "ct", "ygg.volume@1");
+  const { email, recoveryCode } = project.admin;
+
+  await page.goto("/sign-in");
+  await tabTo(page, page.getByLabel("Email"));
+  await page.keyboard.type(email);
+  const asked = new Date(Date.now() - 1000);
+  await page.keyboard.press("Enter");
+  const code = page.getByLabel("Code");
+  await expect(code).toBeVisible();
+  await tabTo(page, code);
+  await page.keyboard.type(await readOtp(email, asked));
+  await page.keyboard.press("Enter");
+
+  const recovery = page.getByRole("textbox", { name: "Recovery code" });
+  await expect(recovery).toBeVisible({ timeout: 20_000 });
+  await tabTo(page, recovery);
+  await page.keyboard.type(recoveryCode);
+  await tabTo(page, page.getByRole("button", { name: "Unlock with recovery code" }));
+  await page.keyboard.press("Enter");
+  const notNow = page.getByRole("button", { name: "Not now" });
+  await tabTo(page, notNow);
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await tabTo(page, page.getByRole("link", { name: project.title }));
+  await page.keyboard.press("Enter");
+  const workspace = page.locator('[data-guide="project-workspace"]');
+  await expect(workspace).toBeVisible();
+  await tabTo(page, workspace);
+  await page.keyboard.press("Enter");
+
+  // The queue opens the patient that still needs the required grade.
+  const next = page.locator('[data-guide="next-item"]');
+  await expect(next).toBeVisible({ timeout: 30_000 });
+  await tabTo(page, next);
+  await page.keyboard.press("Enter");
+  const grade = page.locator('[data-guide="task-grade"]');
+  await expect(grade).toBeVisible({ timeout: 30_000 });
+  // Number keys pick options of the active task.
+  await tabTo(page, grade.getByRole("radio", { name: "Low grade" }));
+  await page.keyboard.press("ArrowDown");
+  await expect(grade.getByRole("radio", { name: "High grade" })).toBeChecked();
+  const section = page.locator('[data-guide="task-section-patient"]');
+  await expect(section.locator('[data-guide="save-state"]')).toHaveText("All changes saved.", {
+    timeout: 20_000,
+  });
+  const submit = section.locator('[data-guide="submit-tasks"]');
+  await tabTo(page, submit);
+  await page.keyboard.press("Enter");
+  await expect(grade.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
+  await expectNoViolations(page);
+});

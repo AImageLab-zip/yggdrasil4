@@ -1,0 +1,57 @@
+# Running the test vectors
+
+YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON with lowercase hex byte strings; YGG1 §9 and §16 describe each file. Both reference implementations must accept every positive vector byte for byte and reject every negative one with the stated error code (YGG1 §5: `invalid-argument`, `malformed`, `authentication-failed`, `rejected`).
+
+| File | Covers | Checked by |
+| --- | --- | --- |
+| `object-keys.json` | §2.1 derivation | TypeScript, Python |
+| `assets.json` | §3 container: positive vectors, and truncation, chunk swaps, splices, wrong ID or key | TypeScript, Python |
+| `small-objects.json` | §4 small objects, with mutations and wrong type, ID, revision or key | TypeScript, Python |
+| `hpke.json` | §6 HPKE sealing with `info` (fixed ephemeral keys), and wrong purpose, subject, epoch or recipient | TypeScript, Python |
+| `rfc9180.json` | The RFC 9180 vector of this suite in base mode (from the CFRG repository) | TypeScript, Python |
+| `keys-bundles.json` | §11 bundles and every slot kind | TypeScript |
+| `keys-epochs.json` | §12 epoch secrets, wraps and the chain | TypeScript, Python |
+| `keys-log.json` | §13–§14: 18 records of every type, the replayed state, and 30 rejected histories (signers who are not admins, bad signatures, tampered or trailing bytes, forks, replays, gaps, a changed root, removing the last admin, reused invitations) | TypeScript, Python |
+| `keys-safety-codes.json` | §15 | TypeScript |
+
+Python implements what a processor needs (all of part 1, epochs and the log of part 2), so it skips bundles and safety codes.
+
+## Commands
+
+From a checkout with `make setup` done (Node 26, pnpm 12, uv):
+
+```bash
+# TypeScript: every vector file, RFC 9180, streaming encryption, bundles, the log, device slots.
+pnpm --filter @yggdrasil/crypto test
+
+# Python: the same vectors (part 1, epochs, the log), RFC 9180, streaming decryption.
+uv run pytest sdk/python-processor/tests/test_crypto_vectors.py \
+  sdk/python-processor/tests/test_crypto_rfc9180.py \
+  sdk/python-processor/tests/test_crypto_keys.py \
+  sdk/python-processor/tests/test_crypto_stream.py
+
+# Both at once, live: Python encrypts fresh objects that TypeScript decrypts, and the reverse
+# (needs Node; YGG_REQUIRE_INTEROP=1 turns a missing Node into a failure, as in CI).
+YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py
+
+# The SDK on every supported Python (3.10 to 3.14), as CI runs it:
+uv run --isolated --no-project --python 3.10 --with "./sdk/python-processor[volumes]" \
+  --with pytest pytest sdk/python-processor/tests
+```
+
+The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device}.test.ts` and `sdk/python-processor/tests/test_crypto_{vectors,rfc9180,keys,stream,interop}.py` (with `ygg1_vectors.py`, the Python vector loader).
+
+## Regenerating
+
+The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1) and `gen-key-vectors.ts` (part 2); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
+
+```bash
+pnpm --filter @yggdrasil/crypto gen
+git diff --exit-code specs/ygg1/vectors     # no output: the vectors match the code
+```
+
+CI runs the same check for every generated file (`make gen`, workflow `web`), the TypeScript tests (`web`), the Python tests on five Python versions and the live interop check (`sdk`).
+
+## Writing a third implementation
+
+A reviewer who wants an independent check can implement a reader in any language from `specs/ygg1/README.md` alone and run it over these files: the positive vectors give every intermediate value (keys, `info`, AADs, headers), and the negative vectors name the error expected at each mutation.

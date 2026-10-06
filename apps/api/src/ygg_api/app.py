@@ -16,6 +16,7 @@ from ygg_api.auth import keys, otp, passkeys, sessions
 from ygg_api.data import assets
 from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
+from ygg_api.hardening import HardeningMiddleware
 from ygg_api.instance import actions, audit_export, metrics, usage
 from ygg_api.instance import health as instance_health
 from ygg_api.instance import requests as project_requests
@@ -123,6 +124,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allowed_origins=settings.web_origins,
         exempt_prefixes=("/v1/processors/",),
     )
+    # Outside the Origin check, so refusals carry the response headers too.
+    app.add_middleware(HardeningMiddleware, max_request_bytes=settings.max_request_bytes)
     app.add_middleware(metrics.MetricsMiddleware)
     # Added last, so it wraps CORS and tags preflight responses too.
     app.add_middleware(RequestIdMiddleware)

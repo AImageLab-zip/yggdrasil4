@@ -952,9 +952,11 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
     "Pick Lesion centre, then click the image (P).The centre of the lesion on the slice where it is largest.",
   );
   expect(texts).toContain("Pick Spine, then click the image.");
-  expect(texts).toContain("Pick Lesion, then drag a box on the image (O).");
+  expect(texts).toContain(
+    "Pick Lesion, then drag a box on the image, or click two opposite corners (O).",
+  );
   // The photo's polygon task is not on screen with the CT series.
-  expect(texts.some((text) => text.includes("corners"))).toBe(false);
+  expect(texts.some((text) => text.includes("click its corners"))).toBe(false);
   expect(steps.at(-1)?.anchor).toBe("guide-button");
 
   // Guideline cards: the task's guideline and the option's, under the task.

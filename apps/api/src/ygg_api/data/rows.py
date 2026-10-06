@@ -6,7 +6,8 @@ of that site, and rows of other sites answer 404 as if they did not exist.
 
 **Bulk lists** page in ``(updated_at, id)`` order with an opaque cursor. Without
 ``updatedSince`` they return live rows; with it, every row changed at or after that time,
-tombstones included, so a client can keep its decrypted index in sync. ``updated_at`` is the
+tombstones included, so a client can keep its decrypted index in sync (for as long as the
+instance keeps tombstones: ``sync_horizon``). ``updated_at`` is the
 writing transaction's start time, so a transaction that commits late can carry an older time
 than rows already listed: clients should ask again from a minute before the newest
 ``updatedAt`` they saw, and deduplicate by ID.
@@ -15,10 +16,10 @@ than rows already listed: clients should ask again from a minute before the newe
 import base64
 import binascii
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Self
 
-from fastapi import Query
+from fastapi import Depends, Query, Request
 from pydantic import Field, model_validator
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,7 @@ from ygg_api.projects.authz import ProjectAccess
 from ygg_api.projects.epochs import SealedKey, check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import SMALL_OVERHEAD
 
 MAX_ENC_META_BYTES = 256 * 1024
@@ -146,13 +148,45 @@ async def existing[R: ScopedRow](
 
 # --- Bulk lists -------------------------------------------------------------------------------
 
-UpdatedSince = Annotated[
-    datetime | None,
-    Query(
-        alias="updatedSince",
-        description="Rows changed at or after this time, tombstones included.",
-    ),
-]
+
+def sync_horizon(settings: Settings, now: datetime | None = None) -> datetime | None:
+    """The earliest ``updatedSince`` a list still answers, or None when deleted rows are kept
+    for good. Tombstones are deleted ``tombstone_retention_days`` after the deletion
+    (``instance.retention``); a client that last synced before the horizon a day later could
+    have missed one, so it must list everything again (410 ``sync-expired``)."""
+    if settings.tombstone_retention_days is None:
+        return None
+    return (now or datetime.now(UTC)) - timedelta(days=settings.tombstone_retention_days - 1)
+
+
+def _updated_since(
+    request: Request,
+    updated_since: Annotated[
+        datetime | None,
+        Query(
+            alias="updatedSince",
+            description="Rows changed at or after this time, tombstones included. Older than "
+            "the instance's sync horizon (deleted rows are kept for a limited time): 410 "
+            "`sync-expired`; list everything again without it.",
+        ),
+    ] = None,
+) -> datetime | None:
+    if updated_since is None:
+        return None
+    if updated_since.tzinfo is None:
+        updated_since = updated_since.replace(tzinfo=UTC)
+    horizon = sync_horizon(request.app.state.settings)
+    if horizon is not None and updated_since < horizon:
+        raise ProblemError(
+            410,
+            "sync-expired",
+            "Deleted rows from before this time are no longer kept: list everything again, "
+            "without updatedSince.",
+        )
+    return updated_since
+
+
+UpdatedSince = Annotated[datetime | None, Depends(_updated_since)]
 Cursor = Annotated[
     str | None, Query(description="`next` of the previous page, to continue from it.")
 ]

@@ -75,6 +75,27 @@ async def test_slots_change_but_the_identity_does_not(sign_in: SignIn) -> None:
     assert (await http.get("/v1/me/keys")).json()["x25519"] == first["x25519"]
 
 
+async def test_concurrent_slot_changes_do_not_overwrite_each_other(sign_in: SignIn) -> None:
+    http, _ = await sign_in()
+    first = keys()
+    created = await http.put("/v1/me/keys", json=first)
+    assert created.status_code == 200, created.text
+    seen = created.json()["updatedAt"]
+    # Two tabs start from the same keys; the first to save wins.
+    one = await http.put(
+        "/v1/me/keys", json={**first, "slots": first["slots"][:1], "previous": seen}
+    )
+    assert one.status_code == 200, one.text
+    other = await http.put("/v1/me/keys", json={**first, "previous": seen})
+    assert other.status_code == 409
+    assert problem_type(other) == "keys-changed"
+    assert len((await http.get("/v1/me/keys")).json()["slots"]) == 1
+    # Started again from the latest keys, it goes through.
+    latest = (await http.get("/v1/me/keys")).json()["updatedAt"]
+    again = await http.put("/v1/me/keys", json={**first, "previous": latest})
+    assert again.status_code == 200, again.text
+
+
 async def test_public_keys_without_the_bundle(sign_in: SignIn) -> None:
     owner, body = await sign_in()
     user_id = body["user"]["id"]

@@ -447,7 +447,7 @@ const generated = defineMessages({
   "guide.task.box": {
     id: "guide.task.box",
     defaultMessage:
-      "{key, select, none {Pick {label}, then drag a box on the image.} other {Pick {label}, then drag a box on the image ({key}).}}",
+      "{key, select, none {Pick {label}, then drag a box on the image, or click two opposite corners.} other {Pick {label}, then drag a box on the image, or click two opposite corners ({key}).}}",
   },
   "guide.task.polygon": {
     id: "guide.task.polygon",

@@ -11,6 +11,22 @@ allowBuilds:
   # esbuild (via astro) only checks its platform binary, which comes from an optional package.
   esbuild: false
 
+# Transitive dependencies with advisories (WP-37 dependency audit), moved to patched releases.
+# None is reached by the app's own code paths: dcmjs declares adm-zip but its builds never import
+# it, fflate serves vtk.js's zip and XML readers, and the DICOM image loader's build does not
+# import uuid.
+overrides:
+  adm-zip@<0.6.1: 0.6.1
+  fflate@<0.7.5: 0.7.5
+  uuid@<11.1.1: 11.1.1
+
+auditConfig:
+  ignoreGhsas:
+    # postcss-selector-parser (via Starlight's expressive-code): quadratic parsing of selectors.
+    # It runs only when the landing site is built, on the site's own stylesheets; the fix is a
+    # major release that expressive-code does not accept yet.
+    - GHSA-rj75-hqrm-r3gf
+
 # Shared versions: packages reference these as "catalog:" so every workspace
 # package moves together.
 catalog:

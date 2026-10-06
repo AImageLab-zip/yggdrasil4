@@ -501,11 +501,11 @@ async def delete_annotation(
 async def list_annotations(
     access: Reader,
     db: Session,
+    updated_since: UpdatedSince,
     target_id: Annotated[uuid.UUID | None, Query(alias="targetId")] = None,
     patient_id: Annotated[uuid.UUID | None, Query(alias="patientId")] = None,
     series_id: Annotated[uuid.UUID | None, Query(alias="seriesId")] = None,
     task: Annotated[str | None, Query(description="A task ID.", max_length=64)] = None,
-    updated_since: UpdatedSince = None,
     cursor: Cursor = None,
     limit: Limit = 500,
 ) -> AnnotationPage:
