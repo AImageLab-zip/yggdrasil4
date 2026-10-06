@@ -1,0 +1,263 @@
+{
+  "description": "YGG1 1.1 key modes by writer (specs/ygg1 §2.3, §9.1): every object kind, writer and key mode, with the error a reader raises (null when the combination is valid).",
+  "cases": [
+    {
+      "kind": "patient",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "patient",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "patient",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "patient",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "study",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "study",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "study",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "study",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "series",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "series",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "series",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "series",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "asset",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "asset",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "asset",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "asset",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": null
+    },
+    {
+      "kind": "annotation",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "annotation",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "annotation",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "annotation",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": null
+    },
+    {
+      "kind": "job-log",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "job-log",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "job-log",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "job-log",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": null
+    },
+    {
+      "kind": "manifest-text",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "manifest-text",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "manifest-text",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "manifest-text",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "audit-reason",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "audit-reason",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "audit-reason",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "audit-reason",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-secret",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "project-secret",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-secret",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-secret",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-text",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "project-text",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-text",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "project-text",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "entity-meta",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": "invalid-argument"
+    },
+    {
+      "kind": "asset",
+      "writer": "server",
+      "keyMode": "derived",
+      "error": "invalid-argument"
+    },
+    {
+      "kind": "asset",
+      "writer": "member",
+      "keyMode": "random",
+      "error": "invalid-argument"
+    }
+  ]
+}

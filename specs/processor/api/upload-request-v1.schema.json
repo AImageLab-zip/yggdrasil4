@@ -36,6 +36,10 @@
           "sealedKey": {
             "description": "The asset's random key sealed to the epoch public key.",
             "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+          },
+          "signature": {
+            "description": "The processor's output signature (specs/ygg1 §6.2, type `asset`; content the container's 37-byte header). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/ed25519Signature"
           }
         },
         "additionalProperties": false

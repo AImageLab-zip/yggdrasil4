@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from yggdrasil_processor import crypto
+from yggdrasil_processor.keys import ProcessorKeys
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "packages" / "crypto" / "scripts" / "interop.ts"
@@ -77,15 +78,17 @@ def test_python_and_typescript_interoperate() -> None:
             )
         )
 
+    root = os.urandom(32)
     sealed_keys = []
-    for purpose in ["object-key", "object-key-grant"]:
+    for purpose in ["object-key", "object-key-grant", "bound-object-key-grant", "bound-epoch-key"]:
         private_key, key, subject = (
             crypto.random_object_key(),
             crypto.random_object_key(),
             crypto.uuid7(),
         )
+        bound_root = root if purpose in crypto.BOUND_PURPOSES else None
         context: dict[str, Any] = {"purpose": purpose, "subject_id": subject, "epoch": 9}
-        sealed = crypto.seal_key(crypto.public_key_of(private_key), key, **context)
+        sealed = crypto.seal_key(crypto.public_key_of(private_key), key, **context, root=bound_root)
         sealed_keys.append(
             (
                 key,
@@ -94,9 +97,76 @@ def test_python_and_typescript_interoperate() -> None:
                     "purpose": purpose,
                     "subjectId": subject,
                     "epoch": 9,
+                    "root": None if bound_root is None else bound_root.hex(),
                     "sealed": sealed.hex(),
                 },
             )
+        )
+
+    project = crypto.uuid7()
+    contexts: list[tuple[crypto.BoundContext, dict[str, str | None]]] = [
+        (
+            crypto.BoundContext.entity_meta(project, "patient", None),
+            {"kind": "patient", "parentId": None},
+        ),
+        (
+            crypto.BoundContext.entity_meta(project, "asset", parent := crypto.uuid7()),
+            {"kind": "asset", "parentId": parent},
+        ),
+        (
+            crypto.BoundContext.annotation_payload(
+                project, "series", target := crypto.uuid7(), "seg@2"
+            ),
+            {"targetKind": "series", "targetId": target, "task": "seg@2"},
+        ),
+        (crypto.BoundContext.job_log(project, job := crypto.uuid7()), {"jobId": job}),
+        (crypto.BoundContext.project_text("project-secret", project), {}),
+    ]
+    bound = []
+    for revision, (bound_context, fields) in enumerate(contexts):
+        key, object_id, plaintext = crypto.random_object_key(), crypto.uuid7(), os.urandom(33)
+        sealed = crypto.seal_bound_object(
+            key, plaintext, bound_context, object_id=object_id, revision=revision
+        )
+        bound.append(
+            (
+                plaintext,
+                {
+                    "key": key.hex(),
+                    "context": {"type": bound_context.type, "projectId": project, **fields},
+                    "objectId": object_id,
+                    "revision": revision,
+                    "sealed": sealed.hex(),
+                },
+            )
+        )
+
+    processor = ProcessorKeys.generate()
+    processor_id = crypto.uuid7()
+    outputs = []
+    for i, output_type in enumerate(["asset", "annotation-payload", "job-log"]):
+        output = crypto.Output(
+            processor_id=processor_id,
+            type=output_type,
+            object_id=crypto.uuid7(),
+            revision=i,
+            epoch=1 + i,
+            sealed_key=os.urandom(80),
+            content=os.urandom(37 + i),
+        )
+        outputs.append(
+            {
+                "processorId": processor_id,
+                "publicKey": processor.ed25519.hex(),
+                "root": root.hex(),
+                "type": output_type,
+                "objectId": output.object_id,
+                "revision": output.revision,
+                "epoch": output.epoch,
+                "sealedKey": output.sealed_key.hex(),
+                "content": output.content.hex(),
+                "signature": crypto.sign_output(processor.ed25519_seed, root, output).hex(),
+            }
         )
 
     out = _run_typescript(
@@ -104,6 +174,8 @@ def test_python_and_typescript_interoperate() -> None:
             "assets": [a for _, a in assets],
             "small": [s for _, s in small],
             "sealedKeys": [k for _, k in sealed_keys],
+            "bound": [b for _, b in bound],
+            "outputs": outputs,
         }
     )
 
@@ -111,6 +183,8 @@ def test_python_and_typescript_interoperate() -> None:
     assert out["opened"]["assets"] == [p.hex() for p, _ in assets]
     assert out["opened"]["small"] == [p.hex() for p, _ in small]
     assert out["opened"]["sealedKeys"] == [k.hex() for k, _ in sealed_keys]
+    assert out["opened"]["bound"] == [p.hex() for p, _ in bound]
+    assert out["opened"]["outputs"] == ["verified"] * 3
 
     # Python opens what TypeScript sealed.
     fresh = out["fresh"]
@@ -136,5 +210,44 @@ def test_python_and_typescript_interoperate() -> None:
             purpose=k["purpose"],
             subject_id=k["subjectId"],
             epoch=k["epoch"],
+            root=None if k["root"] is None else bytes.fromhex(k["root"]),
         )
         assert opened.hex() == k["key"]
+    assert len(fresh["sealedKeys"]) == 4
+    for b in fresh["bound"]:
+        raw = b["context"]
+        bound_context = crypto.BoundContext(
+            type=raw["type"],
+            project_id=raw["projectId"],
+            kind=raw.get("kind"),
+            parent_id=raw.get("parentId"),
+            target_kind=raw.get("targetKind"),
+            target_id=raw.get("targetId"),
+            task=raw.get("task"),
+            job_id=raw.get("jobId"),
+        )
+        opened = crypto.open_bound_object(
+            bytes.fromhex(b["key"]),
+            bytes.fromhex(b["sealed"]),
+            bound_context,
+            object_id=b["objectId"],
+            revision=b["revision"],
+        )
+        assert opened.hex() == b["plaintext"]
+    assert len(fresh["bound"]) == 4
+    for o in fresh["outputs"]:
+        crypto.verify_output_signature(
+            bytes.fromhex(o["publicKey"]),
+            bytes.fromhex(o["root"]),
+            crypto.Output(
+                processor_id=o["processorId"],
+                type=o["type"],
+                object_id=o["objectId"],
+                revision=o["revision"],
+                epoch=o["epoch"],
+                sealed_key=bytes.fromhex(o["sealedKey"]),
+                content=bytes.fromhex(o["content"]),
+            ),
+            bytes.fromhex(o["signature"]),
+        )
+    assert len(fresh["outputs"]) == 3

@@ -13,8 +13,13 @@ YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON
 | `keys-epochs.json` | §12 epoch secrets, wraps and the chain | TypeScript, Python |
 | `keys-log.json` | §13–§14: 18 records of every type, the replayed state, and 30 rejected histories (signers who are not admins, bad signatures, tampered or trailing bytes, forks, replays, gaps, a changed root, removing the last admin, reused invitations) | TypeScript, Python |
 | `keys-safety-codes.json` | §15 | TypeScript |
+| `small-objects-v2.json` | §4.1 (YGG1 1.1) context-bound small objects of every type, and moved rows, other project, kind, target, task or job, relabelled and rolled-back revisions, versions 1 and 3, bad contexts | TypeScript, Python |
+| `hpke-bound.json` | §6.1 (1.1) bound grants and processor wraps, and another root, no root, unbound purposes, another subject or recipient | TypeScript, Python |
+| `key-modes.json` | §2.3 (1.1) every object kind, writer and key mode | TypeScript, Python |
+| `output-signatures.json` | §6.2 (1.1) signatures of each output type by `keys-log.json`'s processor, and another signer, sealed key, object, revision, epoch, content, type, root or processor | TypeScript, Python |
+| `log-anchors.json` | §14.2 (1.1) first replays against a root or an admin-key anchor, and an operator's forged history of the same project | TypeScript, Python |
 
-Python implements what a processor needs (all of part 1, epochs and the log of part 2), so it skips bundles and safety codes.
+Python implements what a processor needs (all of part 1 with YGG1 1.1, epochs, the log and its anchors of part 2), so it skips bundles and safety codes.
 
 ## Commands
 
@@ -28,7 +33,8 @@ pnpm --filter @yggdrasil/crypto test
 uv run pytest sdk/python-processor/tests/test_crypto_vectors.py \
   sdk/python-processor/tests/test_crypto_rfc9180.py \
   sdk/python-processor/tests/test_crypto_keys.py \
-  sdk/python-processor/tests/test_crypto_stream.py
+  sdk/python-processor/tests/test_crypto_stream.py \
+  sdk/python-processor/tests/test_crypto_v11.py
 
 # Both at once, live: Python encrypts fresh objects that TypeScript decrypts, and the reverse
 # (needs Node; YGG_REQUIRE_INTEROP=1 turns a missing Node into a failure, as in CI).
@@ -39,11 +45,11 @@ uv run --isolated --no-project --python 3.10 --with "./sdk/python-processor[volu
   --with pytest pytest sdk/python-processor/tests
 ```
 
-The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device}.test.ts` and `sdk/python-processor/tests/test_crypto_{vectors,rfc9180,keys,stream,interop}.py` (with `ygg1_vectors.py`, the Python vector loader).
+The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device,v11}.test.ts` and `sdk/python-processor/tests/test_crypto_{vectors,rfc9180,keys,stream,interop,v11}.py` (with `ygg1_vectors.py`, the Python vector loader).
 
 ## Regenerating
 
-The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1) and `gen-key-vectors.ts` (part 2); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
+The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1), `gen-key-vectors.ts` (part 2) and `gen-v11-vectors.ts` (YGG1 1.1); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
 
 ```bash
 pnpm --filter @yggdrasil/crypto gen

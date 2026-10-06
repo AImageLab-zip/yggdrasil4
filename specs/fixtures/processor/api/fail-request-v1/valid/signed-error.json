@@ -1,0 +1,12 @@
+{
+  "lease": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "error": {
+    "id": "0192f0c4-0046-7a51-9b3e-5c2a1f0e0046",
+    "content": {
+      "epoch": 2,
+      "sealedKey": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+      "ciphertext": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "signature": "hTpCQk/ovR7ojZNiFJYoLvIN1cGwHy7rY1P1hbPW78RJGfXuIf2Gh94vDgpclTKr4fLrvNlrZTg7ozcj60PhGg=="
+    }
+  }
+}

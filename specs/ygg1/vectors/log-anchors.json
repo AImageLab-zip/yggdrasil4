@@ -1,0 +1,100 @@
+{
+  "description": "YGG1 1.1 trust anchors of a processor's first replay (specs/ygg1 §14.2, §9.1). A vector replays from seq 1 either the first `prefix` entries of keys-log.json or its own `entries` (an operator's forged history of the same project ID), against a `root` anchor and/or an `anchorSigner` (an admin's Ed25519 key). A positive vector expects the replayed `root`; a negative one `error`.",
+  "forgedEntries": [
+    {
+      "record": "594747312d524543010767656e657369730190f8a53000700080000000000000010000000100000000000000000000000000000000000000000000000000000000000000000190f8a660007000800000000000bad100204b903f7d6e37da9e95183451fc30fab68b90b97ed82762e9437e3675491f192000202caf17d0242f5b6a58658980c778e3a24d71826d79d39a7732f40bd2f426521d",
+      "signature": "715dffef7b8653e1f1a8fdd1b04eb340bcf55acc848f5403a147d2786a152fa5838d4dd819d2b062061aa4e94b0e588f74c4c30b31a8686b138b6e5eac30040f"
+    },
+    {
+      "record": "594747312d524543010a696e7669746174696f6e0190f8a53000700080000000000000010000000289622f4ac29b98ead90ec972e7ce1a89919661d310bb8a1bff010b2c4c2d444d0190f8a660007000800000000000bad100100190f8a66000700080000000000000010011616c696365406578616d706c652e6f7267000561646d696e",
+      "signature": "cb7160977e30f12e3498cec4b92fa7e549ab0ca0e1e1b7f41982096b1281a98e9729e2f6d3847872c029b4907d5ed2004ade608d12f6a0dd120702e092daac0c"
+    },
+    {
+      "record": "594747312d524543010a6d656d6265722d6b65790190f8a530007000800000000000000100000003153a0552a97fbdf5d914b8b2a0d03d7aa08b73db8b3de2a12d358f9df3ebcf990190f8a660007000800000000000bad100100190f8a53000700080000000000a11ce00100190f8a660007000800000000000000100201390d1ffe735471a7879c6046debbf652cd5d0159005eb7cf64f36a58ec7601e0020c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873",
+      "signature": "2f664748ff2928461d13b754d82b36b1750d978fff33c766b9a4cd6020374fdc9d4911a6d5deed82993cf12d57b8bdda023708275f8fcc2838777a8f613bb70b"
+    },
+    {
+      "record": "594747312d524543010970726f636573736f720190f8a5300070008000000000000001000000045a8a280ee341396b9982ffa9e28373c36fb6466a5db85cb9e7a94c6390ec59c30190f8a660007000800000000000bad100100190f8a55000700080000000000000010008746f74616c73656700202eed51f67419a32b80b035d13f746b8e1ea6cb4078a2124de383482be2b1bce500201f708b6aab797a291a6a7015790a06958a9329ee2c96e62d78d8bc948e87947b0020c2a6a89e6600171afe9a050b994e9ee62e6439abcc38ae8c7cc3f38605a84f14000c66756c6c2d70726f6a656374",
+      "signature": "eb528cc5ae1a16a42e3070789ddbe90cf4401df7c556e05f67460389df1997bfac8509b07538e386170103cc6e62fd7fa19eca44e54d3f6a99c6ef4db7e3b60c"
+    },
+    {
+      "record": "594747312d524543010565706f63680190f8a530007000800000000000000100000005ceb9c998535ec545570e777746c7ca83c1346e5fe06d9895a735d1eb1de7a6220190f8a660007000800000000000bad1000400000001002042cf703388cd8e9794c7a3ee98bdfaaf66c5c9d6d7e96d3fa32848790904a54e",
+      "signature": "32fd9092be31e1cec195c99c3d0b9487924b0418b2046a88303c87cafed7c55db61a7fc826f7e8a54c738d04c86c47795004a47ed4154647c3b42b853dcb150e"
+    }
+  ],
+  "positive": [
+    {
+      "name": "root",
+      "prefix": 18,
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
+    },
+    {
+      "name": "creator-key",
+      "prefix": 18,
+      "anchorSigner": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873",
+      "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
+    },
+    {
+      "name": "later-admin-key",
+      "prefix": 18,
+      "anchorSigner": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e",
+      "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
+    },
+    {
+      "name": "admin-key-after-reset",
+      "prefix": 18,
+      "anchorSigner": "420368e1151122bd6fa81ca17269528d238a9b4659888603176c666f61dbd000",
+      "expectRoot": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642"
+    },
+    {
+      "name": "forged-history-without-anchor",
+      "entries": "forged",
+      "expectRoot": "89622f4ac29b98ead90ec972e7ce1a89919661d310bb8a1bff010b2c4c2d444d"
+    }
+  ],
+  "negative": [
+    {
+      "name": "another-root",
+      "prefix": 18,
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "rejected"
+    },
+    {
+      "name": "key-that-never-signed",
+      "prefix": 18,
+      "anchorSigner": "1184d90a53322ab1bff01d2dd27ecb6683b2b1292eba779fd5dcaf45d5de6173",
+      "error": "rejected"
+    },
+    {
+      "name": "processor-key",
+      "prefix": 18,
+      "anchorSigner": "c2a6a89e6600171afe9a050b994e9ee62e6439abcc38ae8c7cc3f38605a84f14",
+      "error": "rejected"
+    },
+    {
+      "name": "admin-before-signing",
+      "prefix": 6,
+      "anchorSigner": "ea7796720c304a7781c6094f0e4475cdbeaf5ab819c5cb617d80d31ab4f74e0e",
+      "error": "rejected"
+    },
+    {
+      "name": "forged-history-real-root",
+      "entries": "forged",
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "error": "rejected"
+    },
+    {
+      "name": "forged-history-real-admin-key",
+      "entries": "forged",
+      "anchorSigner": "c84ade965bfa45a4e3780a72ca87108baf2fb69086c148d91cc81a165ebbb873",
+      "error": "rejected"
+    },
+    {
+      "name": "short-anchor-key",
+      "prefix": 18,
+      "anchorSigner": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786",
+      "error": "invalid-argument"
+    }
+  ]
+}

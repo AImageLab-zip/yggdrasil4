@@ -1,0 +1,111 @@
+{
+  "description": "YGG1 1.1 bound grants and processor wraps (specs/ygg1 §6.1, §9.1): `info` ends with the project's log `root` (that of keys-log.json). The recipients are those of hpke.json. Negative vectors open `sealed` of `base` after `mutations`, with overrides; a `root` of null opens without one.",
+  "positive": [
+    {
+      "name": "bound-object-key-grant",
+      "recipientPrivateKey": "005afcc50f7dc22e6e4972ffeefa7c9e782e9477cb750c5819ae706e018613d6",
+      "recipientPublicKey": "38934615b9d7876fa69425555224426ac5630037496abb9f866a93de9325842d",
+      "ephemeralIkm": "f4d388926a7270f3d3b6b3c2a1457abc43e1fd8ba963a58b2c3f7a76ba28dce6",
+      "purpose": "bound-object-key-grant",
+      "subjectId": "0190f8a6-1000-7000-8000-000000000003",
+      "epoch": 3,
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "info": "5947473116626f756e642d6f626a6563742d6b65792d6772616e740190f8a6100070008000000000000003000000030f48c30a2f8c5530f54c9560106fde00e0c33e9a02f9cb269a0d0be0844d9b11c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "key": "bdb55c0ded0ff45e1c6fd5ad1b4bdafaff69de5a3175bb9e0d9e98fa59df1293",
+      "sealed": "0227107af7cdb54644cf0990408fd4270e9dcf38ab93b0178f5907a63aa7d94dc39aef03cca4ac06b5b18b7df9c89ba6e795b51bf1378775335491f9d037f9841ce1963bd462c09480d7247a7537e92f"
+    },
+    {
+      "name": "bound-epoch-key",
+      "recipientPrivateKey": "005afcc50f7dc22e6e4972ffeefa7c9e782e9477cb750c5819ae706e018613d6",
+      "recipientPublicKey": "38934615b9d7876fa69425555224426ac5630037496abb9f866a93de9325842d",
+      "ephemeralIkm": "910116bd84e453281ed6ff4fadda7676e7cb2b1a1264f75a02629f2db8c588e2",
+      "purpose": "bound-epoch-key",
+      "subjectId": "0190f8a5-3000-7000-8000-000000000001",
+      "epoch": 3,
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "info": "594747310f626f756e642d65706f63682d6b65790190f8a5300070008000000000000001000000030f48c30a2f8c5530f54c9560106fde00e0c33e9a02f9cb269a0d0be0844d9b11c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "key": "3e75a4999fa2cc0c524c77e770af1e61574e6de88fd51794fc009e5e842de6a1",
+      "sealed": "27bc6e85a983a2e70e7c64e5ca362dc77ea8ee2f5b7b1fb6ca108f8f18c9c36b0ca49527f7c79e02778b593cf4190ff4ec4acaf6a2fd4c806cbd6740a2bdd1ee793d7ee7a27bbf43f0d1c4c561ba5cbd"
+    }
+  ],
+  "negative": [
+    {
+      "name": "another-root",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "epoch-key-another-root",
+      "base": "bound-epoch-key",
+      "mutations": [],
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "opened-as-unbound-grant",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "purpose": "object-key-grant",
+      "root": null,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "opened-as-member-wrap",
+      "base": "bound-epoch-key",
+      "mutations": [],
+      "purpose": "epoch-key",
+      "root": null,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "without-root",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "root": null,
+      "error": "invalid-argument"
+    },
+    {
+      "name": "short-root",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "root-on-unbound-purpose",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "purpose": "object-key-grant",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "another-subject",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "subjectId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-recipient",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "recipientPrivateKey": "c87929883e69e53afeca872bb671b64a12ae19de3c7b560afe472d9d523864d3",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-bit",
+      "base": "bound-object-key-grant",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 50,
+          "deleteCount": 1,
+          "insert": "b4"
+        }
+      ],
+      "error": "authentication-failed"
+    }
+  ]
+}

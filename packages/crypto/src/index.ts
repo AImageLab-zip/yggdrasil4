@@ -15,6 +15,21 @@ export {
   TAG_BYTES,
 } from "./asset.ts";
 export {
+  BOUND_OBJECT_VERSION,
+  BOUND_TYPES,
+  type BoundContext,
+  type BoundRef,
+  type BoundType,
+  boundAad,
+  type EntityKind,
+  encodeBoundContext,
+  type OpenBoundOptions,
+  openBoundObject,
+  type ProjectTextType,
+  sealBoundObject,
+  type TargetKind,
+} from "./bound.ts";
+export {
   addSlot,
   createKeyBundle,
   generateRecoveryCode,
@@ -43,12 +58,21 @@ export {
   type EpochKey,
   type EpochWrap,
   epochSecret,
+  type OpenChainOptions,
   openEpochChain,
   rotateEpoch,
   wrapEpochKeyFor,
+  wrapEpochKeyForProcessor,
 } from "./epoch.ts";
 export { Ygg1Error, type Ygg1ErrorCode } from "./errors.ts";
-export { keyId, openKey, publicKeyOf, type SealContext, sealKey } from "./hpke.ts";
+export {
+  BOUND_PURPOSES,
+  keyId,
+  openKey,
+  publicKeyOf,
+  type SealContext,
+  sealKey,
+} from "./hpke.ts";
 export {
   draftStoreKey,
   generateIdentity,
@@ -70,6 +94,17 @@ export {
   replayLog,
   verifyEpochRecord,
 } from "./log.ts";
+export {
+  checkKeyMode,
+  type ObjectKind,
+  type Output,
+  type OutputType,
+  outputMessage,
+  signOutput,
+  verifyOutput,
+  verifyOutputSignature,
+  type Writer,
+} from "./output.ts";
 export {
   decodeRecord,
   encodeRecord,

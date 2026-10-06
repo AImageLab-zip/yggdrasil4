@@ -15,6 +15,10 @@ export const ENC_BYTES = 32;
 export const SEALED_KEY_BYTES = ENC_BYTES + KEY_BYTES + 16;
 
 const PURPOSE = /^[a-z0-9-]{1,32}$/;
+export const ROOT_BYTES = 32;
+
+/** Purposes whose `info` ends with the project's log root (§6.1, YGG1 1.1). */
+export const BOUND_PURPOSES: readonly string[] = ["bound-object-key-grant", "bound-epoch-key"];
 
 /** The YGG1 suite. Exported for the RFC 9180 tests. */
 export const suite = new CipherSuite({
@@ -29,6 +33,11 @@ export interface SealContext {
   /** ID of what the sealed key belongs to. */
   readonly subjectId: string;
   readonly epoch: number;
+  /**
+   * The project's log root (§14.1): required for the bound purposes, which append it to `info`,
+   * and refused for every other purpose.
+   */
+  readonly root?: Uint8Array;
 }
 
 /** Key ID of an X25519 public key: its SHA-256. */
@@ -42,9 +51,12 @@ export async function hpkeInfo(
   recipientPublicKey: Uint8Array,
   context: SealContext,
 ): Promise<Uint8Array> {
-  const { purpose, subjectId, epoch } = context;
+  const { purpose, subjectId, epoch, root } = context;
   if (typeof purpose !== "string" || !PURPOSE.test(purpose)) throw invalidArgument("bad purpose");
   if (!isUint(epoch, 0xffff_ffff) || epoch < 1) throw invalidArgument("epoch out of range");
+  const bound = BOUND_PURPOSES.includes(purpose);
+  if (bound) requireLength(root ?? new Uint8Array(), ROOT_BYTES, "log root");
+  else if (root !== undefined) throw invalidArgument(`purpose ${purpose} binds no root`);
   return concat(
     ascii("YGG1"),
     u8(purpose.length),
@@ -52,6 +64,7 @@ export async function hpkeInfo(
     uuidToBytes(subjectId),
     u32be(epoch),
     await keyId(recipientPublicKey),
+    bound && root ? root : new Uint8Array(),
   );
 }
 

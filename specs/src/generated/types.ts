@@ -86,6 +86,10 @@ export type Scalar = string | number | boolean;
  */
 export type Condition = ConditionEq | ConditionIn | ConditionAnd | ConditionOr | ConditionNot;
 /**
+ * A 64-byte Ed25519 signature in standard base64 with padding.
+ */
+export type Ed25519Signature = string;
+/**
  * Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.
  */
 export type EntityMeta = PatientMeta | StudyMeta | SeriesMeta | AssetMeta;
@@ -343,15 +347,19 @@ export interface ConditionNot {
   arg: Condition;
 }
 /**
- * An object written by a processor (key mode `sealed`): a YGG1 small object under a random key, and that key HPKE-sealed to the epoch public key. The object ID comes from the enclosing record.
+ * An object written by a processor (key mode `sealed`): a YGG1 small object under a random key, and that key HPKE-sealed to the epoch public key. The object ID comes from the enclosing record. Since YGG1 1.1 the processor signs it (`signature`, specs/ygg1 §6.2); readers reject an unsigned one.
  */
 export interface SealedPayload {
   epoch: Epoch;
   sealedKey: Base64;
   ciphertext: Base64;
+  /**
+   * The processor's output signature (specs/ygg1 §6.2, type `annotation-payload` or `job-log`; content the small object in `ciphertext`). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.
+   */
+  signature?: Ed25519Signature;
 }
 /**
- * An object a member's client encrypts for one processor job, such as the job's parameters: a YGG1 small object under a random key, and that key HPKE-sealed to the processor's X25519 key (purpose `object-key-grant`, subject `id`, epoch `epoch`).
+ * An object a member's client encrypts for one processor job, such as the job's parameters: a YGG1 small object under a random key, and that key HPKE-sealed to the processor's X25519 key (purpose `bound-object-key-grant` bound to the project's log root since YGG1 1.1, `object-key-grant` before; subject `id`, epoch `epoch`).
  */
 export interface GrantedPayload {
   /**
@@ -1479,6 +1487,10 @@ export interface UploadAsset {
    * The asset's random key sealed to the epoch public key.
    */
   sealedKey: Base64;
+  /**
+   * The processor's output signature (specs/ygg1 §6.2, type `asset`; content the container's 37-byte header). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.
+   */
+  signature?: Ed25519Signature;
 }
 /**
  * One slot per requested asset, in request order.

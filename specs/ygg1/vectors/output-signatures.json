@@ -1,0 +1,110 @@
+{
+  "description": "YGG1 1.1 processor output signatures (specs/ygg1 §6.2, §9.1). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to. A negative vector verifies `base` with overrides (`root` replaces the state's root) and expects `error`.",
+  "processorId": "0190f8a5-5000-7000-8000-000000000001",
+  "processorSeed": "7e8910d4261aa24984d1fdcacc5ed57b61db5ed9e31d77519b02e1c6266e95e3",
+  "processorPublicKey": "c2a6a89e6600171afe9a050b994e9ee62e6439abcc38ae8c7cc3f38605a84f14",
+  "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+  "positive": [
+    {
+      "name": "asset",
+      "type": "asset",
+      "objectId": "0190f8a6-5000-7000-8000-000000000001",
+      "revision": 0,
+      "epoch": 3,
+      "sealedKey": "d7bf54c0168a4c251c378b9d77a4580e474cd15e8d1ffd9fbddccf379b78c72b7940d1e7758c1ec2e83022ac7376f15a9262b2762ddb74da7329cd351682d02ecc3a7df11b145a839c334ee537ebb67a",
+      "content": "59474731010200000003000100000000000000011170334b1f93ea3de7cb448cf6fea29d1d",
+      "message": "594747312d4f555401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a55000700080000000000000010561737365740190f8a65000700080000000000000010000000000000003d7bf54c0168a4c251c378b9d77a4580e474cd15e8d1ffd9fbddccf379b78c72b7940d1e7758c1ec2e83022ac7376f15a9262b2762ddb74da7329cd351682d02ecc3a7df11b145a839c334ee537ebb67abdadf6966189a19a7dc4d5e9833dd37a43e28382c868146d4ce18a0e66d5061b",
+      "signature": "a6bfb6f4f8405ad85d0fc18bd0798a143de67d91d6b94332974f6e514f35e150021e9170f14ba904023e6161f1e6cf63955d5016e0b7b78c3f4dedca3a16d10a"
+    },
+    {
+      "name": "annotation-payload",
+      "type": "annotation-payload",
+      "objectId": "0190f8a6-5000-7000-8000-000000000002",
+      "revision": 1,
+      "epoch": 3,
+      "sealedKey": "f00db94a93fdd501e8dc66824a788a8772f12139f23c3419cf3444576f800d777d9f46eeae61379e4e2b17d5ab3cd80a47eff6610a2f9bf0f241aee8f73dbc3ad04b7cfdc4b75d524d4d06d8e118ad7b",
+      "content": "449ff4b4ca93dd5ebc6690339ab15fd24a6ec9f2b19d3a47cd44640be1674056ba3eca8efc1f9845c3437d6af43f4f3a306704a98ced80b310cf0f33ca09d5010b0e1930fd2f5bb7b3a0f8d28aa50389f0bd2559a6afd7ff6b73ab5167a3672cc052143175df2392b3d6720228c3c0cc7a4ebe52645376c0",
+      "message": "594747312d4f555401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a550007000800000000000000112616e6e6f746174696f6e2d7061796c6f61640190f8a65000700080000000000000020000000100000003f00db94a93fdd501e8dc66824a788a8772f12139f23c3419cf3444576f800d777d9f46eeae61379e4e2b17d5ab3cd80a47eff6610a2f9bf0f241aee8f73dbc3ad04b7cfdc4b75d524d4d06d8e118ad7bcb1ca71855ff5af5cd59e3c6ee131a13713034f065847b25d6d5ebc5dd465754",
+      "signature": "de36a37bddd08ec4d5ba9fe466d8ea10e33e8908915a4640abb391ff92e411df539bee461f37f3ee2c4941aa8a4c042604403130703594298fd24c6f13bdcd03"
+    },
+    {
+      "name": "job-log",
+      "type": "job-log",
+      "objectId": "0190f8a6-5000-7000-8000-000000000003",
+      "revision": 0,
+      "epoch": 3,
+      "sealedKey": "e4b5a5556aa97ae766dc313858f55895213c8093f278bb42b48216f38e18475f6daeaf0bb8c2ae58e95c0b5a0870e8f7467b96d5e48b5f23ac8b12bafd6864e62b4b9a2f6b50314020b5edc8c62b3424",
+      "content": "b78bbb40a47b3dc07b4e8411874f2402877580e38fea7729d9590e870bd3d3ac64e93c43df99815da3e09a077b96b6c0f801fc6603cfc3577db9c573a29b890b665bca8fee5e950f439f7b",
+      "message": "594747312d4f555401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a5500070008000000000000001076a6f622d6c6f670190f8a65000700080000000000000030000000000000003e4b5a5556aa97ae766dc313858f55895213c8093f278bb42b48216f38e18475f6daeaf0bb8c2ae58e95c0b5a0870e8f7467b96d5e48b5f23ac8b12bafd6864e62b4b9a2f6b50314020b5edc8c62b34242de51734ded680baefb17701c73b396740a76e3efdb04f7c3b411896a16d6a69",
+      "signature": "9a4380b179d229cdbe82d3c7edcd7423a96e47becf7d081e053b7967707113e571c014ee4ef32d9f28528b0e42defddf88deb2af13c8f1f1932ee5859e3c630e"
+    }
+  ],
+  "negative": [
+    {
+      "name": "signed-by-another-key",
+      "base": "asset",
+      "signature": "6ebd19381b02a937bd0749d5dce21dcf1b2bb99711d8bfebe5455b22e6016ac64dd36496729b84f6b6cd0fdaadc626f5684925fd5a821c84b6b64b631b12230c",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-sealed-key",
+      "base": "asset",
+      "sealedKey": "3b46ea5aeb3be45dfe39dc505e9263d97775775ff448fec69e9b24562e44a8446c055619caad11a8370a5a0443556faf1e8761c1b8828865e46ef86b4b66c7dbd95420252ec43c912800370b19730c35",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-object",
+      "base": "asset",
+      "objectId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-revision",
+      "base": "annotation-payload",
+      "revision": 2,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-epoch",
+      "base": "asset",
+      "epoch": 2,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-content",
+      "base": "annotation-payload",
+      "content": "9b74ff96a08d9c1398824e2037e8363f3f9efa283949688fdc1165d352a4f4022c7c9999f6e9a108310c67c99c45cdb9d585a2f829959bbed339605b103179308c54a9801c3c96fd507452b2f75b48d3c1b944b5db4326c49f9a7a15b568724e86ba8001bb64eeedd7ca028774707f0bff06a428527005fc",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-type",
+      "base": "job-log",
+      "type": "annotation-payload",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-root",
+      "base": "asset",
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "another-processor",
+      "base": "asset",
+      "processorId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "rejected"
+    },
+    {
+      "name": "flipped-signature-bit",
+      "base": "asset",
+      "signature": "a6bfb6f4f8405ad85d0fc08bd0798a143de67d91d6b94332974f6e514f35e150021e9170f14ba904023e6161f1e6cf63955d5016e0b7b78c3f4dedca3a16d10a",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "short-sealed-key",
+      "base": "asset",
+      "sealedKey": "3b46ea5aeb3be45dfe39dc505e9263d97775775ff448fec69e9b24562e44a8446c055619caad11a8370a5a0443556faf1e8761c1b8828865e46ef86b4b66c7dbd95420252ec43c912800370b19730c",
+      "error": "invalid-argument"
+    }
+  ]
+}

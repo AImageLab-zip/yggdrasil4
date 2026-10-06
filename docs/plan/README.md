@@ -130,7 +130,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 | [43](wp-43-key-bundle-protection.md) | Key bundle and session protection (M1, L9, L10, L11) | 38 | M | done-with-followups |
 | [44](wp-44-signin-abuse.md) | Sign-in abuse resistance (M9, L2, L13, L14, L15, I4) | 43 | M | done-with-followups |
 | [45](wp-45-supply-chain.md) | Supply chain, containers and SRI (L8, L16, L17) | 38 | M | done-with-followups |
-| [46](wp-46-ygg1-v1-1.md) | YGG1 v1.1: context binding, grant binding, output signatures; vectors in both languages | 43 | M | todo |
+| [46](wp-46-ygg1-v1-1.md) | YGG1 v1.1: context binding, grant binding, output signatures; vectors in both languages | 43 | M | done-with-followups |
 | [47](wp-47-context-binding.md) | Context binding of member-written data in the web app, API and seed (M2) | 46 | M | todo |
 | [48](wp-48-processor-anchor.md) | Processor trust I: trust anchor, bound grants, access confirmation (H2) | 46, 47 | M | todo |
 | [49](wp-49-processor-outputs-scope.md) | Processor trust II: signed outputs and verified grant scope (M2, M3) | 48 | M | todo |

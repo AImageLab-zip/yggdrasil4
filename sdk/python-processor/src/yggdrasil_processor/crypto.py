@@ -1,6 +1,8 @@
 """YGG1 (specs/ygg1): object keys, asset containers, small objects and HPKE key sealing (part 1),
 and what a processor needs of key management (part 2): epoch secrets, the wrap chain and the
-signed project log. The Python twin of ``packages/crypto``; both pass the shared test vectors.
+signed project log. YGG1 1.1 adds context-bound small objects (version 2), grants and wraps bound
+to the log root, key modes by writer, processor output signatures and log trust anchors. The
+Python twin of ``packages/crypto``; both pass the shared test vectors.
 
 Primitives come from PyNaCl (libsodium: XChaCha20-Poly1305, BLAKE2b, X25519, Ed25519) and pyca
 ``cryptography`` (SHA-256, HKDF, HPKE). Every failure raises :class:`Ygg1Error`.
@@ -25,9 +27,12 @@ from nacl import bindings
 from nacl.encoding import RawEncoder
 from nacl.exceptions import BadSignatureError, CryptoError
 from nacl.hash import blake2b
-from nacl.signing import VerifyKey
+from nacl.signing import SigningKey, VerifyKey
 
 __all__ = [
+    "BOUND_OBJECT_VERSION",
+    "BOUND_PURPOSES",
+    "BOUND_TYPES",
     "CHUNK_SIZE",
     "HEADER_BYTES",
     "KEY_BYTES",
@@ -35,6 +40,7 @@ __all__ = [
     "TAG_BYTES",
     "AssetDecryptor",
     "AssetHeader",
+    "BoundContext",
     "BytesLike",
     "ChainEntry",
     "EpochEntry",
@@ -46,36 +52,49 @@ __all__ = [
     "KeyMode",
     "LogState",
     "Member",
+    "ObjectKind",
+    "Output",
+    "OutputType",
     "ProcessorEntry",
     "Record",
     "StoredKeys",
     "StoredSlot",
+    "Writer",
     "Ygg1Error",
+    "bound_aad",
     "bundle_update_message",
+    "check_key_mode",
     "decode_record",
     "decrypt_asset",
     "decrypt_asset_stream",
     "decrypt_chunk",
     "derive_object_key",
+    "encode_bound_context",
     "encode_keys",
     "encode_record",
     "encrypt_asset",
     "epoch_secret",
     "key_id",
     "keys_digest",
+    "open_bound_object",
     "open_epoch_chain",
     "open_key",
     "open_small_object",
+    "output_message",
     "parse_asset_header",
     "public_key_of",
     "random_object_key",
     "record_hash",
     "replay_log",
+    "seal_bound_object",
     "seal_key",
     "seal_small_object",
+    "sign_output",
     "uuid7",
     "verify_bundle_update",
     "verify_epoch_record",
+    "verify_output",
+    "verify_output_signature",
     "verify_record",
 ]
 
@@ -98,6 +117,9 @@ SMALL_NONCE_BYTES = 24
 SMALL_OVERHEAD = 1 + SMALL_NONCE_BYTES + TAG_BYTES
 
 PUBLIC_KEY_BYTES = 32
+ROOT_BYTES = 32
+BOUND_PURPOSES = frozenset({"bound-object-key-grant", "bound-epoch-key"})
+"""Purposes whose ``info`` ends with the project's log root (§6.1, YGG1 1.1)."""
 ENC_BYTES = 32
 SEALED_KEY_BYTES = ENC_BYTES + KEY_BYTES + TAG_BYTES
 
@@ -535,6 +557,178 @@ def open_small_object(
         raise Ygg1Error("authentication-failed", "small object failed authentication") from None
 
 
+# Context-bound small objects, version 2 (§4.1, YGG1 1.1).
+
+BOUND_OBJECT_VERSION = 2
+BOUND_TYPES = frozenset(
+    {
+        "entity-meta",
+        "annotation-payload",
+        "job-log",
+        "manifest-text",
+        "audit-reason",
+        "project-secret",
+        "project-text",
+    }
+)
+"""The small-object types whose layout is version 2; readers reject version 1 for them."""
+_PROJECT_TEXT = frozenset({"manifest-text", "audit-reason", "project-secret", "project-text"})
+_ENTITY_KINDS = frozenset({"patient", "study", "series", "asset"})
+_TARGET_KINDS = _ENTITY_KINDS | {"annotation"}
+_TASK_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}")
+
+
+@dataclass(frozen=True)
+class BoundContext:
+    """What a context-bound small object is bound to, besides its ID and revision (§4.1).
+
+    Build one with :meth:`entity_meta`, :meth:`annotation_payload`, :meth:`job_log` or
+    :meth:`project_text`."""
+
+    type: str
+    project_id: str
+    kind: str | None = None
+    parent_id: str | None = None
+    target_kind: str | None = None
+    target_id: str | None = None
+    task: str | None = None
+    job_id: str | None = None
+
+    @classmethod
+    def entity_meta(cls, project_id: str, kind: str, parent_id: str | None) -> BoundContext:
+        """A row's ``enc_meta``: ``parent_id`` is the patient of a study, the study of a series,
+        the series of an asset, and ``None`` for a patient."""
+        return cls("entity-meta", project_id, kind=kind, parent_id=parent_id)
+
+    @classmethod
+    def annotation_payload(
+        cls, project_id: str, target_kind: str, target_id: str, task: str
+    ) -> BoundContext:
+        """An annotation revision's payload; ``task`` is its task ref ``<task id>@<version>``."""
+        return cls(
+            "annotation-payload",
+            project_id,
+            target_kind=target_kind,
+            target_id=target_id,
+            task=task,
+        )
+
+    @classmethod
+    def job_log(cls, project_id: str, job_id: str) -> BoundContext:
+        """A job log line or a job's failure details."""
+        return cls("job-log", project_id, job_id=job_id)
+
+    @classmethod
+    def project_text(cls, object_type: str, project_id: str) -> BoundContext:
+        """``manifest-text``, ``audit-reason``, ``project-secret`` or ``project-text``."""
+        return cls(object_type, project_id)
+
+
+def _label_bytes(text: str) -> bytes:
+    return bytes([len(text)]) + text.encode("ascii")
+
+
+def encode_bound_context(context: BoundContext) -> bytes:
+    """The canonical encoding of a context (§4.1); its SHA-256 goes into the AAD."""
+    project = _id_bytes(context.project_id)
+    if context.type == "entity-meta":
+        if context.kind not in _ENTITY_KINDS:
+            raise _invalid("bad entity kind")
+        if (context.kind == "patient") != (context.parent_id is None):
+            raise _invalid("a patient has no parent; every other row has one")
+        parent = b"" if context.parent_id is None else _id_bytes(context.parent_id)
+        return project + _label_bytes(context.kind) + parent
+    if context.type == "annotation-payload":
+        if context.target_kind not in _TARGET_KINDS or context.target_id is None:
+            raise _invalid("bad target")
+        task = context.task
+        if not isinstance(task, str) or not _TASK_REF.fullmatch(task):
+            raise _invalid("bad task ref")
+        if int(task.rsplit("@", 1)[1]) > MAX_EPOCH:
+            raise _invalid("bad task ref")
+        return (
+            project
+            + _label_bytes(context.target_kind)
+            + _id_bytes(context.target_id)
+            + _label_bytes(task)
+        )
+    if context.type == "job-log":
+        if context.job_id is None:
+            raise _invalid("a job log names its job")
+        return project + _id_bytes(context.job_id)
+    if context.type in _PROJECT_TEXT:
+        return project
+    raise _invalid("not a context-bound type")
+
+
+def bound_aad(context: BoundContext, object_id: str | uuid.UUID, revision: int = 0) -> bytes:
+    """The AAD of a version 2 small object (§4.1)."""
+    if not _is_uint(revision, MAX_EPOCH):
+        raise _invalid("revision out of range")
+    return (
+        MAGIC
+        + bytes([BOUND_OBJECT_VERSION])
+        + _label_bytes(context.type)
+        + _id_bytes(object_id)
+        + revision.to_bytes(4, "big")
+        + _sha256(encode_bound_context(context))
+    )
+
+
+def seal_bound_object(
+    key: bytes,
+    plaintext: bytes,
+    context: BoundContext,
+    *,
+    object_id: str | uuid.UUID,
+    revision: int = 0,
+    _nonce: bytes | None = None,
+) -> bytes:
+    """Seals a context-bound small object (version 2). ``revision`` is the row's metadata
+    revision for ``entity-meta``, the annotation revision for payloads, 0 otherwise. ``_nonce``
+    is for test vectors only."""
+    key = _require_bytes(key, KEY_BYTES, "key")
+    aad = bound_aad(context, object_id, revision)
+    if _nonce is None:
+        nonce = os.urandom(SMALL_NONCE_BYTES)
+    else:
+        nonce = _require_bytes(_nonce, SMALL_NONCE_BYTES, "nonce")
+    sealed = bindings.crypto_aead_xchacha20poly1305_ietf_encrypt(bytes(plaintext), aad, nonce, key)
+    return bytes([BOUND_OBJECT_VERSION]) + nonce + sealed
+
+
+def open_bound_object(
+    key: bytes,
+    sealed: bytes,
+    context: BoundContext,
+    *,
+    object_id: str | uuid.UUID,
+    revision: int = 0,
+    min_revision: int | None = None,
+) -> bytes:
+    """Opens a context-bound small object. Version 1 is ``malformed`` for these types; another
+    context, ID or revision than the writer's is ``authentication-failed``; a revision below
+    ``min_revision`` (the highest this reader has verified) is a rollback, ``rejected``."""
+    key = _require_bytes(key, KEY_BYTES, "key")
+    aad = bound_aad(context, object_id, revision)
+    if min_revision is not None and not _is_uint(min_revision, MAX_EPOCH):
+        raise _invalid("minimum revision out of range")
+    if len(sealed) < SMALL_OVERHEAD:
+        raise _malformed("small object too short")
+    if sealed[0] != BOUND_OBJECT_VERSION:
+        raise _malformed(f"small-object version {sealed[0]} where version 2 is required")
+    nonce = bytes(sealed[1 : 1 + SMALL_NONCE_BYTES])
+    try:
+        plaintext = bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            bytes(sealed[1 + SMALL_NONCE_BYTES :]), aad, nonce, key
+        )
+    except CryptoError:
+        raise Ygg1Error("authentication-failed", "small object failed authentication") from None
+    if min_revision is not None and revision < min_revision:
+        raise _rejected(f"revision {revision} is older than {min_revision}")
+    return plaintext
+
+
 # HPKE key sealing (§6).
 
 
@@ -549,12 +743,28 @@ def public_key_of(private_key: bytes) -> bytes:
     return X25519PrivateKey.from_private_bytes(raw).public_key().public_bytes_raw()
 
 
-def hpke_info(recipient_public_key: bytes, *, purpose: str, subject_id: str, epoch: int) -> bytes:
-    """The HPKE ``info`` binding a sealed key to its context and recipient (§6.1)."""
+def hpke_info(
+    recipient_public_key: bytes,
+    *,
+    purpose: str,
+    subject_id: str,
+    epoch: int,
+    root: bytes | None = None,
+) -> bytes:
+    """The HPKE ``info`` binding a sealed key to its context and recipient (§6.1).
+
+    ``root`` is the project's log root: required for the bound purposes (YGG1 1.1), which append
+    it, and refused for every other purpose."""
     if not isinstance(purpose, str) or not _LABEL.fullmatch(purpose):
         raise _invalid("bad purpose")
     if not _is_uint(epoch, MAX_EPOCH) or epoch < 1:
         raise _invalid("epoch out of range")
+    if purpose in BOUND_PURPOSES:
+        bound = _require_bytes(root, ROOT_BYTES, "log root")
+    elif root is not None:
+        raise _invalid(f"purpose {purpose} binds no root")
+    else:
+        bound = b""
     return (
         MAGIC
         + bytes([len(purpose)])
@@ -562,15 +772,24 @@ def hpke_info(recipient_public_key: bytes, *, purpose: str, subject_id: str, epo
         + _id_bytes(subject_id)
         + epoch.to_bytes(4, "big")
         + key_id(recipient_public_key)
+        + bound
     )
 
 
 def seal_key(
-    recipient_public_key: bytes, key: bytes, *, purpose: str, subject_id: str, epoch: int
+    recipient_public_key: bytes,
+    key: bytes,
+    *,
+    purpose: str,
+    subject_id: str,
+    epoch: int,
+    root: bytes | None = None,
 ) -> bytes:
     """HPKE-seals a 32-byte key to an X25519 public key, bound to its context: ``enc ‖ ct``."""
     key = _require_bytes(key, KEY_BYTES, "key")
-    info = hpke_info(recipient_public_key, purpose=purpose, subject_id=subject_id, epoch=epoch)
+    info = hpke_info(
+        recipient_public_key, purpose=purpose, subject_id=subject_id, epoch=epoch, root=root
+    )
     try:
         recipient = X25519PublicKey.from_public_bytes(bytes(recipient_public_key))
         return _SUITE.encrypt(key, recipient, info=info)
@@ -579,11 +798,21 @@ def seal_key(
 
 
 def open_key(
-    recipient_private_key: bytes, sealed: bytes, *, purpose: str, subject_id: str, epoch: int
+    recipient_private_key: bytes,
+    sealed: bytes,
+    *,
+    purpose: str,
+    subject_id: str,
+    epoch: int,
+    root: bytes | None = None,
 ) -> bytes:
     """Opens a key sealed by :func:`seal_key`; the context must match exactly."""
     info = hpke_info(
-        public_key_of(recipient_private_key), purpose=purpose, subject_id=subject_id, epoch=epoch
+        public_key_of(recipient_private_key),
+        purpose=purpose,
+        subject_id=subject_id,
+        epoch=epoch,
+        root=root,
     )
     if len(sealed) != SEALED_KEY_BYTES:
         raise _malformed("wrong sealed-key length")
@@ -650,9 +879,16 @@ def _published(key: EpochKey, epochs: Mapping[int, EpochEntry]) -> EpochKey:
 
 
 def _open_epoch_key(
-    opener: bytes, sealed: bytes, project_id: str | uuid.UUID, epoch: int, purpose: str
+    opener: bytes,
+    sealed: bytes,
+    project_id: str | uuid.UUID,
+    epoch: int,
+    purpose: str,
+    root: bytes | None = None,
 ) -> EpochKey:
-    private = open_key(opener, sealed, purpose=purpose, subject_id=str(project_id), epoch=epoch)
+    private = open_key(
+        opener, sealed, purpose=purpose, subject_id=str(project_id), epoch=epoch, root=root
+    )
     return EpochKey(epoch, public_key_of(private), private)
 
 
@@ -661,16 +897,21 @@ def open_epoch_chain(
     recipient_private_key: bytes,
     wrap: EpochWrap,
     epochs: Mapping[int, EpochEntry],
+    *,
+    root: bytes | None = None,
 ) -> dict[int, EpochKey]:
     """Opens a wrap (to a member or full-project processor) and walks its chain (§12.4).
 
     Every opened key is checked against ``epochs``, the epoch keys of the replayed log
-    (:attr:`LogState.epochs`). Returns the keys by epoch, newest first.
+    (:attr:`LogState.epochs`). With ``root``, the project's log root, the wrap is a processor's
+    (purpose ``bound-epoch-key``, YGG1 1.1) rather than a member's (``epoch-key``). Returns the
+    keys by epoch, newest first.
     """
     _check_epoch(wrap.epoch)
     _id_bytes(project_id)
+    purpose = "epoch-key" if root is None else "bound-epoch-key"
     current = _published(
-        _open_epoch_key(recipient_private_key, wrap.key, project_id, wrap.epoch, "epoch-key"),
+        _open_epoch_key(recipient_private_key, wrap.key, project_id, wrap.epoch, purpose, root),
         epochs,
     )
     keys = {current.epoch: current}
@@ -1075,17 +1316,25 @@ def replay_log(
     *,
     state: LogState | None = None,
     root: bytes | None = None,
+    anchor_signer: bytes | None = None,
 ) -> LogState:
     """Replays ``(record, signature)`` pairs in log order (§14.1).
 
     Every signature is verified against the admin set derived so far, rooted at the genesis
-    record. Continue from an earlier ``state``, or pass the pinned ``root`` for a replay from
-    ``seq`` 1. All-or-nothing: on error nothing is returned and ``state`` is unchanged.
+    record. Continue from an earlier ``state``, or replay from ``seq`` 1 against the pinned
+    ``root`` or a trust anchor (§14.2): a ``root`` anchor, or ``anchor_signer``, an admin's
+    Ed25519 key that must sign some record of the replay. All-or-nothing: on error nothing is
+    returned and ``state`` is unchanged.
     """
     project = str(project_id)
     _id_bytes(project)
     if state is not None and state.project_id != project:
         raise _rejected("state of another project")
+    if anchor_signer is not None:
+        if state is not None:
+            raise _invalid("an anchor applies to a replay from seq 1")
+        anchor_signer = _require_bytes(anchor_signer, PUBLIC_KEY_BYTES, "anchor key")
+    anchored = False
     members = dict(state.members) if state else {}
     invitations = dict(state.invitations) if state else {}
     processors = dict(state.processors) if state else {}
@@ -1117,6 +1366,8 @@ def replay_log(
             raise _rejected(f"record {r.seq}: signer is not an admin")
         if not _signature_ok(signing_key, data, bytes(raw_signature)):
             raise Ygg1Error("authentication-failed", f"record {r.seq}: bad signature")
+        if anchor_signer is not None and signing_key == anchor_signer:
+            anchored = True
         digest = record_hash(data)
 
         def fail(why: str, r: Record = r) -> Ygg1Error:
@@ -1203,6 +1454,8 @@ def replay_log(
 
     if pinned is None:
         raise _rejected("the log has no genesis record")
+    if anchor_signer is not None and not anchored:
+        raise _rejected("no record is signed by the anchor key")
     return LogState(
         project,
         pinned,
@@ -1225,3 +1478,129 @@ def verify_epoch_record(state: LogState, record: BytesLike) -> EpochEntry:
     if current is None or record_hash(record) != current.record_hash:
         raise _rejected("not the record of the current epoch")
     return current
+
+
+# Key modes by writer (§2.3, YGG1 1.1).
+
+ObjectKind = Literal[
+    "patient",
+    "study",
+    "series",
+    "asset",
+    "annotation",
+    "job-log",
+    "manifest-text",
+    "audit-reason",
+    "project-secret",
+    "project-text",
+]
+Writer = Literal["member", "processor"]
+_WRITERS: dict[str, frozenset[str]] = {
+    "patient": frozenset({"member"}),
+    "study": frozenset({"member"}),
+    "series": frozenset({"member"}),
+    "asset": frozenset({"member", "processor"}),
+    "annotation": frozenset({"member", "processor"}),
+    "job-log": frozenset({"processor"}),
+    "manifest-text": frozenset({"member"}),
+    "audit-reason": frozenset({"member"}),
+    "project-secret": frozenset({"member"}),
+    "project-text": frozenset({"member"}),
+}
+_WRITER_MODE = {"member": "derived", "processor": "sealed"}
+
+
+def check_key_mode(kind: str, writer: str, key_mode: str) -> None:
+    """Checks that an object's key mode is the one its writer uses (§2.3): members ``derived``,
+    processors ``sealed``; only processors write job logs and only members write the other member
+    kinds. Anything else is ``rejected``, above all a ``sealed`` key on a member-written kind."""
+    writers = _WRITERS.get(kind)
+    if writers is None:
+        raise _invalid("unknown object kind")
+    if writer not in _WRITER_MODE:
+        raise _invalid("unknown writer")
+    if key_mode not in _KEY_MODE_CODES:
+        raise _invalid("unknown key mode")
+    if writer not in writers:
+        raise _rejected(f"a {writer} does not write {kind} objects")
+    if _WRITER_MODE[writer] != key_mode:
+        raise _rejected(f"a {writer}'s {kind} uses key mode {_WRITER_MODE[writer]}")
+
+
+# Processor output signatures (§6.2, YGG1 1.1).
+
+OutputType = Literal["asset", "annotation-payload", "job-log"]
+_OUTPUT_TYPES = frozenset({"asset", "annotation-payload", "job-log"})
+_OUTPUT_LABEL = b"YGG1-OUT"
+_OUTPUT_VERSION = 1
+SIGNATURE_BYTES = 64
+
+
+@dataclass(frozen=True)
+class Output:
+    """What a processor's output signature covers (§6.2)."""
+
+    processor_id: str
+    """The processor's registration ID."""
+    type: str
+    """``asset``, ``annotation-payload`` or ``job-log``."""
+    object_id: str
+    epoch: int
+    """The epoch the key is sealed to."""
+    sealed_key: bytes
+    """The object key HPKE-sealed to the epoch key (80 bytes)."""
+    content: bytes
+    """The container header (37 bytes) of an asset, the sealed small object otherwise."""
+    revision: int = 0
+    """The annotation revision for ``annotation-payload``; 0 otherwise."""
+
+
+def output_message(root: bytes, output: Output) -> bytes:
+    """The signed message of an output (§6.2), for the project's log ``root``."""
+    root = _require_bytes(root, ROOT_BYTES, "log root")
+    if output.type not in _OUTPUT_TYPES:
+        raise _invalid("bad output type")
+    if not _is_uint(output.revision, MAX_EPOCH):
+        raise _invalid("revision out of range")
+    epoch = _check_epoch(output.epoch)
+    sealed_key = _require_bytes(output.sealed_key, SEALED_KEY_BYTES, "sealed key")
+    if not isinstance(output.content, (bytes, bytearray, memoryview)):
+        raise _invalid("content must be bytes")
+    return (
+        _OUTPUT_LABEL
+        + bytes([_OUTPUT_VERSION])
+        + root
+        + _id_bytes(output.processor_id)
+        + _label_bytes(output.type)
+        + _id_bytes(output.object_id)
+        + output.revision.to_bytes(4, "big")
+        + epoch.to_bytes(4, "big")
+        + sealed_key
+        + _sha256(bytes(output.content))
+    )
+
+
+def sign_output(seed: bytes, root: bytes, output: Output) -> bytes:
+    """Signs an output with the processor's Ed25519 seed (its keys file's ``ed25519.seed``)."""
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return bytes(signing_key.sign(output_message(root, output)).signature)
+
+
+def verify_output_signature(
+    public_key: bytes, root: bytes, output: Output, signature: BytesLike
+) -> None:
+    """Checks an output's signature under an Ed25519 public key (``authentication-failed``)."""
+    message = output_message(root, output)
+    if len(signature) != SIGNATURE_BYTES or not _signature_ok(
+        public_key, message, bytes(signature)
+    ):
+        raise Ygg1Error("authentication-failed", "bad output signature")
+
+
+def verify_output(state: LogState, output: Output, signature: BytesLike) -> None:
+    """Checks an output against a replayed log (§6.2): the root is the log's, the processor is one
+    the log registered (``rejected`` otherwise), and the signature verifies under its key."""
+    processor = state.processors.get(str(output.processor_id))
+    if processor is None:
+        raise _rejected("the log registers no such processor")
+    verify_output_signature(processor.ed25519, state.root, output, signature)

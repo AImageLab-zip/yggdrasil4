@@ -1,0 +1,433 @@
+{
+  "description": "YGG1 1.1 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` \"version-1\" opens it with the version 1 reader of §4 instead, with the base's type, ID and revision.",
+  "positive": [
+    {
+      "name": "patient",
+      "key": "f2e6b8d692d17ccb24192e95cf08090fbb2660bfa1205b4dd0bc7415bc4db511",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-1000-7000-8000-000000000001",
+      "revision": 0,
+      "context": {
+        "type": "entity-meta",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "kind": "patient",
+        "parentId": null
+      },
+      "contextBytes": "0190f8a53000700080000000000000010770617469656e74",
+      "aad": "59474731020b656e746974792d6d6574610190f8a61000700080000000000000010000000054260bcbdfb85689d370a6829fcd2492d9c239234bfd508c3bfd554ff8951fbd",
+      "nonce": "6e1bbb8b06e65393c7bf484e7dc3cde5029329ac9da08cdd",
+      "plaintext": "7b226b696e64223a2270617469656e74222c2270736575646f6e796d223a22502d30303031227d",
+      "sealed": "026e1bbb8b06e65393c7bf484e7dc3cde5029329ac9da08cdd91d6b87571f4d34926fe62721ba36c51b0a5f6baa9b90edef636b968b84a0efd2b47e5091cb19682a3d2ef92b957dc166307690f8b0658"
+    },
+    {
+      "name": "study",
+      "key": "d4d7a18c768f8b63c797593cea93c6aafaa63fdca45dbae8dfed723ab485d9ac",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-1000-7000-8000-000000000002",
+      "revision": 3,
+      "context": {
+        "type": "entity-meta",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "kind": "study",
+        "parentId": "0190f8a6-1000-7000-8000-000000000001"
+      },
+      "minRevision": 3,
+      "contextBytes": "0190f8a53000700080000000000000010573747564790190f8a6100070008000000000000001",
+      "aad": "59474731020b656e746974792d6d6574610190f8a61000700080000000000000020000000354cdfdf43529174dd276fad3e13de11ae68aff1725a8f5b7b9e4ac033dba1299",
+      "nonce": "5ceef5556fc40e38d686da46e300adb96f59d77e09cdbed4",
+      "plaintext": "7b226b696e64223a227374756479222c2274696d65706f696e74223a22626173656c696e65227d",
+      "sealed": "025ceef5556fc40e38d686da46e300adb96f59d77e09cdbed486b9b674ed313c90266c5a3e494bbc023b2d9afe0d2bc53123f5741814cd365965b42feeb8eeb588afd5e5ae9bfa4a357fb2b531548a25"
+    },
+    {
+      "name": "series",
+      "key": "bdb55c0ded0ff45e1c6fd5ad1b4bdafaff69de5a3175bb9e0d9e98fa59df1293",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-1000-7000-8000-000000000003",
+      "revision": 1,
+      "context": {
+        "type": "entity-meta",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "kind": "series",
+        "parentId": "0190f8a6-1000-7000-8000-000000000002"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001067365726965730190f8a6100070008000000000000002",
+      "aad": "59474731020b656e746974792d6d6574610190f8a61000700080000000000000030000000169b127aa1f6d3e4e87df3680bffb9318f61b224cc0e028b7e26b25c7b60488eb",
+      "nonce": "438cd6cee56ef82190df11fc0f663546d0eb273930ed7b37",
+      "plaintext": "7b226b696e64223a22736572696573222c2273657175656e6365223a227431227d",
+      "sealed": "02438cd6cee56ef82190df11fc0f663546d0eb273930ed7b37c38a4a1fb2e5d026b8a922bc5e8ad413332e2f0e0125e401c5520ceedbe7bb0e2f9b43aa1d365bb8b4ef1289b5a6e12b61"
+    },
+    {
+      "name": "asset",
+      "key": "6f5dbaa8c190e9a09d8165512bd93b38190f7ca6fa84f86d0054d6f3ff5554b9",
+      "type": "entity-meta",
+      "objectId": "0190f8a6-1000-7000-8000-000000000004",
+      "revision": 0,
+      "context": {
+        "type": "entity-meta",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "kind": "asset",
+        "parentId": "0190f8a6-1000-7000-8000-000000000003"
+      },
+      "contextBytes": "0190f8a53000700080000000000000010561737365740190f8a6100070008000000000000003",
+      "aad": "59474731020b656e746974792d6d6574610190f8a610007000800000000000000400000000172836a0f4dc561f572ac4f4e8493281c0c73261b9945607c93200e09cbe4589",
+      "nonce": "68a7955c47bfe183193339bf1e3550cf268aaac9fa966db0",
+      "plaintext": "7b226b696e64223a226173736574222c22666f726d6174223a226469636f6d227d",
+      "sealed": "0268a7955c47bfe183193339bf1e3550cf268aaac9fa966db09ca00a0ccb1538463cb4ac6ca01226784efef551716d8cc895ad1095c791444dc4bf79e04abf32385ba920b588ce116f80"
+    },
+    {
+      "name": "annotation-payload",
+      "key": "c6f1707494e1fa7b990fec008c9296f8ebee78659c77128121c0eca1054009c8",
+      "type": "annotation-payload",
+      "objectId": "0190f8a6-2000-7000-8000-000000000001",
+      "revision": 2,
+      "context": {
+        "type": "annotation-payload",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "targetKind": "series",
+        "targetId": "0190f8a6-1000-7000-8000-000000000003",
+        "task": "tumor-seg@3"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001067365726965730190f8a61000700080000000000000030b74756d6f722d7365674033",
+      "aad": "594747310212616e6e6f746174696f6e2d7061796c6f61640190f8a620007000800000000000000100000002ddb71e35e79adc75c441081d21c4d3e2eff155e6fb78b595bacc190c04ea1afa",
+      "nonce": "f3f828c2eb59f1e4b94ac719f4e40e5b169a7c61c94550a5",
+      "plaintext": "7b22626f6479223a7b2276616c7565223a22676c696f6d61227d7d",
+      "sealed": "02f3f828c2eb59f1e4b94ac719f4e40e5b169a7c61c94550a5ecd87284faf21aad0ecf7d4ea328c27bec5dabb83a21b7f76c834488eae6d02f1f8b33ddd35afb1db8b854"
+    },
+    {
+      "name": "annotation-payload-region",
+      "key": "731cc683262ac5d5a21c5a42ada98d59de75ebb7b92e51ad44495e6d8aa141f1",
+      "type": "annotation-payload",
+      "objectId": "0190f8a6-2000-7000-8000-000000000002",
+      "revision": 1,
+      "context": {
+        "type": "annotation-payload",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "targetKind": "annotation",
+        "targetId": "0190f8a6-2000-7000-8000-000000000001",
+        "task": "Region.grade_2@12"
+      },
+      "contextBytes": "0190f8a53000700080000000000000010a616e6e6f746174696f6e0190f8a620007000800000000000000111526567696f6e2e67726164655f32403132",
+      "aad": "594747310212616e6e6f746174696f6e2d7061796c6f61640190f8a6200070008000000000000002000000010fba0d26d7bfb0a0051d7ea88f51a5e90ae05ff6dcb22c71d8e28489d29e59fd",
+      "nonce": "8cb129f936ee87530c11aa10812fa68bcf6a4ab6dff7b629",
+      "plaintext": "7b22626f6479223a7b226c6576656c223a226732227d7d",
+      "sealed": "028cb129f936ee87530c11aa10812fa68bcf6a4ab6dff7b6295ba96bfa38931097a7f1862a07f959044f2d6d84c89eb5cd093d269e0b77eeac5da7abfa99dbb0"
+    },
+    {
+      "name": "manifest-text",
+      "key": "8879633e8b316a1d577b5b1e62f2d9358eb0421ddd099005c83c2c5d08f95dff",
+      "type": "manifest-text",
+      "objectId": "0190f8a6-3000-7000-8000-000000000001",
+      "revision": 0,
+      "context": {
+        "type": "manifest-text",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001",
+      "aad": "59474731020d6d616e69666573742d746578740190f8a6300070008000000000000001000000004ee62ff795070693d8236634c3035ed450078193ba6238307722559e4624357b",
+      "nonce": "622175130c1f0c1bbf2c79501011e98ebf377d0340483f97",
+      "plaintext": "6d616e69666573742d746578742074657874",
+      "sealed": "02622175130c1f0c1bbf2c79501011e98ebf377d0340483f97930eafeb002f8740fee5fd3f85293ef2126c4f71de17f7084829a316d07afaa1dfcb"
+    },
+    {
+      "name": "audit-reason",
+      "key": "8879633e8b316a1d577b5b1e62f2d9358eb0421ddd099005c83c2c5d08f95dff",
+      "type": "audit-reason",
+      "objectId": "0190f8a6-3000-7000-8000-000000000001",
+      "revision": 0,
+      "context": {
+        "type": "audit-reason",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001",
+      "aad": "59474731020c61756469742d726561736f6e0190f8a6300070008000000000000001000000004ee62ff795070693d8236634c3035ed450078193ba6238307722559e4624357b",
+      "nonce": "da7042f49d2ffeedc38ccaa4660ce484483cec8369796620",
+      "plaintext": "61756469742d726561736f6e2074657874",
+      "sealed": "02da7042f49d2ffeedc38ccaa4660ce484483cec836979662018e6e3b75236932170cef72fed1a141b650d5aea2f6ca25c16930be94090f67565"
+    },
+    {
+      "name": "project-secret",
+      "key": "8879633e8b316a1d577b5b1e62f2d9358eb0421ddd099005c83c2c5d08f95dff",
+      "type": "project-secret",
+      "objectId": "0190f8a6-3000-7000-8000-000000000001",
+      "revision": 0,
+      "context": {
+        "type": "project-secret",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001",
+      "aad": "59474731020e70726f6a6563742d7365637265740190f8a6300070008000000000000001000000004ee62ff795070693d8236634c3035ed450078193ba6238307722559e4624357b",
+      "nonce": "02a3650ba5f6c2697c24ca6834c0341f6ba4c57e33ad33ec",
+      "plaintext": "70726f6a6563742d7365637265742074657874",
+      "sealed": "0202a3650ba5f6c2697c24ca6834c0341f6ba4c57e33ad33ec733d16dc12172b3fdb2de2f3eec8151db4fe92adc75012360d77697572e1bdd2e2654b"
+    },
+    {
+      "name": "project-text",
+      "key": "8879633e8b316a1d577b5b1e62f2d9358eb0421ddd099005c83c2c5d08f95dff",
+      "type": "project-text",
+      "objectId": "0190f8a6-3000-7000-8000-000000000001",
+      "revision": 0,
+      "context": {
+        "type": "project-text",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a5300070008000000000000001",
+      "aad": "59474731020c70726f6a6563742d746578740190f8a6300070008000000000000001000000004ee62ff795070693d8236634c3035ed450078193ba6238307722559e4624357b",
+      "nonce": "cd4d83da790345fa688da865c7b5401723cb49e8de81cacc",
+      "plaintext": "70726f6a6563742d746578742074657874",
+      "sealed": "02cd4d83da790345fa688da865c7b5401723cb49e8de81cacc9f232ee66b09e7c15dd419e58993b20230cb137636362fe448ff3497a0d0a88f0d"
+    },
+    {
+      "name": "job-log",
+      "key": "6ac7274702db4020c691857a4d757e8a98206d590d15f013df4c0b41d1991c75",
+      "type": "job-log",
+      "objectId": "0190f8a6-4000-7000-8000-000000000002",
+      "revision": 0,
+      "context": {
+        "type": "job-log",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "jobId": "0190f8a6-4000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a53000700080000000000000010190f8a6400070008000000000000001",
+      "aad": "5947473102076a6f622d6c6f670190f8a6400070008000000000000002000000003f5e59527b3b69ce075ceae54f874f1bb5efab9b693d270e6065c61943ad0523",
+      "nonce": "31be791573c922fe612d185cc6e0a6efca8029e17c4ef425",
+      "plaintext": "7b226c6576656c223a22696e666f222c226d657373616765223a2273746172746564227d",
+      "sealed": "0231be791573c922fe612d185cc6e0a6efca8029e17c4ef4258bfb296c769f5ff1fffff1dce4c1e9cc555c4ee7afc6b517d171daa2679428f623245ab823642af9ba8871e8b65f4512785bd5cf"
+    }
+  ],
+  "negative": [
+    {
+      "name": "study-moved-to-another-patient",
+      "base": "study",
+      "mutations": [],
+      "context": {
+        "parentId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "series-moved-to-another-study",
+      "base": "series",
+      "mutations": [],
+      "context": {
+        "parentId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "asset-moved-to-another-series",
+      "base": "asset",
+      "mutations": [],
+      "context": {
+        "parentId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "entity-of-another-project",
+      "base": "patient",
+      "mutations": [],
+      "context": {
+        "projectId": "0190f8a6-ffff-7000-8000-000000000002"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "study-read-as-series",
+      "base": "study",
+      "mutations": [],
+      "context": {
+        "kind": "series"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-row",
+      "base": "series",
+      "mutations": [],
+      "objectId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "revision-relabelled",
+      "base": "study",
+      "mutations": [],
+      "revision": 4,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "revision-rollback",
+      "base": "study",
+      "mutations": [],
+      "minRevision": 4,
+      "error": "rejected"
+    },
+    {
+      "name": "annotation-retargeted",
+      "base": "annotation-payload",
+      "mutations": [],
+      "context": {
+        "targetId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "annotation-target-kind",
+      "base": "annotation-payload",
+      "mutations": [],
+      "context": {
+        "targetKind": "study"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "annotation-other-task",
+      "base": "annotation-payload",
+      "mutations": [],
+      "context": {
+        "task": "tumor-seg@4"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "annotation-older-revision",
+      "base": "annotation-payload",
+      "mutations": [],
+      "revision": 1,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "job-log-of-another-job",
+      "base": "job-log",
+      "mutations": [],
+      "context": {
+        "jobId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "project-text-of-another-project",
+      "base": "project-text",
+      "mutations": [],
+      "context": {
+        "projectId": "0190f8a6-ffff-7000-8000-000000000002"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "manifest-text-read-as-project-text",
+      "base": "manifest-text",
+      "mutations": [],
+      "context": {
+        "type": "project-text"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "wrong-key",
+      "base": "patient",
+      "mutations": [],
+      "key": "3ef3d6b872e910755ee9d5fe6389dc6d3189494d11f5b8f05d295f6d0324fb89",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "flipped-ciphertext-bit",
+      "base": "study",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 30,
+          "deleteCount": 1,
+          "insert": "30"
+        }
+      ],
+      "error": "authentication-failed"
+    },
+    {
+      "name": "version-1-object",
+      "base": "study",
+      "mutations": [],
+      "sealed": "015ceef5556fc40e38d686da46e300adb96f59d77e09cdbed486b9b674ed313c90266c5a3e494bbc023b2d9afe0d2bc53123f5741814cd365965b42feeb8eeb59772b32705f2c03397960849bdae19de",
+      "error": "malformed"
+    },
+    {
+      "name": "version-byte-1",
+      "base": "study",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 0,
+          "deleteCount": 1,
+          "insert": "01"
+        }
+      ],
+      "error": "malformed"
+    },
+    {
+      "name": "unknown-version",
+      "base": "study",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 0,
+          "deleteCount": 1,
+          "insert": "03"
+        }
+      ],
+      "error": "malformed"
+    },
+    {
+      "name": "truncated",
+      "base": "study",
+      "mutations": [
+        {
+          "op": "truncate",
+          "length": 40
+        }
+      ],
+      "error": "malformed"
+    },
+    {
+      "name": "read-by-version-1-reader",
+      "base": "study",
+      "mutations": [],
+      "reader": "version-1",
+      "error": "malformed"
+    },
+    {
+      "name": "patient-with-a-parent",
+      "base": "patient",
+      "mutations": [],
+      "context": {
+        "parentId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "invalid-argument"
+    },
+    {
+      "name": "study-without-a-parent",
+      "base": "study",
+      "mutations": [],
+      "context": {
+        "parentId": null
+      },
+      "error": "invalid-argument"
+    },
+    {
+      "name": "bad-task-ref",
+      "base": "annotation-payload",
+      "mutations": [],
+      "context": {
+        "task": "tumor-seg"
+      },
+      "error": "invalid-argument"
+    },
+    {
+      "name": "unbound-type",
+      "base": "patient",
+      "mutations": [],
+      "context": {
+        "type": "key-bundle"
+      },
+      "error": "invalid-argument"
+    }
+  ]
+}

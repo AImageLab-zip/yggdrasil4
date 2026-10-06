@@ -1,5 +1,5 @@
-import { equalBytes } from "./bytes.ts";
-import { authenticationFailed, rejected } from "./errors.ts";
+import { equalBytes, requireLength } from "./bytes.ts";
+import { authenticationFailed, invalidArgument, rejected } from "./errors.ts";
 import { verifySignature } from "./identity.ts";
 import {
   decodeRecord,
@@ -57,8 +57,13 @@ export interface LogState {
 export interface ReplayOptions {
   /** A state from an earlier replay: the entries must continue from its head. */
   readonly state?: LogState;
-  /** The pinned root, for a replay from `seq` 1. */
+  /** The pinned root, or a root trust anchor, for a replay from `seq` 1. */
   readonly root?: Uint8Array;
+  /**
+   * A trust anchor that is an admin's Ed25519 public key, for a replay from `seq` 1 (§14.2): some
+   * record of the replay must be signed by it as an admin, else `rejected`.
+   */
+  readonly anchorSigner?: Uint8Array;
 }
 
 const ADMIN = "admin";
@@ -92,6 +97,10 @@ export async function replayLog(
   let head = base?.head ?? { seq: 0, hash: new Uint8Array(32) };
   let epoch = base?.epoch ?? 0;
   let manifest = base?.manifest ?? null;
+  const { anchorSigner } = options;
+  if (anchorSigner && base) throw invalidArgument("an anchor applies to a replay from seq 1");
+  if (anchorSigner) requireLength(anchorSigner, 32, "anchor key");
+  let anchored = false;
 
   const isAdmin = (userId: string) => members.get(userId)?.role === ADMIN;
   const keepAnAdmin = () => {
@@ -116,6 +125,7 @@ export async function replayLog(
     if (!verifySignature(signingKey, bytes, signature)) {
       throw authenticationFailed(`record ${r.seq}: bad signature`);
     }
+    if (anchorSigner && equalBytes(signingKey, anchorSigner)) anchored = true;
     const hash = await recordHash(bytes);
     const fail = (why: string) => rejected(`record ${r.seq} (${r.type}): ${why}`);
 
@@ -190,6 +200,7 @@ export async function replayLog(
   }
 
   if (!root) throw rejected("the log has no genesis record");
+  if (anchorSigner && !anchored) throw rejected("no record is signed by the anchor key");
   return { projectId, root, head, members, invitations, processors, epochs, epoch, manifest };
 }
 

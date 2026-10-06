@@ -1,8 +1,18 @@
 # YGG1 encryption format
 
-Status: version 1, frozen at gate G1 (`specs-v1.0.0`). Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.1 (WP-46, released as `specs-v1.1.0`), on version 1 frozen at gate G1 (`specs-v1.0.0`). Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
-Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1, and from part 2 the signed log (§13–§14), epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server. Test vectors: [`vectors/`](vectors), described in §9 and §16.
+**Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
+
+- **key modes by writer** (§2.3): `sealed` only for what processors write; readers reject it for every member-written kind;
+- **context-bound small objects** (§4.1): small-object version 2, whose AAD binds the parent row, the annotation target and task, or the project, and a per-row revision of entity metadata;
+- **bound grants and processor wraps** (§6.1): purposes `bound-object-key-grant` and `bound-epoch-key`, whose `info` ends with the project's log root;
+- **processor output signatures** (§6.2): the processor's Ed25519 key signs every object it writes;
+- **trust anchors** (§14.2): a processor replays the log against a root or an admin key obtained out of band.
+
+Data written under version 1 stays readable where §2.3 and §4.1 allow it; the applications adopt 1.1 in WP-47 to WP-49.
+
+Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server. Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -47,7 +57,25 @@ The message is 15 + 16 = 31 bytes. Because `S_e` differs per epoch, a key derive
 
 ### 2.2 Sealed keys
 
-A processor draws `K` at random and seals it with HPKE to `pk_e` (§6, purpose `object-key`, subject the object ID, epoch `e`). The sealed key is stored in Postgres next to the object, never inside a blob, so it can be re-sealed or deleted without touching object storage.
+A processor draws `K` at random and seals it with HPKE to `pk_e` (§6, purpose `object-key`, subject the object ID, epoch `e`). The sealed key is stored in Postgres next to the object, never inside a blob, so it can be deleted without touching object storage. Since version 1.1 the processor signs the sealed key with the object (§6.2), so a sealed key is never re-sealed: readers of a later epoch open it through the wrap chain (§12.4).
+
+Anyone can seal a key to the public `pk_e`, the operator included. A sealed key therefore proves nothing about who wrote the object; only the output signature of §6.2 does.
+
+### 2.3 Key modes by writer (1.1)
+
+Every object has one writer, which its row records in plaintext (spec §4: the author of an annotation revision, the job that uploaded a derived asset, the member who uploaded a source asset). The writer fixes the key mode:
+
+| Object kind | Written by | Key mode |
+| --- | --- | --- |
+| `patient`, `study`, `series` (their `enc_meta`) | members | `derived` |
+| `asset` (container and `enc_meta`) | members (source assets) | `derived` |
+| `asset` (container) | processors (derived assets) | `sealed` |
+| `annotation` (a revision's payload) | members | `derived` |
+| `annotation` (a revision's payload) | processors | `sealed` |
+| `job-log` (log lines and failure details) | processors | `sealed` |
+| `manifest-text`, `audit-reason`, `project-secret`, `project-text` | members | `derived` |
+
+A reader MUST reject (`rejected`) an object whose key mode is not the one its kind and writer admit: above all `sealed` for every member-written kind, and any kind a writer of that sort never writes (a processor's `patient`, a member's `job-log`). A reader MUST NOT trust a `sealed` object before its output signature (§6.2) verifies against a processor of the replayed log. Job parameters (`job-parameters`) are not in the table: their key is granted to the processor (§6.1) and never stored under an epoch.
 
 ## 3. Asset container
 
@@ -116,7 +144,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 ```
 
 - `nonce` is 24 random bytes, drawn for every encryption.
-- The leading byte is the small-object version, 1. A reader MUST reject any other value and any input shorter than 41 bytes (1 + 24 + 16).
+- The leading byte is the small-object version, 1. A reader MUST reject any other value and any input shorter than 41 bytes (1 + 24 + 16). Version 2, for the context-bound types, is §4.1.
 - `type` names what the object holds (table below), 1 to 32 bytes of `[a-z0-9-]`. Since `A` is then 25 to 57 bytes, it never equals a 61-byte chunk AAD.
 - `revision` is the annotation revision for annotation payloads and 0 for every other type.
 
@@ -139,8 +167,34 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `index-cache` | the AAD of a client's cached project index, which uses AES-GCM under the device key (§10.3) | the project ID |
 | `annotation-draft` | a client's local draft of an annotation, under the annotation's object key (§10.4) | the annotation ID |
 
-Later work packages add types to this table; a type string MUST NOT be reused for another meaning.
+Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1); the others stay at version 1.
 
+### 4.1 Context-bound small objects, version 2 (1.1)
+
+Version 1 binds a small object to its type, ID and revision only. The server keeps the hierarchy (which study a series belongs to, which target an annotation is about) in plaintext, so it could move a version 1 object under another parent or target, and replay an older one of the same row. Version 2 binds the object to that context too:
+
+```
+smallObject₂ = u8(2) ‖ nonce ‖ AEAD.encrypt(K, nonce, A₂, plaintext)
+A₂ = "YGG1" ‖ u8(2) ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision) ‖ H(context)
+```
+
+- `nonce` is 24 random bytes, as in version 1; a reader MUST reject an input shorter than 41 bytes (`malformed`).
+- `type` is one of the context-bound types below. A reader of a context-bound type MUST reject version 1 and any version other than 2 (`malformed`); a version 1 reader rejects version 2 the same way.
+- `context` is the type's canonical encoding below, and `H(context)` its SHA-256. An encoder MUST reject a context that breaks its rules (`invalid-argument`).
+- `revision` is the row's metadata revision for `entity-meta`, the annotation revision for `annotation-payload`, and 0 for the other types.
+
+| `type` | `context` |
+| --- | --- |
+| `entity-meta` | `projectId ‖ u8(len(kind)) ‖ kind ‖ parentId`. `kind` is `patient`, `study`, `series` or `asset` (ASCII); `parentId` is the patient's ID for a study, the study's for a series, the series' for an asset, and empty for a patient. |
+| `annotation-payload` | `projectId ‖ u8(len(targetKind)) ‖ targetKind ‖ targetId ‖ u8(len(task)) ‖ task`. `targetKind` is `patient`, `study`, `series`, `asset` or `annotation` (a region's parent annotation); `task` is the revision's task ref `<task id>@<manifest version>` (specs/README.md) in ASCII, the version from 1 to 2³²−1. |
+| `job-log` | `projectId ‖ jobId`: the job the line or failure details belong to. |
+| `manifest-text`, `audit-reason`, `project-secret`, `project-text` | `projectId`. |
+
+IDs are 16 bytes each, so every context is unambiguous.
+
+**Revisions of entity metadata.** The `revision` of an `entity-meta` object is a per-row counter: 0 when the row's metadata is first written, and one more on every later write of that row's `enc_meta`. The server stores it in plaintext next to the ciphertext and requires each write to carry the next value. A reader keeps the highest revision it has verified for each row and MUST reject (`rejected`) an object of a lower revision: an older `enc_meta` replayed by the server. A reader that has never seen the row accepts any revision; that first contact is the limit of the check.
+
+**What the binding gives.** A server that moves a row to another parent, an annotation to another target or task, or an object into another project, or that relabels its revision, makes it fail authentication; one that serves an older revision of a row the reader has seen is detected by the revision check. A reader checks the context it rebuilds from the row's plaintext, so the plaintext hierarchy is then as authentic as the ciphertext.
 ## 5. Errors and versioning
 
 - Every failure is fatal. An implementation MUST NOT release any plaintext from a container or small object that fails a check, except chunks that were verified individually during a range read (§3.3).
@@ -150,8 +204,8 @@ Later work packages add types to this table; a type string MUST NOT be reused fo
   | --- | --- |
   | `invalid-argument` | The caller passed a bad value: wrong key length, malformed or non-v7 ID, epoch or revision out of range, plaintext not matching the declared length |
   | `malformed` | The input violates the format: bad magic, version, key mode, epoch, chunk size or length field; wrong container, chunk or sealed-key length; chunk index out of range; unknown small-object version |
-  | `authentication-failed` | An AEAD tag, HPKE open or signature failed: wrong key, wrong ID, type, revision, epoch or purpose, tampered bytes, or a key that does not match its published public key |
-  | `rejected` | The input is well-formed and authentic but breaks a rule of the signed log (§14): a signer who is not an admin, a fork, gap or replay, a changed root, an epoch or manifest version out of sequence, or an epoch key that does not match its epoch record |
+  | `authentication-failed` | An AEAD tag, HPKE open or signature failed: wrong key, wrong ID, type, revision, context, epoch, purpose or root, tampered bytes, an output signed by another key or over other values, or a key that does not match its published public key |
+  | `rejected` | The input is well-formed and authentic but breaks a rule: of the signed log (§14), such as a signer who is not an admin, a fork, gap or replay, a changed root, an epoch or manifest version out of sequence, an epoch key that does not match its epoch record, or a log that does not match a trust anchor; a key mode its writer does not use (§2.3); a revision older than one already seen (§4.1); or an output whose processor the log does not register (§6.2) |
 
 - Checks run in the order given in §3.4, so `malformed` takes precedence over `authentication-failed`. In the signed log (§14), a record is decoded (`malformed`), placed (`rejected`), then its signature is verified (`authentication-failed`), then its rules are applied (`rejected`).
 - **Versioning.** The container and small objects carry a version byte. A change to their layout or primitives gets a new version, and readers reject versions they do not know. HPKE wire formats carry no version: a new layout uses new `purpose` strings.
@@ -184,6 +238,36 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 | `object-key-grant` | an object key granted for one processor job: an input's key re-sealed (per-job access, spec §10), or the key of the job's parameters | the processor's X25519 key | the object ID | the object's epoch |
 | `epoch-key` | an epoch private key `sk_e` (§12.3) | a member's identity X25519 key, or a full-project processor's X25519 key | the project ID | `e` |
 | `epoch-chain` | the epoch private key `sk_e` (§12.4) | the next epoch's public key `pk_{e+1}` | the project ID | `e` |
+| `bound-object-key-grant` (1.1) | as `object-key-grant`, bound to the project's log root | the processor's X25519 key | the object ID | the object's epoch |
+| `bound-epoch-key` (1.1) | an epoch private key `sk_e` for a full-project processor, bound to the project's log root | the processor's X25519 key | the project ID | `e` |
+
+**Bound purposes (1.1).** For the two bound purposes, `info` ends with the project's log root (§14.1, 32 bytes):
+
+```
+info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) ‖ H(pkR) ‖ root
+```
+
+`info` is then at most 4 + 1 + 32 + 16 + 4 + 32 + 32 = 121 bytes, still within 128. An implementation MUST reject a bound purpose without a 32-byte root and a root with any other purpose (`invalid-argument`). Since version 1.1, a member's client grants keys and job parameters to processors only with `bound-object-key-grant`, and wraps epoch keys to full-project processors only with `bound-epoch-key`; a processor opens only those, under the root of the log it replayed against its trust anchor (§14.2). A grant made for the real project therefore does not open for a processor that was shown a forged log, whatever that log says. Wraps to members keep `epoch-key`: members check the root through their pins and safety codes (§14.2, §15). `object-key-grant` remains defined so that version 1 grants can be read.
+
+### 6.2 Processor output signatures (1.1)
+
+A sealed key (§2.2) proves nothing about its writer, so a processor signs every object it writes (derived assets, annotation payloads, job log lines and failure details) with the Ed25519 key of its `processor` record (§13.3):
+
+```
+message = "YGG1-OUT" ‖ u8(1) ‖ root ‖ processorId ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision) ‖ u32be(epoch) ‖ sealedKey ‖ H(content)
+σ       = SIG.sign(processor's Ed25519 key, message)
+```
+
+- `root`: the project's log root (§14.1), as the processor replayed it against its anchor (§14.2);
+- `processorId`: the processor's registration ID (the `processorId` of its record);
+- `type`: `asset`, `annotation-payload` or `job-log` (ASCII);
+- `objectId`, `revision` (the annotation revision for `annotation-payload`, 0 otherwise) and `epoch` (the epoch the key is sealed to);
+- `sealedKey`: the 80-byte HPKE-sealed object key (§2.2);
+- `content`: for an asset, its 37-byte container header (§3.1), whose hash every chunk's AAD binds under the sealed key; for a small object, the whole sealed small object.
+
+A reader MUST verify `σ` before it trusts the object: it rebuilds the message from the row (with the root of its own replayed log), looks the processor up in the replayed log (`rejected` if the log never registered it), and verifies `σ` under that processor's `ed25519` key (`authentication-failed`). An object without a signature is not authentic. A removed processor's earlier outputs keep verifying; the reader shows them as written by a removed processor.
+
+Because the message binds the sealed key and the content, a server that opens a key the processor sealed to a forged `pk_e` and re-seals it to the real one breaks the signature, and so does one that substitutes its own key, object, revision, epoch or ciphertext. HPKE's authenticated mode (`mode_auth`) would also authenticate the sender, but pyca `cryptography` (50) offers only the base mode, and the processors' Ed25519 keys are already in the signed log.
 
 ## 7. Object IDs
 
@@ -193,7 +277,7 @@ Clients and processors generate the IDs of the objects they encrypt, because the
 
 - One key per object. The derivation input contains the object ID, so two objects never share a derived key; sealed keys are random.
 - Within one object, the chunk nonces are unique by construction (index and flag) and small-object nonces are random 24-byte values, so a nonce never repeats under one key in practice.
-- Small-object AADs and chunk AADs have different lengths, so a small object can never be presented as a chunk or the reverse.
+- Small-object AADs and chunk AADs have different lengths, so a small object can never be presented as a chunk or the reverse: version 1 AADs are 25 to 57 bytes, chunk AADs 61, and version 2 AADs 58 + `len(type)` bytes, at least 65 for the context-bound types.
 - The header hash, asset ID, index and last flag in every chunk AAD give the STREAM guarantees: no reordering, no swapping between assets, no truncation, no extension.
 - The server learns sizes (`L`, small-object lengths), epochs and key modes (spec §4, architecture §16).
 
@@ -209,6 +293,16 @@ Vectors live in [`vectors/`](vectors) as JSON with lowercase hex byte strings. T
 - **`hpke.json`:** `positive[]` with the recipient key pair, `ephemeralIkm` (input to the RFC 9180 `DeriveKeyPair` for the ephemeral key; only senders that accept a fixed ephemeral key can reproduce `sealed`), `purpose`, `subjectId`, `epoch`, the resulting `info`, `key` and `sealed`; `negative[]` with overrides and the expected `error`.
 - **`rfc9180.json`:** the RFC 9180 test vector for this suite in base mode (from the CFRG repository), trimmed to the key pairs, the first encryptions and the exports.
 
+### 9.1 Version 1.1 vectors
+
+Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vectors, whose signed log (`keys-log.json`) the signatures and anchors reuse; both reference implementations check all of them.
+
+- **`small-objects-v2.json`:** `positive[]` of every context-bound type (each entity kind, an annotation on a series and a region on an annotation, every project-level type, a job log line) with `key`, `type`, `objectId`, `revision`, the `context` fields, its encoding `contextBytes`, the `aad`, `nonce`, `plaintext` and `sealed`, and optionally the `minRevision` the reader has seen. `negative[]` opens a base with `context` fields merged over the base's, or with overrides of `objectId`, `revision`, `key`, `minRevision` or `sealed` (a version 1 object), or with the version 1 reader (`reader`), and expects `error`: moved rows, another project, kind, target, task or job, a relabelled or rolled-back revision, versions 1 and 3, bad contexts.
+- **`hpke-bound.json`:** `positive[]` of both bound purposes, sealed to `hpke.json`'s processor key, with the `root`, `info`, `key` and `sealed` (fixed ephemeral keys, as in `hpke.json`); `negative[]` opens with another root, no root, an unbound purpose, a root on an unbound purpose, another subject or recipient, or a flipped bit.
+- **`key-modes.json`:** `cases[]` of every kind, writer and key mode of §2.3 with the expected `error`, `null` when valid.
+- **`output-signatures.json`:** the signer (`keys-log.json`'s processor: `processorId`, `processorSeed`, `processorPublicKey`) and `root`; `positive[]` for each output type with the `message` and `signature`, verified against the state `keys-log.json` replays to; `negative[]` with another signer, sealed key, object, revision, epoch, content, type, root or processor, or a flipped signature bit.
+- **`log-anchors.json`:** replays from `seq` 1 of `keys-log.json`'s first `prefix` entries, or of `forgedEntries` (the operator's own history of the same project, which makes the real admin's keys an admin and registers the real processor's keys), against a `root` anchor and/or an `anchorSigner`; `positive[]` expects the replayed root, `negative[]` the `error`.
+
 # Part 2: key management
 
 ## 10. Identity keys
@@ -217,7 +311,7 @@ Every user has an **identity**: an X25519 key pair for receiving keys (HPKE reci
 
 - **Public identity:** the two 32-byte public keys, written `x25519` and `ed25519`.
 - **Identity secret:** `x25519 private key (32) ‖ ed25519 seed (32)`, 64 bytes. The Ed25519 key pair is derived from its seed as RFC 8032 specifies.
-- The Ed25519 key signs log records (§13) and bundle updates (§11.5), and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"` and `"YGG1-BUNDLE"`.
+- The Ed25519 key signs log records (§13) and bundle updates (§11.5), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"` and `"YGG1-OUT"`.
 
 A user who loses every way to unlock gets a new identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3).
 
@@ -344,7 +438,7 @@ S_e = HKDF(ikm = sk_e, salt = empty, info = "YGG1 epoch-secret" ‖ projectId �
 
 ### 12.3 Wraps
 
-`sk_e` is HPKE-sealed (§6) with purpose `epoch-key`, subject the project ID and epoch `e` to the X25519 key of every member and of every processor with full-project access. A wrap is 80 bytes. The opener MUST check that the public key of the opened `sk_e` equals `pk_e` from the log (`rejected` otherwise).
+`sk_e` is HPKE-sealed (§6) with purpose `epoch-key`, subject the project ID and epoch `e` to the X25519 key of every member, and since version 1.1 with purpose `bound-epoch-key` (bound to the project's log root, §6.1) to the X25519 key of every processor with full-project access. A wrap is 80 bytes. The opener MUST check that the public key of the opened `sk_e` equals `pk_e` from the log (`rejected` otherwise).
 
 ### 12.4 Chain
 
@@ -452,7 +546,11 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 
 - **Root.** On first contact a client replays the log from `seq` 1 and pins the root for the project (trust on first use). A later replay from `seq` 1 MUST reproduce the pinned root. A different root is a different project history: the client MUST stop using the project and alert the user, and MUST NOT re-pin silently.
 - **Head.** A client keeps its replayed state (encrypted at rest, architecture §4.7) and continues from its head. Records that do not continue from it are a fork, a rewrite or a replay: `rejected`, and the client alerts. Admins' wraps for new epochs therefore only ever go to keys the log names.
-- **Processors** replay the log from `seq` 1 on first contact, pin the root, check that their own `processor` record is present and active, and then follow `GET …/log` from their head (specs/processor/api-v1.md). Before sealing to `pk_e` they check the context's epoch record: its hash MUST equal the logged hash of the current epoch's record.
+- **Processors** have no safety codes, so since version 1.1 a processor MUST be configured with a **trust anchor** obtained out of band from an admin (the registration dialog shows it): the project's **root**, or the Ed25519 public key of an **admin**. On first contact it replays the log from `seq` 1 and MUST refuse it (`rejected`) unless it matches the anchor:
+  - a root anchor: the hash of the `genesis` record equals it;
+  - an admin-key anchor: at least one record of the replay is signed by that key, verified as an admin's signature (§14.1). Every record's `previous` chains back to the genesis record, so such a signature commits to the root; a forged log can list the admin's public key, but cannot carry a record that admin signed.
+
+  Only then does it pin the root. A pinned root that differs from a configured root anchor is an error, never a reason to re-pin. Trust on first use without an anchor is allowed only when the processor's operator opts in explicitly, accepting that a server could show the processor a forged log at first contact. The processor then checks that its own `processor` record is present and active, and follows `GET …/log` from its head (specs/processor/api-v1.md). Before sealing to `pk_e` it checks the context's epoch record: its hash MUST equal the logged hash of the current epoch's record. It opens only bound grants and wraps (§6.1) under its pinned root and signs every output (§6.2) over that root.
 
 ### 14.3 Key changes and automatic wraps
 
@@ -466,6 +564,7 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 - A new member trusts the log on first contact, so the server could show them a forged project with admins of its own. Comparing safety codes with a known admin detects this, as it does the reverse.
 - An admin can sign anything the log allows, including removing other admins.
 - The server can withhold the newest records. A client cannot detect that alone, but it never accepts a history that rewrites what it has already replayed.
+- `invitation` records carry the invitee's email, so everyone who reads the log (every member and every processor) sees the email of every invitee. Version 1.1 keeps this (decided in WP-46): a salted hash would still be open to a dictionary search by anyone who holds the log, the server knows the emails anyway, and records already signed cannot be rewritten.
 
 ## 15. Safety codes
 

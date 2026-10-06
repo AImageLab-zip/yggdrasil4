@@ -115,7 +115,7 @@ No primitive is hand-rolled. The authoritative format document is `specs/ygg1/RE
 
 ### 4.4 Small objects
 
-Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypted, and audit reasons all use XChaCha20-Poly1305 under the object key, with a random 24-byte nonce. The AAD binds the domain, object type, object ID and revision.
+Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypted, and audit reasons all use XChaCha20-Poly1305 under the object key, with a random 24-byte nonce. The AAD binds the domain, object type, object ID and revision; since YGG1 1.1 the context-bound types (version 2) also bind the SHA-256 of a type-specific context: the project, row kind and parent for entity metadata, the target and task ref for annotation payloads, the job for job logs, the project for project-level text (§4.8).
 
 ### 4.5 Signed membership log and trust
 
@@ -137,6 +137,7 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **Per-job (the default):** the triggering client re-seals only the input object keys to the processor's X25519 key.
 - **Full-project:** the processor receives epoch wraps like a member. This is shown to every member as a badge.
 - Processors pin the admin keys at registration and verify epoch records before sealing outputs to `pk_e`.
+- Since YGG1 1.1 (§4.8): a processor replays the log against a trust anchor given out of band (the root or an admin's Ed25519 key), grants and full-project wraps to processors are bound to the log root, and every output carries the processor's Ed25519 signature.
 
 ### 4.7 Browser keys and plaintext
 
@@ -164,6 +165,18 @@ Entity metadata (`enc_meta`), annotation bodies, manifest text marked as encrypt
 - **The local mapping file** (spec §4: real patient ID → pseudonym, CSV `real_id,pseudonym`) is imported with a file picker and saved through a `data:` URL on a link the user clicks: a user-initiated export of the site's own record, kept out of Blobs and object URLs and never sent.
 - **Manifest exports** (WP-15) go through a Blob URL: a manifest is plaintext by design and holds no patient data, so §4.7's Blob rule does not apply to it.
 - **Audit exports** (WP-33) go through a Blob URL too: the NDJSON holds plaintext audit metadata (no reasons, no patient data).
+
+### 4.8 YGG1 1.1 (WP-46)
+
+YGG1 1.1 (specs/ygg1, "Version 1.1") answers findings M2 and H2 of the internal review at the format level; the apps adopt it in WP-47 (member data), WP-48 (anchor and bound grants) and WP-49 (signed outputs). The decisions:
+
+- **Key modes by writer** (§2.3): members write `derived`, processors `sealed`, and readers reject `sealed` for every member-written kind. `checkKeyMode(kind, writer, mode)` / `check_key_mode` encode the table.
+- **Small objects version 2** (§4.1) for `entity-meta`, `annotation-payload`, `job-log` and the four project-level types. The AAD carries `H(context)` rather than the context itself, so its length is fixed per type (58 + type length, at least 65 bytes) and never equals a chunk AAD (61) or a version 1 AAD (25–57). Entity metadata gets a per-row revision the writer increments and the server stores in plaintext; readers remember the highest they verified (`minRevision`). The other types (bundles, slots, local stores, drafts, `job-parameters`) stay at version 1. `openSmallObject` keeps accepting version 1 for every type until the apps move (WP-47 to WP-49); the new `sealBoundObject` / `openBoundObject` accept only version 2.
+- **Bound purposes** (§6.1): `bound-object-key-grant` and `bound-epoch-key` append the log root to `info` (at most 121 bytes). Full-project wraps to processors move to the bound purpose too (the WP's recommendation); members' wraps keep `epoch-key`, since members check the root with pins and safety codes.
+- **Output signatures, not HPKE `mode_auth`** (§6.2): pyca `cryptography` 50 exposes only HPKE base mode (`Suite.encrypt(plaintext, public_key, info)`, no sender key), while processors already have Ed25519 keys in their signed `processor` records and both libraries verify Ed25519. The message (`"YGG1-OUT"`) binds the root, processor ID, type, object ID, revision, epoch, the sealed key and the SHA-256 of the content (an asset's header, a small object's bytes). Signing the sealed key means it is never re-sealed; later epochs open it through the chain.
+- **Trust anchors** (§14.2): a root, or an admin's Ed25519 key that must sign some record of the first replay (a forged log can list the admin's public key but carry no record the admin signed). `replayLog(…, { root, anchorSigner })` / `replay_log(…, root=, anchor_signer=)`. Trust on first use is the operator's explicit opt-in (WP-48 wires `--root` / `--tofu`).
+- **L23** (invitee emails in the log): kept, documented in §14.4 and for WP-50. A salted hash of an email stays open to a dictionary search by anyone holding the log, the server knows the emails anyway, and signed records cannot be rewritten, so a new record type would protect only future invitations of new projects at the cost of a second invitation path in the API, both libraries and the web app.
+- **Contracts stay additive**: `signature` fields are optional in JSON Schema and required by YGG1 1.1's rules, so the release is `specs-v1.1.0` (WP-50 tags it), not a new major.
 
 ## 5. Encrypted index
 

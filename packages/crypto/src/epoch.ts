@@ -74,6 +74,30 @@ export function wrapEpochKeyFor(
   return sealKeyWithEphemeral(recipientPublicKey, key.privateKey, context, ephemeralIkm);
 }
 
+/**
+ * HPKE-wraps an epoch key to a full-project processor's X25519 key with purpose `bound-epoch-key`,
+ * bound to the project's log root (§12.3, YGG1 1.1). `ephemeralIkm` is for test vectors only.
+ */
+export function wrapEpochKeyForProcessor(
+  projectId: string,
+  key: EpochKey,
+  recipientPublicKey: Uint8Array,
+  root: Uint8Array,
+  ephemeralIkm?: Uint8Array,
+): Promise<Uint8Array> {
+  checkEpoch(key.epoch);
+  const context = { purpose: "bound-epoch-key", subjectId: projectId, epoch: key.epoch, root };
+  return sealKeyWithEphemeral(recipientPublicKey, key.privateKey, context, ephemeralIkm);
+}
+
+export interface OpenChainOptions {
+  /**
+   * The project's log root: the wrap is then a processor's (`bound-epoch-key`, bound to the
+   * root) rather than a member's (`epoch-key`).
+   */
+  readonly root?: Uint8Array;
+}
+
 function checkPublished(
   key: EpochKey,
   epochs: ReadonlyMap<number, { readonly publicKey: Uint8Array }>,
@@ -86,7 +110,7 @@ function checkPublished(
 }
 
 /**
- * Opens a wrap and walks its chain (§12.4). Every opened key is checked against `epochs`, the
+ * Opens a wrap and walks its chain (§12.4); with `options.root`, a processor's bound wrap. Every opened key is checked against `epochs`, the
  * public keys of the replayed log. Returns the keys by epoch.
  */
 export async function openEpochChain(
@@ -94,16 +118,19 @@ export async function openEpochChain(
   recipientPrivateKey: Uint8Array,
   wrap: EpochWrap,
   epochs: ReadonlyMap<number, { readonly publicKey: Uint8Array }>,
+  options: OpenChainOptions = {},
 ): Promise<Map<number, EpochKey>> {
   checkEpoch(wrap.epoch);
   uuidToBytes(projectId);
+  const { root } = options;
   let current = checkPublished(
     epochKey(
       wrap.epoch,
       await openKey(recipientPrivateKey, wrap.key, {
-        purpose: "epoch-key",
+        purpose: root ? "bound-epoch-key" : "epoch-key",
         subjectId: projectId,
         epoch: wrap.epoch,
+        ...(root ? { root } : {}),
       }),
     ),
     epochs,
