@@ -1,12 +1,13 @@
 """Storage against the compose Garage: presigned transfers, CORS and internal operations."""
 
+import hashlib
 import os
 
 import httpx2
 import pytest
 
 from ygg_api.settings import Settings
-from ygg_api.storage import OBJECT_CONTENT_TYPE, Storage
+from ygg_api.storage import Storage, put_headers
 
 ORIGIN = "http://localhost:5173"
 
@@ -24,12 +25,26 @@ async def test_presigned_put_then_ranged_get_from_a_web_origin(
     content = os.urandom(1000)
 
     async with httpx2.AsyncClient() as http:
+        sha256 = hashlib.sha256(content).digest()
         put = await http.put(
-            storage.presign_put(key),
+            storage.presign_put(key, len(content), sha256),
             content=content,
-            headers={"Content-Type": OBJECT_CONTENT_TYPE},
+            headers=put_headers(sha256),
         )
         assert put.status_code == 200, put.text
+
+        # Browsers send the bound checksum as a header, so CORS must allow it.
+        upload = await http.options(
+            storage.presign_put(key, len(content), sha256),
+            headers={
+                "Origin": ORIGIN,
+                "Access-Control-Request-Method": "PUT",
+                "Access-Control-Request-Headers": "content-type,x-amz-checksum-sha256",
+            },
+        )
+        assert upload.status_code == 200, upload.text
+        allowed = upload.headers["access-control-allow-headers"].lower()
+        assert "x-amz-checksum-sha256" in allowed
 
         url = storage.presign_get(key)
         preflight = await http.options(

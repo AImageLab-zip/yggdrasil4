@@ -13,7 +13,7 @@ import pytest
 from conftest import NewProject, SignIn
 from fastapi import FastAPI
 from signing import b64
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_manifests import REPOSITORY, publication
 from test_members import Keyring, Member
@@ -21,6 +21,7 @@ from test_projects import problem_type
 
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.data.assets import is_container_length
+from ygg_api.data.models import Asset
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from ygg_api.storage import Storage
@@ -231,12 +232,33 @@ async def test_multipart_upload(data: Data, small_parts: Settings) -> None:
     assert fetched.content == content[6 * MIB : 6 * MIB + 10]
 
 
-async def test_multipart_with_too_many_bytes_is_aborted(data: Data, small_parts: Settings) -> None:
+async def test_multipart_with_too_many_bytes_is_aborted(
+    data: Data,
+    small_parts: Settings,
+    storage: Storage,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
     series = await data.series()
     content = os.urandom(container_length(7 * MIB))
     body = asset_body(series, content)
     slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
-    await upload(slot, content + b"x" * 10)  # The last part is too long.
+    # Part URLs sign their length (WP-39); write past them, as storage that ignored the signed
+    # length would let through: the last part is too long.
+    key = f"p/{data.ring.setup.id}/a/{body['id']}"
+    async with sessionmaker() as db:
+        upload_id = await db.scalar(
+            select(Asset.upload_id).where(Asset.id == uuid.UUID(body["id"]))
+        )
+    assert upload_id is not None
+    for number, part in ((1, content[: 5 * MIB]), (2, content[5 * MIB :] + b"x" * 10)):
+        await asyncio.to_thread(
+            storage.client.upload_part,
+            Bucket=storage.bucket,
+            Key=key,
+            UploadId=upload_id,
+            PartNumber=number,
+            Body=part,
+        )
     refused = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
     assert (refused.status_code, problem_type(refused)) == (422, "size-mismatch")
 
@@ -254,11 +276,15 @@ async def test_size_mismatch_is_rejected_and_the_object_deleted(
     series = await data.series()
     content = os.urandom(container_length(5000))
     body = asset_body(series, content)
-    slot = (await data.post("/assets", {"assets": [body]}))["slots"][0]
-    await upload(slot, content[:-1])
+    await data.post("/assets", {"assets": [body]})
+    # The PUT URL signs the length (WP-39): write past it, as storage that ignored it would.
+    key = f"p/{data.ring.setup.id}/a/{body['id']}"
+    await asyncio.to_thread(
+        storage.client.put_object, Bucket=storage.bucket, Key=key, Body=content[:-1]
+    )
     refused = await data.admin.post(f"{data.url}/assets/{body['id']}/complete")
     assert (refused.status_code, problem_type(refused)) == (422, "size-mismatch")
-    assert await storage.head(f"p/{data.ring.setup.id}/a/{body['id']}") is None
+    assert await storage.head(key) is None
     assert (await data.admin.get(f"{data.url}/assets/{body['id']}")).json()["state"] == "pending"
 
     retry = (await data.post("/assets", {"assets": [body]}))["slots"][0]

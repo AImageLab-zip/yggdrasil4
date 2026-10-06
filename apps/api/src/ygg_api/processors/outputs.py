@@ -4,8 +4,9 @@ annotation results. Every route takes the job's lease, like the rest of the proc
 - **Logs** are sealed `job-log` small objects, stored as they arrive and idempotent by `seq`
   (a repeated `seq` is ignored). Members list them as ciphertext (``job_routes``).
 - **Uploads** reserve `derived` assets with `sealed` keys, filed under the series of the target
-  each names: one of the job's targets or an object inside one. They reuse the slots,
-  completion and quota of ``data.assets``; the first request moves the job to `uploading`.
+  each names: one of the job's targets or an object inside one. They reuse the slots (URLs bound
+  to the declared length and SHA-256), completion (size and checksum checks) and quota of
+  ``data.assets``; the first request moves the job to `uploading`.
 - **Results** are annotations written through ``annotations.service.insert_processor_result``:
   the server sets the provenance (the processor's manifest ID and descriptor version, the job,
   the method and the parameters hash), revision 1 and the status (`proposal`, or `accepted`
@@ -65,7 +66,7 @@ from ygg_api.processors.schema import Epoch, JobTarget, SealedPayload
 from ygg_api.projects.epochs import SealedKey
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
-from ygg_api.storage import AppStorage, put_headers
+from ygg_api.storage import AppStorage
 from yggdrasil_processor.crypto import CHUNK_SIZE, SMALL_OVERHEAD
 
 MAX_LOG_ENTRIES = 1000
@@ -134,8 +135,9 @@ class PutSlot(ApiModel):
     mode: Literal["put"] = "put"
     url: str
     """PUT the whole container here."""
-    headers: dict[str, str] = Field(default_factory=put_headers)
-    """Headers the PUT must carry: the URL signs its `Content-Type`."""
+    headers: dict[str, str]
+    """Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256
+    (`x-amz-checksum-sha256`), besides its length."""
     expires: datetime
 
 
@@ -397,12 +399,14 @@ async def request_uploads(
                 or output.kind is not OutputKind.ASSET
                 or (output.target_kind, output.target_id) != (item.target.kind, item.target.id)
                 or found.deleted_at is not None
+                or not assets.mine(found, processor_id=caller.processor.id)
                 or (found.series_id, found.size, found.sha256, found.epoch, found.sealed_key)
                 != (placement.series_id, item.size, sha256, item.epoch, item.sealed_key)
             ):
                 raise ProblemError(409, "id-taken", "Another object uses this ID.")
             if found.state is AssetState.COMPLETE:
                 raise _bad_asset(index, "id", "already-uploaded", "This asset is complete.")
+            found.updated_at = func.now()  # The abandoned-upload sweep counts from here.
             rows.append(found)
             continue
         row = Asset(
@@ -420,6 +424,7 @@ async def request_uploads(
             epoch=item.epoch,
             key_mode=KeyMode.SEALED,
             sealed_key=item.sealed_key,
+            creator_processor_id=caller.processor.id,
         )
         db.add(row)
         db.add(
@@ -438,8 +443,7 @@ async def request_uploads(
     if used + adding > project.quota_storage_bytes:
         raise assets.over_quota(project, used, adding)
     for row in rows:
-        if row.upload_id is None and row.size >= settings.upload_multipart_threshold_bytes:
-            row.upload_id = await storage.create_multipart_upload(row.object_key)
+        await assets.prepare_upload(storage, settings, row)
     if job.status in (JobStatus.CLAIMED, JobStatus.RUNNING):
         job.status = JobStatus.UPLOADING
     await db.commit()
@@ -448,7 +452,9 @@ async def request_uploads(
     for row in rows:
         upload = assets.upload_for(storage, settings, row)
         if isinstance(upload, assets.PutUpload):
-            slots.append(PutSlot(asset=row.id, url=upload.url, expires=expires))
+            slots.append(
+                PutSlot(asset=row.id, url=upload.url, headers=upload.headers, expires=expires)
+            )
         else:
             slots.append(
                 MultipartSlot(
@@ -470,7 +476,7 @@ async def complete_uploads(
     storage: AppStorage,
 ) -> Response:
     """Confirm uploaded assets: multipart uploads are completed and each object must hold
-    exactly the declared bytes; the quota is checked again."""
+    exactly the declared bytes (size, then SHA-256); the quota is checked again."""
     project, job = await _job_for_writing(db, caller, job_id, body.lease)
     if len(set(body.assets)) != len(body.assets):
         raise ProblemError(422, "duplicate-id", "Each asset appears once per request.")
@@ -506,9 +512,9 @@ async def complete_uploads(
         row = rows[asset_id]
         if row.state is AssetState.COMPLETE:
             continue
-        if (problem := await assets.finish_upload(storage, row)) is not None:
+        if (refusal := await assets.finish_upload(storage, row)) is not None:
             await db.commit()  # Keep the dropped upload ID: a new slot starts afresh.
-            raise ProblemError(422, "size-mismatch", problem)
+            raise refusal.problem()
         used = await assets.storage_used(db, project, complete_only=True)
         if used + row.size > project.quota_storage_bytes:
             raise assets.over_quota(project, used, row.size)

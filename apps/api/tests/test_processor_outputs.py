@@ -5,6 +5,7 @@ gets back is validated against `specs/processor/api/`. The processor side encryp
 `yggdrasil_processor.crypto`, and members read what it wrote back through the project API.
 """
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -29,6 +30,7 @@ from test_projects import problem_type
 from ygg_api.auth.sessions import get_app_settings
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
+from ygg_api.storage import Storage
 from yggdrasil_processor.crypto import (
     decrypt_asset,
     encrypt_asset,
@@ -389,6 +391,55 @@ async def test_multipart_output(bench: Bench, small_parts: Settings) -> None:  #
     assert (await run.complete(asset_id)).status_code == 204
     posted = await run.results(run.result(series_target(series), [asset_id]))
     assert posted.status_code == 200, posted.text
+
+
+async def test_output_urls_store_only_the_declared_bytes(
+    bench: Bench,  # noqa: F811
+    storage: Storage,
+    small_parts: Settings,
+) -> None:
+    """Processor slots are bound like members' (WP-39, review finding M6): a PUT URL signs the
+    container's length and SHA-256, a part URL its length, and completion checks the digest."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    run = await claimed(bench, proc, series, [series, *assets])
+    small_id, big_id = str(uuid.uuid7()), str(uuid.uuid7())
+    small, small_entry = run.container(small_id, b"mask voxels" * 100)
+    big, big_entry = run.container(big_id, os.urandom(7 * MIB))
+    target = series_target(series)
+    slots = await run.slots({**small_entry, "target": target}, {**big_entry, "target": target})
+    assert slots.status_code == 200, slots.text
+    single, multi = slots.json()["slots"]
+    checksum = base64.b64encode(hashlib.sha256(small).digest()).decode()
+    assert single["headers"] == {
+        "Content-Type": "application/octet-stream",
+        "x-amz-checksum-sha256": checksum,
+    }
+
+    async def refused(url: str, content: bytes, headers: dict[str, str] | None = None) -> bool:
+        async with httpx2.AsyncClient() as http:
+            try:
+                response = await http.put(url, content=content, headers=headers)
+            except httpx2.TransportError:
+                return True  # Storage closed the connection on the oversized body.
+        return response.status_code in {400, 403}
+
+    assert await refused(single["url"], small + os.urandom(MIB), single["headers"])
+    assert await refused(single["url"], os.urandom(len(small)), single["headers"])
+    assert await refused(multi["parts"][0]["url"], big[: 6 * MIB])
+
+    # Bytes that got past the URLs (here through the internal client) fail completion.
+    key = f"p/{bench.ring.setup.id}/a/{small_id}"
+    await asyncio.to_thread(
+        storage.client.put_object, Bucket=storage.bucket, Key=key, Body=os.urandom(len(small))
+    )
+    mismatch = await run.complete(small_id)
+    assert (mismatch.status_code, problem_type(mismatch)) == (409, "checksum-mismatch")
+    assert await storage.head(key) is None
+
+    await put(single, small)
+    await put(multi, big)
+    assert (await run.complete(small_id, big_id)).status_code == 204
 
 
 # --- Checks -----------------------------------------------------------------------------------

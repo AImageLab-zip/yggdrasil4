@@ -403,6 +403,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@simplewebauthn/browser':
         specifier: 'catalog:'
         version: 14.0.0

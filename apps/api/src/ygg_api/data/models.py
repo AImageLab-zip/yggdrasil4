@@ -159,6 +159,15 @@ class Asset(EncryptedRow, Base):
             "deleted_at",
             postgresql_where="deleted_at IS NOT NULL AND purged_at IS NULL",
         ),
+        # The abandoned-upload sweep's work list: live pending assets by their last slot.
+        Index(
+            "ix_assets_pending",
+            "updated_at",
+            postgresql_where="state = 'pending' AND deleted_at IS NULL",
+        ),
+        CheckConstraint(
+            "creator_user_id IS NULL OR creator_processor_id IS NULL", name="one_creator"
+        ),
     )
 
     series_id: Mapped[uuid.UUID] = mapped_column(index=True)
@@ -179,3 +188,10 @@ class Asset(EncryptedRow, Base):
     """`source` (uploaded data) or `derived` (referenced by annotations); plaintext."""
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     """When the purge deleted the object of this tombstoned asset (and aborted its upload)."""
+    creator_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    """The member who reserved the asset (WP-39): only they get its upload URLs and complete
+    it. Null for processor outputs and for assets reserved before WP-39."""
+    creator_processor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("processors.id", ondelete="CASCADE")
+    )
+    """The processor whose job reserved the asset, for processor outputs."""

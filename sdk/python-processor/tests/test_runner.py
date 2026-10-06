@@ -7,6 +7,7 @@ tests answer each call as they need (cancellations, lost leases, epoch changes, 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import random
@@ -16,7 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from fake_api import DESCRIPTOR_BYTES, FakeApi, problem
+from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 
 from yggdrasil_processor import Job, Runner
 from yggdrasil_processor.trust import TrustError
@@ -97,6 +98,24 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
     assert json.loads((tmp_path / "trust.json").read_text())["project"] == fake.project
     # The working directory is gone with the job.
     assert [p.name for p in tmp_path.iterdir()] == ["trust.json"]
+
+
+def test_uploads_send_the_bound_headers(tmp_path: Path) -> None:
+    """A single PUT's URL signs the type and the container's SHA-256 (WP-39): the runner sends
+    the headers its slot lists, and storage refuses the PUT without them."""
+    fake = FakeApi()
+    fake.add_job(b"voxels" * 100)
+    run(runner(fake, copy, tmp_path).run(max_jobs=1))
+    (asset_id,) = fake.uploaded
+    url = f"{STORAGE}/upload/{asset_id}"
+    sent = fake.put_headers[url]
+    container = fake.objects[url]
+    assert sent["content-type"] == "application/octet-stream"
+    assert (
+        sent["x-amz-checksum-sha256"]
+        == base64.b64encode(hashlib.sha256(container).digest()).decode()
+    )
+    assert hashlib.sha256(container).hexdigest() == fake.uploaded[asset_id]["sha256"]
 
 
 def test_parameter_defaults_and_multipart_uploads(tmp_path: Path) -> None:

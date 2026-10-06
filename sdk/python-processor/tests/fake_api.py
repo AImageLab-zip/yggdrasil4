@@ -101,6 +101,10 @@ class FakeApi:
     multipart: bool = False
     failing_downloads: int = 0
     """Storage GETs to answer 503 before serving them."""
+    bound: dict[str, str] = field(default_factory=dict)
+    """The SHA-256 (base64) each single-PUT URL signs, as the server binds them (WP-39)."""
+    put_headers: dict[str, dict[str, str]] = field(default_factory=dict)
+    """The headers of the last PUT to each storage URL."""
     hooks: dict[str, Callable[[dict[str, Any]], httpx2.Response | None]] = field(
         default_factory=dict
     )
@@ -429,11 +433,17 @@ class FakeApi:
                         }
                     )
                 else:
+                    checksum = base64.b64encode(bytes.fromhex(asset["sha256"])).decode()
+                    self.bound[url] = checksum
                     slots.append(
                         {
                             "asset": asset["id"],
                             "mode": "put",
                             "url": url,
+                            "headers": {
+                                "Content-Type": "application/octet-stream",
+                                "x-amz-checksum-sha256": checksum,
+                            },
                             "expires": "2030-01-01T00:00:00Z",
                         }
                     )
@@ -473,7 +483,15 @@ class FakeApi:
                 return httpx2.Response(503)
             data = self.objects.get(url)
             return httpx2.Response(200, content=data) if data is not None else httpx2.Response(404)
+        self.put_headers[url] = dict(request.headers)
         base, _, part = url.partition("?part=")
+        checksum = self.bound.get(url)
+        if checksum is not None and (
+            request.headers.get("x-amz-checksum-sha256") != checksum
+            or base64.b64encode(hashlib.sha256(request.content).digest()).decode() != checksum
+        ):
+            # Storage checks the signed checksum against the header and the body.
+            return httpx2.Response(400)
         if part:
             parts = self.objects.setdefault(base + "#parts", b"")
             # Parts arrive in order in these tests.

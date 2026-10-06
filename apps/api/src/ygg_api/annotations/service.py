@@ -17,6 +17,7 @@ annotation rules 4 and the target and task parts of 1).
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
@@ -461,9 +462,11 @@ async def insert_processor_result(
     return row
 
 
-async def tombstone(db: AsyncSession, *where: Any) -> None:
+async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -> None:
     """Tombstone the live annotations matching ``where``, and the region-level annotations on
-    them."""
+    them, at ``at`` (a `db.locked_now` time), or else at the current time rather than the
+    transaction's start: callers hold the project lock, which they may have waited for."""
+    moment = at if at is not None else func.clock_timestamp()
     doomed = select(Annotation.id).where(Annotation.deleted_at.is_(None), *where)
     await db.execute(
         update(Annotation)
@@ -472,10 +475,10 @@ async def tombstone(db: AsyncSession, *where: Any) -> None:
             Annotation.target_kind == TargetKind.ANNOTATION,
             Annotation.target_id.in_(doomed.scalar_subquery()),
         )
-        .values(deleted_at=func.now(), updated_at=func.now())
+        .values(deleted_at=moment, updated_at=moment)
     )
     await db.execute(
         update(Annotation)
         .where(Annotation.deleted_at.is_(None), *where)
-        .values(deleted_at=func.now(), updated_at=func.now())
+        .values(deleted_at=moment, updated_at=moment)
     )

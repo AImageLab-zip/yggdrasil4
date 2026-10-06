@@ -811,7 +811,7 @@ export interface paths {
         /**
          * Complete Uploads
          * @description Confirm uploaded assets: multipart uploads are completed and each object must hold
-         *     exactly the declared bytes; the quota is checked again.
+         *     exactly the declared bytes (size, then SHA-256); the quota is checked again.
          */
         post: operations["processor_complete_uploads"];
         delete?: never;
@@ -1132,7 +1132,8 @@ export interface paths {
         put?: never;
         /**
          * Request Slots
-         * @description Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).
+         * @description Reserve assets and get the URLs to upload them (or fresh URLs for pending ones the caller
+         *     reserved).
          *
          *     Source assets need `data.upload`, derived ones `annotations.write`.
          */
@@ -1196,7 +1197,8 @@ export interface paths {
         put?: never;
         /**
          * Complete Asset
-         * @description Confirm an upload: the object must hold exactly the declared bytes.
+         * @description Confirm an upload: the object must hold exactly the declared bytes. Only the member who
+         *     reserved the asset completes it.
          */
         post: operations["data_complete_asset"];
         delete?: never;
@@ -3825,7 +3827,8 @@ export interface components {
             partSize: number;
             /**
              * Parts
-             * @description PUT part `number` to its URL, in any order; keep nothing from the responses.
+             * @description PUT part `number` to its URL, in any order; keep nothing from the responses. Each URL
+             *     signs its part's length.
              */
             parts: components["schemas"]["PartUrl"][];
         };
@@ -4602,9 +4605,10 @@ export interface components {
             expires: string;
             /**
              * Headers
-             * @description Headers the PUT must carry: the URL signs its `Content-Type`.
+             * @description Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256
+             *     (`x-amz-checksum-sha256`), besides its length.
              */
-            headers?: {
+            headers: {
                 [key: string]: string;
             };
             /**
@@ -4622,9 +4626,10 @@ export interface components {
         PutUpload: {
             /**
              * Headers
-             * @description Headers the PUT must carry: the URL signs its `Content-Type`.
+             * @description Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256
+             *     (`x-amz-checksum-sha256`), besides its length.
              */
-            headers?: {
+            headers: {
                 [key: string]: string;
             };
             /**

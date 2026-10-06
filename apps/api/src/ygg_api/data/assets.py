@@ -4,14 +4,20 @@ The API never sees an asset's bytes. An upload is:
 
 1. **Slots** (`POST …/assets`): a batch of assets, each with its ciphertext size and SHA-256 and
    its `enc_meta`. The server checks the epoch and the storage quota (bytes of every live asset,
-   pending ones included), records the assets as `pending` and answers per asset with a
-   presigned PUT, or, at or above the multipart threshold, a multipart upload with one
-   presigned URL per part. Asking again for a pending asset re-issues its URLs.
-2. **Transfer** straight to storage, under `p/{project_id}/a/{asset_id}`.
-3. **Completion** (`POST …/assets/{id}/complete`): the server completes a multipart upload from
-   ListParts, checks the object's size with HEAD, checks the quota again, and marks the asset
-   `complete`. An object of the wrong size is deleted (or its upload aborted), so the client
-   can ask for a slot again and re-upload.
+   pending ones included), records the assets as `pending` with their creator and answers per
+   asset with a presigned PUT, or, at or above the multipart threshold, a multipart upload with
+   one presigned URL per part. Asking again for a pending asset re-issues its URLs, to its
+   creator only (others get `id-taken`, as for any ID in use), and starts a new multipart
+   upload if storage dropped the old one.
+2. **Transfer** straight to storage, under `p/{project_id}/a/{asset_id}`. The URLs sign the
+   length of what they store, and a single PUT also its SHA-256 (WP-39), so storage refuses any
+   other bytes and a URL can never replace a completed object.
+3. **Completion** (`POST …/assets/{id}/complete`, by the creator): the server completes a
+   multipart upload from ListParts, checks the object's size with HEAD and its SHA-256 (the
+   checksum storage verified on a single PUT; for multipart uploads, it reads the object), checks
+   the quota again, and marks the asset `complete`. An object of the wrong size
+   (`size-mismatch`) or digest (`checksum-mismatch`) is deleted (or its upload aborted), so the
+   client can ask for a slot again and re-upload.
 
 Downloads are presigned GET URLs with a short lifetime; they serve HTTP Range requests, so
 viewers fetch only the chunks they need (specs/ygg1 §3).
@@ -28,6 +34,7 @@ They share the upload, completion, quota, download and deletion paths.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -54,14 +61,14 @@ from ygg_api.data.rows import (
     page,
     scoped,
 )
-from ygg_api.db import Session
+from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, require
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 from ygg_api.settings import Settings
-from ygg_api.storage import AppStorage, Storage, is_no_such_upload, put_headers
+from ygg_api.storage import AppStorage, Storage, is_no_such_upload, put_headers, stored_sha256
 from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
 
 if TYPE_CHECKING:
@@ -118,8 +125,9 @@ class PutUpload(ApiModel):
     method: Literal["put"] = "put"
     url: str
     """PUT the whole container here."""
-    headers: dict[str, str] = Field(default_factory=put_headers)
-    """Headers the PUT must carry: the URL signs its `Content-Type`."""
+    headers: dict[str, str]
+    """Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256
+    (`x-amz-checksum-sha256`), besides its length."""
 
 
 class PartUrl(ApiModel):
@@ -132,7 +140,8 @@ class MultipartUpload(ApiModel):
     part_size: int
     """Bytes of every part but the last, which holds the rest."""
     parts: list[PartUrl]
-    """PUT part `number` to its URL, in any order; keep nothing from the responses."""
+    """PUT part `number` to its URL, in any order; keep nothing from the responses. Each URL
+    signs its part's length."""
 
 
 class Slot(ApiModel):
@@ -217,13 +226,13 @@ def over_quota(project: Project, used: int, adding: int) -> ProblemError:
     )
 
 
-def _multipart(settings: Settings, size: int) -> bool:
-    return size >= settings.upload_multipart_threshold_bytes
-
-
 def upload_for(storage: Storage, settings: Settings, row: Asset) -> PutUpload | MultipartUpload:
+    """Fresh URLs for a pending asset, each bound to the bytes it may store."""
     if row.upload_id is None:
-        return PutUpload(url=storage.presign_put(row.object_key))
+        return PutUpload(
+            url=storage.presign_put(row.object_key, row.size, row.sha256),
+            headers=put_headers(row.sha256),
+        )
     part_size = settings.upload_part_size_bytes
     count = -(-row.size // part_size)
     return MultipartUpload(
@@ -231,11 +240,44 @@ def upload_for(storage: Storage, settings: Settings, row: Asset) -> PutUpload | 
         parts=[
             PartUrl(
                 number=number,
-                url=storage.presign_upload_part(row.object_key, row.upload_id, number),
+                url=storage.presign_upload_part(
+                    row.object_key,
+                    row.upload_id,
+                    number,
+                    min(part_size, row.size - (number - 1) * part_size),
+                ),
             )
             for number in range(1, count + 1)
         ],
     )
+
+
+async def prepare_upload(storage: Storage, settings: Settings, row: Asset) -> None:
+    """Give a pending asset at or above the multipart threshold a live multipart upload.
+
+    A re-issued slot whose upload storage no longer has (the purge's stale-upload sweep or the
+    bucket's lifecycle rule aborted it) gets a new one; its parts must be uploaded again."""
+    if row.size < settings.upload_multipart_threshold_bytes:
+        return
+    if row.upload_id is not None:
+        try:
+            await storage.list_parts(row.object_key, row.upload_id)
+            return
+        except ClientError as exc:
+            if not is_no_such_upload(exc):
+                raise
+        row.upload_id = None
+    if row.upload_id is None:
+        row.upload_id = await storage.create_multipart_upload(row.object_key)
+
+
+def mine(
+    row: Asset, *, user_id: uuid.UUID | None = None, processor_id: uuid.UUID | None = None
+) -> bool:
+    """Whether the caller reserved this asset (WP-39, review finding L5)."""
+    if user_id is not None:
+        return row.creator_user_id == user_id
+    return processor_id is not None and row.creator_processor_id == processor_id
 
 
 def _bad(index: int, member: str, slug: str, detail: str) -> ProblemError:
@@ -245,9 +287,22 @@ def _bad(index: int, member: str, slug: str, detail: str) -> ProblemError:
     )
 
 
-async def finish_upload(storage: Storage, row: Asset) -> str | None:
-    """Complete the object of a pending asset. Returns why its size is wrong, after deleting
-    it, or None when the object holds exactly the declared bytes."""
+@dataclass(frozen=True)
+class Refusal:
+    """Why completion refused the stored object (after dropping it)."""
+
+    status: int
+    slug: Literal["size-mismatch", "checksum-mismatch"]
+    detail: str
+
+    def problem(self) -> ProblemError:
+        return ProblemError(self.status, self.slug, self.detail)
+
+
+async def finish_upload(storage: Storage, row: Asset) -> Refusal | None:
+    """Complete the object of a pending asset. Returns why its size or SHA-256 is wrong, after
+    deleting it, or None when the object holds exactly the declared bytes."""
+    multipart = row.upload_id is not None
     if row.upload_id is not None:
         try:
             parts: list[PartTypeDef] | None = await storage.list_parts(
@@ -263,7 +318,8 @@ async def finish_upload(storage: Storage, row: Asset) -> str | None:
             if uploaded > row.size:
                 await storage.abort_multipart_upload(row.object_key, row.upload_id)
                 row.upload_id = None
-                return f"The parts hold {uploaded} bytes; the slot declared {row.size}."
+                detail = f"The parts hold {uploaded} bytes; the slot declared {row.size}."
+                return Refusal(422, "size-mismatch", detail)
             if uploaded < row.size or numbers != list(range(1, len(parts) + 1)):
                 raise ProblemError(409, "upload-incomplete", "Upload every part before completing.")
             await storage.complete_multipart_upload(
@@ -277,7 +333,17 @@ async def finish_upload(storage: Storage, row: Asset) -> str | None:
     if head["ContentLength"] != row.size:
         await storage.delete(row.object_key)
         row.upload_id = None
-        return f"The object holds {head['ContentLength']} bytes; the slot declared {row.size}."
+        detail = f"The object holds {head['ContentLength']} bytes; the slot declared {row.size}."
+        return Refusal(422, "size-mismatch", detail)
+    # A single PUT carried the signed checksum, which storage verified against the body; a
+    # multipart object (or one written some other way) is read and hashed here.
+    digest = None if multipart else stored_sha256(head)
+    if digest is None:
+        digest = await storage.sha256(row.object_key)
+    if digest != row.sha256:
+        await storage.delete(row.object_key)
+        row.upload_id = None
+        return Refusal(409, "checksum-mismatch", "The object's SHA-256 is not the slot's.")
     return None
 
 
@@ -323,7 +389,8 @@ async def request_slots(
     storage: AppStorage,
     settings: AppSettings,
 ) -> Slots:
-    """Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).
+    """Reserve assets and get the URLs to upload them (or fresh URLs for pending ones the caller
+    reserved).
 
     Source assets need `data.upload`, derived ones `annotations.write`."""
     first, *others = sorted({asset.role for asset in body.assets})
@@ -373,6 +440,11 @@ async def request_slots(
         if found is not None:
             if found.state is AssetState.COMPLETE:
                 raise _bad(index, "id", "already-uploaded", "This asset is complete.")
+            if not mine(found, user_id=auth.user.id):
+                # Someone else's pending upload: the same answer as any ID in use.
+                raise ProblemError(409, "id-taken", "Another object uses this ID.")
+            # The last slot's time: the abandoned-upload sweep counts from it.
+            found.updated_at = func.now()
             rows.append(found)
             continue
         row = Asset(
@@ -386,6 +458,7 @@ async def request_slots(
             chunk_size=asset.chunk_size,
             state=AssetState.PENDING,
             role=asset.role,
+            creator_user_id=auth.user.id,
         )
         asset.enc_meta.store(row, project)
         db.add(row)
@@ -395,8 +468,7 @@ async def request_slots(
     if used + adding > project.quota_storage_bytes:
         raise over_quota(project, used, adding)
     for row in rows:
-        if row.upload_id is None and _multipart(settings, row.size):
-            row.upload_id = await storage.create_multipart_upload(row.object_key)
+        await prepare_upload(storage, settings, row)
     await db.commit()
     expires_at = datetime.now(UTC) + timedelta(seconds=settings.s3_presign_expiry_seconds)
     return Slots(
@@ -413,13 +485,16 @@ async def complete_asset(
     db: Session,
     storage: AppStorage,
 ) -> AssetOut:
-    """Confirm an upload: the object must hold exactly the declared bytes."""
+    """Confirm an upload: the object must hold exactly the declared bytes. Only the member who
+    reserved the asset completes it."""
     access, row = await _writing(db, auth, project_id, asset_id)
     if row.state is AssetState.COMPLETE:
         return AssetOut.of(row)
-    if (problem := await finish_upload(storage, row)) is not None:
+    if not mine(row, user_id=auth.user.id):
+        raise ProblemError(403, "forbidden", "Only the member who reserved this asset uploads it.")
+    if (refusal := await finish_upload(storage, row)) is not None:
         await db.commit()  # Keep the dropped upload ID: a new slot starts afresh.
-        raise ProblemError(422, "size-mismatch", problem)
+        raise refusal.problem()
     used = await storage_used(db, access.project, complete_only=True)
     if used + row.size > access.project.quota_storage_bytes:
         raise over_quota(access.project, used, row.size)
@@ -511,8 +586,9 @@ async def delete_asset(
     _, row = await _writing(db, auth, project_id, asset_id)
     if row.state is AssetState.COMPLETE:
         await _count_in_series(db, row, -1)
-    row.deleted_at = datetime.now(UTC)
-    await annotations.tombstone(db, Annotation.asset_id == row.id)
+    # Taken after the project lock, so the purge waits for URLs issued while this waited.
+    row.deleted_at = await locked_now(db)
+    await annotations.tombstone(db, Annotation.asset_id == row.id, at=row.deleted_at)
     await audit.append(
         db,
         audit.AuditAction.ASSET_DELETE,

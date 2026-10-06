@@ -107,13 +107,21 @@ async function requestSlots(
 }
 
 /**
- * The type every object is stored and served as (WP-38). A single PUT's URL signs it, as the
- * slot's `headers` say; a part's is ignored by storage, so parts send it too.
+ * The type every object is stored and served as (WP-38). A part's is ignored by storage, so
+ * parts send it too; a single PUT sends its slot's `headers`, which its URL signs with the
+ * container's SHA-256 (WP-39).
  */
-const CONTENT_TYPE = { "Content-Type": "application/octet-stream" };
+const CONTENT_TYPE: Record<string, string> = { "Content-Type": "application/octet-stream" };
 
-async function put(url: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
-  const response = await fetch(url, { method: "PUT", body, headers: CONTENT_TYPE, signal });
+/** Where to PUT a range, and the headers its URL signs. */
+interface Target {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+}
+
+async function put(target: Target, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
+  const { url, headers } = target;
+  const response = await fetch(url, { method: "PUT", body, headers, signal });
   if (!response.ok) {
     throw new TransferError(response.status, `storage answered ${response.status}`);
   }
@@ -144,14 +152,16 @@ async function complete(
   } catch (error) {
     const redo =
       error instanceof ApiError &&
-      (error.slug === "size-mismatch" || error.slug === "upload-incomplete");
+      (error.slug === "size-mismatch" ||
+        error.slug === "checksum-mismatch" ||
+        error.slug === "upload-incomplete");
     if (redo && !last) return false;
     throw error;
   }
 }
 
-/** The URL to PUT to; `renew` asks for fresh URLs. Undefined when the asset is complete. */
-type UrlOf = (renew: boolean) => Promise<string | undefined>;
+/** Where to PUT; `renew` asks for fresh URLs. Undefined when the asset is complete. */
+type UrlOf = (renew: boolean) => Promise<Target | undefined>;
 
 /**
  * Uploads `sources` and completes each. Resolves once every asset is complete on the server;
@@ -173,10 +183,10 @@ export async function uploadAssets(
         async () => {
           const body = await source.read(start, end);
           for (const renew of [false, true]) {
-            const url = await urlOf(renew);
-            if (url === undefined) return false;
+            const target = await urlOf(renew);
+            if (target === undefined) return false;
             try {
-              await put(url, body, signal);
+              await put(target, body, signal);
               return true;
             } catch (error) {
               if (renew || !(error instanceof TransferError && error.status === 403)) throw error;
@@ -193,7 +203,7 @@ export async function uploadAssets(
     const { id, size } = source.slot;
     let upload: Upload | undefined = first;
     const urlOf =
-      (pick: (upload: Upload) => string | undefined): UrlOf =>
+      (pick: (upload: Upload) => Target | undefined): UrlOf =>
       async (renew) => {
         if (renew) upload = (await requestSlots(projectId, [source], signal)).get(id);
         return upload ? pick(upload) : undefined;
@@ -202,7 +212,7 @@ export async function uploadAssets(
     if (first.method === "put") {
       await send(
         source,
-        urlOf((u) => (u.method === "put" ? u.url : undefined)),
+        urlOf((u) => (u.method === "put" ? { url: u.url, headers: u.headers } : undefined)),
         0,
         size,
       );
@@ -221,8 +231,11 @@ export async function uploadAssets(
         .filter((part) => !done.has(part.number))
         .map(async ({ number }) => {
           const start = (number - 1) * partSize;
-          const pick = (u: Upload) =>
-            u.method === "multipart" ? u.parts.find((p) => p.number === number)?.url : undefined;
+          const pick = (u: Upload): Target | undefined => {
+            const url =
+              u.method === "multipart" ? u.parts.find((p) => p.number === number)?.url : undefined;
+            return url === undefined ? undefined : { url, headers: CONTENT_TYPE };
+          };
           if (!(await send(source, urlOf(pick), start, start + bytesOf(number)))) return;
           done.add(number);
           sent += bytesOf(number);

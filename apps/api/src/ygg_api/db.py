@@ -15,7 +15,7 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, Request
 from psycopg_pool import AsyncConnectionPool
-from sqlalchemy import CheckConstraint, DateTime, Enum, MetaData, func
+from sqlalchemy import CheckConstraint, DateTime, Enum, MetaData, func, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -72,6 +72,18 @@ def one_of(column: str, cls: type[StrEnum]) -> CheckConstraint:
     """A named check constraint limiting ``column`` to the enum's values."""
     values = ", ".join(f"'{m.value}'" for m in cls)
     return CheckConstraint(f"{column} IN ({values})", name=column)
+
+
+async def locked_now(db: AsyncSession) -> datetime:
+    """The current time, not the transaction's start (`now()`).
+
+    Take deletion times with it after the project lock: a deletion that waited on the lock
+    behind a slot request must be stamped after the upload URLs that request issued, or the
+    purge could delete the object while one of them still accepts a PUT (review finding L21).
+    """
+    now = func.clock_timestamp(type_=DateTime(timezone=True))
+    moment: datetime = (await db.execute(select(now))).scalar_one()
+    return moment
 
 
 def create_pool(settings: Settings) -> AsyncConnectionPool:

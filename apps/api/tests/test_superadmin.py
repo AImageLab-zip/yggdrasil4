@@ -569,9 +569,12 @@ async def test_sweep_purges_tombstones_orphans_and_stale_uploads(
     # Multipart uploads older than a day are aborted.
     key = f"p/{lab.data.ring.setup.id}/a/{uuid.uuid7()}"
     stale = await storage.create_multipart_upload(key)
-    assert await purge.abort_stale_uploads(storage) == 0
-    later = datetime.now(UTC) + timedelta(days=2)
-    assert await purge.abort_stale_uploads(storage, later) >= 1
+    # Only this project's prefix: the dev bucket is shared.
+    prefix = f"p/{lab.data.ring.setup.id}/"
+    async with sessionmaker() as db:
+        assert await purge.abort_stale_uploads(db, storage, prefix=prefix) == 0
+        later = datetime.now(UTC) + timedelta(days=2)
+        assert await purge.abort_stale_uploads(db, storage, later, prefix) >= 1
     remaining = {u["UploadId"] for u in await storage.list_multipart_uploads(key)}
     assert stale not in remaining
 

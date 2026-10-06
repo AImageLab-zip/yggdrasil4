@@ -7,7 +7,12 @@
  *
  * Chunk geometry comes from the row (`size`, `chunkSize`); the container header, fetched once per
  * asset, is the authority: the worker refuses chunks that do not match it.
+ *
+ * The first read of a whole asset fetches the whole container and checks its SHA-256 against
+ * the row before decrypting it (WP-39): what storage holds is what was uploaded and completed.
+ * Range reads rely on each chunk's AEAD tag instead.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { queryOptions } from "@tanstack/react-query";
 import { purgeViewers } from "@yggdrasil/cornerstone";
 import type { AssetMeta } from "@yggdrasil/specs";
@@ -19,7 +24,22 @@ import { projectKeysQuery } from "../projects/data.ts";
 export type AssetRow = Schemas["AssetOut"];
 
 /** What reading an asset needs from its row. */
-export type AssetSource = Pick<AssetRow, "id" | "size" | "chunkSize" | "encMeta">;
+export type AssetSource = Pick<AssetRow, "id" | "size" | "sha256" | "chunkSize" | "encMeta">;
+
+/** A downloaded container whose SHA-256 is not the one its row records. */
+export class AssetIntegrityError extends Error {
+  readonly assetId: string;
+
+  constructor(assetId: string) {
+    super(`asset ${assetId} does not match its recorded SHA-256`);
+    this.name = "AssetIntegrityError";
+    this.assetId = assetId;
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
 
 const HEADER_BYTES = 37;
 const TAG_BYTES = 16;
@@ -87,6 +107,8 @@ export class AssetLoader {
   private readonly headers = new Map<string, Promise<Uint8Array>>();
   private readonly chunks = new Map<string, Uint8Array>();
   private readonly inflight = new Map<string, Promise<Uint8Array>>();
+  /** Assets whose whole container matched its row's SHA-256 since the last `clear`. */
+  private readonly verified = new Set<string>();
   private readonly waiting: (() => void)[] = [];
   private cached = 0;
   private active = 0;
@@ -107,6 +129,9 @@ export class AssetLoader {
     const stop = end ?? geometry.plaintextLength;
     if (start < 0 || stop > geometry.plaintextLength || stop < start) {
       throw new RangeError(`[${start}, ${stop}) is outside the plaintext`);
+    }
+    if (start === 0 && stop === geometry.plaintextLength && !this.verified.has(asset.id)) {
+      return this.readVerified(asset, geometry);
     }
     const out = new Uint8Array(stop - start);
     if (stop === start) return out;
@@ -143,10 +168,65 @@ export class AssetLoader {
   /** Drops every decrypted chunk (the keys locked) and the URLs. */
   clear(): void {
     this.generation++;
+    this.verified.clear();
     this.chunks.clear();
     this.cached = 0;
     this.urls.clear();
     this.headers.clear();
+  }
+
+  /**
+   * The whole plaintext of an asset, from the whole container: its SHA-256 must be the row's
+   * (`AssetIntegrityError` otherwise) before anything is decrypted. The chunks are cached and
+   * the asset counts as verified, so later reads of it use the cache.
+   */
+  private async readVerified(
+    asset: AssetSource,
+    geometry: AssetGeometry,
+  ): Promise<Uint8Array<ArrayBuffer>> {
+    const generation = this.generation;
+    const runs: number[] = [];
+    for (let first = 0; first < geometry.chunkCount; first += this.runChunks) runs.push(first);
+    const runEnd = (first: number) => Math.min(first + this.runChunks, geometry.chunkCount);
+    const [header, ...sealed] = await Promise.all([
+      this.fetchRange(asset, 0, HEADER_BYTES),
+      ...runs.map((first) =>
+        this.fetchRange(
+          asset,
+          chunkRange(geometry, first).start,
+          chunkRange(geometry, runEnd(first) - 1).end,
+        ),
+      ),
+    ]);
+    if (!header) throw new Error(`no header for asset ${asset.id}`);
+    const digest = sha256.create().update(header);
+    for (const run of sealed) digest.update(run);
+    if (!sameBytes(digest.digest(), base64Bytes(asset.sha256))) {
+      throw new AssetIntegrityError(asset.id);
+    }
+    const out = new Uint8Array(geometry.plaintextLength);
+    await Promise.all(
+      runs.map(async (first, n) => {
+        const plain = await keyWorker().decryptChunks(
+          this.projectId,
+          keyRef(asset),
+          header,
+          first,
+          sealed[n] ?? new Uint8Array(),
+        );
+        out.set(plain, first * geometry.chunkSize);
+        if (generation !== this.generation) return;
+        for (let index = first; index < runEnd(first); index++) {
+          const offset = (index - first) * geometry.chunkSize;
+          this.remember(`${asset.id}:${index}`, plain.slice(offset, offset + geometry.chunkSize));
+        }
+      }),
+    );
+    if (generation === this.generation) {
+      this.verified.add(asset.id);
+      if (!this.headers.has(asset.id)) this.headers.set(asset.id, Promise.resolve(header));
+    }
+    return out;
   }
 
   /** Fetches and decrypts consecutive chunks with one Range request; one promise per chunk. */

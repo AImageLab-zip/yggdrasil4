@@ -10,27 +10,32 @@ deletion has expired, so a PUT that was still in flight leaves nothing behind.
 - derived assets that no revision of a live annotation references (a superseded processor
   result, a labelmap save that never became a revision) are tombstoned once they are a day old
   and no unfinished job wrote them;
+- pending assets whose last upload URLs were issued more than `pending_asset_ttl_seconds` ago
+  (a day by default) are abandoned uploads: they are tombstoned, which frees their quota;
 - the objects of tombstoned assets are deleted (their multipart uploads aborted) once any upload
   URL issued for them has expired, and the rows get `purged_at`; the rows stay as tombstones for
   clients that sync with `updatedSince`;
 - multipart uploads started more than a day ago are aborted, as the bucket's lifecycle rule does
-  on storage that honours it;
+  on storage that honours it, and their assets forget them, so asking for the slot again starts
+  a new upload;
 - Procrastinate's finished job rows older than three days are deleted.
 """
 
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from procrastinate import JobContext, RetryStrategy
-from sqlalchemy import exists, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
 from ygg_api.annotations.models import Annotation, AnnotationRevision
-from ygg_api.data.models import Asset, AssetRole
+from ygg_api.data.models import Asset, AssetRole, AssetState
 from ygg_api.processors.models import FINAL, Job, JobOutput, OutputKind
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings, get_settings
@@ -137,6 +142,36 @@ async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> in
             .returning(Asset.id, Asset.project_id)
         )
     ).all()
+    await _audit_deletions(db, rows)
+    return len(rows)
+
+
+async def tombstone_abandoned(
+    db: AsyncSession, settings: Settings, now: datetime | None = None
+) -> int:
+    """Tombstone pending assets whose last upload URLs were issued (`updated_at`) more than
+    `pending_asset_ttl_seconds` ago: every URL has expired, so nothing completes them any more,
+    and the quota they hold is freed. The purge then deletes their objects and aborts their
+    uploads. Each is audited `asset.delete` with no actor; the caller commits."""
+    moment = now or _now()
+    cutoff = moment - timedelta(seconds=settings.pending_asset_ttl_seconds)
+    rows = (
+        await db.execute(
+            update(Asset)
+            .where(
+                Asset.state == AssetState.PENDING,
+                Asset.deleted_at.is_(None),
+                Asset.updated_at < cutoff,
+            )
+            .values(deleted_at=moment, updated_at=func.now())
+            .returning(Asset.id, Asset.project_id)
+        )
+    ).all()
+    await _audit_deletions(db, rows)
+    return len(rows)
+
+
+async def _audit_deletions(db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID]]) -> None:
     for asset_id, project_id in sorted(rows, key=lambda row: (row[1], row[0])):
         await audit.append(
             db,
@@ -145,7 +180,6 @@ async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> in
             object_id=asset_id,
             project_id=project_id,
         )
-    return len(rows)
 
 
 async def purge_assets(
@@ -181,15 +215,23 @@ async def purge_assets(
         purged += len(batch)
 
 
-async def abort_stale_uploads(storage: Storage, now: datetime | None = None) -> int:
-    """Abort the multipart uploads under the projects' prefix started before
-    `STALE_UPLOAD_AFTER`. A pending asset whose upload this was gets a new one when its
-    uploader asks for its slot again."""
+async def abort_stale_uploads(
+    db: AsyncSession, storage: Storage, now: datetime | None = None, prefix: str = OBJECT_PREFIX
+) -> int:
+    """Abort the multipart uploads under ``prefix`` (the projects') started before
+    `STALE_UPLOAD_AFTER`, and clear them from their pending assets, committing after each: the
+    creator's next slot request starts a new upload (review finding L6)."""
     cutoff = (now or _now()) - STALE_UPLOAD_AFTER
     aborted = 0
-    for upload in await storage.list_multipart_uploads(OBJECT_PREFIX):
+    for upload in await storage.list_multipart_uploads(prefix):
         if upload["Initiated"] < cutoff:
             await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
+            await db.execute(
+                update(Asset)
+                .where(Asset.object_key == upload["Key"], Asset.upload_id == upload["UploadId"])
+                .values(upload_id=None)
+            )
+            await db.commit()
             aborted += 1
     return aborted
 
@@ -202,17 +244,23 @@ async def purge_sweep(context: JobContext, timestamp: int) -> None:
     storage = Storage.from_settings(settings)
     async with jobs.session() as db:
         orphans = await tombstone_orphans(db)
+        abandoned = await tombstone_abandoned(db, settings)
         await db.commit()
         purged = await purge_assets(db, storage, upload_grace(settings))
-    aborted = await abort_stale_uploads(storage)
+        aborted = await abort_stale_uploads(db, storage)
     await context.app.job_manager.delete_old_jobs(
         nb_hours=JOB_RETENTION_HOURS,
         include_failed=True,
         include_cancelled=True,
         include_aborted=True,
     )
-    if orphans or purged or aborted:
+    if orphans or abandoned or purged or aborted:
         logger.info(
             "Purge sweep",
-            extra={"orphans": orphans, "purged": purged, "uploads_aborted": aborted},
+            extra={
+                "orphans": orphans,
+                "abandoned": abandoned,
+                "purged": purged,
+                "uploads_aborted": aborted,
+            },
         )

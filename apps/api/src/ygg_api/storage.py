@@ -11,6 +11,8 @@ boto3 is blocking, so every network call runs in a worker thread.
 """
 
 import asyncio
+import base64
+import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -35,7 +37,7 @@ if TYPE_CHECKING:  # boto3 type stubs are a development dependency
 CORS_METHODS = ["GET", "PUT", "HEAD"]
 # Lowercase: browsers send preflight header names lowercased and Garage compares them
 # case-sensitively.
-CORS_ALLOWED_HEADERS = ["range", "content-type"]
+CORS_ALLOWED_HEADERS = ["range", "content-type", "x-amz-checksum-sha256"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
 ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
@@ -44,11 +46,28 @@ OBJECT_CONTENT_TYPE = "application/octet-stream"
 
 DELETE_BATCH = 1000
 """Keys per DeleteObjects request (the S3 maximum)."""
+READ_BLOCK = 1024 * 1024
+"""Bytes read at a time when the server hashes an object."""
 
 
-def put_headers() -> dict[str, str]:
-    """The headers a presigned single PUT must carry, as upload slots list them."""
-    return {"Content-Type": OBJECT_CONTENT_TYPE}
+def checksum_header(sha256: bytes) -> str:
+    """The `x-amz-checksum-sha256` value of a SHA-256 digest: standard padded base64."""
+    return base64.b64encode(sha256).decode("ascii")
+
+
+def stored_sha256(head: HeadObjectOutputTypeDef) -> bytes | None:
+    """The whole-object SHA-256 storage verified when the object was written (a single PUT
+    that carried one), from its HEAD; None for a multipart object or a PUT without one."""
+    value = head.get("ChecksumSHA256")
+    if not value or head.get("ChecksumType", "FULL_OBJECT") != "FULL_OBJECT" or "-" in value:
+        return None
+    return base64.b64decode(value)
+
+
+def put_headers(sha256: bytes) -> dict[str, str]:
+    """The headers a presigned single PUT must carry, as upload slots list them: the URL signs
+    the type and the object's SHA-256, which storage checks against the body."""
+    return {"Content-Type": OBJECT_CONTENT_TYPE, "x-amz-checksum-sha256": checksum_header(sha256)}
 
 
 def _client(settings: Settings, endpoint_url: str) -> S3Client:
@@ -107,6 +126,13 @@ class Storage:
     # - Multipart uploads are created with that type, which the object keeps.
     # - Downloads are answered as an octet-stream attachment, whatever the stored type.
     # Caddy enforces the same on the S3 host in production (deploy/caddy/Caddyfile).
+    #
+    # Upload URLs store exactly the declared bytes (WP-39, review finding M6):
+    # - a single PUT signs its `Content-Length` and `x-amz-checksum-sha256`, so storage refuses
+    #   any other length (403) or bytes (400), and the URL can only ever write the declared
+    #   object again;
+    # - a part signs its `Content-Length`; its bytes are checked when the upload completes
+    #   (`sha256`), since neither contract gives the server the parts' digests.
 
     def presign_get(self, key: str, *, expires_in: int | None = None) -> str:
         return self._presign(
@@ -117,17 +143,38 @@ class Storage:
             ResponseContentDisposition="attachment",
         )
 
-    def presign_put(self, key: str, *, expires_in: int | None = None) -> str:
-        return self._presign("put_object", key, expires_in, ContentType=OBJECT_CONTENT_TYPE)
+    def presign_put(
+        self, key: str, size: int, sha256: bytes, *, expires_in: int | None = None
+    ) -> str:
+        return self._presign(
+            "put_object",
+            key,
+            expires_in,
+            ContentType=OBJECT_CONTENT_TYPE,
+            ContentLength=size,
+            ChecksumSHA256=checksum_header(sha256),
+        )
 
     def presign_upload_part(
-        self, key: str, upload_id: str, part_number: int, *, expires_in: int | None = None
+        self,
+        key: str,
+        upload_id: str,
+        part_number: int,
+        size: int,
+        *,
+        expires_in: int | None = None,
     ) -> str:
         # A part's Content-Type is ignored: the object keeps the type its multipart upload was
         # created with (`create_multipart_upload`). It is not signed here because the frozen
-        # processor contract (upload-response-v1) gives parts no headers to send.
+        # processor contract (upload-response-v1) gives parts no headers to send; every HTTP
+        # client sends the `Content-Length` it signs.
         return self._presign(
-            "upload_part", key, expires_in, UploadId=upload_id, PartNumber=part_number
+            "upload_part",
+            key,
+            expires_in,
+            UploadId=upload_id,
+            PartNumber=part_number,
+            ContentLength=size,
         )
 
     def _presign(self, operation: str, key: str, expires_in: int | None, **params: Any) -> str:
@@ -140,13 +187,28 @@ class Storage:
     # --- Internal operations --------------------------------------------------------------
 
     async def head(self, key: str) -> HeadObjectOutputTypeDef | None:
-        """Object metadata, or ``None`` if the object does not exist."""
+        """Object metadata, with any checksum storage keeps for it, or ``None`` if the object
+        does not exist."""
         try:
-            return await asyncio.to_thread(self.client.head_object, Bucket=self.bucket, Key=key)
+            return await asyncio.to_thread(
+                self.client.head_object, Bucket=self.bucket, Key=key, ChecksumMode="ENABLED"
+            )
         except ClientError as exc:
             if is_not_found(exc):
                 return None
             raise
+
+    async def sha256(self, key: str) -> bytes:
+        """The SHA-256 of an object's bytes, read from storage."""
+
+        def run() -> bytes:
+            body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+            digest = hashlib.sha256()
+            for block in body.iter_chunks(READ_BLOCK):
+                digest.update(block)
+            return digest.digest()
+
+        return await asyncio.to_thread(run)
 
     async def delete(self, key: str) -> None:
         """Delete an object. Deleting a missing object succeeds."""
@@ -251,8 +313,8 @@ class Storage:
     async def bootstrap(self, web_origins: list[str]) -> None:
         """Configure the bucket for browser transfers. Idempotent.
 
-        - CORS lets the web origins GET, PUT and HEAD with ``Range`` and ``Content-Type`` and
-          read ``Content-Range``, ``Content-Length`` and ``ETag``.
+        - CORS lets the web origins GET, PUT and HEAD with ``Range``, ``Content-Type`` and
+          ``x-amz-checksum-sha256`` and read ``Content-Range``, ``Content-Length`` and ``ETag``.
         - A lifecycle rule aborts multipart uploads left incomplete for a day.
         """
 

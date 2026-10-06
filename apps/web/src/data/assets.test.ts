@@ -1,0 +1,120 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The loader's collaborators: the download-URL call, the crypto worker (here, "decrypting"
+// strips each chunk's 16-byte tag) and the viewers it purges on lock.
+const downloads = vi.fn();
+vi.mock("../api/client.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/client.ts")>()),
+  api: { POST: downloads },
+}));
+vi.mock("../crypto/keys.ts", () => ({
+  KEYED: "keyed",
+  onLock: () => undefined,
+  keyWorker: () => ({
+    decryptChunks: async (
+      _project: string,
+      _ref: unknown,
+      _header: Uint8Array,
+      _first: number,
+      sealed: Uint8Array,
+    ) => {
+      const plain: number[] = [];
+      for (let at = 0; at < sealed.length; at += CHUNK + TAG) {
+        plain.push(...sealed.subarray(at, Math.min(at + CHUNK, sealed.length - TAG)));
+      }
+      return new Uint8Array(plain);
+    },
+  }),
+}));
+vi.mock("@yggdrasil/cornerstone", () => ({ purgeViewers: () => undefined }));
+
+const { AssetIntegrityError, AssetLoader } = await import("./assets.ts");
+
+const CHUNK = 65536;
+const TAG = 16;
+const HEADER = 37;
+
+/** A container of `plaintext` in this test's stand-in format: a header, then chunks + tags. */
+function container(plaintext: Uint8Array): Uint8Array<ArrayBuffer> {
+  const parts: number[] = Array.from({ length: HEADER }, (_, i) => i);
+  for (let at = 0; at === 0 || at < plaintext.length; at += CHUNK) {
+    parts.push(...plaintext.subarray(at, at + CHUNK), ...new Uint8Array(TAG).fill(0xee));
+  }
+  return new Uint8Array(parts);
+}
+
+function base64(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/** Storage holding `stored` for one asset, answering Range requests. */
+function serve(stored: Uint8Array) {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      const range = new Headers(init?.headers).get("Range") ?? "";
+      requests.push(range);
+      const [, from, to] = /bytes=(\d+)-(\d+)/.exec(range) ?? [];
+      const body = stored.slice(Number(from), Number(to) + 1);
+      return new Response(body, { status: 206 });
+    }),
+  );
+  return requests;
+}
+
+function rowFor(recorded: Uint8Array) {
+  return {
+    id: "01a10000-0000-7000-8000-000000000001",
+    size: recorded.length,
+    sha256: base64(sha256(recorded)),
+    chunkSize: CHUNK,
+    encMeta: { enc: "", epoch: 1, keyMode: "derived" as const, sealedKey: null },
+  };
+}
+
+beforeEach(() => {
+  downloads.mockImplementation(async (_path: string, { body }: { body: { ids: string[] } }) => ({
+    data: {
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      downloads: body.ids.map((id) => ({ id, url: `https://storage.test/${id}` })),
+    },
+    response: new Response(null, { status: 200 }),
+  }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  downloads.mockReset();
+});
+
+describe("AssetLoader whole-asset reads", () => {
+  const plaintext = Uint8Array.from({ length: CHUNK + 1000 }, (_, i) => (i * 7) % 251);
+
+  it("checks the container's SHA-256 against the row, then serves later reads from the cache", async () => {
+    const stored = container(plaintext);
+    const requests = serve(stored);
+    const row = rowFor(stored);
+    const loader = new AssetLoader("project");
+
+    expect(await loader.read(row)).toEqual(plaintext);
+    const fetched = requests.length;
+    expect(await loader.read(row)).toEqual(plaintext);
+    expect(await loader.read(row, 10, 20)).toEqual(plaintext.slice(10, 20));
+    expect(requests.length).toBe(fetched);
+  });
+
+  it("rejects a downloaded object whose SHA-256 differs from the row", async () => {
+    const recorded = container(plaintext);
+    const stored = recorded.slice();
+    stored[HEADER + 5] = (stored[HEADER + 5] ?? 0) ^ 1; // Same length, other bytes.
+    serve(stored);
+    const loader = new AssetLoader("project");
+    const row = rowFor(recorded);
+
+    await expect(loader.read(row)).rejects.toBeInstanceOf(AssetIntegrityError);
+    // Nothing of it was cached: the next whole read checks again.
+    await expect(loader.read(row)).rejects.toBeInstanceOf(AssetIntegrityError);
+  });
+});

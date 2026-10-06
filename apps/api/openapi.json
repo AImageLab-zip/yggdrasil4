@@ -3820,7 +3820,7 @@
             "type": "integer"
           },
           "parts": {
-            "description": "PUT part `number` to its URL, in any order; keep nothing from the responses.",
+            "description": "PUT part `number` to its URL, in any order; keep nothing from the responses. Each URL\nsigns its part's length.",
             "items": {
               "$ref": "#/components/schemas/PartUrl"
             },
@@ -5437,7 +5437,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Headers the PUT must carry: the URL signs its `Content-Type`.",
+            "description": "Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256\n(`x-amz-checksum-sha256`), besides its length.",
             "title": "Headers",
             "type": "object"
           },
@@ -5456,6 +5456,7 @@
         "required": [
           "asset",
           "url",
+          "headers",
           "expires"
         ],
         "title": "PutSlot",
@@ -5468,7 +5469,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Headers the PUT must carry: the URL signs its `Content-Type`.",
+            "description": "Headers the PUT must carry: the URL signs its `Content-Type` and the container's SHA-256\n(`x-amz-checksum-sha256`), besides its length.",
             "title": "Headers",
             "type": "object"
           },
@@ -5485,7 +5486,8 @@
           }
         },
         "required": [
-          "url"
+          "url",
+          "headers"
         ],
         "title": "PutUpload",
         "type": "object"
@@ -10077,7 +10079,7 @@
     },
     "/v1/processors/{processor_id}/jobs/{job_id}/uploads:complete": {
       "post": {
-        "description": "Confirm uploaded assets: multipart uploads are completed and each object must hold\nexactly the declared bytes; the quota is checked again.",
+        "description": "Confirm uploaded assets: multipart uploads are completed and each object must hold\nexactly the declared bytes (size, then SHA-256); the quota is checked again.",
         "operationId": "processor_complete_uploads",
         "parameters": [
           {
@@ -11601,7 +11603,7 @@
         ]
       },
       "post": {
-        "description": "Reserve assets and get the URLs to upload them (or fresh URLs for pending ones).\n\nSource assets need `data.upload`, derived ones `annotations.write`.",
+        "description": "Reserve assets and get the URLs to upload them (or fresh URLs for pending ones the caller\nreserved).\n\nSource assets need `data.upload`, derived ones `annotations.write`.",
         "operationId": "data_request_slots",
         "parameters": [
           {
@@ -11847,7 +11849,7 @@
     },
     "/v1/projects/{project_id}/assets/{asset_id}/complete": {
       "post": {
-        "description": "Confirm an upload: the object must hold exactly the declared bytes.",
+        "description": "Confirm an upload: the object must hold exactly the declared bytes. Only the member who\nreserved the asset completes it.",
         "operationId": "data_complete_asset",
         "parameters": [
           {

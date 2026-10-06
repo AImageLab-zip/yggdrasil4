@@ -5,20 +5,26 @@ sign ``Content-Type: application/octet-stream`` and presigned GETs override the 
 disposition, whatever the object was stored with.
 """
 
+import hashlib
+
 import httpx2
 import pytest
 
-from ygg_api.storage import OBJECT_CONTENT_TYPE, Storage
+from ygg_api.storage import OBJECT_CONTENT_TYPE, Storage, checksum_header, put_headers
 
 PAGE = b"<!doctype html><title>x</title><script>document.title = 'ran'</script>"
+PAGE_SHA256 = hashlib.sha256(PAGE).digest()
 
 
 async def test_a_put_with_another_content_type_is_refused(storage: Storage, s3_prefix: str) -> None:
     key = f"{s3_prefix}page"
     async with httpx2.AsyncClient() as http:
         for content_type in ("text/html", "image/svg+xml", None):
-            headers = {"Content-Type": content_type} if content_type else {}
-            put = await http.put(storage.presign_put(key), content=PAGE, headers=headers)
+            headers = {"x-amz-checksum-sha256": checksum_header(PAGE_SHA256)}
+            if content_type:
+                headers["Content-Type"] = content_type
+            url = storage.presign_put(key, len(PAGE), PAGE_SHA256)
+            put = await http.put(url, content=PAGE, headers=headers)
             # Garage: 403 for a header whose value breaks the signature, 400 for a missing one.
             assert put.status_code in {400, 403}, (content_type, put.status_code, put.text)
     assert await storage.head(key) is None
@@ -30,7 +36,7 @@ async def test_a_multipart_upload_is_stored_as_an_octet_stream(
     """Parts cannot choose the object's type: it is fixed when the upload is created."""
     key = f"{s3_prefix}parts"
     upload_id = await storage.create_multipart_upload(key)
-    url = storage.presign_upload_part(key, upload_id, 1)
+    url = storage.presign_upload_part(key, upload_id, 1, len(PAGE))
     async with httpx2.AsyncClient() as http:
         stored = await http.put(url, content=PAGE, headers={"Content-Type": "text/html"})
         assert stored.status_code == 200, stored.text
@@ -66,9 +72,9 @@ async def test_a_put_signed_for_octet_stream_round_trips(storage: Storage, s3_pr
     key = f"{s3_prefix}object"
     async with httpx2.AsyncClient() as http:
         put = await http.put(
-            storage.presign_put(key),
+            storage.presign_put(key, len(PAGE), PAGE_SHA256),
             content=PAGE,
-            headers={"Content-Type": OBJECT_CONTENT_TYPE},
+            headers=put_headers(PAGE_SHA256),
         )
         assert put.status_code == 200, put.text
         got = await http.get(storage.presign_get(key))

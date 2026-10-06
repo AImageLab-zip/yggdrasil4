@@ -69,6 +69,13 @@ class Settings(BaseSettings):
         description="Size of every multipart part but the last (16 MiB by default; S3 allows "
         "5 MiB to 5 GiB). With S3's 10,000 parts it also caps the size of one asset.",
     )
+    pending_asset_ttl_seconds: int = Field(
+        86400,
+        ge=120,
+        description="Seconds after its last upload URLs were issued that a pending asset counts "
+        "as abandoned: the purge sweep deletes it, its object and the quota it held (one day by "
+        "default; it must exceed the lifetime of upload URLs by a minute).",
+    )
 
     # --- Retention ------------------------------------------------------------------------
     tombstone_retention_days: int | None = Field(
@@ -197,6 +204,17 @@ class Settings(BaseSettings):
     @property
     def presign_endpoint_url(self) -> str:
         return self.s3_public_endpoint_url or self.s3_endpoint_url
+
+    @model_validator(mode="after")
+    def _pending_assets_outlive_their_urls(self) -> Self:
+        """An abandoned upload is swept only once every URL issued for it has expired."""
+        if self.pending_asset_ttl_seconds < self.s3_presign_expiry_seconds + 60:
+            raise ValueError(
+                f"YGG_PENDING_ASSET_TTL_SECONDS ({self.pending_asset_ttl_seconds}) must exceed "
+                f"YGG_S3_PRESIGN_EXPIRY_SECONDS ({self.s3_presign_expiry_seconds}) by at least "
+                "60 seconds."
+            )
+        return self
 
     @model_validator(mode="after")
     def _storage_host_outside_the_rp_id(self) -> Self:

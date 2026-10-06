@@ -16,6 +16,7 @@ A processor is an annotator that runs outside the platform (spec §10). It pulls
   | `urn:ygg:problem:lease-lost` | 409 | The lease expired, the job was requeued or cancelled, or the lease ID is stale |
   | `urn:ygg:problem:epoch-mismatch` | 409 | Something was sealed to an epoch that is no longer current; refresh the context and re-seal |
   | `urn:ygg:problem:upload-incomplete` | 409 | Results reference an asset that is not uploaded and completed, or whose size differs |
+  | `urn:ygg:problem:checksum-mismatch` | 409 | On `uploads:complete`, a stored object's SHA-256 differs from the one requested; the object is deleted, so request the slot again and upload it again |
   | `urn:ygg:problem:invalid-output` | 422 | A result's task is not among the lease's outputs, its type differs from the task's, or its target is outside the job |
   | `urn:ygg:problem:quota-exceeded` | 409 | The project's storage quota would be exceeded |
 
@@ -78,7 +79,8 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
 - **Uploads.**
   - Request slots for output assets, giving the target the asset belongs to (one of the job's targets, or an object inside one), ciphertext size, SHA-256, chunk size and sealed key. The quota is checked at this point.
   - Each slot is a single presigned `PUT` or a multipart upload (part URLs and part size). The first upload request moves the job to `uploading`.
-  - After uploading, call `uploads:complete`. The server checks sizes (HEAD), completes multipart uploads (ListParts) and checks the quota again.
+  - The URLs store only the declared bytes. A `PUT` URL signs the container's length, `Content-Type` and SHA-256: send exactly the slot's `headers` (`Content-Type` and `x-amz-checksum-sha256`), or storage refuses the request. A part URL signs the part's length.
+  - After uploading, call `uploads:complete`. The server checks sizes (HEAD) and the SHA-256, completes multipart uploads (ListParts) and checks the quota again. An object of another size (`size-mismatch`, 422) or SHA-256 (`checksum-mismatch`, 409) is deleted; request the slot again and upload it again.
 - **Results.** Annotations, each with a processor-generated ID, a task ref from the lease's `outputs`, type, target, `parametersHash`, the sealed payload, and the completed assets it references.
   - The server sets the provenance (processor ID and descriptor version, job ID, method, parameters hash), revision 1 and the status: `proposal`, or `accepted` when the task has `autoAccept`.
   - Every asset a result references MUST have been requested by this job for the result's target (`invalid-output` otherwise).

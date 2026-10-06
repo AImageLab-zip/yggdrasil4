@@ -8,11 +8,12 @@ their own site, and are audited. Reads need `data.read`.
 
 import json
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Response
 from pydantic import AfterValidator, Field, StringConstraints
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, contracts
@@ -33,7 +34,7 @@ from ygg_api.data.rows import (
     parent_of,
     scoped,
 )
-from ygg_api.db import Session
+from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import Site
@@ -200,11 +201,16 @@ async def _created[R: EncryptedRow](
     return row
 
 
-async def _tombstone(db: AsyncSession, model: type[EncryptedRow], *where: Any) -> None:
+async def _tombstone(
+    db: AsyncSession, model: type[EncryptedRow], moment: datetime, *where: Any
+) -> None:
+    """Tombstone the live rows matching ``where`` at ``moment``: a `locked_now` time, taken
+    after the project lock, so the purge never deletes an object while an upload URL issued
+    before the deletion took effect still works."""
     await db.execute(
         update(model)
         .where(model.deleted_at.is_(None), *where)
-        .values(deleted_at=func.now(), updated_at=func.now())
+        .values(deleted_at=moment, updated_at=moment)
     )
 
 
@@ -305,11 +311,12 @@ async def delete_patient(
     """Tombstone a patient with its studies, series, assets and annotations."""
     row = await get_visible(db, Patient, access, patient_id, what="patient")
     studies = _studies_of(row.id)
-    await _tombstone(db, Asset, Asset.series_id.in_(_series_of_studies(studies)))
-    await _tombstone(db, Series, Series.study_id.in_(studies))
-    await _tombstone(db, Study, Study.patient_id == row.id)
-    await _tombstone(db, Patient, Patient.id == row.id)
-    await annotations.tombstone(db, Annotation.patient_id == row.id)
+    moment = await locked_now(db)
+    await _tombstone(db, Asset, moment, Asset.series_id.in_(_series_of_studies(studies)))
+    await _tombstone(db, Series, moment, Series.study_id.in_(studies))
+    await _tombstone(db, Study, moment, Study.patient_id == row.id)
+    await _tombstone(db, Patient, moment, Patient.id == row.id)
+    await annotations.tombstone(db, Annotation.patient_id == row.id, at=moment)
     await _record(db, audit.AuditAction.PATIENT_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)
@@ -382,10 +389,11 @@ async def delete_study(
     """Tombstone a study with its series, assets and annotations."""
     row = await get_visible(db, Study, access, study_id, what="study")
     series = select(Series.id).where(Series.study_id == row.id).scalar_subquery()
-    await _tombstone(db, Asset, Asset.series_id.in_(series))
-    await _tombstone(db, Series, Series.study_id == row.id)
-    await _tombstone(db, Study, Study.id == row.id)
-    await annotations.tombstone(db, Annotation.study_id == row.id)
+    moment = await locked_now(db)
+    await _tombstone(db, Asset, moment, Asset.series_id.in_(series))
+    await _tombstone(db, Series, moment, Series.study_id == row.id)
+    await _tombstone(db, Study, moment, Study.id == row.id)
+    await annotations.tombstone(db, Annotation.study_id == row.id, at=moment)
     await _record(db, audit.AuditAction.STUDY_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)
@@ -460,9 +468,10 @@ async def delete_series(
 ) -> Response:
     """Tombstone a series with its assets and annotations."""
     row = await get_visible(db, Series, access, series_id, what="series")
-    await _tombstone(db, Asset, Asset.series_id == row.id)
-    await _tombstone(db, Series, Series.id == row.id)
-    await annotations.tombstone(db, Annotation.series_id == row.id)
+    moment = await locked_now(db)
+    await _tombstone(db, Asset, moment, Asset.series_id == row.id)
+    await _tombstone(db, Series, moment, Series.id == row.id)
+    await annotations.tombstone(db, Annotation.series_id == row.id, at=moment)
     await _record(db, audit.AuditAction.SERIES_DELETE, auth, row)
     await db.commit()
     return Response(status_code=204)
