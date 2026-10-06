@@ -18,6 +18,7 @@ from test_projects import problem_type
 from ygg_api import jobs
 from ygg_api.admin import reset_account_identity
 from ygg_api.audit import AuditEvent
+from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import KeyWrap
@@ -250,7 +251,14 @@ async def test_invite_keys_wrap_active(
             ),
             {"to": email},
         )
-    assert queued == {"to": email, "project_title": "Glioma follow-up", "role": "admin"}
+    assert queued == {
+        "to": email,
+        "project_title": "Glioma follow-up",
+        "role": "admin",
+        "project_id": str(ring.setup.id),
+        "user_id": member["userId"],
+        "invitation_id": str(invitation_id),
+    }
 
     # The invitee signs in: the invitation shows, the project does not yet.
     http, body = await sign_in(email)
@@ -762,3 +770,40 @@ async def test_identity_reset_waits_for_a_confirmed_key(
     with pytest.raises(ProblemError) as unknown:
         await reset_account_identity(settings, "nobody@example.org")
     assert unknown.value.slug == "not-found"
+
+
+async def test_an_identity_reset_and_an_admission_do_not_interleave(
+    keyed: Keyring, sign_in: SignIn, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """Unconfirmed item 5 of the review: an admission must not bind keys a concurrent reset is
+    clearing, which would leave an active membership wrapped to the discarded identity."""
+    ring = keyed
+    email = new_email()
+    invited, invitation_id = await ring.invite(email, "annotator")
+    assert invited.status_code == 201, invited.text
+    http, body = await sign_in(email)
+    identity = Identity()
+    await set_keys(http, identity)
+    member = Member(http, uuid.UUID(body["user"]["id"]), email, identity, invitation_id)
+
+    # A superadmin's reset is under way (the account row locked, nothing committed) when the
+    # admin's client admits the keys it saw.
+    async with sessionmaker() as db:
+        user = await db.scalar(select(User).where(User.id == member.id).with_for_update())
+        assert user is not None
+        await reset_identity(db, user, actor_id=None)
+        await db.flush()
+        admitting = asyncio.create_task(ring.admit(member))
+        await asyncio.sleep(0.5)
+        await db.commit()
+    admitted = await admitting
+    assert (admitted.status_code, problem_type(admitted)) == (409, "no-identity")
+    [listed] = (
+        await ring.admin.get(f"{ring.url}/members", params={"state": "awaiting_key"})
+    ).json()
+    assert (listed["userId"], listed["keys"]) == (str(member.id), None)
+    async with sessionmaker() as db:
+        wraps = await db.scalar(
+            select(func.count()).select_from(KeyWrap).where(KeyWrap.recipient_id == member.id)
+        )
+    assert wraps == 0

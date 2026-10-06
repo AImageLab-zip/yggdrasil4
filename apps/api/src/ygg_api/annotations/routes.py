@@ -333,6 +333,7 @@ async def _record(
         object_id=row.id,
         project_id=row.project_id,
         reason=reason,
+        site_id=row.site_id,
     )
 
 
@@ -351,16 +352,18 @@ async def create_annotation(
     found = await db.get(Annotation, body.id)
     if found is not None:
         first = await db.get(AnnotationRevision, (found.id, 1))
+        site_scope = access.site_scope
         if (
             found.project_id != access.project.id
+            or (site_scope is not None and found.site_id != site_scope)
             or found.deleted_at is not None
             or found.author_user_id != auth.user.id
             or (found.target_kind, found.target_id) != (body.target.kind, body.target.id)
             or first is None
             or first.payload != body.payload.enc
         ):
+            # One answer whatever project or site holds the ID (as `rows.existing`).
             raise ProblemError(409, "id-taken", "Another object uses this ID.")
-        access.check_site(found.site_id)
         response.status_code = 200
         return await _out(db, found)
     _, version = tasks.parse_ref(body.task)

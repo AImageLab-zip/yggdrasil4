@@ -532,7 +532,12 @@ async def _try_claim(
         # Everything it would read was deleted since it was queued.
         job.status = JobStatus.CANCELLED
         await audit.append(
-            db, audit.AuditAction.JOB_CANCEL, actor_id=None, object_id=job.id, project_id=project.id
+            db,
+            audit.AuditAction.JOB_CANCEL,
+            actor_id=None,
+            object_id=job.id,
+            project_id=project.id,
+            site_id=job.site_id,
         )
         await db.commit()
         return _RETRY
@@ -552,6 +557,7 @@ async def _try_claim(
         actor_id=processor_id,
         object_id=job.id,
         project_id=project.id,
+        site_id=job.site_id,
     )
     await db.commit()
     return LeaseOut(
@@ -689,6 +695,7 @@ async def complete(
             actor_id=caller.processor.id,
             object_id=job.id,
             project_id=caller.project.id,
+            site_id=job.site_id,
         )
         await db.commit()
         await db.refresh(job)
@@ -721,6 +728,7 @@ async def fail(
             actor_id=caller.processor.id,
             object_id=job.id,
             project_id=caller.project.id,
+            site_id=job.site_id,
         )
         await db.commit()
         await db.refresh(job)

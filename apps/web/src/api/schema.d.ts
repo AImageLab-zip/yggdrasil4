@@ -1179,6 +1179,9 @@ export interface paths {
          * Delete Asset
          * @description Tombstone an asset, with the annotations of a source asset. Its object stays in storage
          *     until the purge.
+         *
+         *     A derived asset that a revision of a live annotation names cannot be deleted
+         *     (`asset-in-use`); another one only by the member who reserved it or an admin.
          */
         delete: operations["data_delete_asset"];
         options?: never;
@@ -1216,7 +1219,8 @@ export interface paths {
         };
         /**
          * List Project Events
-         * @description The project's audit chain, oldest first.
+         * @description The project's audit chain, oldest first. A member limited to one site sees that site's
+         *     events and the project-wide ones only (other sites' objects and review reasons stay out).
          */
         get: operations["projects_list_project_events"];
         put?: never;
@@ -1515,6 +1519,10 @@ export interface paths {
          * Admit
          * @description Bind a member's keys with a signed `member-key` record and wrap the current epoch key to
          *     them: admits an invitee, or records a confirmed key change of a member.
+         *
+         *     The account row is locked, as an identity reset locks it, so a reset and an admission
+         *     never interleave (WP-40): a reset that commits first leaves no keys to bind (409
+         *     `no-identity`), and one that waits turns the new membership into `awaiting_key`.
          */
         post: operations["members_admit"];
         delete?: never;

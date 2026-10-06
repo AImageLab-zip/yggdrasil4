@@ -280,9 +280,16 @@ async def _job_for_writing(
     return project, await leased(db, caller, job_id, lease)
 
 
-async def _audit(db: AsyncSession, action: str, caller: Caller, object_id: uuid.UUID) -> None:
+async def _audit(
+    db: AsyncSession, action: str, caller: Caller, object_id: uuid.UUID, site_id: uuid.UUID
+) -> None:
     await audit.append(
-        db, action, actor_id=caller.processor.id, object_id=object_id, project_id=caller.project.id
+        db,
+        action,
+        actor_id=caller.processor.id,
+        object_id=object_id,
+        project_id=caller.project.id,
+        site_id=site_id,
     )
 
 
@@ -520,7 +527,7 @@ async def complete_uploads(
             raise assets.over_quota(project, used, row.size)
         row.state = AssetState.COMPLETE
         row.upload_id = None
-        await _audit(db, audit.AuditAction.ASSET_UPLOAD, caller, row.id)
+        await _audit(db, audit.AuditAction.ASSET_UPLOAD, caller, row.id, row.site_id)
     await db.commit()
     return Response(status_code=204)
 
@@ -590,7 +597,7 @@ async def _supersede(
         return
     await service.tombstone(db, Annotation.id.in_(doomed))
     for annotation_id in doomed:
-        await _audit(db, audit.AuditAction.ANNOTATION_DELETE, caller, annotation_id)
+        await _audit(db, audit.AuditAction.ANNOTATION_DELETE, caller, annotation_id, job.site_id)
 
 
 @router.post("/results")
@@ -703,7 +710,7 @@ async def post_results(
                 lease_id=body.lease,
             )
         )
-        await _audit(db, audit.AuditAction.ANNOTATION_CREATE, caller, row.id)
+        await _audit(db, audit.AuditAction.ANNOTATION_CREATE, caller, row.id, row.site_id)
         written.append(row.id)
     await db.commit()
     rows = await db.execute(

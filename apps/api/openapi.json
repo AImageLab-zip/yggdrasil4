@@ -11731,7 +11731,7 @@
     },
     "/v1/projects/{project_id}/assets/{asset_id}": {
       "delete": {
-        "description": "Tombstone an asset, with the annotations of a source asset. Its object stays in storage\nuntil the purge.",
+        "description": "Tombstone an asset, with the annotations of a source asset. Its object stays in storage\nuntil the purge.\n\nA derived asset that a revision of a live annotation names cannot be deleted\n(`asset-in-use`); another one only by the member who reserved it or an admin.",
         "operationId": "data_delete_asset",
         "parameters": [
           {
@@ -11913,7 +11913,7 @@
     },
     "/v1/projects/{project_id}/audit": {
       "get": {
-        "description": "The project's audit chain, oldest first.",
+        "description": "The project's audit chain, oldest first. A member limited to one site sees that site's\nevents and the project-wide ones only (other sites' objects and review reasons stay out).",
         "operationId": "projects_list_project_events",
         "parameters": [
           {
@@ -13099,7 +13099,7 @@
     },
     "/v1/projects/{project_id}/members/{user_id}/key": {
       "post": {
-        "description": "Bind a member's keys with a signed `member-key` record and wrap the current epoch key to\nthem: admits an invitee, or records a confirmed key change of a member.",
+        "description": "Bind a member's keys with a signed `member-key` record and wrap the current epoch key to\nthem: admits an invitee, or records a confirmed key change of a member.\n\nThe account row is locked, as an identity reset locks it, so a reset and an admission\nnever interleave (WP-40): a reset that commits first leaves no keys to bind (409\n`no-identity`), and one that waits turns the new membership into `awaiting_key`.",
         "operationId": "members_admit",
         "parameters": [
           {

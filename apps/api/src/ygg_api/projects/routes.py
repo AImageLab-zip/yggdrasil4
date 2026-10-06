@@ -184,6 +184,8 @@ async def create_shell(
         to=admin.email,
         project_title=project.title,
         role=Role.ADMIN.value,
+        project_id=str(project.id),
+        user_id=str(admin.id),
     )
     await audit.append(
         db,
@@ -318,8 +320,9 @@ async def list_project_events(
     after: audit.AfterSeq = 0,
     limit: audit.Limit = 100,
 ) -> list[audit.AuditEventOut]:
-    """The project's audit chain, oldest first."""
-    return await audit.list_chain(db, access.project.id, after, limit)
+    """The project's audit chain, oldest first. A member limited to one site sees that site's
+    events and the project-wide ones only (other sites' objects and review reasons stay out)."""
+    return await audit.list_chain(db, access.project.id, after, limit, access.site_scope)
 
 
 # --- Sites ------------------------------------------------------------------------------------

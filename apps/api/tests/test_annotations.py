@@ -795,7 +795,11 @@ async def test_derived_assets(lab: Lab, sign_in: SignIn) -> None:
     assert (on_asset["assetId"], on_asset["seriesId"]) == (source, tree.series[0])
     on_mask = await lab.create(http, "slice", "asset", mask)
     assert problem_type(on_mask) == "unknown-target"
-    assert (await http.delete(f"{lab.url}/assets/{mask}")).status_code == 204
+    # The first revision still names the mask: it stays (WP-40); an unreferenced one goes.
+    in_use = await http.delete(f"{lab.url}/assets/{mask}")
+    assert (in_use.status_code, problem_type(in_use)) == (409, "asset-in-use")
+    spare = await lab.asset(tree.series[0], role="derived", http=http)
+    assert (await http.delete(f"{lab.url}/assets/{spare}")).status_code == 204
     counted = (await lab.admin.get(f"{lab.url}/series/{tree.series[0]}")).json()
     assert counted["assetCount"] == 1
     source_delete = await http.delete(f"{lab.url}/assets/{source}")

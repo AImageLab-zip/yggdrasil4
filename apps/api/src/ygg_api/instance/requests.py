@@ -153,8 +153,18 @@ _EMAILS = {
     name="instance.send_request_email",
     retry=procrastinate.RetryStrategy(max_attempts=4, wait=15),
 )
-async def send_request_email(to: str, kind: str, project_title: str, message: str) -> None:
-    """Email a requester a superadmin's question or decision."""
+async def send_request_email(
+    to: str, kind: str, project_title: str, message: str, request_id: str | None = None
+) -> None:
+    """Email a requester a superadmin's question or decision, unless the request is gone by
+    now (retention deleted it while the job waited; WP-40). Jobs queued before WP-40 name no
+    request and are sent as before."""
+    if request_id is not None:
+        async with jobs.session() as db:
+            row = await db.get(ProjectRequest, uuid.UUID(request_id))
+        if row is None:
+            logger.info("Project request email dropped: the request no longer exists")
+            return
     settings = get_settings()
     title = " ".join(project_title.split())  # No line breaks in headers.
     subject, opening = (part.format(title=title) for part in _EMAILS[kind])
@@ -320,6 +330,7 @@ async def _reply(
         kind=kind,
         project_title=row.project_title,
         message=message or "",
+        request_id=str(row.id),
     )
 
 

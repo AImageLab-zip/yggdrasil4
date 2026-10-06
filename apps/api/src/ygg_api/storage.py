@@ -306,6 +306,22 @@ class Storage:
 
         return await asyncio.to_thread(run)
 
+    async def list_prefixes(self, prefix: str) -> set[str]:
+        """The "directories" right below ``prefix`` (up to the next `/`) that hold objects or
+        multipart uploads in progress, such as ``p/{project_id}/`` below ``p/``."""
+
+        def run() -> set[str]:
+            found: set[str] = set()
+            objects = self.client.get_paginator("list_objects_v2")
+            for page in objects.paginate(Bucket=self.bucket, Prefix=prefix, Delimiter="/"):
+                found.update(item["Prefix"] for item in page.get("CommonPrefixes", []))
+            uploads = self.client.get_paginator("list_multipart_uploads")
+            for listing in uploads.paginate(Bucket=self.bucket, Prefix=prefix, Delimiter="/"):
+                found.update(item["Prefix"] for item in listing.get("CommonPrefixes", []))
+            return found
+
+        return await asyncio.to_thread(run)
+
     async def ping(self) -> None:
         """Raise unless the bucket is reachable with the configured credentials."""
         await asyncio.to_thread(self.client.head_bucket, Bucket=self.bucket)

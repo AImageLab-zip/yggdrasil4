@@ -5,11 +5,19 @@
 uploads. It runs once right away and once more after a presigned upload URL issued before the
 deletion has expired, so a PUT that was still in flight leaves nothing behind.
 
+**The reconciler** (`reconcile_storage`, daily; WP-40) catches what those two runs missed: a
+purge job that gave up after its attempts, or one lost with a restored queue. It lists the
+project prefixes in the bucket and purges each that belongs to a project this instance deleted
+(a `project.delete` event in the instance chain) once upload URLs issued before the deletion
+have expired, recording `project.purge` in the instance chain. Prefixes of projects this
+database never knew (another installation sharing the bucket, a database restored from before
+the project existed) are only reported in the log: nothing here proves they are garbage.
+
 **The sweep** (`purge_sweep`, every 15 minutes) keeps storage in line with the rows:
 
 - derived assets that no revision of a live annotation references (a superseded processor
   result, a labelmap save that never became a revision) are tombstoned once they are a day old
-  and no unfinished job wrote them;
+  and no unfinished job wrote them, under each project's row lock (WP-40);
 - pending assets whose last upload URLs were issued more than `pending_asset_ttl_seconds` ago
   (a day by default) are abandoned uploads: they are tombstoned, which frees their quota;
 - the objects of tombstoned assets are deleted (their multipart uploads aborted) once any upload
@@ -29,13 +37,14 @@ from datetime import UTC, datetime, timedelta
 
 from procrastinate import JobContext, RetryStrategy
 from sqlalchemy import exists, func, select, update
-from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
-from ygg_api.annotations.models import Annotation, AnnotationRevision
+from ygg_api.annotations.service import referenced
+from ygg_api.audit import AuditEvent
 from ygg_api.data.models import Asset, AssetRole, AssetState
+from ygg_api.db import locked_now
 from ygg_api.processors.models import FINAL, Job, JobOutput, OutputKind
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings, get_settings
@@ -109,41 +118,144 @@ async def purge_project_task(project_id: str) -> None:
     )
 
 
+def _project_of(prefix: str) -> uuid.UUID | None:
+    """The project ID of a prefix ``p/{project_id}/``, or None for anything else."""
+    head, _, rest = prefix.removeprefix(OBJECT_PREFIX).partition("/")
+    if rest or not prefix.startswith(OBJECT_PREFIX):
+        return None
+    try:
+        return uuid.UUID(head)
+    except ValueError:
+        return None
+
+
+async def reconcile_prefixes(
+    db: AsyncSession,
+    storage: Storage,
+    now: datetime | None = None,
+    prefix: str = OBJECT_PREFIX,
+    *,
+    grace: timedelta | None = None,
+) -> int:
+    """Purge the leftovers of projects this instance deleted, under ``prefix`` (the projects'
+    root, or a narrower start of their keys), once ``grace`` (the upload URL lifetime and a
+    minute) has passed since the deletion. Each purge that found something is recorded as
+    `project.purge` in the instance chain. Returns how many projects were purged."""
+    moment = now or _now()
+    wait = grace if grace is not None else upload_grace(get_settings())
+    found = {
+        project_id
+        for listed in await storage.list_prefixes(prefix)
+        if (project_id := _project_of(listed)) is not None
+    }
+    if not found:
+        return 0
+    live = set(await db.scalars(select(Project.id).where(Project.id.in_(found))))
+    deletions: dict[uuid.UUID | None, datetime] = {
+        object_id: deleted_at
+        for object_id, deleted_at in (
+            await db.execute(
+                select(AuditEvent.object_id, func.max(AuditEvent.occurred_at))
+                .where(
+                    AuditEvent.project_id.is_(None),
+                    AuditEvent.action == audit.AuditAction.PROJECT_DELETE,
+                    AuditEvent.object_id.in_(found - live),
+                )
+                .group_by(AuditEvent.object_id)
+            )
+        ).all()
+    }
+    await db.commit()
+    unknown = found - live - set(deletions)
+    if unknown:
+        logger.warning(
+            "Storage holds prefixes of projects this database never had; left in place",
+            extra={"prefixes": len(unknown)},
+        )
+    purged = 0
+    for project_id, deleted_at in sorted(deletions.items(), key=lambda item: str(item[0])):
+        if project_id is None or deleted_at > moment - wait:
+            continue
+        result = await purge_project(db, storage, project_id)
+        if not (result.objects or result.uploads):
+            continue
+        await audit.append(
+            db, audit.AuditAction.PROJECT_PURGE, actor_id=None, object_id=project_id, instance=True
+        )
+        await db.commit()
+        purged += 1
+        logger.info(
+            "Leftovers of a deleted project purged",
+            extra={
+                "project_id": str(project_id),
+                "objects": result.objects,
+                "uploads": result.uploads,
+            },
+        )
+    return purged
+
+
+@jobs.app.periodic(cron="23 4 * * *")
+@jobs.app.task(
+    name="instance.reconcile_storage", queue=PURGE_QUEUE, queueing_lock="instance.reconcile_storage"
+)
+async def reconcile_storage(timestamp: int) -> None:
+    del timestamp  # the scheduled time; ages are relative to now
+    settings = get_settings()
+    async with jobs.session() as db:
+        await reconcile_prefixes(db, Storage.from_settings(settings), grace=upload_grace(settings))
+
+
 # --- Sweep ------------------------------------------------------------------------------------
 
 
 async def tombstone_orphans(db: AsyncSession, now: datetime | None = None) -> int:
     """Tombstone derived assets older than `ORPHAN_AFTER` that no revision of a live annotation
-    references and no unfinished job wrote; the caller commits. Each is audited
-    `asset.delete` with no actor."""
+    references and no unfinished job wrote, committing per project. Each is audited
+    `asset.delete` with no actor.
+
+    Each project's assets are tombstoned under its row lock, which annotation writes hold too,
+    so a revision that names an asset while the sweep runs either commits first (the asset is
+    then referenced and kept) or waits and then finds the asset deleted (unconfirmed item 5 of
+    the review)."""
     moment = now or _now()
-    referenced = exists().where(
-        AnnotationRevision.assets.contains(array([Asset.id])),
-        Annotation.id == AnnotationRevision.annotation_id,
-        Annotation.deleted_at.is_(None),
-    )
     in_flight = exists().where(
         JobOutput.object_id == Asset.id,
         JobOutput.kind == OutputKind.ASSET,
         Job.id == JobOutput.job_id,
         Job.status.not_in(FINAL),
     )
-    rows = (
-        await db.execute(
-            update(Asset)
-            .where(
-                Asset.role == AssetRole.DERIVED,
-                Asset.deleted_at.is_(None),
-                Asset.created_at < moment - ORPHAN_AFTER,
-                ~referenced,
-                ~in_flight,
-            )
-            .values(deleted_at=moment)
-            .returning(Asset.id, Asset.project_id)
+    orphaned = (
+        Asset.role == AssetRole.DERIVED,
+        Asset.deleted_at.is_(None),
+        Asset.created_at < moment - ORPHAN_AFTER,
+        ~referenced(Asset.id),
+        ~in_flight,
+    )
+    projects = list(await db.scalars(select(Asset.project_id).where(*orphaned).distinct()))
+    await db.commit()
+    tombstoned = 0
+    for project_id in sorted(projects):
+        # The lock first; the check then sees every revision committed before it.
+        locked = await db.scalar(
+            select(Project.id).where(Project.id == project_id).with_for_update()
         )
-    ).all()
-    await _audit_deletions(db, rows)
-    return len(rows)
+        if locked is None:
+            await db.rollback()
+            continue
+        stamp = now if now is not None else await locked_now(db)
+        rows = (
+            await db.execute(
+                update(Asset)
+                .where(Asset.project_id == project_id, *orphaned)
+                .values(deleted_at=stamp)
+                .returning(Asset.id, Asset.project_id, Asset.site_id)
+            )
+        ).all()
+        await _audit_deletions(db, rows)
+        await db.commit()
+        tombstoned += len(rows)
+    return tombstoned
 
 
 async def tombstone_abandoned(
@@ -164,21 +276,24 @@ async def tombstone_abandoned(
                 Asset.updated_at < cutoff,
             )
             .values(deleted_at=moment, updated_at=func.now())
-            .returning(Asset.id, Asset.project_id)
+            .returning(Asset.id, Asset.project_id, Asset.site_id)
         )
     ).all()
     await _audit_deletions(db, rows)
     return len(rows)
 
 
-async def _audit_deletions(db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID]]) -> None:
-    for asset_id, project_id in sorted(rows, key=lambda row: (row[1], row[0])):
+async def _audit_deletions(
+    db: AsyncSession, rows: Sequence[Row[uuid.UUID, uuid.UUID, uuid.UUID]]
+) -> None:
+    for asset_id, project_id, site_id in sorted(rows, key=lambda row: (row[1], row[0])):
         await audit.append(
             db,
             audit.AuditAction.ASSET_DELETE,
             actor_id=None,
             object_id=asset_id,
             project_id=project_id,
+            site_id=site_id,
         )
 
 

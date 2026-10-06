@@ -19,6 +19,12 @@ zero bytes for event 1) and ``hash = SHA-256(encoding)``, where::
 
 Changing any stored field, deleting an event or reordering events breaks the chain;
 ``verify_chain`` finds the first event where it breaks.
+
+**Site scope** (WP-40, review finding M10). Events about a site's patients, studies, series,
+assets, annotations and jobs also store that site (``site_id``), outside the hash, so the
+encoding above stays as it is. A member limited to one site lists only the events of that site
+and the project-wide ones; an event of those actions without a site (written before WP-40 about
+a row that no longer exists) counts as another site's. Admins list the whole chain.
 """
 
 import hashlib
@@ -29,7 +35,17 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import Query
-from sqlalchemy import BigInteger, DateTime, LargeBinary, String, UniqueConstraint, select, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    and_,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -51,6 +67,7 @@ class AuditAction(StrEnum):
     PROJECT_DECLARE = "project.declare"
     PROJECT_QUOTAS = "project.quotas"
     PROJECT_DELETE = "project.delete"
+    PROJECT_PURGE = "project.purge"
     MEMBER_INVITE = "member.invite"
     MEMBER_KEY = "member.key"
     MEMBER_ROLE = "member.role"
@@ -101,6 +118,14 @@ class AuditAction(StrEnum):
     PROJECT_REQUEST_PURGE = "project-request.purge"
 
 
+SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")
+"""The kinds of objects that lie in one site: what their actions start with."""
+SITE_ACTIONS = frozenset(
+    action.value for action in AuditAction if action.value.split(".")[0] in SITE_SCOPED
+)
+"""The actions about a site's objects, which carry its `site_id`."""
+
+
 def status_action(status: str) -> str:
     """The action recording a project's move to ``status``: ``project.read-only``, …"""
     return f"project.{status}"
@@ -117,6 +142,9 @@ class AuditEvent(IdMixin, Base):
     actor_id: Mapped[uuid.UUID | None]
     action: Mapped[str] = mapped_column(String(64))
     object_id: Mapped[uuid.UUID | None]
+    site_id: Mapped[uuid.UUID | None]
+    """The site of the object, for events about a site's objects (`SITE_ACTIONS`) in a project
+    chain; not hashed. No foreign key: the chain outlives the site."""
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """An `EncryptedText` under the project's keys (project chain only)."""
@@ -174,6 +202,7 @@ async def _append_to(
     object_id: uuid.UUID | None,
     occurred_at: datetime,
     reason: dict[str, Any] | None,
+    site_id: uuid.UUID | None = None,
 ) -> AuditEvent:
     chain = f"ygg.audit:{project_id or 'instance'}"
     await db.execute(
@@ -195,6 +224,7 @@ async def _append_to(
         actor_id=actor_id,
         action=action,
         object_id=object_id,
+        site_id=site_id,
         occurred_at=occurred_at,
         reason=reason,
         prev_hash=prev_hash,
@@ -214,20 +244,24 @@ async def append(
     project_id: uuid.UUID | None = None,
     instance: bool = False,
     reason: EncryptedText | None = None,
+    site_id: uuid.UUID | None = None,
 ) -> None:
     """Record an event in the project's chain, the instance chain (``instance``), or both.
 
     Call it inside the action's transaction; the caller commits. ``reason`` goes only to the
-    project chain, whose keys encrypt it.
+    project chain, whose keys encrypt it, and so does ``site_id``: the site of the object, which
+    events about a site's objects (`SITE_ACTIONS`) must name.
     """
     if project_id is None and not instance:
         raise ValueError("An audit event needs a project chain, the instance chain, or both")
     if reason is not None and project_id is None:
         raise ValueError("Only project events carry an encrypted reason")
+    if project_id is not None and (action in SITE_ACTIONS) != (site_id is not None):
+        raise ValueError(f"A project's {action} event names a site exactly for a site's objects")
     occurred_at = datetime.now(UTC)
     if project_id is not None:
         stored = reason.model_dump(mode="json") if reason else None
-        await _append_to(db, project_id, action, actor_id, object_id, occurred_at, stored)
+        await _append_to(db, project_id, action, actor_id, object_id, occurred_at, stored, site_id)
     if instance:
         await _append_to(db, None, action, actor_id, object_id, occurred_at, None)
 
@@ -300,13 +334,24 @@ AfterSeq = Annotated[int, Query(ge=0, description="Return events after this `seq
 Limit = Annotated[int, Query(ge=1, le=1000)]
 
 
-async def list_chain(
-    db: AsyncSession, project_id: uuid.UUID | None, after: int, limit: int
-) -> list[AuditEventOut]:
-    events = await db.scalars(
-        select(AuditEvent)
-        .where(in_chain(project_id), AuditEvent.seq > after)
-        .order_by(AuditEvent.seq)
-        .limit(limit)
+def in_site(site_id: uuid.UUID) -> Any:
+    """Events a member limited to ``site_id`` may see: that site's, and the project-wide ones."""
+    return or_(
+        AuditEvent.site_id == site_id,
+        and_(AuditEvent.site_id.is_(None), AuditEvent.action.not_in(SITE_ACTIONS)),
     )
+
+
+async def list_chain(
+    db: AsyncSession,
+    project_id: uuid.UUID | None,
+    after: int,
+    limit: int,
+    site_scope: uuid.UUID | None = None,
+) -> list[AuditEventOut]:
+    """A page of the chain; with ``site_scope``, only the events that site's members see."""
+    query = select(AuditEvent).where(in_chain(project_id), AuditEvent.seq > after)
+    if site_scope is not None:
+        query = query.where(in_site(site_scope))
+    events = await db.scalars(query.order_by(AuditEvent.seq).limit(limit))
     return [AuditEventOut.of(event) for event in events]

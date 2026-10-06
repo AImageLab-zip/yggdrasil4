@@ -181,7 +181,12 @@ async def _record(
     db: AsyncSession, action: audit.AuditAction, auth: CurrentAuth, row: EncryptedRow
 ) -> None:
     await audit.append(
-        db, action, actor_id=auth.user.id, object_id=row.id, project_id=row.project_id
+        db,
+        action,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=row.project_id,
+        site_id=row.site_id,
     )
 
 
@@ -257,10 +262,11 @@ async def create_patient(
     body: PatientIn, response: Response, access: Writer, auth: CurrentAuth, db: Session
 ) -> PatientOut:
     """Create a patient in a site; a retry with the same ID returns the first one (200)."""
+    # The site first: another site's ID gets the answer a new ID there gets.
+    access.check_site(body.site_id)
     if found := await existing(db, Patient, access, body.id, site_id=body.site_id):
         response.status_code = 200
         return PatientOut.of(found)
-    access.check_site(body.site_id)
     site = await db.get(Site, body.site_id)
     if site is None or site.project_id != access.project.id:
         raise ProblemError(422, "unknown-site", "The project has no such site.")

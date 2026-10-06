@@ -3,13 +3,20 @@
 import asyncio
 import base64
 import itertools
+import os
 import uuid
 
 import httpx2
 import pytest
 from conftest import NewProject
-from sqlalchemy import delete, text, update
+from signing import b64
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_annotations import Lab, lab  # noqa: F401
+from test_data import (
+    _bucket_configured,  # noqa: F401 (a session fixture)
+    data,  # noqa: F401 (a fixture)
+)
 
 from ygg_api import audit
 from ygg_api.audit import AuditEvent, verify_chain
@@ -144,3 +151,53 @@ async def test_append_needs_a_chain(sessionmaker: async_sessionmaker[AsyncSessio
         reason = EncryptedText(enc=b"x", id=uuid.uuid7(), epoch=1)
         with pytest.raises(ValueError, match="reason"):
             await audit.append(db, "test.reason", actor_id=None, instance=True, reason=reason)
+
+
+async def test_site_scoped_members_see_only_their_sites_events(
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Review finding M10: the chain gave a site-scoped member other sites' review reasons."""
+    theirs, mine = await lab.tree(site=0), await lab.tree(site=1)
+    hidden_asset = await lab.asset(theirs.series[0])
+    finding = await lab.annotate(
+        lab.annotator.http, "finding", "series", theirs.series[0], status="submitted"
+    )
+    reason = {"enc": b64(os.urandom(48)), "id": str(uuid.uuid7()), "epoch": 1}
+    rejected = await lab.status(lab.reviewer.http, finding, "rejected", reason=reason)
+    assert rejected.status_code == 200, rejected.text
+    own = await lab.annotate(lab.scoped.http, "finding", "series", mine.series[0])
+    hidden = {
+        theirs.patient,
+        *theirs.studies,
+        *theirs.series,
+        hidden_asset,
+        finding["id"],
+    }
+
+    everything = (await lab.admin.get(f"{lab.url}/audit")).json()
+    assert {event["objectId"] for event in everything} >= hidden
+    assert [event["reason"] for event in everything if event["reason"]] == [reason]
+
+    seen = (await lab.scoped.http.get(f"{lab.url}/audit")).json()
+    assert not hidden & {event["objectId"] for event in seen}
+    assert all(event["reason"] is None for event in seen)
+    objects = {event["objectId"] for event in seen}
+    assert {mine.patient, *mine.series, own["id"], str(lab.data.ring.setup.id)} <= objects
+    # Pages continue after the last event the caller saw.
+    first = (await lab.scoped.http.get(f"{lab.url}/audit", params={"limit": 2})).json()
+    rest = await lab.scoped.http.get(f"{lab.url}/audit", params={"after": first[-1]["seq"]})
+    assert first + rest.json() == seen
+
+    # Every event about a site's object names its site; the others none.
+    async with sessionmaker() as db:
+        stored = list(
+            await db.scalars(
+                select(AuditEvent).where(AuditEvent.project_id == lab.data.ring.setup.id)
+            )
+        )
+    sites = {str(event.object_id): event.site_id for event in stored}
+    assert {sites[object_id] for object_id in hidden} == {uuid.UUID(lab.data.sites[0])}
+    assert all(
+        (event.action in audit.SITE_ACTIONS) == (event.site_id is not None) for event in stored
+    )

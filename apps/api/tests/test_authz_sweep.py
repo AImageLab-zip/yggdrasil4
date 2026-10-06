@@ -8,10 +8,18 @@ checks only the gate: callers without access are refused the way the gate refuse
 404 for non-members, which must not learn that a project exists), and callers with access get
 past it (any answer but those refusals; most then fail validation or find no such object).
 
-A second sweep sends every unsafe operation from a foreign origin and without one: only the
+The project gates are swept again in every other project status, where a member's role may
+allow what the status refuses (409 `project-status`), and among the callers is a member scoped
+to one site. A third sweep (WP-40) calls every project operation with the real IDs of another
+site's objects, a derived asset behind an accepted annotation among them: the site-scoped
+member must reach none of them and see none of their IDs, and another annotator must not be
+able to break them (review findings M7 and M10).
+
+A last sweep sends every unsafe operation from a foreign origin and without one: only the
 processor API (bearer tokens, no cookies) is exempt from the ``Origin`` check.
 """
 
+import os
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack
@@ -23,13 +31,24 @@ import httpx2
 import pytest
 from conftest import ClientFactory, CodeReader, NewProject, create_user
 from fastapi import FastAPI
-from sqlalchemy import update
+from signing import b64
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_annotations import Lab, lab  # noqa: F401
+from test_data import (
+    _bucket_configured,  # noqa: F401 (a session fixture)
+    asset_body,
+    container_length,
+    data,  # noqa: F401 (a fixture)
+    meta,
+)
 
+from ygg_api.annotations.models import Annotation, AnnotationStatus
 from ygg_api.auth.models import KeySlot, SignInMethod
 from ygg_api.auth.models import Session as SessionRow
-from ygg_api.projects.authz import Flag, Permission, Role, permissions_of
-from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
+from ygg_api.data.models import Asset, EncryptedRow, Patient, Series, Study
+from ygg_api.projects.authz import STATUS_ALLOWS, Flag, Permission, Role, permissions_of
+from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus, Site
 
 P = Permission
 
@@ -268,8 +287,24 @@ async def call(client: httpx2.AsyncClient, op: Operation, url: str, **kwargs: An
     return await client.request(op.method.upper(), url, **kwargs)
 
 
-def refusal(op: Operation, gate: GateSpec, actor: Actor) -> int | None:
-    """The status ``actor`` must be refused with, or None when it must get past the gate."""
+FIRST_CHECKED: dict[str, Permission] = {
+    # The asset writes lock the project with data.read (role, then status) before they look at
+    # the writer permissions, and at the asset role's own permission once they found the asset.
+    "data_complete_asset": P.DATA_READ,
+    "data_delete_asset": P.DATA_READ,
+}
+"""Operations that check another permission, role and status, before their gate."""
+
+PROJECT_STATUS = "urn:ygg:problem:project-status"
+
+
+def refusal(
+    op: Operation, gate: GateSpec, actor: Actor, status: ProjectStatus = ProjectStatus.ACTIVE
+) -> int | None:
+    """The status ``actor`` must be refused with, or None when it must get past the gate.
+
+    A member whose role holds the permission is refused with 409 `project-status` when the
+    project's status does not allow it (architecture §7)."""
     if gate is Gate.PUBLIC:
         return None
     if gate is Gate.PROCESSOR:
@@ -291,7 +326,17 @@ def refusal(op: Operation, gate: GateSpec, actor: Actor) -> int | None:
     if not actor.member:
         return 404
     needed = gate if isinstance(gate, frozenset) else frozenset({gate})
-    return None if needed & actor.permissions else 403
+    allows = STATUS_ALLOWS[status]
+    if (first := FIRST_CHECKED.get(op.id)) is not None:
+        if first not in actor.permissions:
+            return 403
+        if first not in allows:
+            return 409
+        return None if needed & actor.permissions else 403
+    held = needed & actor.permissions
+    if not held:
+        return 403
+    return None if held & allows else 409
 
 
 def problem(response: Any) -> str:
@@ -301,29 +346,39 @@ def problem(response: Any) -> str:
         return ""
 
 
-def check(op: Operation, gate: GateSpec, actor: Actor, response: Any) -> str | None:
+def check(
+    op: Operation,
+    gate: GateSpec,
+    actor: Actor,
+    response: Any,
+    status: ProjectStatus = ProjectStatus.ACTIVE,
+) -> str | None:
     """None when the answer fits the gate, else what went wrong."""
-    expected = refusal(op, gate, actor)
-    status = response.status_code
-    label = f"{op.method.upper()} {op.id} as {actor.name}: {status} {response.text[:400]}"
-    if status >= 500:
+    expected = refusal(op, gate, actor, status)
+    code = response.status_code
+    label = f"{op.method.upper()} {op.id} as {actor.name} ({status.value}): {code} "
+    label += response.text[:400]
+    if code >= 500:
         return f"server error: {label}"
-    is_project_404 = status == 404 and response.json().get("detail") == NO_SUCH_PROJECT
+    is_project_404 = code == 404 and response.json().get("detail") == NO_SUCH_PROJECT
     if expected is None:
-        if status == 401 and gate is not Gate.REFRESH and actor.session:
+        if code == 401 and gate is not Gate.REFRESH and actor.session:
             return f"refused a signed-in caller: {label}"
-        if status == 403 and problem(response) in {
+        if code in (403, 409) and problem(response) in {
             "urn:ygg:problem:forbidden",
             "urn:ygg:problem:passkey-required",
+            PROJECT_STATUS,
         }:
             return f"refused an allowed caller: {label}"
         if is_project_404 and not isinstance(gate, Gate):
             return f"hid the project from a member: {label}"
         return None
-    if status != expected:
+    if code != expected:
         return f"expected {expected}: {label}"
     if expected == 404 and not isinstance(gate, Gate) and not is_project_404:
         return f"expected 'no such project': {label}"
+    if expected == 409 and problem(response) != PROJECT_STATUS:
+        return f"expected 'project-status': {label}"
     return None
 
 
@@ -362,19 +417,26 @@ async def bench(
         await db.commit()
     bench = Bench(setup.id, setup.admin_id)
     bench.actors.append(Actor("admin", setup.admin, permissions_of(Role.ADMIN, set()), member=True))
-    members: list[tuple[str, Role, set[Flag], MembershipState | None]] = [
-        ("annotator", Role.ANNOTATOR, set(), MembershipState.ACTIVE),
-        ("annotator+flags", Role.ANNOTATOR, set(Flag), MembershipState.ACTIVE),
-        ("viewer", Role.VIEWER, set(), MembershipState.ACTIVE),
-        ("viewer+export", Role.VIEWER, {Flag.CAN_EXPORT}, MembershipState.ACTIVE),
-        ("invited", Role.ADMIN, set(), MembershipState.INVITED),
-        ("awaiting-key", Role.ADMIN, set(), MembershipState.AWAITING_KEY),
-        ("removed", Role.ADMIN, set(), MembershipState.REMOVED),
-        ("outsider", Role.ADMIN, set(), None),
+    async with sessionmaker() as db:
+        site = Site(id=uuid.uuid7(), project_id=setup.id, name="Bologna")
+        db.add(site)
+        await db.commit()
+    members: list[tuple[str, Role, set[Flag], MembershipState | None, uuid.UUID | None]] = [
+        ("annotator", Role.ANNOTATOR, set(), MembershipState.ACTIVE, None),
+        ("annotator+flags", Role.ANNOTATOR, set(Flag), MembershipState.ACTIVE, None),
+        # Scoped to one site: the gates are the same, the rows it reaches are not.
+        ("annotator+flags@site", Role.ANNOTATOR, set(Flag), MembershipState.ACTIVE, site.id),
+        ("viewer", Role.VIEWER, set(), MembershipState.ACTIVE, None),
+        ("viewer+export", Role.VIEWER, {Flag.CAN_EXPORT}, MembershipState.ACTIVE, None),
+        ("invited", Role.ADMIN, set(), MembershipState.INVITED, None),
+        ("awaiting-key", Role.ADMIN, set(), MembershipState.AWAITING_KEY, None),
+        ("removed", Role.ADMIN, set(), MembershipState.REMOVED, None),
+        ("outsider", Role.ADMIN, set(), None, None),
     ]
     async with AsyncExitStack() as stack:
-        for index, (name, role, flags, state) in enumerate(members):
-            email = f"{name.replace('+', '-')}-{uuid.uuid4().hex[:8]}@example.org"
+        for index, (name, role, flags, state, site_id) in enumerate(members):
+            label = name.replace("+", "-").replace("@", "-")
+            email = f"{label}-{uuid.uuid4().hex[:8]}@example.org"
             user = await create_user(sessionmaker, email)
             if state is not None:
                 async with sessionmaker() as db:
@@ -384,6 +446,7 @@ async def bench(
                             user_id=user.id,
                             role=role,
                             state=state,
+                            site_id=site_id,
                             **{flag.value: True for flag in flags},
                         )
                     )
@@ -445,6 +508,230 @@ async def test_every_operation_by_every_actor(
     async with sessionmaker() as db:
         project = await db.get_one(Project, bench.project_id)
         assert project.status is ProjectStatus.ACTIVE
+
+
+@pytest.mark.parametrize(
+    "status", [status for status in ProjectStatus if status is not ProjectStatus.ACTIVE]
+)
+async def test_project_gates_in_every_status(
+    app: FastAPI,
+    bench: Bench,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    status: ProjectStatus,
+) -> None:
+    async with sessionmaker() as db:
+        resume = ProjectStatus.ACTIVE if status is ProjectStatus.SUSPENDED else None
+        await db.execute(
+            update(Project)
+            .where(Project.id == bench.project_id)
+            .values(status=status, resume_status=resume)
+        )
+        await db.commit()
+    problems: list[str] = []
+    ops = [op for op in operations(app) if not isinstance(GATES[op.id], Gate)]
+    for op in ops:
+        for actor in bench.actors:
+            response = await call(actor.client, op, url_of(op, bench))
+            if (found := check(op, GATES[op.id], actor, response, status)) is not None:
+                problems.append(found)
+    assert problems == [], "\n".join(problems)
+    async with sessionmaker() as db:
+        assert (await db.get_one(Project, bench.project_id)).status is status
+
+
+# --- Another site's objects (WP-40) -----------------------------------------------------------
+
+
+@dataclass
+class World:
+    """Objects in site 0 of a `Lab` project, which its site-1 annotator must not reach."""
+
+    lab: Lab
+    site: str
+    patient: str
+    study: str
+    series: str
+    source: str
+    mask: str
+    """A labelmap asset another annotator saved, which `accepted` references."""
+    accepted: str
+    rejected: str
+    reasons: list[str]
+    """The reviewers' reason ciphertexts (base64)."""
+
+    @property
+    def hidden(self) -> set[str]:
+        ids = {self.patient, self.study, self.series, self.source, self.mask}
+        return ids | {self.accepted, self.rejected, *self.reasons}
+
+
+async def other_site(lab: Lab) -> World:  # noqa: F811
+    tree = await lab.tree(site=0)
+    series = tree.series[0]
+    source = await lab.asset(series)
+    mask = await lab.asset(series, role="derived", http=lab.annotator.http)
+    author = lab.annotator.http
+    labelmap = await lab.annotate(
+        author, "mask", "series", series, assets=[mask], status="submitted"
+    )
+    finding = await lab.annotate(author, "finding", "series", series, status="submitted")
+    reasons: list[str] = []
+    for annotation, verdict in ((labelmap, "accepted"), (finding, "rejected")):
+        enc = b64(os.urandom(48))
+        reason = {"enc": enc, "id": str(uuid.uuid7()), "epoch": 1}
+        reviewed = await lab.status(lab.reviewer.http, annotation, verdict, reason=reason)
+        assert reviewed.json()["status"] == verdict, reviewed.text
+        reasons.append(enc)
+    return World(
+        lab,
+        lab.data.sites[0],
+        tree.patient,
+        tree.studies[0],
+        series,
+        source,
+        mask,
+        labelmap["id"],
+        finding["id"],
+        reasons,
+    )
+
+
+WORLD_BODIES: dict[str, Callable[[World], Any]] = {
+    "data_create_patient": lambda w: {"id": w.patient, "siteId": w.site, "encMeta": meta()},
+    "data_update_patient": lambda w: {"encMeta": meta()},
+    "data_create_study": lambda w: {
+        "id": w.study,
+        "patientId": w.patient,
+        "ordinal": 0,
+        "encMeta": meta(),
+    },
+    "data_update_study": lambda w: {"encMeta": meta()},
+    "data_create_series": lambda w: {
+        "id": w.series,
+        "studyId": w.study,
+        "modality": "ct",
+        "plugin": "ygg.volume@1",
+        "encMeta": meta(),
+    },
+    "data_update_series": lambda w: {"encMeta": meta()},
+    "data_request_slots": lambda w: {
+        "assets": [
+            asset_body(w.series, os.urandom(container_length(100)), id=w.mask, role="derived")
+        ]
+    },
+    "data_download_assets": lambda w: {"ids": [w.source, w.mask]},
+    "annotations_create_annotation": lambda w: w.lab.body("finding", "series", w.series),
+    "annotations_revise_annotation": lambda w: {
+        "revision": 2,
+        "task": "mask@2",
+        "payload": {"enc": b64(os.urandom(64)), "epoch": 1},
+        "assets": [w.mask],
+    },
+    "annotations_set_status": lambda w: {"status": "rejected", "revision": 1},
+    "jobs_create_job": lambda w: {
+        "processor": str(uuid.uuid7()),
+        "targets": [{"kind": "series", "id": w.series}],
+    },
+}
+"""Bodies naming the other site's objects, for operations that take them in the body."""
+
+
+def world_urls(op: Operation, world: World) -> list[str]:
+    """The operation's URL for each of the other site's objects it can name."""
+    values: dict[str, list[str]] = {
+        "project_id": [str(world.lab.data.ring.setup.id)],
+        "patient_id": [world.patient],
+        "study_id": [world.study],
+        "series_id": [world.series],
+        "asset_id": [world.mask, world.source],
+        "annotation_id": [world.accepted, world.rejected],
+        "site_id": [world.site],
+        "user_id": [str(world.lab.annotator.id)],
+        "version": ["2"],
+        "name": ["deid-uid"],
+    }
+    urls = [op.path]
+    while "{" in urls[0]:
+        start = urls[0].index("{")
+        name = urls[0][start + 1 : urls[0].index("}", start)]
+        options = values.get(name, [str(uuid.uuid7())])
+        urls = [url.replace("{" + name + "}", option, 1) for url in urls for option in options]
+    return urls
+
+
+async def intact(sessionmaker: async_sessionmaker[AsyncSession], world: World) -> list[str]:
+    """What changed in the other site's objects, if anything."""
+    broken: list[str] = []
+    async with sessionmaker() as db:
+        rows: list[tuple[type[EncryptedRow], str]] = [
+            (Patient, world.patient),
+            (Study, world.study),
+            (Series, world.series),
+            (Asset, world.source),
+            (Asset, world.mask),
+        ]
+        for model, row_id in rows:
+            row: EncryptedRow = await db.get_one(model, uuid.UUID(row_id))
+            if row.deleted_at is not None:
+                broken.append(f"{model.__name__} {row_id} deleted")
+        for annotation_id, status in (
+            (world.accepted, AnnotationStatus.ACCEPTED),
+            (world.rejected, AnnotationStatus.REJECTED),
+        ):
+            annotation = await db.scalar(
+                select(Annotation).where(Annotation.id == uuid.UUID(annotation_id))
+            )
+            assert annotation is not None
+            if (annotation.deleted_at, annotation.status, annotation.revision) != (
+                None,
+                status,
+                1,
+            ):
+                broken.append(f"annotation {annotation_id} changed")
+    return broken
+
+
+async def test_other_sites_objects_stay_out_of_reach(
+    app: FastAPI,
+    lab: Lab,  # noqa: F811
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    world = await other_site(lab)
+    # The site-1 member may upload and review too: every data permission, one site.
+    flagged = await lab.admin.patch(
+        f"{lab.url}/members/{lab.scoped.id}",
+        json={"flags": {"canUpload": True, "reviewer": True, "canRunProcessors": True}},
+    )
+    assert flagged.status_code == 200, flagged.text
+    hidden = world.hidden
+    problems: list[str] = []
+    ops = [op for op in operations(app) if not isinstance(GATES[op.id], Gate)]
+    callers = [("site-1 annotator", lab.scoped.http), ("another annotator", lab.other.http)]
+    for op in sorted(ops, key=lambda op: op.method == "delete"):
+        names_hidden = any(name in op.path for name in ("patient_id", "study_id", "series_id"))
+        names_hidden |= any(name in op.path for name in ("asset_id", "annotation_id"))
+        names_hidden |= op.id in WORLD_BODIES
+        for url in world_urls(op, world):
+            for name, http in callers:
+                kwargs: dict[str, Any] = {}
+                if op.body:
+                    body = WORLD_BODIES.get(op.id)
+                    kwargs["json"] = body(world) if body is not None else {}
+                response = await http.request(op.method.upper(), url, **kwargs)
+                label = f"{op.method.upper()} {url} as {name}: {response.status_code}"
+                if response.status_code >= 500:
+                    problems.append(f"server error: {label} {response.text[:300]}")
+                if name != "site-1 annotator":
+                    continue
+                if names_hidden and response.status_code < 400:
+                    problems.append(f"reached another site's object: {label}")
+                if leaked := {value for value in hidden if value in response.text}:
+                    problems.append(f"showed another site's {sorted(leaked)}: {label}")
+    # Nothing either caller sent removed or changed the other site's objects (M7).
+    problems.extend(await intact(sessionmaker, world))
+    assert problems == [], "\n".join(problems)
+    downloads = await lab.admin.post(f"{lab.url}/assets/downloads", json={"ids": [world.mask]})
+    assert downloads.status_code == 200, downloads.text
 
 
 async def test_unsafe_operations_need_the_web_origin(

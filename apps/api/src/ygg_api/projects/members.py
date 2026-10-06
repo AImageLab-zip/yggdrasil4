@@ -182,20 +182,22 @@ def _set_flags(membership: Membership, flags: MemberFlags) -> None:
 
 
 async def _member(
-    db: AsyncSession, project: Project, user_id: uuid.UUID
+    db: AsyncSession, project: Project, user_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[Membership, User]:
-    """A membership that is not removed, with its user."""
-    row = (
-        await db.execute(
-            select(Membership, User)
-            .join(User, User.id == Membership.user_id)
-            .where(
-                Membership.project_id == project.id,
-                Membership.user_id == user_id,
-                Membership.state != MembershipState.REMOVED,
-            )
+    """A membership that is not removed, with its user; ``lock`` takes both rows for update
+    (and reads them afresh)."""
+    query = (
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.project_id == project.id,
+            Membership.user_id == user_id,
+            Membership.state != MembershipState.REMOVED,
         )
-    ).one_or_none()
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    row = (await db.execute(query)).one_or_none()
     if row is None:
         raise ProblemError(404, "not-found", "No such member.")
     membership, user = row
@@ -275,7 +277,14 @@ async def invite(
     membership.record_seq = record.seq
     _set_flags(membership, body.flags)
     await jobs.defer(
-        db, send_invitation_email, to=email, project_title=project.title, role=role.value
+        db,
+        send_invitation_email,
+        to=email,
+        project_title=project.title,
+        role=role.value,
+        project_id=str(project.id),
+        user_id=str(user.id),
+        invitation_id=str(membership.invitation_id),
     )
     await audit.append(
         db,
@@ -297,9 +306,13 @@ async def admit(
     db: Session,
 ) -> MemberOut:
     """Bind a member's keys with a signed `member-key` record and wrap the current epoch key to
-    them: admits an invitee, or records a confirmed key change of a member."""
+    them: admits an invitee, or records a confirmed key change of a member.
+
+    The account row is locked, as an identity reset locks it, so a reset and an admission
+    never interleave (WP-40): a reset that commits first leaves no keys to bind (409
+    `no-identity`), and one that waits turns the new membership into `awaiting_key`."""
     project = access.project
-    membership, user = await _member(db, project, user_id)
+    membership, user = await _member(db, project, user_id, lock=True)
     record = _record(body.record, project, auth.user, "member-key")
     if record.str_field("userId") != str(user_id):
         raise ProblemError(422, "record-rejected", "The record names another user.")

@@ -21,7 +21,8 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Exists, Select, exists, func, select, update
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.annotations import tasks
@@ -460,6 +461,17 @@ async def insert_processor_result(
         content=content,
     )
     return row
+
+
+def referenced(asset: Any) -> Exists:
+    """Whether a revision of a live annotation, current or earlier, names ``asset`` (an asset ID,
+    or the column ``Asset.id`` in a correlated query) among its derived assets. Such an asset
+    is in use: nobody deletes it (review finding M7) and no sweep removes it."""
+    return exists().where(
+        AnnotationRevision.assets.contains(array([asset])),
+        Annotation.id == AnnotationRevision.annotation_id,
+        Annotation.deleted_at.is_(None),
+    )
 
 
 async def tombstone(db: AsyncSession, *where: Any, at: datetime | None = None) -> None:

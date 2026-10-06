@@ -634,3 +634,54 @@ async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
     assert [s["name"] for s in listed] == ["deid-uid"]
     write = await viewer.http.put(f"{data.url}/secrets/deid-uid", json=value)
     assert write.status_code == 403
+
+
+async def test_an_id_taken_anywhere_gets_one_answer(
+    data: Data,
+    new_project: NewProject,
+    sign_in: SignIn,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """Unconfirmed item 10 of the review: `existing()` answered 403 for an ID another site
+    holds, and 409 for one another project holds."""
+    uploader = await data.ring.join(sign_in, role="annotator")
+    scoped = await data.admin.patch(
+        f"{data.url}/members/{uploader.id}",
+        json={"flags": {"canUpload": True}, "siteId": data.sites[1]},
+    )
+    assert scoped.status_code == 200, scoped.text
+    http = uploader.http
+    patient = await data.patient(site=0)
+    study = await data.post(
+        "/studies",
+        {"id": str(uuid.uuid7()), "patientId": patient, "ordinal": 0, "encMeta": meta()},
+    )
+    own_patient = await data.patient(site=1, http=http)
+
+    # Another site's study, named with its own patient or with the caller's.
+    for patient_id in (patient, own_patient):
+        body = {"id": study["id"], "patientId": patient_id, "ordinal": 0, "encMeta": meta()}
+        reused = await http.post(f"{data.url}/studies", json=body)
+        assert (reused.status_code, problem_type(reused)) == (409, "id-taken"), patient_id
+    # Another site's patient: the same answer as a new ID in that site.
+    for patient_id in (patient, str(uuid.uuid7())):
+        body = {"id": patient_id, "siteId": data.sites[0], "encMeta": meta()}
+        refused = await http.post(f"{data.url}/patients", json=body)
+        assert (refused.status_code, problem_type(refused)) == (403, "site-scope"), patient_id
+    mine = {"id": patient, "siteId": data.sites[1], "encMeta": meta()}
+    taken = await http.post(f"{data.url}/patients", json=mine)
+    assert (taken.status_code, problem_type(taken)) == (409, "id-taken")
+
+    # Another project's ID.
+    other = Keyring(await new_project())
+    await other.rotate()
+    site = await other.admin.post(f"{other.url}/sites", json={"name": "Parma"})
+    assert site.status_code == 201, site.text
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Project).where(Project.id == other.setup.id).values(status="active")
+        )
+        await db.commit()
+    body = {"id": patient, "siteId": site.json()["id"], "encMeta": meta()}
+    elsewhere = await other.admin.post(f"{other.url}/patients", json=body)
+    assert (elsewhere.status_code, problem_type(elsewhere)) == (409, "id-taken")

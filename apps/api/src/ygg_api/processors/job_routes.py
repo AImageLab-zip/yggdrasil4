@@ -254,6 +254,7 @@ async def create_job(
         actor_id=auth.user.id,
         object_id=job.id,
         project_id=project.id,
+        site_id=job.site_id,
     )
     if grants:
         await audit.append(
@@ -262,6 +263,7 @@ async def create_job(
             actor_id=auth.user.id,
             object_id=job.id,
             project_id=project.id,
+            site_id=job.site_id,
         )
     await db.commit()
     await db.refresh(job)
@@ -302,6 +304,7 @@ async def cancel_job(
         actor_id=auth.user.id,
         object_id=job.id,
         project_id=access.project.id,
+        site_id=job.site_id,
     )
     await db.commit()
     await db.refresh(job)

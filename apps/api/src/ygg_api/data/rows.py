@@ -130,19 +130,22 @@ async def existing[R: ScopedRow](
 ) -> R | None:
     """The row a retried create already made, or None if the ID is new.
 
-    Creates are idempotent: an ID that exists with the same project and ``same`` columns
-    returns that row. Any other use of the ID is a conflict.
+    Creates are idempotent: an ID that exists in the caller's project and site scope with the
+    same ``same`` columns returns that row. Any other use of the ID is a conflict, answered
+    alike whatever project or site holds it (WP-40, unconfirmed item 10 of the review), so the
+    answer confirms only that an ID the caller already knows is taken: IDs are client-chosen
+    UUIDv7s, which nobody guesses.
     """
     row = await db.get(model, row_id)
     if row is None:
         return None
     if (
         row.project_id != access.project.id
+        or (access.site_scope is not None and row.site_id != access.site_scope)
         or row.deleted_at is not None
         or any(getattr(row, name) != value for name, value in same.items())
     ):
         raise ProblemError(409, "id-taken", "Another object uses this ID.")
-    access.check_site(row.site_id)
     return row
 
 

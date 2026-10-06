@@ -23,10 +23,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, exists
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
-from ygg_api.annotations.models import Annotation
+from ygg_api.annotations.models import Annotation, AnnotationRevision
 from ygg_api.data.models import Asset, Patient, Series, Study
 from ygg_api.instance.models import ProjectRequest, RequestStatus
 from ygg_api.settings import Settings, get_settings
@@ -53,7 +54,7 @@ def _count(result: Any) -> int:
 async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
     """Delete rows tombstoned before ``cutoff`` that nothing refers to any more; the caller
     commits. Revisions go with their annotations (foreign key cascade); an asset goes only once
-    its object is purged (`assets.purged_at`)."""
+    its object is purged (`assets.purged_at`) and no remaining revision names it (WP-40)."""
     annotations = _count(
         await db.execute(
             delete(Annotation).where(
@@ -68,6 +69,7 @@ async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
                 Asset.deleted_at < cutoff,
                 Asset.purged_at.is_not(None),
                 ~exists().where(Annotation.asset_id == Asset.id),
+                ~exists().where(AnnotationRevision.assets.contains(array([Asset.id]))),
             )
         )
     )

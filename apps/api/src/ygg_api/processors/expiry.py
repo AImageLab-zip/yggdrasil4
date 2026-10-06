@@ -40,7 +40,14 @@ async def expire_leases(db: AsyncSession, now: datetime | None = None) -> tuple[
         else:
             job.status, action = JobStatus.QUEUED, audit.AuditAction.JOB_REQUEUE
             requeued += 1
-        await audit.append(db, action, actor_id=None, object_id=job.id, project_id=job.project_id)
+        await audit.append(
+            db,
+            action,
+            actor_id=None,
+            object_id=job.id,
+            project_id=job.project_id,
+            site_id=job.site_id,
+        )
     return requeued, expired
 
 

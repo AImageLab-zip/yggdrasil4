@@ -169,7 +169,12 @@ async def write_processor_result(settings: Settings, result: ProcessorResult) ->
             assets=result.assets,
         )
         await audit.append(
-            session, "annotation.create", actor_id=None, object_id=row.id, project_id=project.id
+            session,
+            "annotation.create",
+            actor_id=None,
+            object_id=row.id,
+            project_id=project.id,
+            site_id=row.site_id,
         )
         await session.commit()
         return str(row.id)

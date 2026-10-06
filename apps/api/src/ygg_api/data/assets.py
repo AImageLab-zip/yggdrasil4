@@ -31,6 +31,11 @@ annotation data such as labelmaps (`annotations.write`, architecture §8). Deriv
 filed under the series of the annotation that will reference them, and are left out of that
 series' `assetCount`, `totalBytes` and asset lists: clients reach them through the annotation.
 They share the upload, completion, quota, download and deletion paths.
+
+**Deleting a derived asset** (WP-40, review finding M7): one that a revision of a live
+annotation names is in use (409 `asset-in-use`), whoever asks; otherwise only the member who
+reserved it, or an admin (`members.manage`, or `processors.manage` for a processor's output),
+deletes it.
 """
 
 import uuid
@@ -507,6 +512,7 @@ async def complete_asset(
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,
+        site_id=row.site_id,
     )
     await db.commit()
     await db.refresh(row)
@@ -582,8 +588,23 @@ async def delete_asset(
     asset_id: uuid.UUID, project_id: uuid.UUID, auth: CurrentAuth, db: Session
 ) -> Response:
     """Tombstone an asset, with the annotations of a source asset. Its object stays in storage
-    until the purge."""
-    _, row = await _writing(db, auth, project_id, asset_id)
+    until the purge.
+
+    A derived asset that a revision of a live annotation names cannot be deleted
+    (`asset-in-use`); another one only by the member who reserved it or an admin."""
+    access, row = await _writing(db, auth, project_id, asset_id)
+    if row.role is AssetRole.DERIVED:
+        if await db.scalar(select(annotations.referenced(row.id))):
+            raise ProblemError(
+                409, "asset-in-use", "An annotation references this asset; delete it first."
+            )
+        if not mine(row, user_id=auth.user.id):
+            # Someone else's: an admin's call, as removing a member or a processor is.
+            access.demand(
+                Permission.MEMBERS_MANAGE
+                if row.creator_processor_id is None
+                else Permission.PROCESSORS_MANAGE
+            )
     if row.state is AssetState.COMPLETE:
         await _count_in_series(db, row, -1)
     # Taken after the project lock, so the purge waits for URLs issued while this waited.
@@ -595,6 +616,7 @@ async def delete_asset(
         actor_id=auth.user.id,
         object_id=row.id,
         project_id=row.project_id,
+        site_id=row.site_id,
     )
     await db.commit()
     return Response(status_code=204)
