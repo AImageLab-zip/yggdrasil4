@@ -15,7 +15,7 @@ The encryption has not had its external cryptography review yet. Until it has, u
 ## What an instance needs
 
 - **A machine** with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.
-- **Two host names** pointing at it, three with the landing site: the web app (for example `ygg.example.org`), the storage endpoint browsers upload to (`s3.ygg.example.org`), and optionally the landing site and docs. Passkeys need HTTPS on a real host name.
+- **Two host names** pointing at it, three with the landing site: the web app (for example `ygg.example.org`), the storage endpoint browsers upload to, on a domain of its own (`ygg-data.example.net`), and optionally the landing site and docs. Passkeys need HTTPS on a real host name.
 - **Ports 80 and 443** reachable from the internet, so Caddy can obtain certificates from Let's Encrypt.
 - **An SMTP server** that sends from your domain. Sign-in codes, invitations and replies to project requests go by email.
 
@@ -62,7 +62,7 @@ Then edit `deploy/.env` (its comments explain every line):
 
 - `YGG_APP_URL`: the web app, for example `https://ygg.example.org`. The API answers on the same host under `/v1`.
 - `YGG_WEBAUTHN_RP_ID`: the app's host name, or a parent domain of it. Passkeys are bound to it: changing it later invalidates every passkey.
-- `YGG_S3_URL`: the storage host browsers reach, for example `https://s3.ygg.example.org`.
+- `YGG_S3_URL`: the storage host browsers reach, for example `https://ygg-data.example.net`. Put it on a separate registrable domain, never on `YGG_WEBAUTHN_RP_ID` or a name under it: a page served from the storage host could otherwise ask for your users' passkeys and set cookies for the app. The API refuses to start with a storage host under the RP ID. Caddy serves every object on it as a download (an `application/octet-stream` attachment under a sandbox CSP).
 - `YGG_SITE_URL`: optional, the landing site and docs on their own host.
 - `YGG_ACME_EMAIL`: optional, where Let's Encrypt writes about your certificates.
 - `YGG_SMTP_*`: the SMTP server: host, port, `starttls` or `tls`, credentials and the sender.
@@ -117,7 +117,7 @@ The account signs in with an email code, must register a passkey, and from then 
 
 The bundled Garage runs as one node with one copy of every object, on the `garage-data` and `garage-meta` volumes of this machine. Its configuration is `deploy/garage/garage.prod.toml`: LMDB metadata with snapshots every six hours, writes synced to disk, no compression (every object is ciphertext).
 
-For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs and bucket CORS can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on. Avoid MinIO Community Edition, which is archived.
+For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs and bucket CORS can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on, still on a domain apart from the RP ID. Whatever serves that address must answer as Caddy's S3 site does: `Content-Type: application/octet-stream`, `Content-Disposition: attachment` and `Content-Security-Policy: default-src 'none'; sandbox` (presigned downloads ask for the first two themselves). Avoid MinIO Community Edition, which is archived.
 
 ## Backups
 

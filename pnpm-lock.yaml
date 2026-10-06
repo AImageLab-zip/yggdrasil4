@@ -332,6 +332,9 @@ overrides:
   fflate@<0.7.5: 0.7.5
   uuid@<11.1.1: 11.1.1
 
+patchedDependencies:
+  '@cornerstonejs/dicom-image-loader@5.11.4': 7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703
+
 importers:
 
   .:
@@ -538,7 +541,7 @@ importers:
         version: 5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
         specifier: 'catalog:'
-        version: 5.11.4(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
+        version: 5.11.4(patch_hash=7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
       '@cornerstonejs/metadata':
         specifier: 'catalog:'
         version: 5.11.4
@@ -5294,7 +5297,7 @@ snapshots:
       - autoprefixer
       - wslink
 
-  '@cornerstonejs/dicom-image-loader@5.11.4(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
+  '@cornerstonejs/dicom-image-loader@5.11.4(patch_hash=7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.7

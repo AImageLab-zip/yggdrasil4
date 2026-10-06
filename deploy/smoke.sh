@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test of the production stack (WP-36): builds the images, starts deploy/compose.yml with
-# fresh secrets, Mailpit for email and self-signed TLS on *.ygg.localhost, then runs the
-# Playwright suite in apps/web/e2e-prod (security headers, SRI, and a member who signs in,
-# uploads a file and views it under the production CSP). Tears everything down at the end.
+# fresh secrets, Mailpit for email and self-signed TLS on *.ygg.localhost and ygg-data.localhost
+# (storage), then runs the Playwright suite in apps/web/e2e-prod (security headers, SRI, inert
+# storage downloads, and a member who signs in, uploads files and views them under the production
+# CSP). Tears everything down at the end.
 #
 #   deploy/smoke.sh                 # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
@@ -20,7 +21,8 @@ env_file="$work/smoke.env"
 
 "$root/deploy/init-env.sh" "$env_file" >/dev/null
 app_url="https://app.ygg.localhost:$https_port"
-s3_url="https://s3.ygg.localhost:$https_port"
+# Storage on a domain of its own, as the install guide asks: not under the RP ID (WP-38).
+s3_url="https://ygg-data.localhost:$https_port"
 site_url="https://www.ygg.localhost:$https_port"
 # Replaces the example's values (the last definition would win anyway; this keeps one).
 set_env() {

@@ -6,7 +6,7 @@ import httpx2
 import pytest
 
 from ygg_api.settings import Settings
-from ygg_api.storage import Storage
+from ygg_api.storage import OBJECT_CONTENT_TYPE, Storage
 
 ORIGIN = "http://localhost:5173"
 
@@ -24,7 +24,11 @@ async def test_presigned_put_then_ranged_get_from_a_web_origin(
     content = os.urandom(1000)
 
     async with httpx2.AsyncClient() as http:
-        put = await http.put(storage.presign_put(key), content=content)
+        put = await http.put(
+            storage.presign_put(key),
+            content=content,
+            headers={"Content-Type": OBJECT_CONTENT_TYPE},
+        )
         assert put.status_code == 200, put.text
 
         url = storage.presign_get(key)

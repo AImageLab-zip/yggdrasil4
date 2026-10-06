@@ -22,6 +22,8 @@ log = logging.getLogger("yggdrasil_processor")
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 _PROBLEM_PREFIX = "urn:ygg:problem:"
+OCTET_STREAM = "application/octet-stream"
+"""What object storage stores ciphertext as; presigned PUT URLs sign this type."""
 T = TypeVar("T")
 
 
@@ -241,8 +243,11 @@ class Storage:
             yield response
 
     async def put(self, url: str, content: bytes, headers: dict[str, str] | None = None) -> None:
+        """PUT ciphertext with the headers the slot lists (an octet-stream if it lists none)."""
+        sent = headers if headers is not None else {"Content-Type": OCTET_STREAM}
+
         async def once() -> None:
-            response = await self.http.put(url, content=content, headers=headers)
+            response = await self.http.put(url, content=content, headers=sent)
             if response.status_code not in (200, 204):
                 raise ApiError(response.status_code, None, "uploading an output")
 

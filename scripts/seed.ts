@@ -342,7 +342,11 @@ class Uploader {
     for (const [index, slot] of slots.slots.entries()) {
       const container = prepared[index]?.container;
       if (!container || slot.upload.method !== "put") throw new Error("unexpected upload slot");
-      const put = await fetch(slot.upload.url, { method: "PUT", body: container });
+      const put = await fetch(slot.upload.url, {
+        method: "PUT",
+        body: container,
+        headers: slot.upload.headers,
+      });
       if (!put.ok) throw new Error(`uploading ${slot.id}: ${put.status} ${await put.text()}`);
       ok(
         await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {

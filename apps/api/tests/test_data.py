@@ -126,7 +126,7 @@ async def upload(slot: dict[str, Any], content: bytes) -> None:
     upload = slot["upload"]
     async with httpx2.AsyncClient() as http:
         if upload["method"] == "put":
-            put = await http.put(upload["url"], content=content)
+            put = await http.put(upload["url"], content=content, headers=upload["headers"])
             assert put.status_code == 200, put.text
             return
         size = upload["partSize"]

@@ -54,11 +54,15 @@ test("an expired access token is refreshed without leaving the page", async ({ p
   await signInWithOtp(page, email);
   await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
 
-  // Secure cookies must survive on http://localhost (Chrome treats it as a secure context).
-  const names = (await context.cookies()).map((c) => c.name).sort();
-  expect(names).toEqual(["ygg_access", "ygg_refresh"]);
+  // `__Host-` cookies (Secure, Path=/, no Domain) must survive on http://localhost (Chrome
+  // treats it as a secure context).
+  const cookies = await context.cookies();
+  expect(cookies.map((c) => c.name).sort()).toEqual(["__Host-ygg_access", "__Host-ygg_refresh"]);
+  for (const cookie of cookies) {
+    expect(cookie).toMatchObject({ path: "/", secure: true, httpOnly: true, sameSite: "Strict" });
+  }
 
-  await context.clearCookies({ name: "ygg_access" });
+  await context.clearCookies({ name: "__Host-ygg_access" });
   const refreshes: string[] = [];
   page.on("request", (r) => r.url().endsWith("/v1/auth/refresh") && refreshes.push(r.url()));
   await page.getByRole("button", { name: email }).click();

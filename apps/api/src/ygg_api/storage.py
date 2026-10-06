@@ -39,8 +39,16 @@ CORS_ALLOWED_HEADERS = ["range", "content-type"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
 ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
+OBJECT_CONTENT_TYPE = "application/octet-stream"
+"""The only Content-Type objects are uploaded and served with (presigned URLs sign it)."""
+
 DELETE_BATCH = 1000
 """Keys per DeleteObjects request (the S3 maximum)."""
+
+
+def put_headers() -> dict[str, str]:
+    """The headers a presigned single PUT must carry, as upload slots list them."""
+    return {"Content-Type": OBJECT_CONTENT_TYPE}
 
 
 def _client(settings: Settings, endpoint_url: str) -> S3Client:
@@ -92,15 +100,32 @@ class Storage:
 
     # --- Presigned URLs (no network) ------------------------------------------------------
 
+    # The S3 host serves inert downloads only (WP-38, review finding H1): whatever an object
+    # holds, it never comes back as a page the browser would render or run.
+    # - A single PUT must send `Content-Type: application/octet-stream`: the type is signed into
+    #   the URL, so any other (or none) fails the signature.
+    # - Multipart uploads are created with that type, which the object keeps.
+    # - Downloads are answered as an octet-stream attachment, whatever the stored type.
+    # Caddy enforces the same on the S3 host in production (deploy/caddy/Caddyfile).
+
     def presign_get(self, key: str, *, expires_in: int | None = None) -> str:
-        return self._presign("get_object", key, expires_in)
+        return self._presign(
+            "get_object",
+            key,
+            expires_in,
+            ResponseContentType=OBJECT_CONTENT_TYPE,
+            ResponseContentDisposition="attachment",
+        )
 
     def presign_put(self, key: str, *, expires_in: int | None = None) -> str:
-        return self._presign("put_object", key, expires_in)
+        return self._presign("put_object", key, expires_in, ContentType=OBJECT_CONTENT_TYPE)
 
     def presign_upload_part(
         self, key: str, upload_id: str, part_number: int, *, expires_in: int | None = None
     ) -> str:
+        # A part's Content-Type is ignored: the object keeps the type its multipart upload was
+        # created with (`create_multipart_upload`). It is not signed here because the frozen
+        # processor contract (upload-response-v1) gives parts no headers to send.
         return self._presign(
             "upload_part", key, expires_in, UploadId=upload_id, PartNumber=part_number
         )
@@ -142,7 +167,10 @@ class Storage:
     async def create_multipart_upload(self, key: str) -> str:
         """Start a multipart upload; returns its upload ID."""
         created = await asyncio.to_thread(
-            self.client.create_multipart_upload, Bucket=self.bucket, Key=key
+            self.client.create_multipart_upload,
+            Bucket=self.bucket,
+            Key=key,
+            ContentType=OBJECT_CONTENT_TYPE,
         )
         return created["UploadId"]
 

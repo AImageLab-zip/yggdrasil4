@@ -8,9 +8,10 @@ as unset, so the production compose file can pass optional settings through as t
 """
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Later files win. A missing file is skipped, so outside a checkout only the environment and
@@ -196,6 +197,29 @@ class Settings(BaseSettings):
     @property
     def presign_endpoint_url(self) -> str:
         return self.s3_public_endpoint_url or self.s3_endpoint_url
+
+    @model_validator(mode="after")
+    def _storage_host_outside_the_rp_id(self) -> Self:
+        """Refuse an S3 host that is the WebAuthn RP ID or a subdomain of it (WP-38, H1).
+
+        Browsers open presigned URLs on that host. If it sat under the RP ID, any page served
+        from it (one stored-XSS bug in the storage stack) could ask for the users' passkeys with
+        the app's RP ID, PRF output included, and set cookies for the app's domain.
+        """
+        host = _host(self.presign_endpoint_url)
+        rp_id = self.webauthn_rp_id.lower().rstrip(".")
+        if host == rp_id or host.endswith(f".{rp_id}"):
+            raise ValueError(
+                f"The S3 host browsers reach ({host}) must not be the WebAuthn RP ID ({rp_id}) "
+                "or a subdomain of it: serve storage from a separate domain, e.g. "
+                "https://ygg-data.example.net for an app at ygg.example.org "
+                "(YGG_S3_PUBLIC_ENDPOINT_URL, or YGG_S3_URL in deploy/.env)."
+            )
+        return self
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").rstrip(".")
 
 
 @lru_cache

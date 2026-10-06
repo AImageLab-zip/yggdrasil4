@@ -416,7 +416,11 @@ export class FreshProject {
     );
     const upload = slots.slots[0]?.upload;
     if (upload?.method !== "put") throw new Error("unexpected upload slot");
-    const put = await fetch(upload.url, { method: "PUT", body: container });
+    const put = await fetch(upload.url, {
+      method: "PUT",
+      body: container,
+      headers: upload.headers,
+    });
     if (!put.ok) throw new Error(`uploading the proposal's asset: ${put.status}`);
     ok(
       await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
@@ -486,6 +490,55 @@ export class FreshProject {
         return { row, payload: JSON.parse(new TextDecoder().decode(plaintext)) };
       }),
     );
+  }
+
+  /**
+   * Stores `bytes` as they are (no container) as an asset of `seriesId`, as any member with
+   * `data.upload` could, and returns a presigned download URL of it: what the storage host serves
+   * whatever an uploader put there (WP-38).
+   */
+  async storeObject(seriesId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+    const { api } = this.admin.session;
+    const assetId = uuidv7();
+    const meta = { kind: "asset", format: "png", mediaType: "image/png" };
+    const slots = ok(
+      await api.POST("/v1/projects/{project_id}/assets", {
+        params: this.params,
+        body: {
+          assets: [
+            {
+              id: assetId,
+              seriesId,
+              size: bytes.length,
+              chunkSize: 65536,
+              sha256: createHash("sha256").update(bytes).digest("base64"),
+              encMeta: await this.meta(assetId, meta),
+            },
+          ],
+        },
+      }),
+      "requesting a slot",
+    );
+    const upload = slots.slots[0]?.upload;
+    if (upload?.method !== "put") throw new Error("unexpected upload slot");
+    const put = await fetch(upload.url, { method: "PUT", body: bytes, headers: upload.headers });
+    if (!put.ok) throw new Error(`storing the object: ${put.status}`);
+    ok(
+      await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
+        params: { path: { project_id: this.id, asset_id: assetId } },
+      }),
+      "completing the object",
+    );
+    const { downloads } = ok(
+      await api.POST("/v1/projects/{project_id}/assets/downloads", {
+        params: this.params,
+        body: { ids: [assetId] },
+      }),
+      "asking for a download URL",
+    );
+    const url = downloads[0]?.url;
+    if (!url) throw new Error("no download URL");
+    return url;
   }
 
   /** The plaintext of asset `assetId`, downloaded and decrypted. */

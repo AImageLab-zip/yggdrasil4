@@ -19,6 +19,7 @@ on:
       - "uv.lock"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "patches/**"
       - "pnpm-workspace.yaml"
       - ".dockerignore"
       - "Makefile"
@@ -37,6 +38,7 @@ on:
       - "uv.lock"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "patches/**"
       - "pnpm-workspace.yaml"
       - ".dockerignore"
       - "Makefile"
@@ -60,7 +62,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
       # The stack's names, for Node as well as the browser.
-      - run: echo "127.0.0.1 app.ygg.localhost s3.ygg.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
+      - run: echo "127.0.0.1 app.ygg.localhost ygg-data.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
       # Builds both images, starts the stack, runs the suite and tears everything down.
       - run: deploy/smoke.sh
         env:

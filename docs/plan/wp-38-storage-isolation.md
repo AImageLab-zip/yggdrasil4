@@ -1,6 +1,6 @@
 # WP-38 · Storage host isolation, cookie prefix and the JPEG Blob leak
 
-- **Status:** todo
+- **Status:** done
 - **Phase:** 1b — pre-G2 hardening and completion (1. Security, SEC-A)
 - **Depends on:** WP-37
 - **Spec:** §8 (plaintext only in memory), §9 (sessions); `docs/architecture.md` §4.7, §6, §8, §17
@@ -56,4 +56,51 @@ Write each regression test first, run it on the unfixed code and record the fail
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **Inert storage downloads** (H1), `apps/api/src/ygg_api/storage.py`:
+  - `presign_put` signs `ContentType=application/octet-stream` (`OBJECT_CONTENT_TYPE`): any other type, or none, fails the signature (Garage: 403 for another value, 400 "signed header `content-type` is not present" without one).
+  - `create_multipart_upload` creates the object with that type; the object keeps it whatever its parts send. Part URLs do **not** sign it (deviation below).
+  - `presign_get` sets `ResponseContentType=application/octet-stream` and `ResponseContentDisposition=attachment`.
+  - Put slots list the header to send: `headers` on the member API's `PutUpload` (OpenAPI, `schema.d.ts` regenerated) and on the processor contract's `PutSlot` (`upload-response-v1` already allowed `headers`), both from `put_headers()`.
+  - Clients send it: the web upload client (`apps/web/src/upload/client.ts`, whole objects and parts), the SDK (`client.Storage.put`: the slot's headers, else an octet-stream), the seed (`scripts/seed.ts`) and the E2E helpers (`fresh.ts`).
+- **Caddy's S3 site** (`deploy/caddy/Caddyfile`, deferred so it replaces Garage's headers): `Content-Type: application/octet-stream`, `Content-Disposition: attachment`, `Content-Security-Policy: default-src 'none'; sandbox`, `X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, besides HSTS and nosniff. CORP binds only no-cors loads; the app's CORS fetches upload and view through it in the smoke suite.
+- **Host layout:** a `Settings` validator (`_storage_host_outside_the_rp_id`) refuses to start when the host of `presign_endpoint_url` (`YGG_S3_PUBLIC_ENDPOINT_URL`, else `YGG_S3_ENDPOINT_URL`; Compose maps `YGG_S3_URL` to the former) equals `YGG_WEBAUTHN_RP_ID` or is under it (case and a trailing dot ignored). `.env.example`, the install guide, `entrypoint.sh`'s message, `deploy/smoke.sh` (`https://ygg-data.localhost:8443`), `playwright.prod.config.ts` (host resolver) and `ci-deploy.yml` (`/etc/hosts`) use a storage host on its own domain. The guide also says what a replacement for Caddy's S3 site must send.
+- **Cookies** (L12), `apps/api/src/ygg_api/auth/cookies.py`: `__Host-ygg_access` and `__Host-ygg_refresh`, HttpOnly, Secure, SameSite=Strict, `Path=/`, no `Domain`. `SessionCookieMiddleware` (inside the hardening middleware) reads the raw `Cookie` headers: a request carrying either name twice gets 401 `duplicate-cookie` and both cookies cleared; a request carrying the old names (`ygg_access` on `/v1`, `ygg_refresh` on `/v1/auth`) gets them expired on its response. The old names no longer authenticate, so existing sessions sign in again once after the upgrade. Every helper that names the cookies follows (API tests, `sign-in.spec.ts`, `scripts/seed/client.ts`; `apps/web/e2e-prod` and `deploy/smoke.sh` name none).
+- **JPEG Baseline colour** (M8): `patches/@cornerstonejs__dicom-image-loader@5.11.4.patch` (`pnpm patch`, listed under `patchedDependencies` in `pnpm-workspace.yaml`): 8-bit colour frames of 1.2.840.10008.1.2.4.50 go to the loader's worker codec (libjpeg-turbo), and the frame is marked `RGB` with planar configuration 0 afterwards, since libjpeg-turbo returns interleaved RGB (without that, a `YBR_FULL` frame would be converted twice); `decodeJPEGBaseline8BitColor` is replaced by a function that rejects, so the Blob, FileReader and `data:` code is out of the bundle. The production CSP is `img-src 'self'` (nothing else used `data:` images: the production build's only `data:image` was this path; the mapping file's `data:` link is a download, not an image). The web image copies `patches/`; the web, E2E and deploy workflows run on `patches/**`.
+- **Dev and E2E servers send the production headers** (I1): `apps/web/scripts/devHeaders.ts` (Vite plugin, `vite.config.ts`): the CSP and the framing, referrer, isolation and permissions headers on every response. Relaxations: `script-src` lists the hashes of the inline scripts the server has served (React Refresh's preamble), and `connect-src` adds `ws://<host>` for hot reload; the storage origin comes from `YGG_S3_PUBLIC_ENDPOINT_URL`, `YGG_S3_ENDPOINT_URL` or `http://127.0.0.1:3900`. Unit test: `devHeaders.test.ts`.
+- **Fixtures:** `COLOUR_JPEG` and `colourJpegDicom()` in `scripts/seed/synthetic.ts` (a 64×48 four-quadrant baseline JPEG made once with Pillow, 4:2:2, wrapped as a YBR_FULL_422 secondary capture; `modality` option). `FreshProject.storeObject()` (`apps/web/e2e/fresh.ts`) stores raw bytes as an asset and returns a presigned download URL. `instrumentPlaintext` (`e2e/viewer.ts`) also records images given a `data:` URL.
+
+**Regression tests, and what they did on the unfixed code**
+
+- `apps/api/tests/test_storage_isolation.py`: a presigned PUT with `text/html` answered **200**; a part with `text/html` answered 200; a presigned GET of an object stored as `text/html` answered **`text/html` with no Content-Disposition**. Now refused (403/400), and every GET is an octet-stream attachment; a multipart upload with `text/html` parts is stored and served as an octet-stream.
+- `apps/api/tests/test_settings.py` (new; the WP named it): `https://s3.ygg.example.org` with RP ID `ygg.example.org` (and the same host with a port, uppercase with a trailing dot, deeper subdomains, `localhost`/`localhost`, and the internal endpoint when no public one is set) **started**; now refused. `https://ygg-data.example.net`, `https://s3.example.org`, `https://notygg.example.org` and the dev `127.0.0.1` layout pass.
+- `apps/api/tests/test_auth_sessions.py` (the WP's `test_sessions.py`): duplicated `__Host-` cookies (planted first or last, on `/v1/me`, `/v1/auth/refresh` and `/v1/health`, and the same value twice) **were accepted**; now 401 `duplicate-cookie`. Legacy names no longer authenticate and are cleared. The cookie attributes (`__Host-` names, `Path=/`, Secure, HttpOnly, SameSite=Strict, no Domain) are asserted in `test_auth_otp.py::test_sign_in_happy_path_sets_session_cookies`, where the sign-in response is at hand; it failed before.
+- `packages/cornerstone/tests/jpegBaseline.test.ts` (jsdom, through `registerYggLoader` and `imageLoader.loadImage`, the worker manager stubbed): before the patch **one Blob of type `image/jpeg` and an `<img>` with `data:image/jpeg;base64,/9j/4AAQS…`**; after it, none, and one decode task for 1.2.840.10008.1.2.4.50.
+- `apps/web/e2e/viewer.spec.ts` › "a colour JPEG Baseline DICOM displays under the CSP without a Blob or a data: URL": real ingest (modality PX, `ygg.image2d@1`), the four quadrant colours within 8 of their values, no Blob, File, object URL, `data:` URL, CSP violation or error. Run with the patch removed: **"no image displayed"** (the `data:` image refused by `img-src 'self'`).
+- `apps/web/e2e-prod/storage.spec.ts` (smoke): a stored `<script>` page comes back with the inert headers; a browser that opens it gets a download, an `about:blank` page, no console output and no cookies; with the disposition stripped and the type set to `text/html` by a route (a misbehaving intermediary), the sandbox runs no script (title unchanged, no console output), `window.origin` is `null` and `document.cookie` throws SecurityError.
+- **Unconfirmed item 1, settled for the documented layout:** a PRF call was attempted. A passkey of the app's RP ID with PRF was registered on the app's page of the smoke stack (virtual authenticator); the same assertion there **returned a PRF output** (the control); from the stored page it was refused: `NotAllowedError: The current origin is an opaque origin and hence not allowed to access 'PublicKeyCredential' objects.` Cookie tossing from the storage host is out of reach on three counts: the storage host is no longer under the RP ID's domain, `__Host-` cookies cannot be set from another host, and the sandboxed page has no cookie access. The old `s3.<rp-id>` layout itself was not run in a browser: the API now refuses to start with it.
+
+**Verification** (all run in this session)
+
+- `make check`: green (lint, typecheck, every Vitest suite: web 303, cornerstone 46, specs 308, crypto 181, …; the landing build and link check, 406 links, none broken; pytest **830 passed, 2 skipped**).
+- `make e2e`: **61 passed, 2 skipped** (the opt-in performance spec and the landing screenshot). A first run failed six specs while the dev server's CSP dropped its script hashes on 304 revalidations (a reload served the cached page under a hash-less policy, so React Refresh's preamble was refused); fixed (below) before the full rerun.
+- `make smoke`: **18 passed** (images built from this branch); the final `storage.spec.ts` (with the PRF control) passed again on its own (`YGG_SMOKE_BUILD=0 deploy/smoke.sh e2e-prod/storage.spec.ts`, 3 passed).
+
+**Deviations and decisions**
+
+- **Part URLs do not sign `Content-Type`.** The frozen processor contract (`upload-response-v1`) gives multipart parts no headers, so a processor written to it would fail every part. Signing it would add nothing: storage keeps the type the upload was created with (checked against Garage: a part sent as `text/html` leaves the object `application/octet-stream`), and GETs and Caddy override the type anyway. Single PUTs do sign it, and slots list it in `headers`.
+- **Duplicate session cookies are refused on every route,** in a middleware, not only where a session is read: one check, before any route sees the request. The 401 clears the host's own cookies; with `__Host-` names a duplicate cannot come from another host at all, so this is a second line.
+- **Patch, not loader options:** the loader has no option to route these frames to the worker; the patch is the smallest change (one branch and one file) and is recorded in `docs/architecture.md` §4.7.
+- **The dev CSP drops validators on page requests** (`If-None-Match` removed when the request accepts `text/html`) and lists every inline script hash it has served: Chrome applies a 304's CSP header to the cached page, and a 304 has no body to hash.
+
+**Follow-ups**
+
+- Upgrading `@cornerstonejs/dicom-image-loader` means re-making the patch (`pnpm patch`); `jpegBaseline.test.ts` and the colour E2E fail if the Blob path returns.
+- A deployment that replaces Caddy's S3 site (external S3, WP-76) must send the same headers; the install guide says so, nothing checks it.
+
+**Gotchas**
+
+- jsdom's `Image` constructor ignores subclasses: instrument `HTMLImageElement.prototype.src` instead (as the Vitest test does).
+- `pnpm patch-commit` takes the edit directory itself, not a path inside it; `pnpm install` with the patch entry removed relinks the unpatched copy (both copies stay in `node_modules/.pnpm`).
+- Garage answers a presigned PUT without its signed `Content-Type` with 400 `InvalidRequest`, and one with another value with 403.

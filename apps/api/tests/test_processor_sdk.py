@@ -216,7 +216,8 @@ class Member:
             },
         )
         async with httpx2.AsyncClient() as storage:
-            put = await storage.put(slots["slots"][0]["upload"]["url"], content=container)
+            upload = slots["slots"][0]["upload"]
+            put = await storage.put(upload["url"], content=container, headers=upload["headers"])
             assert put.status_code == 200, put.text
         done = await self.http.post(f"{self.url}/assets/{asset}/complete")
         assert done.status_code == 200, done.text

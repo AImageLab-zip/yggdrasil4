@@ -13,6 +13,7 @@ from ygg_api import __version__, db, health, jobs
 from ygg_api.annotations import progress
 from ygg_api.annotations import routes as annotations
 from ygg_api.auth import keys, otp, passkeys, sessions
+from ygg_api.auth.cookies import SessionCookieMiddleware
 from ygg_api.data import assets
 from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
@@ -124,7 +125,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allowed_origins=settings.web_origins,
         exempt_prefixes=("/v1/processors/",),
     )
-    # Outside the Origin check, so refusals carry the response headers too.
+    app.add_middleware(SessionCookieMiddleware)
+    # Outside the Origin and cookie checks, so refusals carry the response headers too.
     app.add_middleware(HardeningMiddleware, max_request_bytes=settings.max_request_bytes)
     app.add_middleware(metrics.MetricsMiddleware)
     # Added last, so it wraps CORS and tags preflight responses too.

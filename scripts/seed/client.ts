@@ -34,7 +34,7 @@ export class Session {
       onResponse: ({ response }) => {
         for (const header of response.headers.getSetCookie()) {
           const pair = header.split(";", 1)[0] ?? "";
-          if (pair.startsWith("ygg_access=")) this.cookie = pair;
+          if (pair.startsWith("__Host-ygg_access=")) this.cookie = pair;
         }
         return response;
       },

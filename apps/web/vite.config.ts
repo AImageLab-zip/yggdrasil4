@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { devSecurityHeaders } from "./scripts/devHeaders.ts";
 
 /** The commit this build is made from, for the About dialog's source link (AGPL §13). */
 function commit(): string {
@@ -17,9 +18,15 @@ function commit(): string {
 const port = Number(process.env.YGG_WEB_PORT ?? 5173);
 const apiUrl = process.env.YGG_API_URL ?? "http://127.0.0.1:8000";
 const CORNERSTONE = "@yggdrasil/cornerstone";
+/** Where presigned URLs point in development (deploy/dev.env): the CSP's `connect-src`. */
+const storageOrigin = new URL(
+  process.env.YGG_S3_PUBLIC_ENDPOINT_URL ??
+    process.env.YGG_S3_ENDPOINT_URL ??
+    "http://127.0.0.1:3900",
+).origin;
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), devSecurityHeaders(storageOrigin)],
   define: {
     __YGG_BUILD__: JSON.stringify({
       version: process.env.YGG_VERSION ?? "0.0.0-dev",

@@ -4,7 +4,7 @@
 set -eu
 
 : "${YGG_APP_URL:?set YGG_APP_URL (the web app, e.g. https://ygg.example.org)}"
-: "${YGG_S3_URL:?set YGG_S3_URL (the S3 host browsers reach, e.g. https://s3.ygg.example.org)}"
+: "${YGG_S3_URL:?set YGG_S3_URL (the S3 host browsers reach, on its own domain, e.g. https://ygg-data.example.net)}"
 
 YGG_CSP_SCRIPT_HASHES="$(cat /etc/caddy/app-script-hashes)"
 export YGG_CSP_SCRIPT_HASHES

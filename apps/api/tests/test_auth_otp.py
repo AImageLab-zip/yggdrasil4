@@ -67,12 +67,15 @@ async def test_sign_in_happy_path_sets_session_cookies(
     assert body["user"]["passkeyRequired"] is False
     assert body["user"]["hasKeys"] is False
     cookies = {c.split("=", 1)[0]: c for c in response.headers.get_list("set-cookie")}
-    for name, path in (("ygg_access", "/v1"), ("ygg_refresh", "/v1/auth")):
-        attributes = cookies[name].lower()
-        assert f"path={path};" in attributes or attributes.endswith(f"path={path}")
+    # `__Host-` names (WP-38): browsers accept them only from this host, Secure, with Path=/ and
+    # no Domain, so a sibling host cannot plant or shadow them.
+    for name in ("__Host-ygg_access", "__Host-ygg_refresh"):
+        attributes = [a.strip() for a in cookies[name].lower().split(";")]
+        assert "path=/" in attributes
         assert "httponly" in attributes
         assert "secure" in attributes
         assert "samesite=strict" in attributes
+        assert not any(a.startswith("domain") for a in attributes)
 
     me = await client.get("/v1/me")
     assert me.status_code == 200
@@ -227,7 +230,7 @@ async def test_verify_email_works_without_an_account(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["purpose"] == "verify-email"
-    assert "ygg_access" not in response.cookies
+    assert "__Host-ygg_access" not in response.cookies
     async with sessionmaker() as db:
         assert await redeem_email_verification(db, body["verificationToken"]) == email
         await db.commit()

@@ -5433,6 +5433,14 @@
             "title": "Expires",
             "type": "string"
           },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers the PUT must carry: the URL signs its `Content-Type`.",
+            "title": "Headers",
+            "type": "object"
+          },
           "mode": {
             "const": "put",
             "default": "put",
@@ -5456,6 +5464,14 @@
       "PutUpload": {
         "additionalProperties": false,
         "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers the PUT must carry: the URL signs its `Content-Type`.",
+            "title": "Headers",
+            "type": "object"
+          },
           "method": {
             "const": "put",
             "default": "put",

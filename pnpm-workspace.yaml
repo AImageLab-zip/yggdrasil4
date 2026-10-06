@@ -84,3 +84,10 @@ catalog:
   typescript: 7.0.2
   vite: 8.3.2
   vitest: 5.0.3
+
+# WP-38 (review finding M8): 8-bit colour JPEG Baseline frames decode in the loader's worker codec
+# (libjpeg-turbo) instead of through a Blob and a data: URL on the main thread, and the Blob path
+# is removed. Re-check the patch when upgrading the loader (packages/cornerstone/tests/
+# jpegBaseline.test.ts fails if the Blob path comes back).
+patchedDependencies:
+  '@cornerstonejs/dicom-image-loader@5.11.4': patches/@cornerstonejs__dicom-image-loader@5.11.4.patch

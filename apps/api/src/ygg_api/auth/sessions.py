@@ -2,8 +2,9 @@
 
 A session holds one refresh token (rotated on every refresh) and issues short-lived access
 tokens. Both are random and stored as SHA-256 hashes. The access token travels in the
-``ygg_access`` cookie (path ``/v1``), the refresh token in ``ygg_refresh`` (path ``/v1/auth``);
-both are HttpOnly, Secure and SameSite=Strict.
+``__Host-ygg_access`` cookie, the refresh token in ``__Host-ygg_refresh``; both are HttpOnly,
+Secure, SameSite=Strict, host-only and on ``Path=/``, as the ``__Host-`` prefix requires
+(`auth/cookies.py`, which also refuses requests carrying either twice).
 
 Refreshing with the token that was just rotated out still works for ``refresh_grace_seconds``
 (two tabs refreshing at once): it yields a new access token and leaves the refresh cookie alone,
@@ -23,6 +24,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api.auth.cookies import ACCESS_COOKIE, COOKIE_PATH, REFRESH_COOKIE, clear_cookies
 from ygg_api.auth.models import AccessToken, Passkey, SignInMethod, User, UserStatus
 from ygg_api.auth.models import Session as SessionRow
 from ygg_api.auth.users import Me
@@ -31,10 +33,6 @@ from ygg_api.errors import ProblemError, problem_response
 from ygg_api.schema import ApiModel
 from ygg_api.settings import Settings
 
-ACCESS_COOKIE = "ygg_access"
-REFRESH_COOKIE = "ygg_refresh"
-ACCESS_COOKIE_PATH = "/v1"
-REFRESH_COOKIE_PATH = "/v1/auth"
 MAX_USER_AGENT = 512
 
 
@@ -74,15 +72,16 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _set_cookie(response: Response, name: str, value: str, *, path: str, max_age: int) -> None:
+def _set_cookie(response: Response, name: str, value: str, *, max_age: int) -> None:
     response.set_cookie(
-        name, value, max_age=max_age, path=path, secure=True, httponly=True, samesite="strict"
+        name,
+        value,
+        max_age=max_age,
+        path=COOKIE_PATH,
+        secure=True,
+        httponly=True,
+        samesite="strict",
     )
-
-
-def clear_cookies(response: Response) -> None:
-    for name, path in ((ACCESS_COOKIE, ACCESS_COOKIE_PATH), (REFRESH_COOKIE, REFRESH_COOKIE_PATH)):
-        response.delete_cookie(name, path=path, secure=True, httponly=True, samesite="strict")
 
 
 def _issue_access_token(
@@ -97,17 +96,11 @@ def _issue_access_token(
             expires_at=now() + timedelta(seconds=ttl),
         )
     )
-    _set_cookie(response, ACCESS_COOKIE, token, path=ACCESS_COOKIE_PATH, max_age=ttl)
+    _set_cookie(response, ACCESS_COOKIE, token, max_age=ttl)
 
 
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
-    _set_cookie(
-        response,
-        REFRESH_COOKIE,
-        token,
-        path=REFRESH_COOKIE_PATH,
-        max_age=settings.session_idle_ttl_seconds,
-    )
+    _set_cookie(response, REFRESH_COOKIE, token, max_age=settings.session_idle_ttl_seconds)
 
 
 def passkey_required(user: User, method: SignInMethod) -> bool:

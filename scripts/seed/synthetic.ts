@@ -275,6 +275,98 @@ function ctValue(x: number, y: number, slice: number, size: number, slices: numb
   return 40 + ((x * 7 + y * 13 + slice * 17) % 21) - 10;
 }
 
+/**
+ * A 64×48 baseline JPEG (process 1, 4:2:2, quality 95) of four flat quadrants: red top-left,
+ * green top-right, blue bottom-left, yellow bottom-right. Encoded once with Pillow; every pixel
+ * is synthetic.
+ */
+export const COLOUR_JPEG = {
+  width: 64,
+  height: 48,
+  /** RGB of the quadrants, row by row: top-left, top-right, bottom-left, bottom-right. */
+  quadrants: [
+    [220, 40, 40],
+    [40, 180, 60],
+    [40, 80, 220],
+    [230, 200, 40],
+  ],
+  bytes: Uint8Array.from(
+    atob(
+      "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBw" +
+        "YGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoK" +
+        "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAwAEADASEAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAw" +
+        "QFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK" +
+        "FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmq" +
+        "KjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEB" +
+        "AQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRob" +
+        "HBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE" +
+        "hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+P" +
+        "n6/9oADAMBAAIRAxEAPwD53or8HP8AWgKKAPeKK8c/5pwooA8Hor2D/pYCigD3iivHP+acKKAPB6K9g/6WAooA94or" +
+        "xz/mnCigD5for/cQ/dAooA/ayiv+Xc/uwKKAPxTor/qIP4TCigD9rKK/5dz+7AooA/FOiv8AqIP4TCigD9rKK/5dz+" +
+        "7AooA//9k=",
+    ),
+    (c) => c.charCodeAt(0),
+  ),
+} as const;
+
+const JPEG_BASELINE = "1.2.840.10008.1.2.4.50";
+const SECONDARY_CAPTURE = "1.2.840.10008.5.1.4.1.1.7";
+
+export interface ColourJpegOptions {
+  /** Modality (OT); PX, say, for a plugin that ingests panoramic X-ray. */
+  readonly modality?: string;
+  /** Patient ID; the pseudonym otherwise. */
+  readonly patientId?: string;
+  /** Series Description ("Synthetic colour capture"). */
+  readonly description?: string;
+}
+
+/**
+ * A secondary capture of {@link COLOUR_JPEG}: 8-bit colour (YBR_FULL_422) in JPEG Baseline, the
+ * transfer syntax the DICOM image loader would otherwise decode through a Blob (WP-38, M8).
+ */
+export function colourJpegDicom(pseudonym: string, options: ColourJpegOptions = {}): Uint8Array {
+  const instanceUid = newUid();
+  const meta = encodeElements([
+    { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
+    text(0x0002_0002, "UI", SECONDARY_CAPTURE),
+    text(0x0002_0003, "UI", instanceUid),
+    text(0x0002_0010, "UI", JPEG_BASELINE),
+    text(0x0002_0012, "UI", IMPLEMENTATION_UID),
+  ]);
+  const dataset = encodeElements([
+    text(0x0008_0016, "UI", SECONDARY_CAPTURE),
+    text(0x0008_0018, "UI", instanceUid),
+    text(0x0008_0060, "CS", options.modality ?? "OT"),
+    text(0x0008_0064, "CS", "SYN"),
+    text(0x0008_103e, "LO", options.description ?? "Synthetic colour capture"),
+    text(0x0010_0010, "PN", pseudonym),
+    text(0x0010_0020, "LO", options.patientId ?? pseudonym),
+    text(0x0020_000d, "UI", newUid()),
+    text(0x0020_000e, "UI", newUid()),
+    text(0x0020_0011, "IS", "1"),
+    text(0x0020_0013, "IS", "1"),
+    uint16(0x0028_0002, 3),
+    text(0x0028_0004, "CS", "YBR_FULL_422"),
+    uint16(0x0028_0006, 0),
+    uint16(0x0028_0010, COLOUR_JPEG.height),
+    uint16(0x0028_0011, COLOUR_JPEG.width),
+    uint16(0x0028_0100, 8),
+    uint16(0x0028_0101, 8),
+    uint16(0x0028_0102, 7),
+    uint16(0x0028_0103, 0),
+    text(0x0028_2110, "CS", "01"),
+    encapsulate(COLOUR_JPEG.bytes),
+  ]);
+  return concat([
+    new Uint8Array(128),
+    ascii("DICM"),
+    encodeElements([uint32(0x0002_0000, meta.length)]),
+    meta,
+    dataset,
+  ]);
+}
+
 // --- NIfTI-1 -----------------------------------------------------------------------------------
 
 /** How a NIfTI-1 file maps voxel indices to RAS+ millimetres (scanner-anatomical, code 1). */

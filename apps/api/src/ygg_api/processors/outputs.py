@@ -65,7 +65,7 @@ from ygg_api.processors.schema import Epoch, JobTarget, SealedPayload
 from ygg_api.projects.epochs import SealedKey
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
-from ygg_api.storage import AppStorage
+from ygg_api.storage import AppStorage, put_headers
 from yggdrasil_processor.crypto import CHUNK_SIZE, SMALL_OVERHEAD
 
 MAX_LOG_ENTRIES = 1000
@@ -134,6 +134,8 @@ class PutSlot(ApiModel):
     mode: Literal["put"] = "put"
     url: str
     """PUT the whole container here."""
+    headers: dict[str, str] = Field(default_factory=put_headers)
+    """Headers the PUT must carry: the URL signs its `Content-Type`."""
     expires: datetime
 
 

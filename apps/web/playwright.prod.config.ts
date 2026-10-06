@@ -29,7 +29,7 @@ export default defineConfig({
           args: [
             "--enable-unsafe-swiftshader",
             // *.localhost resolves to ::1 first; the stack listens on 127.0.0.1.
-            "--host-resolver-rules=MAP *.ygg.localhost 127.0.0.1",
+            "--host-resolver-rules=MAP *.ygg.localhost 127.0.0.1, MAP ygg-data.localhost 127.0.0.1",
           ],
         },
       },

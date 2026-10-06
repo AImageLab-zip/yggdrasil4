@@ -115,7 +115,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [38](wp-38-storage-isolation.md) | Storage host isolation, cookie prefix and the JPEG Blob leak (H1, L12, M8, I1) | 37 | M | todo |
+| [38](wp-38-storage-isolation.md) | Storage host isolation, cookie prefix and the JPEG Blob leak (H1, L12, M8, I1) | 37 | M | done |
 | [39](wp-39-upload-integrity.md) | Upload integrity: bound presigned PUTs, pending ownership, aborted uploads (M6, L5, L6, L21) | 37 | M | todo |
 | [40](wp-40-asset-authz.md) | Asset authorization, audit scope and storage lifecycle (M7, M10, sweep gap) | 39 | M | todo |
 | [41](wp-41-deid-dicom-complete.md) | DICOM de-identification completeness and the mapping file (M4, M5, L7) | 37 | M | todo |

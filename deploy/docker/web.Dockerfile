@@ -22,6 +22,8 @@ RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
 WORKDIR /src
 # Dependencies first: `pnpm fetch` needs only the lockfile, so this layer survives code changes.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# Patched dependencies (pnpm-workspace.yaml `patchedDependencies`): the lockfile names their hashes.
+COPY patches ./patches
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm fetch
 COPY . .
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \

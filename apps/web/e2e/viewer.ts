@@ -122,8 +122,8 @@ export function volumeHook(page: Page, id: string) {
 
 /**
  * Init script: records every Blob or File made from binary data, every object URL of anything
- * but a text-only Blob (Cornerstone's SVG cursors are built from strings), and every CSP
- * violation, in `window.__leaks`.
+ * but a text-only Blob (Cornerstone's SVG cursors are built from strings), every image given a
+ * `data:` URL, and every CSP violation, in `window.__leaks`.
  */
 export function instrumentPlaintext(): void {
   const log: { kind: string; detail: string }[] = [];
@@ -153,6 +153,15 @@ export function instrumentPlaintext(): void {
     }
     return createObjectURL(object);
   };
+  // An image drawn from a `data:` URL (the DICOM image loader's JPEG path did that, WP-38).
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    ...src,
+    set(this: HTMLImageElement, value: string) {
+      if (String(value).startsWith("data:")) log.push({ kind: "data: URL", detail: "img" });
+      src?.set?.call(this, value);
+    },
+  });
   document.addEventListener("securitypolicyviolation", (event) => {
     log.push({ kind: "csp", detail: `${event.violatedDirective} ${event.blockedURI}` });
   });
@@ -189,7 +198,7 @@ export async function strictCsp(page: Page, storageOrigin: string): Promise<void
         `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(" ")}`,
         "worker-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self'",
         "font-src 'self'",
         `connect-src 'self' ws: ${storageOrigin}`,
       ].join("; ");

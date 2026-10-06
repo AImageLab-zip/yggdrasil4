@@ -7,6 +7,8 @@
  *   with a WASM codec.
  * - Two PNG pictures whose EXIF orientation (6 and 7) the de-identifier moved into the asset's
  *   metadata: the viewer turns the camera so the markers land where the orientation says.
+ * - A colour JPEG Baseline DICOM: decoded by libjpeg-turbo in the decode worker, never through a
+ *   Blob or a `data:` URL (WP-38), with its colours right.
  */
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,6 +16,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { deriveObjectKey, epochSecret, openSmallObject, ready } from "@yggdrasil/crypto";
 import { fromBase64 } from "../../../scripts/seed/client.ts";
 import {
+  COLOUR_JPEG,
+  colourJpegDicom,
   ctSeries,
   ORIENTATION_PNG,
   orientationPng,
@@ -246,6 +250,96 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
   });
 
   await test.step("no Blob, File, object URL, CSP violation or error", async () => {
+    expect(await leaks(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
+const CAPTURE_MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "capture",
+      plugin: "ygg.image2d@1",
+      name: "Colour capture",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic" },
+      layout: "single",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [],
+});
+
+test("a colour JPEG Baseline DICOM displays under the CSP without a Blob or a data: URL", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+
+  const { project } = await FreshProject.createActive("colour", CAPTURE_MANIFEST, ["Modena"]);
+  const path = testInfo.outputPath("capture.dcm");
+  // PX: a modality the 2D plugin ingests (colour panoramic and intra-oral images are common).
+  writeFileSync(path, colourJpegDicom("Doe^Jane", { patientId: "MRN-91", modality: "PX" }));
+
+  await test.step("upload through the real ingest", async () => {
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await page.getByRole("link", { name: project.title }).click();
+    await page.locator('[data-guide="project-upload"]').click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator('[data-guide="upload-choose-files"]').click();
+    await (await chooser).setFiles([path]);
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("1 file");
+    await page.getByRole("textbox", { name: "Pseudonym" }).fill("COLOUR-001");
+    const status = page.locator('[data-guide="upload-status"]');
+    await page.locator('[data-guide="upload-review"]').click();
+    await expect(status).toHaveAttribute("data-phase", "review");
+    const unconfirmed = page.locator(
+      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
+    );
+    while ((await unconfirmed.count()) > 0) {
+      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
+    }
+    await page.locator('[data-guide="upload-start"]').click();
+    await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
+  });
+
+  await test.step("the viewer shows its four colours", async () => {
+    await page.goto("/");
+    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await page.getByRole("link", { name: project.title }).click();
+    await page.locator('[data-guide="project-workspace"]').click();
+    await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
+    for (const kind of ["patient", "study"]) {
+      const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
+      await expect(collapsed.first()).toBeVisible();
+      while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+    }
+    await page.locator('[data-guide="worklist-series"]').first().click();
+    await viewerState(page);
+    const hook = viewerHook(page, new URL(page.url()).searchParams.get("item") ?? "");
+    const { width, height, quadrants } = COLOUR_JPEG;
+    const centres = [
+      [width / 4, height / 4],
+      [(3 * width) / 4, height / 4],
+      [width / 4, (3 * height) / 4],
+      [(3 * width) / 4, (3 * height) / 4],
+    ] as const;
+    for (const [i, [x, y]] of centres.entries()) {
+      expectRgb((await hook.sampleImage([x, y])).rgb, quadrants[i] ?? [], `quadrant ${i}`);
+    }
+  });
+
+  await test.step("no Blob, File, object URL, data: URL, CSP violation or error", async () => {
     expect(await leaks(page)).toEqual([]);
     expect(errors).toEqual([]);
   });

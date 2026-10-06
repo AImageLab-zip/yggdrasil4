@@ -4601,6 +4601,13 @@ export interface components {
              */
             expires: string;
             /**
+             * Headers
+             * @description Headers the PUT must carry: the URL signs its `Content-Type`.
+             */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
@@ -4613,6 +4620,13 @@ export interface components {
         };
         /** PutUpload */
         PutUpload: {
+            /**
+             * Headers
+             * @description Headers the PUT must carry: the URL signs its `Content-Type`.
+             */
+            headers?: {
+                [key: string]: string;
+            };
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

@@ -106,8 +106,14 @@ async function requestSlots(
   return uploads;
 }
 
+/**
+ * The type every object is stored and served as (WP-38). A single PUT's URL signs it, as the
+ * slot's `headers` say; a part's is ignored by storage, so parts send it too.
+ */
+const CONTENT_TYPE = { "Content-Type": "application/octet-stream" };
+
 async function put(url: string, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) {
-  const response = await fetch(url, { method: "PUT", body, signal });
+  const response = await fetch(url, { method: "PUT", body, headers: CONTENT_TYPE, signal });
   if (!response.ok) {
     throw new TransferError(response.status, `storage answered ${response.status}`);
   }

@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ygg_api.auth.models import AccessToken, Session, User, UserStatus
 
+# The names are part of the contract with browsers (WP-38): `__Host-` cookies cannot be set by a
+# sibling host, nor with a Domain or a narrower Path.
+ACCESS = "__Host-ygg_access"
+REFRESH = "__Host-ygg_refresh"
+
 
 def problem_type(response: httpx2.Response) -> str:
     slug: str = response.json()["type"]
@@ -15,24 +20,29 @@ def problem_type(response: httpx2.Response) -> str:
 
 
 async def with_cookies(
-    make_client: ClientFactory, url: str, *, method: str = "POST", **cookies: str
+    make_client: ClientFactory,
+    url: str,
+    cookies: dict[str, str] | list[tuple[str, str]],
+    *,
+    method: str = "POST",
 ) -> httpx2.Response:
     """A request carrying exactly these cookies, from a client with an empty jar."""
-    header = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    pairs = cookies.items() if isinstance(cookies, dict) else cookies
+    header = "; ".join(f"{k}={v}" for k, v in pairs)
     async with make_client() as http:
         return await http.request(method, url, headers={"Cookie": header})
 
 
 async def test_refresh_rotates_both_tokens(sign_in: SignIn) -> None:
     http, _ = await sign_in()
-    first_refresh = http.cookies["ygg_refresh"]
-    first_access = http.cookies["ygg_access"]
+    first_refresh = http.cookies[REFRESH]
+    first_access = http.cookies[ACCESS]
 
     response = await http.post("/v1/auth/refresh")
 
     assert response.status_code == 204, response.text
-    assert response.cookies["ygg_refresh"] != first_refresh
-    assert response.cookies["ygg_access"] != first_access
+    assert response.cookies[REFRESH] != first_refresh
+    assert response.cookies[ACCESS] != first_access
     assert (await http.get("/v1/me")).status_code == 200
 
 
@@ -40,14 +50,14 @@ async def test_rotated_token_works_within_grace_without_rotating_again(
     sign_in: SignIn, make_client: ClientFactory
 ) -> None:
     http, _ = await sign_in()
-    old = http.cookies["ygg_refresh"]
+    old = http.cookies[REFRESH]
     assert (await http.post("/v1/auth/refresh")).status_code == 204
 
-    concurrent = await with_cookies(make_client, "/v1/auth/refresh", ygg_refresh=old)
+    concurrent = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: old})
 
     assert concurrent.status_code == 204
-    assert "ygg_access" in concurrent.cookies
-    assert "ygg_refresh" not in concurrent.cookies  # the browser already holds the new one
+    assert ACCESS in concurrent.cookies
+    assert REFRESH not in concurrent.cookies  # the browser already holds the new one
     assert (await http.post("/v1/auth/refresh")).status_code == 204
 
 
@@ -57,17 +67,17 @@ async def test_reuse_after_grace_revokes_the_session(
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     http, _ = await sign_in()
-    old = http.cookies["ygg_refresh"]
+    old = http.cookies[REFRESH]
     assert (await http.post("/v1/auth/refresh")).status_code == 204
     async with sessionmaker() as db:
         await db.execute(update(Session).values(rotated_at=func.now() - timedelta(seconds=31)))
         await db.commit()
 
-    reused = await with_cookies(make_client, "/v1/auth/refresh", ygg_refresh=old)
+    reused = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: old})
 
     assert reused.status_code == 401
     assert problem_type(reused) == "refresh-token-reused"
-    assert any(c.startswith('ygg_refresh=""') for c in reused.headers.get_list("set-cookie"))
+    assert any(c.startswith(f'{REFRESH}=""') for c in reused.headers.get_list("set-cookie"))
     current = await http.post("/v1/auth/refresh")
     assert current.status_code == 401
     assert problem_type(current) == "session-expired"
@@ -77,7 +87,7 @@ async def test_reuse_after_grace_revokes_the_session(
 async def test_unknown_refresh_token_is_refused(make_client: ClientFactory) -> None:
     async with make_client() as http:
         missing = await http.post("/v1/auth/refresh")
-    forged = await with_cookies(make_client, "/v1/auth/refresh", ygg_refresh="forged")
+    forged = await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: "forged"})
     assert missing.status_code == forged.status_code == 401
     assert problem_type(forged) == "session-expired"
 
@@ -99,16 +109,16 @@ async def test_expired_access_token_is_refused_until_refresh(
 
 async def test_logout_ends_the_session(sign_in: SignIn, make_client: ClientFactory) -> None:
     http, _ = await sign_in()
-    refresh = http.cookies["ygg_refresh"]
+    refresh = http.cookies[REFRESH]
 
     response = await http.post("/v1/auth/logout")
 
     assert response.status_code == 204
-    assert "ygg_access" not in http.cookies
-    assert "ygg_refresh" not in http.cookies
+    assert ACCESS not in http.cookies
+    assert REFRESH not in http.cookies
     assert (await http.get("/v1/me")).status_code == 401
     assert (
-        await with_cookies(make_client, "/v1/auth/refresh", ygg_refresh=refresh)
+        await with_cookies(make_client, "/v1/auth/refresh", {REFRESH: refresh})
     ).status_code == 401
     assert (await http.post("/v1/auth/logout")).status_code == 204  # idempotent
 
@@ -135,7 +145,7 @@ async def test_devices_are_listed_and_revocable(sign_in: SignIn) -> None:
 
     own = await laptop.delete(f"/v1/me/sessions/{current['id']}")
     assert own.status_code == 204
-    assert "ygg_access" not in laptop.cookies
+    assert ACCESS not in laptop.cookies
     assert (await laptop.get("/v1/me")).status_code == 401
 
 
@@ -174,3 +184,56 @@ async def test_suspension_blocks_existing_sessions(
     async with sessionmaker() as db:
         status = await db.scalar(select(User.status).where(User.email == body["user"]["email"]))
     assert status is UserStatus.SUSPENDED
+
+
+def set_cookie(response: httpx2.Response, name: str) -> str | None:
+    """The response's Set-Cookie line for ``name``, lowercased, if any."""
+    return next(
+        (c.lower() for c in response.headers.get_list("set-cookie") if c.startswith(f"{name}=")),
+        None,
+    )
+
+
+@pytest.mark.parametrize("planted_first", [True, False])
+@pytest.mark.parametrize("name", [ACCESS, REFRESH])
+async def test_a_duplicated_session_cookie_is_refused(
+    sign_in: SignIn, make_client: ClientFactory, name: str, planted_first: bool
+) -> None:
+    """Two values for one session cookie mean one was planted (cookie tossing, finding H1)."""
+    http, _ = await sign_in()
+    own = [(ACCESS, http.cookies[ACCESS]), (REFRESH, http.cookies[REFRESH])]
+    planted = (name, "planted")
+    cookies = [planted, *own] if planted_first else [*own, planted]
+
+    for method, url in (("GET", "/v1/me"), ("POST", "/v1/auth/refresh"), ("GET", "/v1/health")):
+        refused = await with_cookies(make_client, url, cookies, method=method)
+        assert refused.status_code == 401, (url, refused.text)
+        assert problem_type(refused) == "duplicate-cookie"
+        # The answer clears the host's own cookies, so the next request carries at most the
+        # planted one, which matches no session.
+        assert set_cookie(refused, ACCESS) is not None
+        assert set_cookie(refused, REFRESH) is not None
+    # The same value twice is refused too: the server cannot tell which one it is reading.
+    twice = await with_cookies(make_client, "/v1/me", [*own, own[0]], method="GET")
+    assert twice.status_code == 401
+    assert (await http.get("/v1/me")).status_code == 200
+
+
+async def test_legacy_cookie_names_no_longer_authenticate_and_are_cleared(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    http, _ = await sign_in()
+    legacy = {"ygg_access": http.cookies[ACCESS], "ygg_refresh": http.cookies[REFRESH]}
+
+    me = await with_cookies(make_client, "/v1/me", legacy, method="GET")
+    refreshed = await with_cookies(make_client, "/v1/auth/refresh", legacy)
+
+    assert me.status_code == refreshed.status_code == 401
+    for response in (me, refreshed):
+        for name, path in (("ygg_access", "/v1"), ("ygg_refresh", "/v1/auth")):
+            cleared = set_cookie(response, name)
+            assert cleared is not None, response.headers
+            assert "max-age=0" in cleared
+            assert f"path={path};" in cleared or cleared.endswith(f"path={path}")
+    plain = await with_cookies(make_client, "/v1/health", {}, method="GET")
+    assert set_cookie(plain, "ygg_access") is None

@@ -61,7 +61,7 @@ from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
 from ygg_api.settings import Settings
-from ygg_api.storage import AppStorage, Storage, is_no_such_upload
+from ygg_api.storage import AppStorage, Storage, is_no_such_upload, put_headers
 from yggdrasil_processor.crypto import CHUNK_SIZE, HEADER_BYTES, TAG_BYTES
 
 if TYPE_CHECKING:
@@ -118,6 +118,8 @@ class PutUpload(ApiModel):
     method: Literal["put"] = "put"
     url: str
     """PUT the whole container here."""
+    headers: dict[str, str] = Field(default_factory=put_headers)
+    """Headers the PUT must carry: the URL signs its `Content-Type`."""
 
 
 class PartUrl(ApiModel):
