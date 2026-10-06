@@ -136,9 +136,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         const result = await deidentifyPart10(input, await dicomSettings(context));
         return {
           bytes: new Uint8Array(result.bytes),
-          changes: result.changes.map(({ path, keyword, action }) => ({
+          changes: result.changes.map(({ path, keyword, action, value }) => ({
             field: keyword || path,
             action,
+            ...(value === undefined ? {} : { value }),
           })),
           meta: { ...meta, dicom: structureOf(result.dataset.dict) },
         };

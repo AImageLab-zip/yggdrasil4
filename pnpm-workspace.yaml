@@ -75,6 +75,7 @@ catalog:
   lucide-react: 1.49.0
   openapi-fetch: 0.17.0
   openapi-typescript: 7.13.0
+  pako: 2.1.0
   react: 19.3.0
   react-aria-components: 1.21.1
   react-dom: 19.3.0

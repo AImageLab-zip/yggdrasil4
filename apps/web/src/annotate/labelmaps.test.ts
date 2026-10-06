@@ -82,6 +82,7 @@ function setUp() {
   );
   const assets = new Map<string, Uint8Array>();
   const io = {
+    parse: readLabelmap,
     read: vi.fn<LabelmapIo["read"]>(async (id) => {
       const bytes = assets.get(id);
       if (!bytes) throw new Error(`no asset ${id}`);

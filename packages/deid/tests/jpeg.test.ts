@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DeidError, deidentifyJpeg } from "../src/index.ts";
-import { ascii, concat, leaks, PLANTED, same } from "./files.ts";
+import { ascii, concat, iccProfile, leaks, PLANTED, same } from "./files.ts";
 
 const segment = (marker: number, payload: Uint8Array) => {
   const head = new Uint8Array([0xff, marker, 0, 0]);
@@ -53,7 +53,7 @@ const SCAN2 = concat([
   segment(0xda, new Uint8Array([1, 1, 0, 1, 63, 0])),
   new Uint8Array([0x9a, 0xff, 0x00, 0xbc]),
 ]);
-const ICC = segment(0xe2, concat([ascii("ICC_PROFILE\0"), new Uint8Array([1, 1, 0, 0, 0, 0])]));
+const ICC = segment(0xe2, concat([ascii("ICC_PROFILE\0"), new Uint8Array([1, 1]), iccProfile()]));
 const ADOBE = segment(0xee, concat([ascii("Adobe"), new Uint8Array([0, 100, 0, 0, 0, 0, 1])]));
 const SOI = new Uint8Array([0xff, 0xd8]);
 const EOI = new Uint8Array([0xff, 0xd9]);

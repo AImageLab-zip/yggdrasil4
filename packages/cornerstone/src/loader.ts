@@ -112,8 +112,28 @@ export function prefetchInstance(assetId: string): Promise<void> {
   return pending;
 }
 
+/**
+ * The largest side of a DICOM frame the loader decodes: 16384 pixels, the largest WebGL texture
+ * most GPUs take. Frames declaring more are refused before the decode worker allocates them
+ * (review unconfirmed item 3: a 1 KB instance declaring 30000 × 30000 made the worker's codec
+ * fail with an uncaught error, or the viewer try to draw it).
+ */
+export const MAX_FRAME_SIDE = 16384;
+
+/** Fails when the instance's frames are larger than the loader decodes. */
+function checkFrameSize(imageId: string): void {
+  const pixel = metaData.get(Enums.MetadataModules.IMAGE_PIXEL, imageId) as
+    | { rows?: number; columns?: number }
+    | undefined;
+  const { rows = 0, columns = 0 } = pixel ?? {};
+  if (!(rows >= 1 && columns >= 1 && rows <= MAX_FRAME_SIDE && columns <= MAX_FRAME_SIDE)) {
+    throw new Error(`a ${columns} × ${rows} frame is not one the viewer decodes`);
+  }
+}
+
 async function loadDicom(imageId: string, options: Record<string, unknown>) {
   await prefetchInstance(assetOf(imageId));
+  checkFrameSize(imageId);
   return (await wadouri.loadImageFromNaturalizedMetadata(imageId, options).promise) as Types.IImage;
 }
 

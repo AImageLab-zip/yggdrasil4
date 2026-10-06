@@ -1,6 +1,6 @@
 // NIfTI-1 and NIfTI-2 de-identification (spec §7): the header's free-text fields are emptied and
 // the extensions dropped; the voxels are copied unchanged. Single files (`.nii`, `.nii.gz`) only.
-import { ascii, gunzip, gzip, isGzip, startsWith } from "./bytes.ts";
+import { ascii, gunzip, gzip, INFLATE_SLACK, isGzip, startsWith } from "./bytes.ts";
 import { DeidError } from "./errors.ts";
 import type { FieldChange, FileDeidResult } from "./file.ts";
 
@@ -58,14 +58,29 @@ const invalid = (message: string) => new DeidError("format", message);
  */
 export async function deidentifyNifti(file: Uint8Array): Promise<FileDeidResult> {
   if (!isGzip(file)) return { ...clean(file), riskFlags: [] };
-  const inflated = await gunzip(file).catch(() => {
-    throw invalid("The gzip stream is corrupt");
-  });
+  // Inflation stops a little past the size the header declares (review finding L4).
+  const inflated = await gunzip(
+    file,
+    (head) => {
+      const { from, dataSize } = extent(head);
+      return from + dataSize + INFLATE_SLACK;
+    },
+    NIFTI2.headerSize,
+  );
   const { bytes, changes } = clean(inflated);
   return { bytes: await gzip(bytes), riskFlags: [], changes };
 }
 
-function clean(file: Uint8Array): { bytes: Uint8Array; changes: FieldChange[] } {
+interface Extent {
+  readonly layout: Layout;
+  readonly little: boolean;
+  /** Where the voxels start, and their size in bytes. */
+  readonly from: number;
+  readonly dataSize: number;
+}
+
+/** What the header declares: its layout, byte order and where the voxels lie. */
+function extent(file: Uint8Array): Extent {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   if (file.length < 348) throw invalid("Too short for a NIfTI header");
   // sizeof_hdr gives the version and the byte order, which the output keeps.
@@ -90,6 +105,12 @@ function clean(file: Uint8Array): { bytes: Uint8Array; changes: FieldChange[] } 
   const dataSize = Math.ceil((voxels * bitpix) / 8);
   const from = layout.voxOffset(view, little);
   if (!Number.isSafeInteger(from) || from < layout.headerSize) throw invalid("Invalid vox_offset");
+  if (!Number.isSafeInteger(dataSize)) throw invalid("Invalid dimensions");
+  return { layout, little, from, dataSize };
+}
+
+function clean(file: Uint8Array): { bytes: Uint8Array; changes: FieldChange[] } {
+  const { layout, little, from, dataSize } = extent(file);
   if (file.length < from + dataSize) throw invalid("The voxel data is truncated");
 
   const changes: FieldChange[] = [];

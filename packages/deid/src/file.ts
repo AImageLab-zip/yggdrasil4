@@ -1,12 +1,13 @@
 // What the non-DICOM formats return, and the random file names that replace original ones.
 
 /**
- * A header field, chunk or segment that was removed (X) or emptied (Z), for the review screen
- * (spec §7 step 5). `field` is the format's own name for it, never its value.
+ * A header field, chunk or segment that was removed (X), emptied (Z) or replaced with a fixed
+ * value (D), for the review screen (spec §7 step 5). `field` is the format's own name for it,
+ * never its value.
  */
 export interface FieldChange {
   readonly field: string;
-  readonly action: "X" | "Z";
+  readonly action: "X" | "Z" | "D";
 }
 
 export interface FileDeidResult {

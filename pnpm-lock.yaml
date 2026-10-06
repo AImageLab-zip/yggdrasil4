@@ -299,6 +299,9 @@ catalogs:
     openapi-typescript:
       specifier: 7.13.0
       version: 7.13.0
+    pako:
+      specifier: 2.1.0
+      version: 2.1.0
     react:
       specifier: 19.3.0
       version: 19.3.0
@@ -655,6 +658,9 @@ importers:
       dcmjs:
         specifier: 'catalog:'
         version: 0.52.0
+      pako:
+        specifier: 'catalog:'
+        version: 2.1.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

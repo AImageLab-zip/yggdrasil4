@@ -356,6 +356,17 @@ export function LabelmapTaskField({
                   >
                     {intl.formatMessage(messages.show)}
                   </ToggleButton>
+                  {labelmaps.unreadable(proposal.row.id) && (
+                    <p
+                      role="alert"
+                      className="basis-full text-error-fg"
+                      data-guide="labelmap-proposal-unreadable"
+                    >
+                      {intl.formatMessage(unreadable, {
+                        code: labelmaps.unreadable(proposal.row.id) ?? "",
+                      })}
+                    </p>
+                  )}
                   {writable && state?.value === undefined && !working?.dirty && (
                     <Button
                       onPress={() => {

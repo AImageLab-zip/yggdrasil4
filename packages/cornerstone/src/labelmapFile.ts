@@ -197,7 +197,8 @@ export function sameGeometry(a: VolumeGeometry, b: VolumeGeometry): boolean {
 
 /**
  * Reads a labelmap asset's plaintext (`.nii.gz` or `.nii`). With `target`, the file must lie on
- * that geometry (§6), and the voxels come back on it.
+ * that geometry (§6), and the voxels come back on it. Runs on the calling thread: the app reads
+ * masks with {@link readLabelmapInWorker}.
  */
 export async function readLabelmap(
   file: Uint8Array,
@@ -205,7 +206,9 @@ export async function readLabelmap(
 ): Promise<LabelmapData> {
   let volume: Awaited<ReturnType<typeof readVolumeFile>>;
   try {
-    volume = await readVolumeFile(file, "nifti");
+    // With a target, a header of other dimensions fails before its voxels are inflated, and
+    // inflation stops a little past what the target's mask can hold (review finding L4).
+    volume = await readVolumeFile(file, "nifti", { dimensions: target?.dimensions });
   } catch (error) {
     if (error instanceof VolumeFileError && error.code === "geometry") {
       throw new LabelmapFileError("geometry", error.message);
@@ -221,4 +224,47 @@ export async function readLabelmap(
     throw new LabelmapFileError("geometry", "the labelmap does not lie on the series' geometry");
   }
   return { geometry: target ?? volume.geometry, voxels };
+}
+
+/** What `labelmap.worker.ts` is asked: a mask's plaintext (transferred) and its target. */
+export interface LabelmapRequest {
+  readonly bytes: ArrayBuffer;
+  readonly target?: VolumeGeometry;
+}
+
+export type LabelmapReply =
+  | { readonly ok: true; readonly labelmap: LabelmapData }
+  | { readonly ok: false; readonly code: LabelmapFileErrorCode; readonly message: string };
+
+/**
+ * {@link readLabelmap} in a worker of its own, so a hostile file (a gzip bomb) fails that worker
+ * and never the page. The plaintext is transferred there and the voxels back; a worker that dies
+ * (out of memory) fails with `format`.
+ */
+export function readLabelmapInWorker(
+  file: Uint8Array,
+  target?: VolumeGeometry,
+): Promise<LabelmapData> {
+  const bytes =
+    file.byteOffset === 0 && file.byteLength === file.buffer.byteLength
+      ? (file.buffer as ArrayBuffer)
+      : (file.slice().buffer as ArrayBuffer);
+  const worker = new Worker(new URL("./labelmap.worker.ts", import.meta.url), {
+    type: "module",
+    name: "ygg labelmap reader",
+  });
+  return new Promise<LabelmapData>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<LabelmapReply>) => {
+      if (data.ok) resolve(data.labelmap);
+      else reject(new LabelmapFileError(data.code, data.message));
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      reject(new LabelmapFileError("format", event.message || "the labelmap reader failed"));
+    };
+    worker.onmessageerror = () =>
+      reject(new LabelmapFileError("format", "the labelmap reader's reply was unreadable"));
+    const request: LabelmapRequest = { bytes, ...(target ? { target } : {}) };
+    worker.postMessage(request, [bytes]);
+  }).finally(() => worker.terminate());
 }

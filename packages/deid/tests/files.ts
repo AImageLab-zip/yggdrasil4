@@ -28,3 +28,22 @@ export function gzipNamed(data: Uint8Array, name: string): Uint8Array {
 
 /** FLG of a gzip header: FNAME is 0x08, FCOMMENT 0x10, FEXTRA 0x04. */
 export const gzipFlags = (bytes: Uint8Array) => bytes[3] ?? 0;
+
+/** A structurally valid ICC profile: header, one tag (media white point), its data. */
+export function iccProfile(): Uint8Array {
+  const out = new Uint8Array(164);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, out.length);
+  view.setUint32(8, 0x04300000);
+  out.set(ascii("mntrRGB XYZ "), 12);
+  out.set(ascii("acsp"), 36);
+  view.setUint32(128, 1);
+  out.set(ascii("wtpt"), 132);
+  view.setUint32(136, 144);
+  view.setUint32(140, 20);
+  out.set(ascii("XYZ "), 144);
+  view.setInt32(152, 0xf6d6);
+  view.setInt32(156, 0x10000);
+  view.setInt32(160, 0xd32d);
+  return out;
+}

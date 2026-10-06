@@ -39,9 +39,36 @@ const fail = (code: VolumeFileErrorCode, message: string) => new VolumeFileError
 /** RAS ↔ LPS (§4). */
 const flip = (v: Vec3): Vec3 => [-v[0], -v[1], v[2]];
 
+/**
+ * Bytes a gzip stream may inflate past the size its header declares (trailing bytes, ignored);
+ * more fails without being inflated (review finding L4).
+ */
+export const INFLATE_SLACK = 64 * 1024;
+
+/** The most a volume file may declare or inflate to: 2 GiB. */
+export const MAX_INFLATED = 2 ** 31;
+
+export interface ReadOptions {
+  /**
+   * The dimensions the volume must have (a labelmap's target): a header declaring others fails
+   * with `geometry` before its voxels are inflated.
+   */
+  readonly dimensions?: readonly [number, number, number];
+}
+
 /** Reads a NIfTI (`.nii` or `.nii.gz`) or attached NRRD file. */
-export async function readVolumeFile(file: Uint8Array, format: string): Promise<VolumeData> {
-  if (format === "nifti") return readNifti(isGzip(file) ? await gunzip(file) : file);
+export async function readVolumeFile(
+  file: Uint8Array,
+  format: string,
+  options: ReadOptions = {},
+): Promise<VolumeData> {
+  if (format === "nifti") {
+    const bytes = isGzip(file)
+      ? await gunzip(file, (head) => niftiExtent(head, options) + INFLATE_SLACK, 540)
+      : file;
+    niftiExtent(bytes, options);
+    return readNifti(bytes);
+  }
   if (format === "nrrd") return readNrrd(file);
   throw fail("unsupported", `no volume reader for ${format}`);
 }
@@ -173,6 +200,56 @@ const NIFTI_TYPES = new Map<number, ScalarType>([
   [1280, "uint64"],
 ]);
 
+/** Bytes per voxel of NIfTI datatypes, unsupported ones included. */
+const NIFTI_BYTES = new Map([
+  [2, 1],
+  [4, 2],
+  [8, 4],
+  [16, 4],
+  [32, 8],
+  [64, 8],
+  [128, 3],
+  [256, 1],
+  [512, 2],
+  [768, 4],
+  [1024, 8],
+  [1280, 8],
+  [1536, 16],
+  [1792, 16],
+  [2048, 32],
+  [2304, 4],
+]);
+
+/**
+ * The size a NIfTI header declares (voxel offset and every voxel), from its first bytes; with
+ * `dimensions`, a header declaring other dimensions fails with `geometry`.
+ */
+function niftiExtent(head: Uint8Array, { dimensions }: ReadOptions): number {
+  if (head.length < 348) throw fail("format", "too short for a NIfTI header");
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const little = [348, 540].includes(view.getInt32(0, true));
+  const size = view.getInt32(0, little);
+  if (size !== 348 && size !== 540) throw fail("format", "not a NIfTI header");
+  if (head.length < size) throw fail("format", "too short for a NIfTI-2 header");
+  const header = size === 348 ? nifti1(view, little) : nifti2(view, little);
+  const rank = header.dims[0] ?? 0;
+  if (rank < 1 || rank > 7) throw fail("format", "invalid dim[0]");
+  const dims = range(7).map((i) => (i < rank ? (header.dims[i + 1] ?? 0) : 1));
+  if (!dims.every((n) => Number.isSafeInteger(n) && n >= 1)) {
+    throw fail("format", "invalid dimensions");
+  }
+  if (dimensions && dims.some((n, i) => n !== (i < 3 ? dimensions[i] : 1))) {
+    throw fail("geometry", "the file's dimensions are not the expected ones");
+  }
+  const bytes = NIFTI_BYTES.get(header.datatype) ?? 8;
+  if (!Number.isFinite(header.voxOffset) || header.voxOffset < 0) {
+    throw fail("format", "invalid vox_offset");
+  }
+  const total = Math.max(header.voxOffset, size) + count(dims) * bytes;
+  if (total > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
+  return total;
+}
+
 function readNifti(file: Uint8Array): VolumeData {
   if (file.length < 348) throw fail("format", "too short for a NIfTI header");
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
@@ -290,7 +367,9 @@ async function readNrrd(file: Uint8Array): Promise<VolumeData> {
   let raw: NumericArray;
   if (encoding === "raw") raw = voxels(data, 0, n, type, little);
   else if (encoding === "gzip" || encoding === "gz") {
-    raw = voxels(await gunzip(data), 0, n, type, little);
+    const size = n * ARRAYS[type].BYTES_PER_ELEMENT;
+    if (size > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
+    raw = voxels(await gunzip(data, () => size + INFLATE_SLACK), 0, n, type, little);
   } else if (["text", "txt", "ascii"].includes(encoding)) {
     const values = new TextDecoder("latin1").decode(data).trim().split(/\s+/).map(Number);
     if (values.length < n || !values.slice(0, n).every(Number.isFinite)) {
@@ -401,7 +480,15 @@ function toScalars(raw: NumericArray, scale: { slope: number; inter: number } | 
 
 const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+/**
+ * Inflates a gzip stream, failing with `format` once the output passes the limit `limit` reads
+ * from its first `head` bytes (or from all of it, when shorter).
+ */
+async function gunzip(
+  bytes: Uint8Array,
+  limit: (head: Uint8Array) => number,
+  head = 0,
+): Promise<Uint8Array> {
   const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(controller) {
       controller.enqueue(bytes.slice());
@@ -412,10 +499,35 @@ async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
     .getReader();
   const parts: Uint8Array[] = [];
   let length = 0;
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    parts.push(read.value);
-    length += read.value.length;
+  let cap: number | undefined;
+  const check = () => {
+    cap ??= limit(join(parts, length));
+    if (length > Math.min(cap, MAX_INFLATED)) {
+      throw fail("format", "the gzip data inflates past the size the file declares");
+    }
+  };
+  try {
+    for (;;) {
+      let read: ReadableStreamReadResult<Uint8Array>;
+      try {
+        read = await reader.read();
+      } catch {
+        throw fail("format", "the gzip stream is corrupt");
+      }
+      if (read.done) break;
+      parts.push(read.value);
+      length += read.value.length;
+      if (length >= head) check();
+    }
+    check();
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
   }
+  return join(parts, length);
+}
+
+function join(parts: readonly Uint8Array[], length: number): Uint8Array {
   const out = new Uint8Array(length);
   let offset = 0;
   for (const part of parts) {

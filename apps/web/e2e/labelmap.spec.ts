@@ -10,9 +10,10 @@
  *   the reader's own mask (`derivedFrom`), and rejected or accepted in review mode.
  */
 import { writeFileSync } from "node:fs";
+import { constants, createGzip } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
-import { writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
+import { labelmapNifti, writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import {
   newUid,
@@ -98,6 +99,27 @@ async function maskVoxels(file: Uint8Array) {
   return { geometry, scalars, voxels };
 }
 
+/**
+ * A gzip bomb shaped as a mask of `geometry`: its NIfTI header, then 1 GiB of zeros, about 1 MiB
+ * compressed (review finding L4: 1 MB inflating to 1 GiB crashed reviewers' tabs).
+ */
+async function bombMask(geometry: Parameters<typeof labelmapNifti>[0]["geometry"]) {
+  const [I, J, K] = geometry.dimensions;
+  const header = labelmapNifti({ geometry, voxels: new Uint8Array(I * J * K) });
+  const gzip = createGzip({ level: constants.Z_BEST_COMPRESSION });
+  const parts: Buffer[] = [];
+  gzip.on("data", (part: Buffer) => parts.push(part));
+  const done = new Promise((resolve, reject) => gzip.on("end", resolve).on("error", reject));
+  gzip.write(header);
+  const zeros = Buffer.alloc(16 * 1024 * 1024);
+  for (let i = 0; i < 64; i++) {
+    if (!gzip.write(zeros)) await new Promise((resolve) => gzip.once("drain", resolve));
+  }
+  gzip.end();
+  await done;
+  return new Uint8Array(Buffer.concat(parts));
+}
+
 /** Unlocks the keys again after a reload of the workspace (which stays on screen). */
 async function unlockAgain(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
@@ -164,7 +186,8 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   const { project } = await FreshProject.createActive("labelmap", MANIFEST, ["Modena"]);
   const files = orientationCt("Doe^Jane", "axial", {
     patientId: "MRN-91",
-    description: "PHANTOM",
+    // Clean Descriptors scrubs the patient's name from it; the review screen shows what stays.
+    description: "PHANTOM Doe",
     studyUid: newUid(),
   }).files;
   const paths = files.map((bytes, i) => {
@@ -193,6 +216,9 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
       timeout: 60_000,
     });
+    await expect(reviewed.first().locator('[data-guide="upload-review-cleaned"]')).toContainText(
+      "SeriesDescription: PHANTOM X",
+    );
     const unconfirmed = page.locator(
       '[data-guide="upload-review-series"][data-state="unconfirmed"]',
     );
@@ -362,6 +388,46 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       (await project.annotations(seriesId)).map(({ row }) => [row.id, row.status]),
     );
     expect(statuses[proposal]).toBe("accepted");
+  });
+
+  await test.step("a proposal whose mask is a gzip bomb fails in its worker; the workspace stays usable", async () => {
+    const [mine] = (await project.annotations(seriesId)).filter(
+      ({ row }) => row.task === "tumour@1" && row.provenance.actor.kind === "user",
+    );
+    if (!mine) throw new Error("no tumour annotation");
+    const asset = (mine.payload.body as { mask: { asset: string } }).mask.asset;
+    const { geometry } = await maskVoxels(await project.readAsset(asset));
+    const bomb = await bombMask(geometry);
+    expect(bomb.length).toBeLessThan(2 * 1024 * 1024);
+    await project.propose(
+      testInfo.outputPath("bomb.json"),
+      "tumour@1",
+      LABELMAP,
+      seriesId,
+      bomb,
+      (assetId) => ({
+        body: {
+          mask: { asset: assetId, encoding: "nifti+gzip" },
+          segments: [{ value: 1, label: "core" }],
+        },
+        selector: { space: "voxel", frameOfReference: "series" },
+      }),
+    );
+    await page.reload();
+    await unlockAgain(page, project);
+    await axialThroughCentre(page, seriesId);
+    const item = tumour.locator('[data-guide="labelmap-proposal"]');
+    await item.locator('[data-guide="labelmap-proposal-show"]').click();
+    await expect(item.locator('[data-guide="labelmap-proposal-unreadable"]')).toHaveText(
+      "The saved mask cannot be read (format).",
+      { timeout: 30_000 },
+    );
+    // The page survived: the viewer still draws the reader's own mask, and still paints.
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[3]).toBeGreaterThan(0);
+    await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
+      "data-loaded",
+      "true",
+    );
   });
 
   expect(await leaks(page)).toEqual([]);

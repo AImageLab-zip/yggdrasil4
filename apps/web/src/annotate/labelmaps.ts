@@ -13,7 +13,12 @@
  * Masks are plaintext only in memory: they are dropped when the keys lock.
  */
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { readLabelmap, sameGeometry, writeLabelmap } from "@yggdrasil/cornerstone/labelmap";
+import {
+  type LabelmapData,
+  readLabelmapInWorker,
+  sameGeometry,
+  writeLabelmap,
+} from "@yggdrasil/cornerstone/labelmap";
 import type {
   AnnotationTypePlugin,
   LabelmapSegmentRef,
@@ -103,6 +108,8 @@ export const valueOfLabel = (entry: LabelmapTask, labelId: string) =>
 export interface LabelmapIo {
   /** The plaintext of mask asset `assetId`. */
   read(assetId: string): Promise<Uint8Array>;
+  /** Reads a mask's plaintext on `geometry` (in a worker: one hostile file fails only it). */
+  parse(bytes: Uint8Array, geometry: VolumeGeometry): Promise<LabelmapData>;
   /** Encrypts and uploads a mask of series `seriesId` as a derived asset; returns its ID. */
   write(seriesId: string, plaintext: Uint8Array<ArrayBuffer>): Promise<string>;
 }
@@ -111,6 +118,7 @@ export interface LabelmapIo {
 export function apiIo(queryClient: QueryClient, projectId: string): LabelmapIo {
   const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" } as const;
   return {
+    parse: readLabelmapInWorker,
     async read(assetId) {
       const row = unwrap(
         await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
@@ -210,7 +218,7 @@ export class LabelmapStore {
     const generation = this.generation;
     void this.io
       .read(assetId)
-      .then((bytes) => readLabelmap(bytes, geometry))
+      .then((bytes) => this.io.parse(bytes, geometry))
       .then(
         ({ voxels }): Loaded => ({ labelmap: new Labelmap(geometry, voxels) }),
         (error: unknown): Loaded => ({ error: errorCode(error) }),
@@ -472,6 +480,8 @@ export interface WorkspaceLabelmaps {
   /** Another annotation's mask shown in the viewer, or hidden. */
   readonly shown: ReadonlySet<string>;
   toggle(annotationId: string): void;
+  /** Why a shown annotation's mask cannot be read (an error code), if it cannot. */
+  unreadable(annotationId: string): string | undefined;
   /** Starts the reader's mask of slot `key` from annotation `from` (an edited proposal). */
   start(key: string, from: OpenedAnnotation): Promise<void>;
 }
@@ -698,6 +708,14 @@ export function useWorkspaceLabelmaps({
       return true;
     },
     shown,
+    unreadable: (annotationId) => {
+      if (!shown.has(annotationId) || !seriesId || !geometry) return undefined;
+      const opened = annotations?.find(({ row }) => row.id === annotationId);
+      const entry = opened && tasks.get(opened.row.task.split("@")[0] ?? "");
+      if (!opened?.body || !entry) return undefined;
+      const loaded = store.mask(entry.type.labelmap.mask(opened.body as never), seriesId, geometry);
+      return loaded && "error" in loaded ? loaded.error : undefined;
+    },
     toggle: (annotationId) =>
       setShown((previous) => {
         const next = new Set(previous);

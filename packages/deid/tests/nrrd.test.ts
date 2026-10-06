@@ -105,10 +105,11 @@ describe("deidentifyNrrd", () => {
     expect(same(gunzipSync(data), voxels)).toBe(true);
   });
 
-  it("copies other encodings unchanged", async () => {
-    const text = ascii("0 37 74 111 148 185 222 3 40 77 114 151");
+  it("writes text data again value by value, a row of the first axis to a line", async () => {
+    const text = ascii("0 37 74 111\t148 185 222 3 40 77 114 151\n");
     const result = await deidentifyNrrd(concat([header(lines("ascii")), ascii("\n"), text]));
-    expect(same(result.bytes, expected("ascii", text))).toBe(true);
+    const rows = ascii("0 37 74\n111 148 185\n222 3 40\n77 114 151\n");
+    expect(same(result.bytes, expected("ascii", rows))).toBe(true);
   });
 
   it("refuses unsupported or broken input", async () => {

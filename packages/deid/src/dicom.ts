@@ -12,6 +12,7 @@ import {
   STANDARD,
   SUPPLEMENTARY_RULES,
 } from "./generated/rules.ts";
+import { checkPart10 } from "./part10.ts";
 import { TOOL } from "./tool.ts";
 import { remapUid } from "./uid.ts";
 import { NOT_IN_DATA_SETS, unlistedAction } from "./unlisted.ts";
@@ -112,6 +113,11 @@ export interface DeidChange {
   /** The PS3.6 keyword; empty for private attributes. */
   readonly keyword: string;
   readonly action: Exclude<Action, "K">;
+  /**
+   * The cleaned text (C on a text attribute), its values joined by `\`, for the uploader to check
+   * on the review screen. It stays on the device.
+   */
+  readonly value?: string;
 }
 
 export interface DeidResult {
@@ -210,6 +216,8 @@ export async function deidentifyPart10(
  * absent. Invalid files fail with `DeidError("format")`.
  */
 export function readPart10(file: ArrayBuffer | Uint8Array, header = false): DicomDict {
+  // Lengths are checked first: dcmjs allocates what they say (review finding L4).
+  checkPart10(file instanceof Uint8Array ? file : new Uint8Array(file));
   const buffer = file instanceof Uint8Array ? file.slice().buffer : file;
   try {
     const dicom = data.DicomMessage.readFile(buffer, {
@@ -397,8 +405,13 @@ async function unlisted(
     case "X":
       return remove();
     case "C": {
-      const changed = (action: "C") =>
-        ctx.changes.push({ path: at, keyword: keywordOf(tag), action });
+      const changed = (action: "C", value?: string) =>
+        ctx.changes.push({
+          path: at,
+          keyword: keywordOf(tag),
+          action,
+          ...(value === undefined ? {} : { value }),
+        });
       return (await clean(element, element.vr, changed, at, ctx)) ?? remove();
     }
   }
@@ -419,8 +432,13 @@ async function apply(
   at: string,
   ctx: Context,
 ): Promise<DicomElement | undefined> {
-  const changed = (applied: Exclude<Action, "K">) =>
-    ctx.changes.push({ path: at, keyword: rule.keyword, action: applied });
+  const changed = (applied: Exclude<Action, "K">, value?: string) =>
+    ctx.changes.push({
+      path: at,
+      keyword: rule.keyword,
+      action: applied,
+      ...(value === undefined ? {} : { value }),
+    });
   const vr = vrOf(element, rule);
   // A sequence read as UN (implicit VR, unknown to dcmjs) cannot be walked: remove it.
   if (element.vr === "UN" && rule.vr === "SQ" && action !== "Z") action = "X";
@@ -510,7 +528,7 @@ async function uids(
 async function clean(
   element: DicomElement,
   vr: string,
-  changed: (action: "C") => void,
+  changed: (action: "C", value?: string) => void,
   at: string,
   ctx: Context,
 ): Promise<DicomElement | undefined> {
@@ -528,9 +546,9 @@ async function clean(
     return { vr, Value: values };
   }
   if (!TEXT_VRS.has(vr)) return undefined;
-  const scrub = (text: string) =>
-    text.replace(/[\p{L}\p{N}]+/gu, (word) => (ctx.words.has(word.toLowerCase()) ? "X" : word));
+  const scrub = (text: string) => scrubWords(text, ctx.words);
   let values: unknown[];
+  let shown: string[];
   if (vr === "PN" && element.vr === "PN") {
     values = (element.Value ?? []).map((name) =>
       Object.fromEntries(
@@ -540,12 +558,34 @@ async function clean(
         ]),
       ),
     );
+    shown = values.map((name) =>
+      Object.values(name as Record<string, unknown>)
+        .filter((text) => typeof text === "string")
+        .join("="),
+    );
   } else {
     values = strings(element).map(scrub);
+    shown = values as string[];
   }
   const before = JSON.stringify(element.vr === "UN" ? strings(element) : (element.Value ?? []));
-  if (JSON.stringify(values) !== before) changed("C");
+  if (JSON.stringify(values) !== before) changed("C", shown.join("\\"));
   return { vr, Value: values };
+}
+
+/** Text folded for matching: compatibility-decomposed, without combining marks, lowercase. */
+const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Replaces with `X` every word of `text` that is one of `words` (folded), ignoring case and
+ * diacritics. A word is a run of letters and digits; the runs of letters and of digits inside it
+ * count as words too, so `ROSSI2024` loses `ROSSI` (review finding L3).
+ */
+function scrubWords(text: string, words: ReadonlySet<string>): string {
+  return text.replace(/[\p{L}\p{M}\p{N}]+/gu, (word) =>
+    words.has(fold(word))
+      ? "X"
+      : word.replace(/\p{L}[\p{L}\p{M}]*|\p{N}+/gu, (run) => (words.has(fold(run)) ? "X" : run)),
+  );
 }
 
 /**
@@ -577,8 +617,12 @@ function collectWords(
 }
 
 function addWords(value: string, minLength: number, words: Set<string>): void {
-  for (const word of value.split(/[^\p{L}\p{N}]+/u)) {
-    if (word.length >= minLength) words.add(word.toLowerCase());
+  for (const word of fold(value).split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length >= minLength) words.add(word);
+    // Letters run into digits (MRN4471): each run counts on its own too.
+    for (const run of word.match(/\p{L}+|\p{N}+/gu) ?? []) {
+      if (run.length >= minLength && run !== word) words.add(run);
+    }
   }
 }
 

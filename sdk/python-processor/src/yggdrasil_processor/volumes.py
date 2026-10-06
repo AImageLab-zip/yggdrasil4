@@ -10,6 +10,7 @@ array; :func:`labelmap_bytes` writes a mask on that geometry as a labelmap asset
 from __future__ import annotations
 
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -76,14 +77,25 @@ def _three_d(data: npt.NDArray[Any]) -> npt.NDArray[Any]:
     return data
 
 
+def _volume_shape(shape: tuple[int, ...]) -> tuple[int, int, int]:
+    """The three dimensions of a header's shape: 2D images get one slice, extra axes must be 1."""
+    if len(shape) == 2:
+        return (shape[0], shape[1], 1)
+    if len(shape) < 2 or any(n != 1 for n in shape[3:]):
+        raise VolumeError(f"a {len(shape)}D image is not one volume")
+    return (shape[0], shape[1], shape[2])
+
+
 def aligned(image: Any, geometry: Geometry) -> npt.NDArray[Any]:
     """The voxels of a nibabel image that lies on ``geometry`` (within §6's tolerances), as
-    tools that keep the input's space write them (TotalSegmentator, nnU-Net)."""
-    data = _three_d(np.asanyarray(image.dataobj))
-    found = _affine_geometry(data.shape, np.asarray(image.affine))
+    tools that keep the input's space write them (TotalSegmentator, nnU-Net). The header's shape
+    and affine are checked before any voxel is read, so a file declaring more voxels than the
+    geometry is never inflated (review finding L4)."""
+    shape = _volume_shape(tuple(int(n) for n in image.shape))
+    found = _affine_geometry(shape, np.asarray(image.affine))
     if not geometry.same_as(found):
         raise VolumeError("the image does not lie on the series' geometry")
-    return data
+    return _three_d(np.asanyarray(image.dataobj))
 
 
 def read_aligned(path: Path, geometry: Geometry) -> npt.NDArray[Any]:
@@ -105,15 +117,32 @@ def _dicom_series(series: Entity, geometry: Geometry) -> Volume:
     import pydicom  # only DICOM series need it
 
     normal = np.array(geometry.direction[2])
+    columns, rows, _ = geometry.dimensions
     slices: list[tuple[float, npt.NDArray[Any]]] = []
     for asset in series.assets:
         if asset.format != "dicom":
             continue
-        dataset: Any = pydicom.dcmread(str(asset.path))
+        # From memory: a file object's read() allocates the length an element claims before
+        # finding the file shorter (review finding L4); a BytesIO returns what there is.
+        try:
+            dataset: Any = pydicom.dcmread(BytesIO(asset.path.read_bytes()))
+        except Exception as error:
+            raise VolumeError(f"{asset.id} is not a readable DICOM file: {error}") from None
         if int(getattr(dataset, "NumberOfFrames", 1) or 1) > 1:
             raise VolumeError("multi-frame DICOM series are not read yet")
-        position = np.array([float(v) for v in dataset.ImagePositionPatient])
-        pixels = np.asarray(dataset.pixel_array).astype(np.float32)
+        # The frame's size before decoding it: decoders allocate what Rows and Columns say.
+        if (
+            int(getattr(dataset, "Rows", 0) or 0) != rows
+            or int(getattr(dataset, "Columns", 0) or 0) != columns
+            or int(getattr(dataset, "SamplesPerPixel", 1) or 1) != 1
+            or int(getattr(dataset, "BitsAllocated", 0) or 0) not in (1, 8, 16, 32, 64)
+        ):
+            raise VolumeError(f"{asset.id}'s frame is not a slice of the series' geometry")
+        try:
+            position = np.array([float(v) for v in dataset.ImagePositionPatient])
+            pixels = np.asarray(dataset.pixel_array).astype(np.float32)
+        except Exception as error:  # decoders raise many types on bad frames
+            raise VolumeError(f"{asset.id}'s frame cannot be read: {error}") from None
         slope = float(getattr(dataset, "RescaleSlope", 1) or 1)
         intercept = float(getattr(dataset, "RescaleIntercept", 0) or 0)
         # pixel_array is [row, column]; voxel [i, j] is column i, row j (§3.5).

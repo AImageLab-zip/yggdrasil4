@@ -58,7 +58,11 @@ export function sample(rule: AnnexERule): DicomElement {
     case "FD":
       return { vr, Value: [7] };
     default:
-      return { vr, Value: [`T${rule.tag}`] };
+      // Letters only: Clean Descriptors also matches runs of digits inside words.
+      return {
+        vr,
+        Value: [`T${[...rule.tag].map((c) => "GHIJKLMNOPABCDEF"[parseInt(c, 16)]).join("")}`],
+      };
   }
 }
 

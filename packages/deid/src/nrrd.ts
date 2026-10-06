@@ -1,37 +1,14 @@
-// NRRD de-identification (spec §7): only the geometry and encoding fields of the header stay;
-// comments, key/value pairs and descriptive fields go. A detached header and its data file become
-// one attached NRRD, so the data file's name goes too. The data bytes are copied unchanged.
-import { ascii, concat, gunzip, gzip, latin1 } from "./bytes.ts";
+// NRRD de-identification (spec §7): the header is written again from the parsed and checked values
+// of its geometry and encoding fields; comments, key/value pairs, descriptive fields and anything
+// that does not parse go (review finding L3). The data keeps exactly the declared voxels: raw
+// bytes are copied, gzip data is inflated (bounded) and recompressed, text and hex data are parsed
+// and written again. A detached header and its data file become one attached NRRD, so the data
+// file's name goes too.
+import { ascii, concat, gunzip, gzip, INFLATE_SLACK, latin1 } from "./bytes.ts";
 import { DeidError } from "./errors.ts";
 import type { FieldChange, FileDeidResult } from "./file.ts";
 
-/** Fields kept, by their names lowercased without spaces (Teem accepts both spellings). */
-const KEPT = new Set([
-  "dimension",
-  "type",
-  "encoding",
-  "endian",
-  "sizes",
-  "space",
-  "spacedimension",
-  "spacedirections",
-  "spaceorigin",
-  "spaceunits",
-  "measurementframe",
-  "kinds",
-  "centers",
-  "centerings",
-  "spacings",
-  "thicknesses",
-  "axismins",
-  "axismaxs",
-  "units",
-  "blocksize",
-  "min",
-  "max",
-  "oldmin",
-  "oldmax",
-]);
+const invalid = (message: string) => new DeidError("format", message);
 
 const TYPE_SIZES = new Map(
   (
@@ -62,10 +39,110 @@ const ENCODINGS = new Map([
   ["bzip2", "bzip2"],
 ]);
 
-const invalid = (message: string) => new DeidError("format", message);
+/** Teem's named spaces, and how many axes each has. */
+const SPACES = new Map([
+  ...["right-anterior-superior", "ras", "left-anterior-superior", "las"].map(
+    (s) => [s, 3] as const,
+  ),
+  ...["left-posterior-superior", "lps", "scanner-xyz", "3d-right-handed", "3d-left-handed"].map(
+    (s) => [s, 3] as const,
+  ),
+  ...[
+    "right-anterior-superior-time",
+    "rast",
+    "left-anterior-superior-time",
+    "last",
+    "left-posterior-superior-time",
+    "lpst",
+    "scanner-xyz-time",
+    "3d-right-handed-time",
+    "3d-left-handed-time",
+  ].map((s) => [s, 4] as const),
+]);
+
+/** Teem's axis kinds. */
+const KINDS = new Set(
+  [
+    "domain",
+    "space",
+    "time",
+    "list",
+    "point",
+    "vector",
+    "covariant-vector",
+    "normal",
+    "stub",
+    "scalar",
+    "complex",
+    "2-vector",
+    "3-color",
+    "rgb-color",
+    "hsv-color",
+    "xyz-color",
+    "4-color",
+    "rgba-color",
+    "3-vector",
+    "3-gradient",
+    "3-normal",
+    "4-vector",
+    "quaternion",
+    "2d-symmetric-matrix",
+    "2d-masked-symmetric-matrix",
+    "2d-matrix",
+    "2d-masked-matrix",
+    "3d-symmetric-matrix",
+    "3d-masked-symmetric-matrix",
+    "3d-matrix",
+    "3d-masked-matrix",
+    "???",
+    "none",
+  ].map((kind) => kind.toLowerCase()),
+);
+
+const CENTERS = new Set(["cell", "node", "???", "none"]);
+
+/**
+ * Units `units` and `space units` may name; any other text goes with its field. Lengths, times,
+ * angles and frequencies, as imaging tools write them.
+ */
+const UNITS = new Set([
+  "",
+  "m",
+  "cm",
+  "mm",
+  "um",
+  "µm",
+  "μm",
+  "micron",
+  "microns",
+  "nm",
+  "s",
+  "sec",
+  "ms",
+  "msec",
+  "us",
+  "µs",
+  "μs",
+  "usec",
+  "ns",
+  "min",
+  "h",
+  "hz",
+  "khz",
+  "mhz",
+  "deg",
+  "degree",
+  "degrees",
+  "rad",
+  "radian",
+  "radians",
+  "1",
+]);
+
+/** A number as NRRD writes one: decimal or exponent notation, or NaN and infinities. */
+const NUMBER = /^[+-]?(?:\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|nan|inf|infinity)$/i;
 
 interface Line {
-  readonly text: string;
   /** Field name lowercased without spaces; undefined for comments and key/value pairs. */
   readonly field?: string;
   /** The key of a key/value pair, or the field's name as written. */
@@ -99,19 +176,19 @@ function readHeader(file: Uint8Array): Header {
       dataAt = at;
       break;
     } else if (text.startsWith("#")) {
-      lines.push({ text, name: "comment", value: "" });
+      lines.push({ name: "comment", value: "" });
     } else {
       const pair = text.indexOf(":=");
       const colon = text.indexOf(": ");
       if (pair > 0 && (colon === -1 || pair < colon)) {
-        lines.push({ text, name: text.slice(0, pair), value: "" });
+        lines.push({ name: text.slice(0, pair), value: "" });
       } else if (colon > 0) {
         const name = text.slice(0, colon);
         const field = name.toLowerCase().replaceAll(" ", "");
-        const value = text.slice(colon + 2).trim();
+        const value = text.slice(colon + 2);
         if (fields.has(field)) throw invalid(`Repeated field ${name}`);
         fields.set(field, value);
-        lines.push({ text, field, name, value });
+        lines.push({ field, name, value });
       } else {
         throw invalid("Not an NRRD header line");
       }
@@ -137,6 +214,196 @@ export function nrrdDataFile(header: Uint8Array): string | undefined {
   return dataFileName(readHeader(header).fields);
 }
 
+// --- Parsing values ---------------------------------------------------------------------------------
+
+/** Whether `text` holds a control character (a carriage return, a tab…). */
+const hasControl = (text: string) =>
+  [...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+
+/** Space-separated words; a carriage return, tab or other control character inside fails. */
+function words(value: string, field: string): string[] {
+  const trimmed = value.replace(/^ +| +$/g, "");
+  if (hasControl(trimmed)) throw invalid(`Invalid ${field}`);
+  return trimmed === "" ? [] : trimmed.split(/ +/);
+}
+
+function integer(text: string | undefined, field: string, min: number): number {
+  const n = Number(text);
+  if (text === undefined || !/^[+-]?\d+$/.test(text) || !Number.isSafeInteger(n) || n < min) {
+    throw invalid(`Invalid ${field}`);
+  }
+  return n;
+}
+
+function number(text: string, field: string): string {
+  if (!NUMBER.test(text)) throw invalid(`Invalid ${field}`);
+  return text;
+}
+
+/** `(x,y,…)` with `size` numbers. */
+function vector(text: string, size: number, field: string): string {
+  const inner = /^\(([^()]*)\)$/.exec(text)?.[1];
+  const values = inner?.split(",").map((v) => number(v.trim(), field));
+  if (!values || values.length !== size) throw invalid(`Invalid ${field}`);
+  return `(${values.join(",")})`;
+}
+
+/** Quoted strings, as `units` and `space units` hold them; undefined when one is not a unit. */
+function units(value: string, size: number): string | undefined {
+  if (hasControl(value)) return undefined;
+  const quoted = [...value.trim().matchAll(/"([^"]*)"|(\S+)/g)];
+  if (quoted.length !== size || quoted.some(([, inner]) => inner === undefined)) return undefined;
+  const names = quoted.map(([, inner]) => inner as string);
+  return names.every((name) => UNITS.has(name.toLowerCase()))
+    ? names.map((name) => `"${name}"`).join(" ")
+    : undefined;
+}
+
+interface Parsed {
+  readonly dimension: number;
+  readonly sizes: readonly number[];
+  readonly elementSize: number;
+  /** Type `block`: opaque elements of `block size` bytes. */
+  readonly block: boolean;
+  readonly encoding: string;
+  /** Canonical lines of the fields kept, by field. */
+  readonly kept: ReadonlyMap<string, string>;
+  /** Fields dropped because their text is not what they may hold. */
+  readonly dropped: ReadonlySet<string>;
+}
+
+/** Parses and checks the fields kept; fields that do not parse fail the file. */
+function parseFields(fields: ReadonlyMap<string, string>): Parsed {
+  const kept = new Map<string, string>();
+  const dropped = new Set<string>();
+  const get = (field: string) => fields.get(field);
+  const one = (field: string) => {
+    const [only, ...rest] = words(get(field) ?? "", field);
+    if (only === undefined || rest.length > 0) throw invalid(`Invalid ${field}`);
+    return only;
+  };
+
+  const dimension = integer(one("dimension"), "dimension", 1);
+  if (dimension > 16) throw invalid("Invalid dimension");
+  kept.set("dimension", `dimension: ${dimension}`);
+
+  const type = words(get("type") ?? "", "type")
+    .join(" ")
+    .toLowerCase();
+  const block = type === "block";
+  let elementSize: number | undefined = TYPE_SIZES.get(type);
+  if (block) {
+    elementSize = integer(fields.has("blocksize") ? one("blocksize") : undefined, "block size", 1);
+    kept.set("blocksize", `block size: ${elementSize}`);
+  }
+  if (elementSize === undefined) throw invalid("Unknown or missing type");
+  kept.set("type", `type: ${type}`);
+
+  const encodingName = one("encoding").toLowerCase();
+  const encoding = ENCODINGS.get(encodingName);
+  if (encoding === undefined) throw invalid("Unknown or missing encoding");
+  if (encoding === "bzip2") throw invalid("bzip2 encoding is not supported");
+  kept.set("encoding", `encoding: ${encodingName}`);
+
+  if (fields.has("endian")) {
+    const endian = one("endian").toLowerCase();
+    if (endian !== "little" && endian !== "big") throw invalid("Invalid endian");
+    kept.set("endian", `endian: ${endian}`);
+  }
+
+  const sizes = words(get("sizes") ?? "", "sizes").map((n) => integer(n, "sizes", 1));
+  if (sizes.length !== dimension) throw invalid("Invalid type or sizes");
+  kept.set("sizes", `sizes: ${sizes.join(" ")}`);
+
+  // The world space: named, or only its dimension.
+  let spaceSize: number | undefined;
+  if (fields.has("space")) {
+    if (fields.has("spacedimension")) throw invalid("Both space and space dimension");
+    const space = words(get("space") ?? "", "space")
+      .join(" ")
+      .toLowerCase();
+    spaceSize = SPACES.get(space);
+    if (spaceSize === undefined) throw invalid("Unknown space");
+    kept.set("space", `space: ${space}`);
+  } else if (fields.has("spacedimension")) {
+    spaceSize = integer(one("spacedimension"), "space dimension", 1);
+    if (spaceSize > 16) throw invalid("Invalid space dimension");
+    kept.set("spacedimension", `space dimension: ${spaceSize}`);
+  }
+  const needsSpace = (field: string) => {
+    if (spaceSize === undefined) throw invalid(`${field} without a space`);
+    return spaceSize;
+  };
+
+  if (fields.has("spacedirections")) {
+    const size = needsSpace("space directions");
+    const list = words(get("spacedirections") ?? "", "space directions").map((w) =>
+      w.toLowerCase() === "none" ? "none" : vector(w, size, "space directions"),
+    );
+    if (list.length !== dimension) throw invalid("Invalid space directions");
+    kept.set("spacedirections", `space directions: ${list.join(" ")}`);
+  }
+  if (fields.has("spaceorigin")) {
+    const size = needsSpace("space origin");
+    kept.set("spaceorigin", `space origin: ${vector(one("spaceorigin"), size, "space origin")}`);
+  }
+  if (fields.has("measurementframe")) {
+    const size = needsSpace("measurement frame");
+    const list = words(get("measurementframe") ?? "", "measurement frame").map((w) =>
+      vector(w, size, "measurement frame"),
+    );
+    if (list.length !== size) throw invalid("Invalid measurement frame");
+    kept.set("measurementframe", `measurement frame: ${list.join(" ")}`);
+  }
+  if (fields.has("spaceunits")) {
+    const value = units(get("spaceunits") ?? "", needsSpace("space units"));
+    if (value === undefined) dropped.add("spaceunits");
+    else kept.set("spaceunits", `space units: ${value}`);
+  }
+  if (fields.has("units")) {
+    const value = units(get("units") ?? "", dimension);
+    if (value === undefined) dropped.add("units");
+    else kept.set("units", `units: ${value}`);
+  }
+
+  const perAxis = (field: string, name: string, parse: (word: string) => string) => {
+    if (!fields.has(field)) return;
+    const list = words(get(field) ?? "", name).map(parse);
+    if (list.length !== dimension) throw invalid(`Invalid ${name}`);
+    kept.set(field, `${name}: ${list.join(" ")}`);
+  };
+  const kind = (word: string) => {
+    if (!KINDS.has(word.toLowerCase())) throw invalid("Unknown kind");
+    return word;
+  };
+  const center = (word: string) => {
+    if (!CENTERS.has(word.toLowerCase())) throw invalid("Unknown center");
+    return word.toLowerCase();
+  };
+  perAxis("kinds", "kinds", kind);
+  perAxis("centers", "centers", center);
+  perAxis("centerings", "centerings", center);
+  for (const [field, name] of [
+    ["spacings", "spacings"],
+    ["thicknesses", "thicknesses"],
+    ["axismins", "axis mins"],
+    ["axismaxs", "axis maxs"],
+  ] as const) {
+    perAxis(field, name, (word) => number(word, name));
+  }
+  for (const [field, name] of [
+    ["min", "min"],
+    ["max", "max"],
+    ["oldmin", "old min"],
+    ["oldmax", "old max"],
+  ] as const) {
+    if (fields.has(field)) kept.set(field, `${name}: ${number(one(field), name)}`);
+  }
+  return { dimension, sizes, elementSize, block, encoding, kept, dropped };
+}
+
+// --- De-identification ------------------------------------------------------------------------------
+
 /**
  * De-identifies an attached NRRD, or a detached header with its data file. The result is always
  * one attached NRRD in the header's byte order and encoding.
@@ -158,14 +425,21 @@ export async function deidentifyNrrd(
     changes.push({ field: "data file", action: "X" });
   }
 
-  const encoding = ENCODINGS.get((header.fields.get("encoding") ?? "").toLowerCase());
-  if (encoding === undefined) throw invalid("Unknown or missing encoding");
+  const parsed = parseFields(header.fields);
+  const { encoding } = parsed;
+  const count = parsed.sizes.reduce((product, n) => product * n, 1);
+  const size = count * parsed.elementSize;
+  if (!Number.isSafeInteger(size)) throw invalid("Invalid type or sizes");
   const lineSkip = skip(header.fields.get("lineskip"), 0);
   const byteSkip = skip(header.fields.get("byteskip"), -1);
+  if (encoding !== "raw" && (lineSkip !== 0 || byteSkip !== 0)) {
+    throw invalid("line skip and byte skip are supported with raw encoding only");
+  }
+  const trailing = () => changes.push({ field: "trailing data", action: "X" });
+
   let kept: Uint8Array;
   if (encoding === "raw") {
     // Only the data stays: skipped bytes can be another format's header.
-    const size = rawSize(header.fields);
     let start = 0;
     for (let line = 0; line < lineSkip; line++) {
       const newline = data.indexOf(0x0a, start);
@@ -176,25 +450,30 @@ export async function deidentifyNrrd(
     if (start < 0 || data.length < start + size) throw invalid("The data is truncated");
     kept = data.subarray(start, start + size);
     if (start > 0) changes.push({ field: "skipped data", action: "X" });
-    if (data.length > start + size) changes.push({ field: "trailing data", action: "X" });
+    if (data.length > start + size) trailing();
+  } else if (encoding === "gzip") {
+    // Exactly the declared voxels, recompressed: text inflated after them goes, and so do the
+    // gzip header's file name, comment and time.
+    const inflated = await gunzip(data, size + INFLATE_SLACK);
+    if (inflated.length < size) throw invalid("The data is truncated");
+    if (inflated.length > size) trailing();
+    kept = await gzip(inflated.subarray(0, size));
+  } else if (encoding === "text") {
+    if (parsed.block) throw invalid("Block data cannot be text");
+    const { values, rest } = textValues(data, count);
+    kept = ascii(`${rows(values, parsed.sizes[0] ?? 1, " ")}\n`);
+    if (rest) trailing();
   } else {
-    if (lineSkip !== 0 || byteSkip !== 0) {
-      throw invalid("line skip and byte skip are supported with raw encoding only");
-    }
-    // Recompressing drops the gzip header's file name, comment and time.
-    kept =
-      encoding === "gzip"
-        ? await gzip(
-            await gunzip(data).catch(() => {
-              throw invalid("The gzip stream is corrupt");
-            }),
-          )
-        : data;
+    const { bytes, rest } = hexBytes(data, size);
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
+    kept = ascii(`${rows(hex, 32, "")}\n`);
+    if (rest) trailing();
   }
 
   const lines = [header.magic];
   for (const line of header.lines) {
-    if (line.field !== undefined && KEPT.has(line.field)) lines.push(line.text);
+    const canonical = line.field === undefined ? undefined : parsed.kept.get(line.field);
+    if (canonical !== undefined) lines.push(canonical);
     else if (!["datafile", "lineskip", "byteskip"].includes(line.field ?? "")) {
       changes.push({ field: line.name, action: "X" });
     }
@@ -202,20 +481,62 @@ export async function deidentifyNrrd(
   return { bytes: concat([ascii(`${lines.join("\n")}\n\n`), kept]), riskFlags: [], changes };
 }
 
+/** Values joined by `separator`, `perRow` to a line. */
+function rows(values: readonly string[], perRow: number, separator: string): string {
+  const out: string[] = [];
+  for (let at = 0; at < values.length; at += perRow) {
+    out.push(values.slice(at, at + perRow).join(separator));
+  }
+  return out.join("\n");
+}
+
+/** The first `count` numbers of text data, and whether anything follows them. */
+function textValues(data: Uint8Array, count: number): { values: string[]; rest: boolean } {
+  const text = latin1(data);
+  const values: string[] = [];
+  const word = /[^\s,]+/g;
+  let end = 0;
+  while (values.length < count) {
+    const match = word.exec(text);
+    if (!match) throw invalid("The data is truncated");
+    values.push(number(match[0], "text data"));
+    end = word.lastIndex;
+  }
+  return { values, rest: /[^\s]/.test(text.slice(end)) };
+}
+
+/** The first `size` bytes of hex data, and whether anything follows them. */
+function hexBytes(data: Uint8Array, size: number): { bytes: Uint8Array; rest: boolean } {
+  const bytes = new Uint8Array(size);
+  let n = 0;
+  let high = -1;
+  let at = 0;
+  for (; at < data.length && n < size; at++) {
+    const c = data[at] ?? 0;
+    if (c === 0x20 || (c >= 0x09 && c <= 0x0d)) continue;
+    const digit = hexDigit(c);
+    if (digit < 0) throw invalid("Invalid hex data");
+    if (high < 0) high = digit;
+    else {
+      bytes[n++] = (high << 4) | digit;
+      high = -1;
+    }
+  }
+  if (n < size) throw invalid("The data is truncated");
+  const rest = data.subarray(at).some((c) => !(c === 0x20 || (c >= 0x09 && c <= 0x0d)));
+  return { bytes, rest };
+}
+
+function hexDigit(c: number): number {
+  if (c >= 0x30 && c <= 0x39) return c - 0x30;
+  if (c >= 0x61 && c <= 0x66) return c - 0x57;
+  if (c >= 0x41 && c <= 0x46) return c - 0x37;
+  return -1;
+}
+
 function skip(value: string | undefined, min: number): number {
   if (value === undefined) return 0;
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < min) throw invalid("Invalid line skip or byte skip");
   return n;
-}
-
-function rawSize(fields: ReadonlyMap<string, string>): number {
-  const type = (fields.get("type") ?? "").toLowerCase().replace(/\s+/g, " ");
-  const size =
-    type === "block" ? Number(fields.get("blocksize")) : (TYPE_SIZES.get(type) ?? Number.NaN);
-  const sizes = (fields.get("sizes") ?? "").split(/\s+/).map(Number);
-  if (!(size >= 1) || !sizes.every((n) => Number.isSafeInteger(n) && n >= 1)) {
-    throw invalid("Invalid type or sizes");
-  }
-  return sizes.reduce((product, n) => product * n, size);
 }

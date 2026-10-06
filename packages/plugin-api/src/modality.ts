@@ -181,6 +181,11 @@ export interface AssetChange {
   /** The format's name for the field (a DICOM keyword, a NIfTI field, a PNG chunk), never its value. */
   readonly field: string;
   readonly action: "X" | "Z" | "D" | "C" | "U";
+  /**
+   * The cleaned text of a C change (Clean Descriptors), for the uploader to check what stays. It is
+   * shown on the review screen only and never leaves the device.
+   */
+  readonly value?: string;
 }
 
 export interface PreparedAsset {

@@ -12,7 +12,8 @@ from __future__ import annotations
 import gzip
 import math
 import struct
-from collections.abc import Mapping, Sequence
+import zlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -37,6 +38,10 @@ _HEADER = 348
 _VOX_OFFSET = 352
 _CODES: dict[Datatype, tuple[int, int]] = {"uint8": (2, 8), "uint16": (512, 16)}
 _UNITS_TO_MM = {1: 1000.0, 2: 1.0, 3: 0.001}
+_INFLATE_SLACK = 64 * 1024
+"""Bytes a mask may inflate past what its header (or its target) declares; more fails (L4)."""
+_MAX_INFLATED = 2**31
+"""The most a mask may declare or inflate to: 2 GiB."""
 
 
 def eps_mm(spacing: float) -> float:
@@ -250,22 +255,38 @@ class Labelmap:
         return set(struct.unpack(f"<{count}H", self.voxels)) - {0}
 
 
-def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
-    """Reads a labelmap's plaintext (``.nii.gz`` or ``.nii``) with the §4 reading of its affine
-    (sform, else qform, else pixdim). With ``target``, the file must lie on that geometry (§6)."""
-    if data[:2] == b"\x1f\x8b":
-        try:
-            data = gzip.decompress(data)
-        except (OSError, EOFError) as error:
-            raise LabelmapError("format", f"not gzip: {error}") from None
+def _gunzip(data: bytes, limit: Callable[[bytes], int], head: int) -> bytes:
+    """Inflates a gzip stream, failing once the output passes the limit ``limit`` reads from its
+    first ``head`` bytes: inflation stops there (review finding L4)."""
+    inflater = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+    try:
+        out = inflater.decompress(data, head)
+        cap = min(limit(out), _MAX_INFLATED)
+        if len(out) > cap:
+            raise LabelmapError("format", "the mask inflates past what it declares")
+        if not inflater.eof:
+            out += inflater.decompress(inflater.unconsumed_tail, cap - len(out) + 1)
+    except zlib.error as error:
+        raise LabelmapError("format", f"not gzip: {error}") from None
+    if len(out) > cap:
+        raise LabelmapError("format", "the mask inflates past what it declares")
+    if not inflater.eof:
+        raise LabelmapError("format", "the gzip stream is truncated")
+    return out
+
+
+def _endian(data: bytes) -> str:
     if len(data) < _HEADER:
         raise LabelmapError("format", "too short for a NIfTI-1 header")
     if struct.unpack_from("<i", data, 0)[0] == _HEADER:
-        e = "<"
-    elif struct.unpack_from(">i", data, 0)[0] == _HEADER:
-        e = ">"
-    else:
-        raise LabelmapError("format", "not a NIfTI-1 header")
+        return "<"
+    if struct.unpack_from(">i", data, 0)[0] == _HEADER:
+        return ">"
+    raise LabelmapError("format", "not a NIfTI-1 header")
+
+
+def _size(data: bytes, e: str) -> tuple[list[int], Datatype]:
+    """The three dimensions and the datatype a header declares."""
     if data[344:347] not in (b"n+1", b"ni1"):
         raise LabelmapError("format", "not a NIfTI-1 header")
     dims = struct.unpack_from(f"{e}8h", data, 40)
@@ -275,11 +296,43 @@ def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
     size = [dims[a] if a <= rank else 1 for a in (1, 2, 3)]
     if any(n < 1 for n in size) or any(dims[a] > 1 for a in range(4, rank + 1)):
         raise LabelmapError("format", "a labelmap is a 3D image")
-    datatype_code, _bitpix = struct.unpack_from(f"{e}hh", data, 70)
+    datatype_code = struct.unpack_from(f"{e}h", data, 70)[0]
     by_code = {code: name for name, (code, _) in _CODES.items()}
     datatype = by_code.get(datatype_code)
     if datatype is None:
         raise LabelmapError("datatype", f"NIfTI datatype {datatype_code} is not uint8 or uint16")
+    return size, datatype
+
+
+def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
+    """Reads a labelmap's plaintext (``.nii.gz`` or ``.nii``) with the §4 reading of its affine
+    (sform, else qform, else pixdim). With ``target``, the file must lie on that geometry (§6).
+    A gzipped mask is inflated no further than its header (and the target) allow."""
+    if data[:2] == b"\x1f\x8b":
+
+        def limit(head: bytes) -> int:
+            e = _endian(head)
+            size, datatype = _size(head, e)
+            if target is not None and tuple(size) != target.dimensions:
+                raise LabelmapError(
+                    "geometry", "the labelmap does not lie on the target's geometry"
+                )
+            vox_offset = struct.unpack_from(f"{e}f", head, 108)[0]
+            start = int(vox_offset) if math.isfinite(vox_offset) else _VOX_OFFSET
+            width = 2 if datatype == "uint16" else 1
+            return max(start, _VOX_OFFSET) + size[0] * size[1] * size[2] * width + _INFLATE_SLACK
+
+        data = _gunzip(data, limit, _HEADER)
+    e = _endian(data)
+    size, datatype = _size(data, e)
+    finite = [
+        *struct.unpack_from(f"{e}8f", data, 76),
+        *struct.unpack_from(f"{e}3f", data, 108),
+        *struct.unpack_from(f"{e}6f", data, 256),
+        *struct.unpack_from(f"{e}12f", data, 280),
+    ]
+    if not all(math.isfinite(value) for value in finite):
+        raise LabelmapError("format", "a header value is not finite")
     pixdim = struct.unpack_from(f"{e}8f", data, 76)
     vox_offset, slope, inter = struct.unpack_from(f"{e}3f", data, 108)
     if not (slope in (0.0, 1.0) and inter == 0.0):

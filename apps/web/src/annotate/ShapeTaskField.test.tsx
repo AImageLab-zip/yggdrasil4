@@ -56,7 +56,13 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   brush: { mode: "brush", size: 10, range: {} },
   geometry: undefined,
   store: new LabelmapStore(
-    { read: async () => new Uint8Array(), write: async () => uuidv7() },
+    {
+      read: async () => new Uint8Array(),
+      parse: async () => {
+        throw new Error("no masks");
+      },
+      write: async () => uuidv7(),
+    },
     session,
   ),
   arm: () => {},
@@ -66,6 +72,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   shown: new Set(),
   toggle: () => {},
   start: async () => {},
+  unreadable: () => undefined,
 });
 
 function backend() {

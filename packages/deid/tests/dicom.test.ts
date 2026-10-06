@@ -142,7 +142,12 @@ describe("deidentify", () => {
       options: ["clean-descriptors"],
     });
     expect(first(dataset.dict, "00081030")).toBe("CT head for X X X at X");
-    expect(changes).toContainEqual({ path: "00081030", keyword: "StudyDescription", action: "C" });
+    expect(changes).toContainEqual({
+      path: "00081030",
+      keyword: "StudyDescription",
+      action: "C",
+      value: "CT head for X X X at X",
+    });
     const removed = await deidentify(dicomDict(dict), basic);
     expect(removed.dataset.dict["00081030"]).toBeUndefined();
   });

@@ -39,6 +39,10 @@ const messages = defineMessages({
   exclude: { id: "upload.review.exclude", defaultMessage: "Leave this series out" },
   files: { id: "upload.review.files", defaultMessage: "Changes per file" },
   failed: { id: "upload.review.failed", defaultMessage: "This series cannot be de-identified:" },
+  cleaned: {
+    id: "upload.review.cleaned",
+    defaultMessage: "Cleaned text that stays. Check it names no one:",
+  },
 });
 
 const actionMessages: Record<AssetChange["action"], MessageDescriptor> = defineMessages({
@@ -107,6 +111,17 @@ function summarize(assets: readonly AssetReview[]): Map<AssetChange["action"], s
     }
   }
   return new Map([...byAction].map(([action, fields]) => [action, [...fields]]));
+}
+
+/** The distinct cleaned values of the series' C changes, as `field: value`, in the order seen. */
+function cleanedValues(assets: readonly AssetReview[]): string[] {
+  const seen = new Set<string>();
+  for (const asset of assets) {
+    for (const { field, action, value } of asset.changes) {
+      if (action === "C" && value !== undefined) seen.add(`${field}: ${value}`);
+    }
+  }
+  return [...seen];
 }
 
 /** Each file's changes, rendered only while the disclosure is open (series can be large). */
@@ -179,6 +194,7 @@ function SeriesCard({ series, review, entries, showProblems, onChange }: SeriesC
     );
   } else {
     const summary = summarize(review.assets);
+    const cleaned = cleanedValues(review.assets);
     body = (
       <>
         {summary.size === 0 ? (
@@ -197,6 +213,20 @@ function SeriesCard({ series, review, entries, showProblems, onChange }: SeriesC
               </li>
             ))}
           </ul>
+        )}
+        {cleaned.length > 0 && (
+          <div className="flex flex-col gap-1 text-sm" data-guide="upload-review-cleaned">
+            <p>
+              <FormattedMessage {...messages.cleaned} />
+            </p>
+            <ul className="flex flex-col gap-1">
+              {cleaned.map((line) => (
+                <li key={line} className="break-words font-mono text-xs">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <FileChanges assets={review.assets} />
       </>

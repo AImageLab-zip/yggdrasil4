@@ -1238,6 +1238,7 @@
   "upload.review.action.emptied": "Emptied",
   "upload.review.action.removed": "Removed",
   "upload.review.action.uids": "Replaced UIDs",
+  "upload.review.cleaned": "Cleaned text that stays. Check it names no one:",
   "upload.review.confirm": "I checked the pixels: they show nothing that identifies the patient.",
   "upload.review.confirmNeeded": "Confirm, or leave this series out.",
   "upload.review.exclude": "Leave this series out",
