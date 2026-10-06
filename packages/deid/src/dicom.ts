@@ -5,9 +5,16 @@
 import { type DicomDataset, type DicomDict, type DicomElement, data } from "dcmjs";
 import { randomDateShift, shiftDA, shiftDT } from "./dates.ts";
 import { DeidError } from "./errors.ts";
-import { type AnnexERule, type OptionColumn, RULES, STANDARD } from "./generated/rules.ts";
+import {
+  type AnnexERule,
+  type OptionColumn,
+  RULES,
+  STANDARD,
+  SUPPLEMENTARY_RULES,
+} from "./generated/rules.ts";
 import { TOOL } from "./tool.ts";
 import { remapUid } from "./uid.ts";
+import { NOT_IN_DATA_SETS, unlistedAction } from "./unlisted.ts";
 
 /** The profile this module implements. */
 export const PROFILE = "ps3.15-basic" as const;
@@ -41,7 +48,9 @@ const METHOD_CODES: Record<typeof PROFILE | DeidOption, readonly [string, string
 
 /**
  * What happens to an attribute: X remove, Z empty, D replace with a dummy value, K keep, C clean,
- * U replace UIDs. Sequences that are kept, cleaned or replaced keep their items, de-identified.
+ * U replace UIDs. PS3.15 applies an action "to the Sequence and all of its contents": a sequence
+ * that is kept, cleaned or has its UIDs replaced keeps its items, de-identified; one replaced
+ * with a dummy value becomes a single item of dummy values.
  */
 export type Action = "X" | "Z" | "D" | "K" | "C" | "U";
 
@@ -49,24 +58,32 @@ export type Action = "X" | "Z" | "D" | "K" | "C" | "U";
  * The action for an attribute under the enabled options. An option's K (retain) prevails over
  * another's C (clean). Composite codes such as X/Z/D resolve to their last code, which keeps
  * the instance conformant whatever the attribute's type in its IOD; the replacement holds
- * nothing of the original. X/Z/U* keeps the sequence and replaces the UIDs inside it.
+ * nothing of the original. On a sequence, where a dummy value would mean dummy items, they
+ * resolve to Z (an empty sequence) when they offer it and to X otherwise (X/D); X/Z/U* keeps the
+ * sequence and replaces the UIDs inside it.
  */
 export function actionFor(rule: AnnexERule, options: readonly OptionColumn[]): Action {
   const codes = options.map((option) => rule.options[option]);
   const code = codes.includes("K") ? "K" : codes.includes("C") ? "C" : rule.basic;
-  return (code.split("/").at(-1) ?? code).replace("*", "") as Action;
+  const parts = code.replace("*", "").split("/");
+  if (rule.vr === "SQ" && parts.length > 1) {
+    return parts.includes("U") ? "U" : parts.includes("Z") ? "Z" : "X";
+  }
+  return (parts.at(-1) ?? code) as Action;
 }
 
+/** Table E.1-1 and the reviewed supplementary rules (which list only tags the table does not). */
+const ALL_RULES: readonly AnnexERule[] = [...RULES, ...SUPPLEMENTARY_RULES];
 const EXACT = new Map(
-  RULES.filter((rule) => /^[0-9A-F]{8}$/.test(rule.tag)).map((r) => [r.tag, r]),
+  ALL_RULES.filter((rule) => /^[0-9A-F]{8}$/.test(rule.tag)).map((r) => [r.tag, r]),
 );
-const REPEATING = RULES.filter((rule) => rule.tag.includes("x")).map(
+const REPEATING = ALL_RULES.filter((rule) => rule.tag.includes("x")).map(
   (rule) => [new RegExp(`^${rule.tag.replace(/x/g, "[0-9A-F]")}$`), rule] as const,
 );
 const PRIVATE = RULES.find((rule) => rule.tag === "private");
 if (!PRIVATE) throw new Error("Table E.1-1 has no rule for private attributes");
 
-/** The Table E.1-1 rule for a tag (eight uppercase hex digits), if it lists one. */
+/** The rule for a tag (eight uppercase hex digits): Table E.1-1's, or a supplementary one. */
 export function ruleFor(tag: string): AnnexERule | undefined {
   if (Number.parseInt(tag.slice(0, 4), 16) % 2 === 1) return PRIVATE;
   return EXACT.get(tag) ?? REPEATING.find(([pattern]) => pattern.test(tag))?.[1];
@@ -122,6 +139,8 @@ interface Context {
   /** Lowercased words of the values the profile removes, scrubbed from cleaned text. */
   readonly words: Set<string>;
   readonly changes: DeidChange[];
+  /** Inside a sequence an option retains (K): its unlisted coded text is that identity, kept. */
+  readonly retained?: boolean;
 }
 
 /** De-identifies a dcmjs dataset (file meta information and data set). */
@@ -332,6 +351,12 @@ function sortedDataset(dict: DicomDataset): DicomDataset {
   return Object.fromEntries(Object.entries(dict).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
+/** The PS3.6 keyword of a tag, from dcmjs's registry; empty when unknown. */
+function keywordOf(tag: string): string {
+  const name = data.DicomMetaDictionary.dictionary[`(${tag.slice(0, 4)},${tag.slice(4)})`]?.name;
+  return name?.replace(/^RETIRED_/, "") ?? "";
+}
+
 async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Promise<DicomDataset> {
   const out: DicomDataset = {};
   for (const tag of Object.keys(dict).sort()) {
@@ -339,15 +364,44 @@ async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Pro
     // Group lengths (gggg,0000) are retired in data sets and would no longer match.
     if (!element || tag.endsWith("0000")) continue;
     const at = path === "" ? tag : `${path}/${tag}`;
+    // Command, file meta and directory elements do not belong in a data set: they go, listed or
+    // not (source AE titles, private information).
+    if (NOT_IN_DATA_SETS.has(tag.slice(0, 4))) {
+      ctx.changes.push({ path: at, keyword: keywordOf(tag), action: "X" });
+      continue;
+    }
     const rule = ruleFor(tag);
     const result = rule
       ? await apply(rule, actionFor(rule, ctx.options), element, at, ctx)
-      : element.vr === "SQ"
-        ? await sequence(element, at, ctx)
-        : element;
+      : await unlisted(tag, element, at, ctx);
     if (result) out[tag] = result;
   }
   return out;
+}
+
+/** An attribute no rule lists ({@link unlistedAction}). */
+async function unlisted(
+  tag: string,
+  element: DicomElement,
+  at: string,
+  ctx: Context,
+): Promise<DicomElement | undefined> {
+  if (element.vr === "SQ") return sequence(element, at, ctx);
+  const remove = () => {
+    ctx.changes.push({ path: at, keyword: keywordOf(tag), action: "X" });
+    return undefined;
+  };
+  switch (unlistedAction(tag, element.vr, strings(element), ctx.options, ctx.retained)) {
+    case "K":
+      return element;
+    case "X":
+      return remove();
+    case "C": {
+      const changed = (action: "C") =>
+        ctx.changes.push({ path: at, keyword: keywordOf(tag), action });
+      return (await clean(element, element.vr, changed, at, ctx)) ?? remove();
+    }
+  }
 }
 
 async function sequence(element: DicomElement, at: string, ctx: Context): Promise<DicomElement> {
@@ -378,9 +432,15 @@ async function apply(
       if (hasValue(element)) changed("Z");
       return { vr: element.vr, Value: [] };
     case "K":
-      return element.vr === "SQ" ? sequence(element, at, ctx) : element;
+      // Only an option keeps a sequence (Table E.1-1 has no Basic K for one).
+      return element.vr === "SQ" ? sequence(element, at, { ...ctx, retained: true }) : element;
     case "D":
-      if (element.vr === "SQ") return sequence(element, at, ctx);
+      if (element.vr === "SQ") {
+        const [item] = (element.Value ?? []) as DicomDataset[];
+        if (!item) return { vr: "SQ", Value: [] };
+        changed("D");
+        return { vr: "SQ", Value: [await dummyItem(item, ctx)] };
+      }
       if (vr === "UI") return uids(element, changed, ctx);
       changed("D");
       return dummy(vr);
@@ -392,6 +452,39 @@ async function apply(
         apply(rule, actionFor(rule, []), element, at, ctx)
       );
   }
+}
+
+/** VRs a dummy item keeps, with a dummy value; others (AT, UN) are left out of it. */
+const DUMMY_VRS = new Set([
+  ...TEXT_VRS,
+  ...BINARY_VRS,
+  ...NUMBER_VRS,
+  ...Object.keys(DUMMY_VALUES),
+]);
+DUMMY_VRS.delete("UN");
+
+/**
+ * The single item that replaces a sequence's items under D: the attributes of its first item,
+ * each with a dummy value (UIDs remapped, nested sequences one dummy item each), so the item keeps
+ * the shape its IOD may require and holds nothing of the original. Private attributes and those
+ * that do not belong in a data set are left out.
+ */
+async function dummyItem(item: DicomDataset, ctx: Context): Promise<DicomDataset> {
+  const out: DicomDataset = {};
+  for (const tag of Object.keys(item).sort()) {
+    const element = item[tag];
+    if (!element || tag.endsWith("0000") || NOT_IN_DATA_SETS.has(tag.slice(0, 4))) continue;
+    if (Number.parseInt(tag.slice(0, 4), 16) % 2 === 1) continue;
+    if (element.vr === "SQ") {
+      const [first] = (element.Value ?? []) as DicomDataset[];
+      out[tag] = { vr: "SQ", Value: first ? [await dummyItem(first, ctx)] : [] };
+    } else if (element.vr === "UI") {
+      out[tag] = await uids(element, () => {}, ctx);
+    } else if (DUMMY_VRS.has(element.vr)) {
+      out[tag] = dummy(element.vr);
+    }
+  }
+  return out;
 }
 
 async function uids(
@@ -471,14 +564,21 @@ function collectWords(
       for (const item of element.Value ?? []) collectWords(item as DicomDataset, options, words);
       continue;
     }
+    // Unlisted person names are removed: their words are scrubbed too.
+    if (!rule && element.vr === "PN") {
+      for (const value of strings(element)) addWords(value, 2, words);
+      continue;
+    }
     if (!rule || ["K", "C"].includes(actionFor(rule, options))) continue;
     const vr = vrOf(element, rule);
     if (!["AE", "DA", "DT", "LO", "PN", "SH", "UC"].includes(vr)) continue;
-    for (const value of strings(element)) {
-      for (const word of value.split(/[^\p{L}\p{N}]+/u)) {
-        if (word.length >= (vr === "PN" ? 2 : 3)) words.add(word.toLowerCase());
-      }
-    }
+    for (const value of strings(element)) addWords(value, vr === "PN" ? 2 : 3, words);
+  }
+}
+
+function addWords(value: string, minLength: number, words: Set<string>): void {
+  for (const word of value.split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length >= minLength) words.add(word.toLowerCase());
   }
 }
 

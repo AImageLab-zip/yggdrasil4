@@ -35,6 +35,10 @@ declare module "dcmjs" {
         },
       ): DicomDict;
     };
+    DicomMetaDictionary: {
+      /** Registry entries by `(GGGG,EEEE)`; `name` is the keyword, `RETIRED_`-prefixed if retired. */
+      dictionary: Record<string, { name: string; vr: string } | undefined>;
+    };
   };
 
   export const log: { setLevel(level: "trace" | "debug" | "info" | "warn" | "error"): void };

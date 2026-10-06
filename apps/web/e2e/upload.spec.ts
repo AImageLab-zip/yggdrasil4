@@ -221,13 +221,32 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   expect(partPuts("2")).toHaveLength(1);
   await expectNoViolations(page);
 
-  // The mapping file holds the imported line and this upload's patients; it is saved locally.
-  const download = page.waitForEvent("download");
+  // The mapping file holds the imported line and this upload's patients; it is saved locally,
+  // through the File System Access save dialog (stood in for here), not as a download whose
+  // data: URL Chromium would keep in its history.
+  await page.evaluate(() => {
+    const saved = window as unknown as Record<string, unknown>;
+    saved.showSaveFilePicker = async (options: { suggestedName: string }) => ({
+      createWritable: async () => {
+        let text = "";
+        return {
+          write: async (data: string) => {
+            text += data;
+          },
+          close: async () => {
+            saved.savedMapping = { name: options.suggestedName, text };
+          },
+        };
+      },
+    });
+  });
   await page.locator('[data-guide="upload-download-mapping"]').click();
-  const mappingOut = readFileSync(await (await download).path(), "utf8");
-  expect(mappingOut).toBe(
-    "real_id,pseudonym\r\nMRN-1,E2E-001\r\nMRN-2,E2E-002\r\nMRN-3,E2E-003\r\nMRN-9,E2E-009\r\n",
-  );
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Record<string, unknown>).savedMapping))
+    .toEqual({
+      name: expect.stringMatching(/-mapping\.csv$/),
+      text: "real_id,pseudonym\r\nMRN-1,E2E-001\r\nMRN-2,E2E-002\r\nMRN-3,E2E-003\r\nMRN-9,E2E-009\r\n",
+    });
 
   // Nothing identifying or plaintext left the browser: no real ID or mapping line, no stub
   // header, no payload byte pattern, and no pseudonym or description outside ciphertext.

@@ -1,6 +1,6 @@
 # WP-41 · DICOM de-identification completeness and the mapping file
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1b — pre-G2 hardening and completion (1. Security, SEC-A)
 - **Depends on:** WP-37
 - **Spec:** §7 (anonymization pipeline, mapping file); `docs/architecture.md` §3 (De-identification)
@@ -48,4 +48,43 @@ Write each regression test first, run it on the unfixed code and record the fail
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **Sequences** (`packages/deid/src/dicom.ts`): `actionFor` resolves composite codes on an SQ to Z when they offer it (X/Z, Z/D, X/Z/D: InstitutionCodeSequence, ReferencedStudySequence, ReferencedPerformedProcedureStepSequence, AcquisitionContextSequence) and to X otherwise (X/D: OperatorIdentificationSequence, WaveformAnnotationSequence); X/Z/U* stays U. D on an SQ (ContentSequence, GraphicAnnotationSequence, VerifyingObserverSequence, PersonIdentificationCodeSequence, FlowIdentifierSequence) becomes one item of dummy values in the first item's shape (`dummyItem`: each attribute's dummy value, UIDs remapped, nested sequences one dummy item each, private, AT and UN left out), or stays empty when it had no item. Only K, C and U walk items. A sequence an option keeps (K) is walked with `retained`, so its unlisted coded text (LO, SH, UC, UR) stays: Retain Institution Identity still keeps InstitutionCodeSequence's codes.
+- **Unlisted attributes** (`packages/deid/src/unlisted.ts`, `unlistedAction`, `TECHNICAL_TEXT`): removed at every level when no rule lists them: UN, PN, AE, LT, ST, UT, UC, UR; LO and SH except the allowlist (Manufacturer, Manufacturer's Model Name, Convolution Kernel, Stack ID, Rescale Type, each with its reason); DA and DT (shifted instead with `retain-long-modified-dates`, removed when they cannot be); TM whose value is not a time of day. Groups 0000, 0002 and 0004 found in a data set are removed whether listed or not (`NOT_IN_DATA_SETS`). Removals are `changes` with the dcmjs registry keyword (empty when unknown), so `review()` lists them; collectWords also scrubs the words of removed unlisted names under Clean Descriptors.
+- **Supplementary rules** (`scripts/gen-rules.ts` `SUPPLEMENT`, generated into `src/generated/rules.ts` as `SUPPLEMENTARY_RULES` with a `reason`): the two alternative-calendar dates, RequestingPhysicianIdentificationSequence, overlay description and label (60xx,0022 and 60xx,1500), and every PN of the PS3.6 registries Table E.1-1 does not list (SecondaryReviewerName, EvaluatorName, DocumentAuthorTrial): 8 rules, all X. Generation fails if a supplementary tag is in the table or not in the registries.
+- `PROFILE_VERSION` is **2** (receipts of all formats), since the same input now gives a different output.
+- **Mapping file** (`apps/web/src/upload/mapping.ts`): `serializeMapping` prefixes `'` to cells that start (after spaces) with `=`, `+`, `-`, `@`, tab or carriage return, and to cells that already start with `'`; `parseMapping` strips one leading `'` when what follows is formula-like or another `'`. `formulaLike()` drives a warning on the upload page (`upload.mappingFormulas`).
+- **Unconfirmed 8, confirmed for Chromium**: a throwaway Chrome for Testing 153 profile (Playwright's Chromium) recorded the whole `data:` URL, real ID included, in `History` → `downloads_url_chains` and listed the download in chrome://downloads. Firefox 157 (snap, headless, throwaway profile) kept neither the URL nor the ID in `places.sqlite` or elsewhere in the profile, while it did record a control `http:` download. So `downloadMapping` now writes through the File System Access save dialog (`showSaveFilePicker`, Chromium browsers) and falls back to the `data:` URL elsewhere or when the dialog is refused (a cancelled dialog does nothing); the upload page says "This browser saves the file as a download and may keep it in its download history" when there is no dialog (`savesThroughDialog()`). `upload.spec.ts` stands in for the dialog and checks the written text.
+- `docs/architecture.md` §3 records the sequence resolution, the supplementary rules and the unlisted-attribute rule.
+
+**Regression tests, run first on the unfixed code** (`packages/deid/tests/leaks.test.ts`, 24 tests: eleven probes under no option and again under Clean Descriptors, Retain Longitudinal Modified Dates and Retain Patient Characteristics, plus two review-screen tests). On `main` 23 failed, each because a planted token survived in the output bytes or a change was missing: ContentSequence (`Rossi`), InstitutionCodeSequence (`Policlinico`), OperatorIdentificationSequence (`EMP-777`), overlay label/description (`Rossi`), unknown UN item (`Rossi`), group 0002 in the data set (`SRC_ROSSI`), alternative-calendar dates (`Tishri`), DocumentAuthorTrial (`Rossi`), RequestingPhysicianIdentificationSequence (`DOC-555`), unlisted dates and free text (`19700321`), and the graphic, waveform and verifying-observer probe under Clean Descriptors (`Neri`, kept by C inside the recursed sequence); the review-screen test found no ContentSequence change, and the UN item survived under all supported options. The graphic probe passed on `main` under the Basic Profile alone (the table's rules for the items' attributes removed them). `mapping.test.ts`: the neutralisation test failed on `main` (`=P-9` written as is) and `formulaLike` did not exist. All pass now.
+
+**Verification** (all run in this session)
+
+- `make check`: green (deid 124 tests, web 310, pytest 860 passed and 2 skipped, lint, typecheck, catalog).
+- `make gen`: `656 rules and 8 supplementary (DICOM 2026c)`; no diff beyond the reviewed supplement (the only change to the generated file is the new `SUPPLEMENTARY_RULES` block and its interface).
+- `deno check src/index.ts` (Deno 2.9.7) passes; a Deno run of `deidentifyPart10` on a probe removed DocumentAuthorTrial, an unlisted DA and ContentSequence (D) and kept Manufacturer.
+- Full E2E suite (`CI=1 make e2e`): 61 passed, 2 skipped (perf and landing screenshot), including `ingest.spec.ts`, `upload.spec.ts`, `viewer.spec.ts`, `volume.spec.ts` and `golden-path.spec.ts`.
+- The synthetic seed CT gives the same `changes` before and after (nothing in it is affected).
+
+**Deviations and decisions**
+
+- **Composite codes on sequences:** Z wherever the code offers it, X for X/D, rather than a per-IOD choice: we have no IOD tables, and an empty or absent sequence holds nothing. Dummy items are built only for plain D.
+- **Allowlist beyond rendering:** Manufacturer, Manufacturer's Model Name and Convolution Kernel are not needed to render, but the series' acquisition summary (WP-22 `seriesOf`) shows them; they name equipment, not people or places. Rescale Type and Stack ID are for the viewers.
+- **AE and UR** are removed too (the WP named PN, DA, DT, TM, LT, ST, UT, UC, LO and SH): AE titles name sites and stations, URLs can hold IDs.
+- **Unlisted DA and DT are shifted** with Retain Longitudinal Modified Dates instead of removed, consistent with that option.
+- **Codes in option-retained sequences stay** (above); in every other walked sequence the coded text (code values and meanings, LO and SH) goes, which over-removes in technical code sequences such as Anatomic Region Sequence. No viewer or ingest code reads them.
+- **Apostrophe escape:** cells already starting with `'` are prefixed too, so an ID like `'=x` round-trips. A mapping file written before this WP with an ID starting `''` or `'=` would lose one apostrophe on import.
+
+**Follow-ups**
+
+- Safari was not tested (none on this machine): it takes the `data:` URL path with the note.
+- WP-72 (Clean Structured Content, Clean Graphics, Retain Safe Private) can restore structured content and graphics that this WP now replaces or removes; it should revisit the coded text of walked sequences then.
+- WP-50 / WP-78: mark M4, M5, L7 and unconfirmed 8 fixed in the security documents (threat model, G2 package) when they are revised.
+
+**Gotchas**
+
+- `pkill -f <pattern>` from a tool shell also matches the shell running it when the pattern is in its command line.
+- dcmjs's registry is `data.DicomMetaDictionary.dictionary["(GGGG,EEEE)"]`; retired keywords carry a `RETIRED_` prefix (stripped in `keywordOf`). Its `nameMap` has keyword-keyed entries.
+- Chromium under a tool shell needs `--no-sandbox` (AppArmor user namespaces); snap Firefox cannot see `xvfb-run`'s display or `/tmp`, so run it `--headless` with a profile under `~/snap/firefox/common/`.

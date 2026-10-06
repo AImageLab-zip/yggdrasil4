@@ -6,9 +6,10 @@ import { TOOL } from "./tool.ts";
 
 /**
  * The version of this library's implementation of its profiles. Increase it when the same input,
- * profile, options and standard edition give a different result in any format.
+ * profile, options and standard edition give a different result in any format (2: WP-41, sequences
+ * replaced as a whole and unlisted identifying attributes removed).
  */
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 2;
 
 /**
  * The receipt of a series de-identified with {@link deidentify} (`specs/deid/receipt-v1`), with

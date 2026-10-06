@@ -33,7 +33,14 @@ import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
-import { downloadMapping, type Mapping, MappingError, parseMapping } from "../upload/mapping.ts";
+import {
+  downloadMapping,
+  formulaLike,
+  type Mapping,
+  MappingError,
+  parseMapping,
+  savesThroughDialog,
+} from "../upload/mapping.ts";
 import { PatientCard } from "../upload/PatientCard.tsx";
 import { ProgressView, uploadError } from "../upload/ProgressView.tsx";
 import {
@@ -97,6 +104,16 @@ const messages = defineMessages({
   patients: { id: "upload.patients", defaultMessage: "Patients" },
   importMapping: { id: "upload.importMapping", defaultMessage: "Import mapping file" },
   downloadMapping: { id: "upload.downloadMapping", defaultMessage: "Download mapping file" },
+  mappingFormulas: {
+    id: "upload.mappingFormulas",
+    defaultMessage:
+      "Some IDs start with =, +, -, @ or a tab, which spreadsheets run as formulas. The mapping file puts an apostrophe before them so spreadsheets show them as text; importing the file removes it.",
+  },
+  mappingDownloadNote: {
+    id: "upload.mappingDownloadNote",
+    defaultMessage:
+      "This browser saves the file as a download and may keep it in its download history.",
+  },
   mappingHelp: {
     id: "upload.mappingHelp",
     defaultMessage:
@@ -690,7 +707,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           )}
           <Button
             onPress={() =>
-              downloadMapping(mergeMapping(mapping, patients), `${project.slug}-mapping.csv`)
+              void downloadMapping(mergeMapping(mapping, patients), `${project.slug}-mapping.csv`)
             }
             isDisabled={mergeMapping(mapping, patients).size === 0}
             data-guide="upload-download-mapping"
@@ -701,7 +718,18 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
         </div>
         <p className="text-xs text-fg-muted">
           <FormattedMessage {...messages.mappingHelp} />
+          {!savesThroughDialog() && (
+            <>
+              {" "}
+              <FormattedMessage {...messages.mappingDownloadNote} />
+            </>
+          )}
         </p>
+        {[...mergeMapping(mapping, patients)].some((row) => row.some(formulaLike)) && (
+          <p className="rounded-control border border-warn/40 bg-warn/10 p-2 text-sm">
+            <FormattedMessage {...messages.mappingFormulas} />
+          </p>
+        )}
         {notice && (
           <p
             role={notice.alert ? "alert" : "status"}

@@ -700,3 +700,23 @@ export const RULES: readonly AnnexERule[] = [
   {"tag":"00189373","keyword":"XRayDetectorLabel","vr":"ST","basic":"X","options":{"retain-device-id":"K"}},
   {"tag":"00189367","keyword":"XRaySourceID","vr":"UC","basic":"D","options":{"retain-device-id":"K"}},
 ];
+
+/** A reviewed rule for an attribute Table E.1-1 does not list, with the reason it is removed. */
+export interface SupplementaryRule extends AnnexERule {
+  readonly reason: string;
+}
+
+/**
+ * Supplementary rules (scripts/gen-rules.ts `SUPPLEMENT`): attributes Table E.1-1 does not list
+ * whose values identify, and every person name of the PS3.6 registries it does not list; by tag.
+ */
+export const SUPPLEMENTARY_RULES: readonly SupplementaryRule[] = [
+  {"tag":"00100033","keyword":"PatientBirthDateInAlternativeCalendar","vr":"LO","basic":"X","options":{},"reason":"a date of birth, in another calendar (LO)"},
+  {"tag":"00100034","keyword":"PatientDeathDateInAlternativeCalendar","vr":"LO","basic":"X","options":{},"reason":"a date of death, in another calendar (LO)"},
+  {"tag":"00140104","keyword":"SecondaryReviewerName","vr":"PN","basic":"X","options":{},"reason":"a person's name"},
+  {"tag":"00142006","keyword":"EvaluatorName","vr":"PN","basic":"X","options":{},"reason":"a person's name"},
+  {"tag":"00321031","keyword":"RequestingPhysicianIdentificationSequence","vr":"SQ","basic":"X","options":{},"reason":"the requesting physician's name, IDs and institution"},
+  {"tag":"0040A067","keyword":"DocumentAuthorTrial","vr":"PN","basic":"X","options":{},"reason":"a person's name"},
+  {"tag":"60xx0022","keyword":"OverlayDescription","vr":"LO","basic":"X","options":{},"reason":"an overlay's description: free text"},
+  {"tag":"60xx1500","keyword":"OverlayLabel","vr":"LO","basic":"X","options":{},"reason":"an overlay's label: free text"},
+];

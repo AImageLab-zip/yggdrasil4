@@ -4,9 +4,12 @@ import { type AnnexERule, importUidKey, RULES } from "../src/index.ts";
 export const SECRET = new Uint8Array(32).map((_, i) => i * 7 + 1);
 export const uidKey = await importUidKey(SECRET);
 
-/** The listed attributes with one tag (not repeating groups, private attributes or file meta). */
+/**
+ * The listed attributes with one tag, except repeating groups, private attributes and the command,
+ * file meta and directory groups (0000, 0002, 0004), which never stay in a data set.
+ */
 export const EXACT_RULES = RULES.filter(
-  (rule) => /^[0-9A-F]{8}$/.test(rule.tag) && !rule.tag.startsWith("0002"),
+  (rule) => /^[0-9A-F]{8}$/.test(rule.tag) && !/^000[024]/.test(rule.tag),
 );
 
 /** An unlisted sequence, kept with its items de-identified. */
@@ -24,7 +27,7 @@ export function sample(rule: AnnexERule): DicomElement {
         vr,
         Value: [
           {
-            "00080100": { vr: "SH", Value: ["CODE"] }, // Code Value: unlisted, kept
+            "00280002": { vr: "US", Value: [3] }, // Samples per Pixel: unlisted, kept
             "00100010": { vr: "PN", Value: [{ Alphabetic: "Nested^Name" }] }, // Z
           },
         ],

@@ -8,8 +8,10 @@ import {
   actionFor,
   type DeidOption,
   deidentify,
+  RULES,
   remapUid,
   ruleFor,
+  SUPPLEMENTARY_RULES,
   SUPPORTED_OPTIONS,
 } from "../src/index.ts";
 import { EXACT_RULES, firstVr, sample, UNLISTED_SEQUENCE, uidKey } from "./helpers.ts";
@@ -96,10 +98,18 @@ async function expectAction(
   if (vr === "SQ") {
     const items = (out?.Value ?? []) as DicomDataset[];
     if (action === "Z") expect(items, where).toEqual([]);
-    else {
-      // The item is de-identified: Patient's Name emptied, unlisted Code Value kept.
+    else if (action === "D") {
+      // One item of dummy values in the first item's shape.
+      expect(items, where).toEqual([
+        {
+          "00100010": { vr: "PN", Value: [{ Alphabetic: "ANONYMIZED" }] },
+          "00280002": { vr: "US", Value: [0] },
+        },
+      ]);
+    } else {
+      // The item is de-identified: Patient's Name emptied, unlisted Samples per Pixel kept.
       expect(items[0]?.["00100010"]?.Value, where).toEqual([]);
-      expect(items[0]?.["00080100"]?.Value, where).toEqual(["CODE"]);
+      expect(items[0]?.["00280002"]?.Value, where).toEqual([3]);
     }
     return;
   }
@@ -165,6 +175,12 @@ describe("rules", () => {
     ["Allergies", ["retain-patient-chars", "clean-descriptors"], "C"],
     ["ContentSequence", [], "D"],
     ["ReferencedImageSequence", [], "U"],
+    // Composite codes on sequences: Z when offered, else X (WP-41, internal review M4).
+    ["InstitutionCodeSequence", [], "Z"],
+    ["InstitutionCodeSequence", ["retain-institution-id"], "K"],
+    ["ReferencedStudySequence", [], "Z"],
+    ["OperatorIdentificationSequence", [], "X"],
+    ["WaveformAnnotationSequence", [], "X"],
   ];
   const byKeyword = new Map(EXACT_RULES.map((rule) => [rule.keyword, rule]));
 
@@ -187,5 +203,113 @@ describe("rules", () => {
   it("lists every attribute of the 2026c table once", () => {
     expect(EXACT_RULES.length).toBeGreaterThan(600);
     expect(new Set(EXACT_RULES.map((rule) => rule.tag)).size).toBe(EXACT_RULES.length);
+  });
+});
+
+describe("attributes no rule lists (WP-41)", () => {
+  const settings = (options: readonly DeidOption[]) => ({
+    profile: "ps3.15-basic",
+    options,
+    uidKey,
+    dateShiftDays: SHIFT,
+  });
+  const unlisted: DicomDataset = {
+    "00080070": { vr: "LO", Value: ["ACME"] }, // Manufacturer: technical, kept
+    "00281054": { vr: "LO", Value: ["HU"] }, // Rescale Type: technical, kept
+    "00280004": { vr: "CS", Value: ["MONOCHROME2"] },
+    "00280030": { vr: "DS", Value: [0.5, 0.5] },
+    "00189004": { vr: "CS", Value: ["PRODUCT"] }, // Content Qualification
+    "00189073": { vr: "FD", Value: [2.5] }, // Acquisition Duration
+    "00080016": { vr: "UI", Value: ["1.2.840.10008.5.1.4.1.1.2"] }, // SOP Class UID: kept
+    "0008041F": { vr: "DT", Value: ["20200102101010"] }, // Study Update DateTime
+    "00140102": { vr: "DA", Value: ["20200102"] }, // Secondary Review Date
+    "00080401": { vr: "LT", Value: ["free text"] }, // Inventory Purpose
+    "00140103": { vr: "TM", Value: ["19700101"] }, // Secondary Review Time, holding a date
+    "00143077": { vr: "TM", Value: ["12:30:00"] }, // Time of Gain Calibration, older form: kept
+    "00180024": { vr: "SH", Value: ["SITE A"] }, // Sequence Name
+  };
+
+  it("keeps technical values and removes names, dates and free text", async () => {
+    const input = new data.DicomDict({});
+    input.dict = { ...unlisted, [UNLISTED_SEQUENCE]: { vr: "SQ", Value: [unlisted] } };
+    const { dataset, changes } = await deidentify(input, settings([]));
+    const nested = (dataset.dict[UNLISTED_SEQUENCE]?.Value ?? [])[0] as DicomDataset;
+    for (const out of [dataset.dict, nested]) {
+      for (const tag of ["00080070", "00281054", "00280004", "00280030", "00189004", "00189073"]) {
+        expect(out[tag]?.Value, tag).toEqual(unlisted[tag]?.Value);
+      }
+      expect(out["00080016"]?.Value).toEqual(unlisted["00080016"]?.Value);
+      expect(out["00143077"]?.Value).toEqual(["12:30:00"]);
+      for (const tag of ["0008041F", "00140102", "00080401", "00140103", "00180024"]) {
+        expect(out[tag], tag).toBeUndefined();
+      }
+    }
+    expect(changes).toContainEqual({
+      path: "00140102",
+      keyword: "SecondaryReviewDate",
+      action: "X",
+    });
+    expect(changes).toContainEqual({
+      path: `${UNLISTED_SEQUENCE}/0/00080401`,
+      keyword: "InventoryPurpose",
+      action: "X",
+    });
+  });
+
+  it("shifts unlisted dates with Retain Longitudinal Modified Dates", async () => {
+    const input = new data.DicomDict({});
+    input.dict = { ...unlisted, "00080416": { vr: "DT", Value: ["not a date"] } };
+    const { dataset } = await deidentify(input, settings(["retain-long-modified-dates"]));
+    expect(dataset.dict["00140102"]?.Value).toEqual([shiftDA("20200102", SHIFT)]);
+    expect(dataset.dict["0008041F"]?.Value).toEqual([shiftDT("20200102101010", SHIFT)]);
+    expect(dataset.dict["00080416"]).toBeUndefined(); // Expiration DateTime: cannot be shifted
+  });
+
+  it("lists the supplementary rules with their keywords", () => {
+    for (const [tag, keyword] of [
+      ["00100033", "PatientBirthDateInAlternativeCalendar"],
+      ["00100034", "PatientDeathDateInAlternativeCalendar"],
+      ["0040A067", "DocumentAuthorTrial"],
+      ["00321031", "RequestingPhysicianIdentificationSequence"],
+      ["60001500", "OverlayLabel"],
+      ["601E0022", "OverlayDescription"],
+    ]) {
+      expect(ruleFor(tag as string)?.keyword, tag).toBe(keyword);
+      expect(ruleFor(tag as string)?.basic, tag).toBe("X");
+    }
+    for (const rule of SUPPLEMENTARY_RULES) {
+      expect(
+        RULES.some((listed) => listed.tag === rule.tag),
+        rule.tag,
+      ).toBe(false);
+      expect(rule.reason, rule.tag).not.toBe("");
+    }
+  });
+});
+
+describe("sequences an option retains", () => {
+  it("keep their codes, while the Basic Profile empties them", async () => {
+    const institution = {
+      vr: "SQ",
+      Value: [
+        {
+          "00080100": { vr: "SH", Value: ["POLI01"] },
+          "00080102": { vr: "SH", Value: ["99LOCAL"] },
+          "00080104": { vr: "LO", Value: ["Policlinico"] },
+          "00100010": { vr: "PN", Value: [{ Alphabetic: "Rossi^Mario" }] },
+        },
+      ],
+    };
+    const run = async (options: readonly DeidOption[]) => {
+      const input = new data.DicomDict({});
+      input.dict = { "00080082": institution };
+      const { dataset } = await deidentify(input, { profile: "ps3.15-basic", options, uidKey });
+      return dataset.dict["00080082"]?.Value as DicomDataset[];
+    };
+    expect(await run([])).toEqual([]);
+    const [item] = await run(["retain-institution-id"]);
+    expect(item?.["00080104"]?.Value).toEqual(["Policlinico"]);
+    expect(item?.["00080100"]?.Value).toEqual(["POLI01"]);
+    expect(item?.["00100010"]?.Value).toEqual([]); // the rules still apply inside
   });
 });
