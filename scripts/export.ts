@@ -14,9 +14,10 @@
  *       Registers an institution-run worker from its public keys (`ygg-processor public-keys`)
  *       and the descriptor it runs with (`ygg-export-worker descriptor`, the default). Prints the
  *       registration ID, its token and the project's root (`--root` of `ygg-export-worker run`).
- *   start --worker <id> [--patients <n>] [--destination host|worker] [--days <1-30>]
- *         [--link-out <file>]
- *       Selects the first n patients (all by default) with their studies, series and complete
+ *   start --worker <id> [--skip <n>] [--patients <n>] [--destination host|worker]
+ *         [--days <1-30>] [--link-out <file>]
+ *       Selects n patients (all by default; after the first `--skip`, in ID order) with their
+ *       studies, series and complete
  *       assets, grants each object's key to the worker (bound to the project's root), seals the
  *       parameters, makes the link token (host destination) and starts the export. Prints the
  *       export ID and its link.
@@ -83,7 +84,9 @@ async function register(apiUrl: string, values: Values): Promise<void> {
     keys = JSON.parse(readFileSync(keysFile, "utf8")) as typeof keys;
     bytes = readFileSync(String(values.descriptor ?? SHIPPED_DESCRIPTOR));
   }
-  const descriptor = JSON.parse(decoder.decode(bytes)) as Schemas["ExportWorkerRegistrationRequest"]["descriptor"];
+  const descriptor = JSON.parse(
+    decoder.decode(bytes),
+  ) as Schemas["ExportWorkerRegistrationRequest"]["descriptor"];
   const workerId = uuidv7();
   const registered = ok(
     await api.POST("/v1/projects/{project_id}/export-workers", {
@@ -157,6 +160,7 @@ async function start(apiUrl: string, values: Values): Promise<void> {
   const workerId = String(values.worker ?? fail("--worker is required"));
   const destination = String(values.destination ?? "host") as "host" | "worker";
   const days = Number(values.days ?? 7);
+  const skip = Number(values.skip ?? 0);
   const limit = values.patients === undefined ? Number.POSITIVE_INFINITY : Number(values.patients);
   const project = await seedProject(apiUrl);
   const { api } = project.admin.session;
@@ -207,7 +211,9 @@ async function start(apiUrl: string, values: Values): Promise<void> {
         .GET("/v1/projects/{project_id}/patients", { params: { path, query: { cursor } } })
         .then((r) => ok(r, "listing patients")),
     ),
-  ).slice(0, limit);
+  )
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .slice(skip, skip + limit);
   if (patients.length === 0) fail("the project has no patients");
   const inputs: Input[] = [];
   for (const patient of patients) {
@@ -245,9 +251,7 @@ async function start(apiUrl: string, values: Values): Promise<void> {
         );
         for (const asset of assets) {
           if (asset.state !== "complete") continue;
-          inputs.push(
-            await grant("asset", asset.id, asset.encMeta.epoch, asset.encMeta.sealedKey),
-          );
+          inputs.push(await grant("asset", asset.id, asset.encMeta.epoch, asset.encMeta.sealedKey));
         }
       }
     }
@@ -408,6 +412,7 @@ const { positionals, values } = parseArgs({
     "token-out": { type: "string" },
     worker: { type: "string" },
     patients: { type: "string" },
+    skip: { type: "string" },
     destination: { type: "string" },
     days: { type: "string" },
     "link-out": { type: "string" },

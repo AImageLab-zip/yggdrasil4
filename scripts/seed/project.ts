@@ -73,7 +73,10 @@ export function startServers(port: number): ChildProcess[] {
  * Runs `work` against the API: `YGG_SEED_API_URL` when set, else an API (and job worker) started
  * on `port` against the development database and stopped afterwards.
  */
-export async function withApi(port: number, work: (apiUrl: string) => Promise<void>): Promise<void> {
+export async function withApi(
+  port: number,
+  work: (apiUrl: string) => Promise<void>,
+): Promise<void> {
   if (EXTERNAL_API) {
     await waitForApi(EXTERNAL_API);
     await work(EXTERNAL_API);
