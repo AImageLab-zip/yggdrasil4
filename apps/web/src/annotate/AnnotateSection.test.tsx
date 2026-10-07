@@ -15,6 +15,8 @@ import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import type { OnVerdict } from "./ReviewSection.tsx";
+import { testReviews } from "./reviews.ts";
 import {
   AnnotationSession,
   type Backend,
@@ -122,6 +124,8 @@ const noShapes: WorkspaceShapes = {
     series: null,
     selected: null,
     select: () => {},
+    sketches: [],
+    sketch: () => {},
     add: () => {},
     change: () => {},
     remove: () => {},
@@ -140,7 +144,7 @@ function renderSection(
   extra: {
     annotations?: OpenedAnnotation[];
     canReview?: boolean;
-    onVerdict?: (item: OpenedAnnotation, verdict: string, reason: string) => Promise<void>;
+    onVerdict?: OnVerdict;
   } = {},
 ) {
   const Host = () => {
@@ -174,7 +178,8 @@ function renderSection(
         }
         onSubmitted={() => {}}
         canReview={extra.canReview ?? false}
-        onVerdict={extra.onVerdict ?? (async () => {})}
+        onVerdict={extra.onVerdict ?? (async () => "sent" as const)}
+        reviews={testReviews()}
         taskName={(task) => String(task.name)}
         shapes={noShapes}
         labelmaps={noLabelmaps(session)}
@@ -278,7 +283,7 @@ describe("AnnotateSection", () => {
       },
       body: { choice: "lesion" },
     } as unknown as OpenedAnnotation;
-    const onVerdict = vi.fn(async () => {});
+    const onVerdict = vi.fn<OnVerdict>(async () => "sent");
     renderSection(session, { annotations: [proposal], canReview: true, onVerdict });
     const user = userEvent.setup();
 
@@ -294,7 +299,7 @@ describe("AnnotateSection", () => {
 
     await user.click(within(item).getByRole("button", { name: "Accept" }));
     await user.click(await screen.findByRole("button", { name: "Accept", hidden: false }));
-    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "accepted", ""));
+    await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "accepted"));
     session.dispose();
   });
 
@@ -314,7 +319,11 @@ describe("AnnotateSection", () => {
       },
       error: "authentication-failed",
     } as unknown as OpenedAnnotation;
-    renderSection(session, { annotations: [injected], canReview: true, onVerdict: vi.fn() });
+    renderSection(session, {
+      annotations: [injected],
+      canReview: true,
+      onVerdict: vi.fn<OnVerdict>(),
+    });
     const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
     expect(within(item).getByText(/cannot be decrypted or verified/)).toBeTruthy();
     expect(within(item).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(

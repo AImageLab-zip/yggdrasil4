@@ -22,12 +22,14 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
-import { apiBackend } from "../annotate/backend.ts";
-import { useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
+import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annotate/api.ts";
+import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
+import { useWorkspaceLabelmaps, VOXEL_SELECTOR } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
+import { ReviewDrafts } from "../annotate/reviews.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
+import { DraftSync } from "../annotate/sync.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
 import { hasAssetTasks, sectionsOf } from "../annotate/tasks.ts";
 import { ApiError } from "../api/client.ts";
@@ -98,16 +100,36 @@ const unknownPlugin = defineMessage<{ plugin: string }>({
   defaultMessage: "This app has no modality plugin {plugin}.",
 });
 
-/** The reader's annotation session of the project, alive as long as the workspace. */
-function useAnnotationSession(projectId: string, userId: string): AnnotationSession {
+/**
+ * The reader's annotation session of the project, its background sync of device drafts and the
+ * reviewer's verdict drafts, alive as long as the workspace (a Lock unmounts it: the next one
+ * starts from the device drafts).
+ */
+function useAnnotationSession(
+  projectId: string,
+  userId: string,
+): { session: AnnotationSession; sync: DraftSync; reviews: ReviewDrafts } {
   const queryClient = useQueryClient();
-  const [session] = useState(
-    () => new AnnotationSession(apiBackend(queryClient, projectId, userId)),
-  );
+  const [state] = useState(() => {
+    const backend = apiBackend(queryClient, projectId, userId);
+    const session = new AnnotationSession(backend);
+    const reviews = new ReviewDrafts(reviewBackend(queryClient, projectId));
+    reviews.onSent = () => {
+      void queryClient.invalidateQueries({ queryKey: progressQuery(projectId).queryKey });
+      void queryClient.invalidateQueries({
+        queryKey: patientAnnotationsQuery(projectId, "").queryKey.slice(0, -1),
+      });
+    };
+    return {
+      session,
+      reviews,
+      sync: new DraftSync(session, syncIo(queryClient, backend, projectId)),
+    };
+  });
   // Leaving the workspace: save what is pending now rather than on a timer. The tab going away
   // and the keys locking are `useAutosaveLifecycle`'s.
-  useEffect(() => () => void session.flush(), [session]);
-  return session;
+  useEffect(() => () => void state.session.flush(), [state]);
+  return state;
 }
 
 /** A message centred on the viewer canvas. */
@@ -418,7 +440,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     () => ({ ...located, assetId: located.series ? asset : undefined }),
     [located, asset],
   );
-  const session = useAnnotationSession(project.id, userId);
+  const { session, sync, reviews } = useAnnotationSession(project.id, userId);
   const [mode, setMode] = useState<PanelMode>("annotate");
   // The queue item on screen, so "Next item" moves past it even when it is left unanswered.
   const [queued, setQueued] = useState<{ after: string; target: string } | null>(null);
@@ -489,7 +511,28 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     seriesId: series?.id,
     undo,
   });
-  useAutosaveLifecycle(session, labelmaps.store);
+  // Background sync: every device draft of the project reaches the server, after unlocking (the
+  // workspace mounts with the keys) and when the connection comes back.
+  const queryClient = useQueryClient();
+  const runSync = () => {
+    if (!manifest || !canWrite) return;
+    void sync
+      .run({
+        manifest,
+        isShape: (task) => shapes.tasks.has(task.id),
+        selectorOf: (task) =>
+          labelmaps.tasks.has(task.id) && task.level === "series" ? VOXEL_SELECTOR : undefined,
+      })
+      .then(() => queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey }));
+  };
+  const syncRef = useRef(runSync);
+  syncRef.current = runSync;
+  useEffect(() => syncRef.current(), [manifest, canWrite]);
+  // Masks wait for their series: listed again once another item is open.
+  useEffect(() => {
+    if (sync.getSnapshot().problems.some((problem) => problem.kind === "mask")) syncRef.current();
+  }, [item]);
+  useAutosaveLifecycle(session, labelmaps.store, reviews, sync, () => syncRef.current());
   // One tool at a time: arming the brush puts the drawing tool down, and the other way round.
   const brushArmed = labelmaps.tool !== null;
   const shapeArmed = shapes.tool !== null;
@@ -554,9 +597,12 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
               item={open}
               summary={<ItemSummary located={located} />}
               session={session}
+              sync={sync}
+              reviews={reviews}
               mode={mode}
               onModeChange={setMode}
               onOpen={openQueued}
+              onOpenItem={(id) => void navigate({ search: { item: id } })}
               queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
               onAsset={(id) => void navigate({ search: { item, asset: id } })}
               shapes={shapes}

@@ -2,19 +2,22 @@
  * Annotation drafts on the device (specs/ygg1 §10.4): work in progress on an annotation, kept in
  * the IndexedDB database `ygg-annotation-drafts` as `annotation-draft` small objects under the
  * annotation's own object key (derived from the epoch secret of the epoch it was saved under).
- * Only the crypto worker opens the database; the page gets the draft text back. Entries carry
- * no plaintext but their account, project and annotation IDs and the epoch.
+ * Review drafts (§10.6, WP-52) are kept the same way in `ygg-review-drafts`, as `review-draft`
+ * small objects under the reviewed annotation's key. Only the crypto worker opens the databases;
+ * the page gets the draft text back. Entries carry no plaintext but their account, project and
+ * annotation IDs and the epoch.
  */
 import { openSmallObject, sealSmallObject } from "@yggdrasil/crypto";
 import { database } from "./idb.ts";
 
-const withStore = database("ygg-annotation-drafts", "entries", [
-  "userId",
-  "projectId",
-  "annotationId",
-]);
-
 export const ANNOTATION_DRAFT = "annotation-draft";
+export const REVIEW_DRAFT = "review-draft";
+
+const KEY_PATH = ["userId", "projectId", "annotationId"];
+const stores = {
+  [ANNOTATION_DRAFT]: database("ygg-annotation-drafts", "entries", KEY_PATH),
+  [REVIEW_DRAFT]: database("ygg-review-drafts", "entries", KEY_PATH),
+};
 
 interface StoredDraft {
   readonly userId: string;
@@ -34,6 +37,22 @@ export type DraftKeyOf = (annotationId: string, epoch: number) => Promise<Uint8A
 
 /** The annotation drafts of `userId` in one project. */
 export function annotationDrafts(userId: string, projectId: string, keyOf: DraftKeyOf) {
+  return textDrafts(ANNOTATION_DRAFT, userId, projectId, keyOf);
+}
+
+/** The review drafts of `userId` in one project (specs/ygg1 §10.6). */
+export function reviewDrafts(userId: string, projectId: string, keyOf: DraftKeyOf) {
+  return textDrafts(REVIEW_DRAFT, userId, projectId, keyOf);
+}
+
+/** Text drafts of one small-object type, one per annotation, in that type's database. */
+function textDrafts(
+  type: typeof ANNOTATION_DRAFT | typeof REVIEW_DRAFT,
+  userId: string,
+  projectId: string,
+  keyOf: DraftKeyOf,
+) {
+  const withStore = stores[type];
   // Arrays sort after strings, so this spans every [userId, projectId, annotationId].
   const range = () => IDBKeyRange.bound([userId, projectId], [userId, projectId, []]);
 
@@ -44,7 +63,7 @@ export function annotationDrafts(userId: string, projectId: string, keyOf: Draft
       const plaintext = new TextEncoder().encode(text);
       try {
         const enc = sealSmallObject(key, plaintext, {
-          type: ANNOTATION_DRAFT,
+          type,
           objectId: annotationId,
         });
         const entry: StoredDraft = { userId, projectId, annotationId, epoch, enc };
@@ -65,7 +84,7 @@ export function annotationDrafts(userId: string, projectId: string, keyOf: Draft
         try {
           key = await keyOf(annotationId, epoch);
           const plaintext = openSmallObject(key, enc, {
-            type: ANNOTATION_DRAFT,
+            type,
             objectId: annotationId,
           });
           opened.push({ annotationId, text: decoder.decode(plaintext) });

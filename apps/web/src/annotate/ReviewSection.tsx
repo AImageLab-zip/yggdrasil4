@@ -1,19 +1,22 @@
 /**
  * Review mode (spec §6 lifecycle): the submitted, proposed and reviewed annotations of one target,
  * each with its body read-only, its review, and Accept and Reject. A reason is optional and is
- * encrypted (`audit-reason`) before it leaves the page.
+ * encrypted (`audit-reason`) before it leaves the page. The reason autosaves to a device draft as
+ * it is typed (it survives Cancel and reloads), and a verdict that cannot be sent now waits on the
+ * device and is retried (`reviews.ts`, WP-52).
  */
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Badge, Button, Dialog, EmptyState, Modal, TextArea, ToggleButton } from "@yggdrasil/ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
+import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import { statusMessages, statusTones } from "./status.ts";
 import type { Section } from "./tasks.ts";
 
@@ -61,7 +64,44 @@ const verdictTitle = defineMessage<{ verdict: string; task: string }>({
 /** Statuses a reviewer acts on: everything but drafts. */
 const REVIEWABLE = new Set(["submitted", "proposal", "accepted", "rejected"]);
 
-export type Verdict = "accepted" | "rejected";
+export type { Verdict } from "./reviews.ts";
+
+/** Gives a verdict on an annotation (its reason is the review draft's): sent, or queued. */
+export type OnVerdict = (item: OpenedAnnotation, verdict: Verdict) => Promise<"sent" | "queued">;
+
+const queuedMessage = defineMessage<{ verdict: string }>({
+  id: "review.queued",
+  defaultMessage: "{verdict} kept on this device; it is sent as soon as the server can be reached.",
+});
+const refusedMessage = defineMessage<{ code: string }>({
+  id: "review.refused",
+  defaultMessage: "The verdict was not accepted ({code}). Your reason is kept.",
+});
+
+/** A verdict waiting to be sent, or refused, for an annotation. */
+export function VerdictState({ reviews, id }: { reviews: ReviewDrafts; id: string }) {
+  const intl = useIntl();
+  const states = useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
+  const state = states.get(id);
+  if (state?.queued) {
+    const verdict = intl.formatMessage(
+      state.queued.verdict === "accepted" ? messages.accept : messages.reject,
+    );
+    return (
+      <p role="status" className="text-sm text-info-fg" data-guide="review-queued">
+        {intl.formatMessage(queuedMessage, { verdict })}
+      </p>
+    );
+  }
+  if (state?.refused && state.error) {
+    return (
+      <p role="alert" className="text-sm text-error-fg" data-guide="review-refused">
+        {intl.formatMessage(refusedMessage, { code: state.error })}
+      </p>
+    );
+  }
+  return null;
+}
 
 export interface ReviewSectionProps {
   projectId: string;
@@ -76,7 +116,9 @@ export interface ReviewSectionProps {
   readers: ReadonlyMap<string, number>;
   canReview: boolean;
   taskName: (task: Task) => string;
-  onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+  onVerdict: OnVerdict;
+  /** The reviewer's verdict drafts. */
+  reviews: ReviewDrafts;
   /** Labelmap tasks, whose masks the reviewer shows in the viewer. */
   labelmaps?: WorkspaceLabelmaps;
 }
@@ -108,16 +150,20 @@ export interface PendingVerdict {
 export function VerdictDialog({
   pending,
   taskName,
+  reviews,
   onClose,
   onConfirm,
 }: {
   pending: PendingVerdict;
   taskName: string;
+  reviews: ReviewDrafts;
   onClose: () => void;
-  onConfirm: (reason: string) => Promise<void>;
+  onConfirm: () => Promise<"sent" | "queued">;
 }) {
   const intl = useIntl();
-  const [reason, setReason] = useState("");
+  const id = pending.item.row.id;
+  const states = useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
+  const reason = states.get(id)?.reason ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const verdict = intl.formatMessage(
@@ -127,7 +173,8 @@ export function VerdictDialog({
     setBusy(true);
     setError(null);
     try {
-      await onConfirm(reason.trim());
+      // Sent, or kept on the device to be sent later: either way the dialog is done.
+      await onConfirm();
       onClose();
     } catch (failure) {
       setError(errorMessage(intl, failure));
@@ -142,7 +189,7 @@ export function VerdictDialog({
           label={intl.formatMessage(messages.reason)}
           description={intl.formatMessage(messages.reasonHelp)}
           value={reason}
-          onChange={setReason}
+          onChange={(text) => reviews.setReason(id, text)}
           rows={3}
           data-guide="verdict-reason"
         />
@@ -181,6 +228,7 @@ export function ReviewSection({
   canReview,
   taskName,
   onVerdict,
+  reviews,
   labelmaps,
 }: ReviewSectionProps) {
   const intl = useIntl();
@@ -263,6 +311,7 @@ export function ReviewSection({
             </ToggleButton>
           )}
           <ExistingReason projectId={projectId} item={item} />
+          <VerdictState reviews={reviews} id={item.row.id} />
           {canReview && (
             <div className="flex flex-wrap gap-2">
               <Button
@@ -288,8 +337,9 @@ export function ReviewSection({
         <VerdictDialog
           pending={pending}
           taskName={taskName(pending.task)}
+          reviews={reviews}
           onClose={() => setPending(null)}
-          onConfirm={(reason) => onVerdict(pending.item, pending.verdict, reason)}
+          onConfirm={() => onVerdict(pending.item, pending.verdict)}
         />
       )}
     </section>

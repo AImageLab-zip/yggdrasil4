@@ -77,8 +77,11 @@ test("a shell becomes an active project with a signed first manifest", async ({ 
   await goToStep(page, "basics", "Basics");
   const protocol = page.locator('[data-guide="wizard-protocol"]');
   await protocol.getByRole("textbox", { name: "Protocol" }).fill("Enrol adults with COPD.");
-  await protocol.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  // It saves as it is typed: there is no Save button.
+  await expect(protocol.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(
+    page.locator('[data-guide="wizard-private"] [data-guide="autosave-state"]'),
+  ).toHaveText("All changes saved.", { timeout: 15_000 });
 
   // Members: a second admin, admitted by this admin's app once they have keys.
   await goToStep(page, "members", "Members");

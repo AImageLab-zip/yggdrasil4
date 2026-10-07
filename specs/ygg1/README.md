@@ -168,6 +168,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `index-cache` | the AAD of a client's cached project index, which uses AES-GCM under the device key (§10.3) | the project ID |
 | `annotation-draft` | a client's local draft of an annotation, under the annotation's object key (§10.4) | the annotation ID |
 | `labelmap-draft` | a client's local draft of a labelmap mask, under the object key of the mask asset it will be uploaded as (§10.5) | that asset ID |
+| `review-draft` | a reviewer's local draft of a verdict on an annotation (its reason, and a verdict waiting to be sent), under that annotation's object key (§10.6) | the reviewed annotation's ID |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1); the others stay at version 1.
 
@@ -390,6 +391,21 @@ entry = (annotation ID, asset ID, epoch e,
 - A client deletes the draft once the server holds an annotation revision naming the draft's asset (or the reader discarded the strokes).
 
 The plaintext format is the client's own and never leaves the device. The reference client writes `u32be(n) ‖ header ‖ mask`, where `header` is `n` bytes of UTF-8 JSON (the task and target, the asset IDs of the server masks the strokes were painted on, when it was written, and the annotations the mask was made from) and `mask` the gzipped NIfTI-1 file the upload would send (`specs/geometry/volume-v1.md` §6). A reader that holds no key of the entry's epoch keeps the entry; one that fails to open MUST NOT be used.
+
+### 10.6 Review drafts
+
+A reviewer's client MAY keep a verdict in progress on an annotation on the device too (spec §6, §12): the reason being typed, and a verdict confirmed but not yet accepted by the server (offline, or a session that ended), so neither is lost. The draft is sealed under the **reviewed annotation's object key** derived for the epoch current when it is written (§2.1), whoever wrote the annotation, and stored with that epoch:
+
+```
+K = KDF(S_e, annotation ID)
+entry = (epoch e, smallObject(key = K, plaintext = draft, type = "review-draft", objectId = annotation ID, revision = 0))
+```
+
+- Review drafts are kept apart from annotation drafts (§10.4), one per reviewed annotation: a reviewer may review an annotation of their own while also keeping a draft of it.
+- The type keeps the draft apart from any other small object under `K`. What reaches the server is the verdict with its reason as an `audit-reason` (§4.1), sealed separately.
+- A client deletes the draft once the server holds the verdict (or the reviewer discarded it).
+
+The plaintext format is the client's own and never leaves the device; the reference client writes UTF-8 JSON (the reason, and the verdict and the annotation revision it was given on when one waits to be sent). A reader that holds no key of the entry's epoch keeps the entry; one that fails to open MUST NOT be used.
 
 ## 11. Key bundles
 

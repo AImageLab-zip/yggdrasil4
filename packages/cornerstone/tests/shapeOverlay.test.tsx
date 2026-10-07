@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from "@testing-library/react";
+import type { Selector } from "@yggdrasil/specs";
+import { type ShapeLayer, ShapeLayerContext, type ShapeSketch } from "@yggdrasil/viewer-shell";
+import { IntlProvider } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Drafts, ShapeOverlay, type ShapeView } from "../src/ShapeOverlay.tsx";
+
+vi.mock("@cornerstonejs/core", () => ({
+  Enums: { Events: { CAMERA_MODIFIED: "camera-modified", IMAGE_RENDERED: "image-rendered" } },
+}));
+
+afterEach(cleanup);
+
+/** A view whose canvas pixel (x, y) is world (x, y, 0) mm. */
+function view(element: HTMLDivElement): ShapeView {
+  return {
+    name: "axial",
+    viewport: {
+      element,
+      canvasToWorld: ([x, y]: [number, number]) => [x, y, 0],
+      worldToCanvas: ([x, y]: [number, number, number]) => [x, y],
+      getCamera: () => ({ focalPoint: [0, 0, 0], viewPlaneNormal: [0, 0, 1] }),
+    },
+    image: () => null,
+    half: () => 0.5,
+    patient: true,
+  } as unknown as ShapeView;
+}
+
+function pointer(type: string, x: number, y: number, button = 0): Event {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+    button,
+  });
+  Object.defineProperty(event, "pointerId", { value: 1 });
+  return event;
+}
+
+const series = { kind: "series" as const, id: "s" };
+
+function layerWith(change: Partial<ShapeLayer>): ShapeLayer {
+  return {
+    shapes: [],
+    tool: null,
+    series: "s",
+    selected: null,
+    select: () => {},
+    sketches: [],
+    sketch: () => {},
+    add: () => {},
+    change: () => {},
+    remove: () => {},
+    disarm: () => {},
+    ...change,
+  };
+}
+
+function mount(layer: ShapeLayer) {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const result = render(
+    <IntlProvider locale="en">
+      <ShapeLayerContext.Provider value={layer}>
+        <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={new Drafts()} />
+      </ShapeLayerContext.Provider>
+    </IntlProvider>,
+  );
+  return { element, ...result };
+}
+
+const polygonTool = {
+  taskId: "outline",
+  geometry: "Polygon" as const,
+  level: "series" as const,
+  labelId: "lesion",
+  color: "#0091FF",
+  label: "Lesion",
+};
+
+describe("ShapeOverlay, shapes in progress (WP-52)", () => {
+  it("hands each polygon vertex to the workspace as the shape in progress", () => {
+    const sketch = vi.fn();
+    const { element } = mount(layerWith({ tool: polygonTool, sketch }));
+    act(() => element.dispatchEvent(pointer("pointerdown", 2, 3)));
+    expect(sketch).toHaveBeenLastCalledWith(series, "Polygon", [[2, 3, 0]]);
+  });
+
+  it("draws a shape in progress the workspace holds, and continues it once its tool is armed", () => {
+    const sketch = vi.fn();
+    const kept: ShapeSketch = {
+      key: "k",
+      taskId: "outline",
+      target: series,
+      geometry: "Polygon",
+      points: [
+        [1, 1, 0],
+        [9, 1, 0],
+      ],
+      color: "#0091FF",
+      label: "Lesion",
+    };
+    const { element, container, rerender } = mount(layerWith({ sketches: [kept], sketch }));
+    const drawn = container.querySelector('[data-guide="shape-sketch"]');
+    expect(drawn?.getAttribute("data-task")).toBe("outline");
+    expect(drawn?.getAttribute("data-points")).toBe("1,1 9,1");
+    rerender(
+      <IntlProvider locale="en">
+        <ShapeLayerContext.Provider
+          value={layerWith({ sketches: [kept], sketch, tool: polygonTool })}
+        >
+          <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={new Drafts()} />
+        </ShapeLayerContext.Provider>
+      </IntlProvider>,
+    );
+    act(() => element.dispatchEvent(pointer("pointerdown", 5, 8)));
+    expect(sketch).toHaveBeenLastCalledWith(series, "Polygon", [
+      [1, 1, 0],
+      [9, 1, 0],
+      [5, 8, 0],
+    ]);
+  });
+});
+
+describe("ShapeOverlay, edits in progress (WP-52)", () => {
+  const point: Selector = {
+    space: "patient-LPS",
+    frameOfReference: "series",
+    geometry: { type: "Point", coordinates: [2, 3, 0] },
+  } as Selector;
+  const shape = {
+    key: "p",
+    taskId: "landmarks",
+    target: series,
+    selector: point,
+    color: "#E5484D",
+    label: "Spine",
+    editable: true,
+    own: true,
+  };
+
+  const drag = (container: HTMLElement) => {
+    const circle = container.querySelector('[data-guide="shape"] circle') as Element;
+    const svg = container.querySelector('[data-guide="shape-overlay"]') as Element;
+    act(() => circle.dispatchEvent(pointer("pointerdown", 2, 3)));
+    act(() => svg.dispatchEvent(pointer("pointermove", 12, 3)));
+    return svg;
+  };
+
+  it("keeps a move whose pointer is cancelled", () => {
+    const change = vi.fn();
+    const { container } = mount(layerWith({ shapes: [shape], change }));
+    const svg = drag(container);
+    act(() => svg.dispatchEvent(pointer("pointercancel", 12, 3, -1)));
+    expect(change).toHaveBeenCalledTimes(1);
+    const [key, selector] = change.mock.calls[0] ?? [];
+    expect(key).toBe("p");
+    const moved = (selector as Selector).geometry as { coordinates?: number[] } | undefined;
+    expect(moved?.coordinates).toEqual([12, 3, 0]);
+  });
+
+  it("keeps a move in progress when the page is hidden", () => {
+    const change = vi.fn();
+    const { container } = mount(layerWith({ shapes: [shape], change }));
+    drag(container);
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+});

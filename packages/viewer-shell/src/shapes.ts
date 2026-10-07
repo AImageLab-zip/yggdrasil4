@@ -27,6 +27,21 @@ export interface Shape {
   readonly own: boolean;
 }
 
+/**
+ * A shape the reader is drawing and has not finished (a polygon's vertices, a box's first corner),
+ * held by the host so that it survives tool and label changes, other items, reloads and the keys
+ * locking. Points are the viewer's world coordinates.
+ */
+export interface ShapeSketch {
+  readonly key: string;
+  readonly taskId: string;
+  readonly target: Target;
+  readonly geometry: "Box" | "Polygon";
+  readonly points: readonly (readonly [number, number, number])[];
+  readonly color: string;
+  readonly label: string;
+}
+
 /** The drawing tool the reader armed: a task and one of its labels. */
 export interface DrawingTool {
   readonly taskId: string;
@@ -48,7 +63,18 @@ export interface ShapeLayer {
   readonly series: string | null;
   readonly selected: string | null;
   select(key: string | null): void;
-  /** The reader drew a shape with the armed tool. */
+  /** Shapes in progress of the reader's, on any series (viewers keep those they show). */
+  readonly sketches: readonly ShapeSketch[];
+  /**
+   * The reader started, extended or cut back the shape in progress of the armed tool's task on
+   * `target`, or cancelled it (`null`).
+   */
+  sketch(
+    target: Target,
+    geometry: ShapeSketch["geometry"],
+    points: readonly (readonly [number, number, number])[] | null,
+  ): void;
+  /** The reader drew a shape with the armed tool (finishing its shape in progress, if any). */
   add(target: Target, selector: Selector): void;
   /** The reader finished moving or reshaping a shape. */
   change(key: string, selector: Selector): void;

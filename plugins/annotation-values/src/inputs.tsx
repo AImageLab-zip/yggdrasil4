@@ -59,6 +59,8 @@ function range(intl: IntlShape, { minimum: min, maximum: max, integer }: ValueNu
 /**
  * A number in the task's unit. React Aria clamps it to the bounds when the field commits, and
  * with `integer` the input accepts no fraction digits. Clearing the field leaves it unanswered.
+ * The typed text's number is the answer as it is typed (WP-52: it autosaves before the field
+ * commits, so a closed tab or a Lock keeps it), within the bounds.
  */
 export function NumberInput(props: InputProps<ValueNumberBody, ValueNumberConfig>) {
   const { config, value, onChange } = props;
@@ -70,11 +72,20 @@ export function NumberInput(props: InputProps<ValueNumberBody, ValueNumberConfig
       unit={config.unit}
       value={value?.value ?? Number.NaN}
       onChange={(n) => onChange(Number.isNaN(n) ? undefined : { value: n })}
+      onTyping={(n) => onChange(n === null ? undefined : { value: bounded(n, config) })}
       minValue={config.minimum}
       maxValue={config.maximum}
       formatOptions={{ maximumFractionDigits: config.integer ? 0 : 10, useGrouping: false }}
     />
   );
+}
+
+/** A typed number as the field would commit it: within the bounds, whole with `integer`. */
+function bounded(n: number, { minimum, maximum, integer }: ValueNumberConfig): number {
+  let value = integer ? Math.round(n) : n;
+  if (minimum !== undefined) value = Math.max(minimum, value);
+  if (maximum !== undefined) value = Math.min(maximum, value);
+  return value;
 }
 
 /** Free text, on one line or several. Clearing it leaves it unanswered. */

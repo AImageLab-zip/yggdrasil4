@@ -18,6 +18,7 @@
   "dependencies": {
     "@fontsource/ibm-plex-mono": "catalog:",
     "@fontsource/ibm-plex-sans": "catalog:",
+    "@internationalized/number": "catalog:",
     "driver.js": "catalog:",
     "lucide-react": "catalog:",
     "react-aria-components": "catalog:",

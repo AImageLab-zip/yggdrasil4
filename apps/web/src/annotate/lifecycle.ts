@@ -1,52 +1,46 @@
 /**
- * The workspace's autosave around the page's life and the keys' (WP-51, CLAUDE.md's autosave
- * invariant): annotation work goes to its encrypted device drafts when the tab is hidden or goes
- * away and, while the worker can still seal it, before the keys lock (Lock, sign-out, an ended
- * session, a Lock in another tab). The tab asks before closing while some work is in neither a
- * device draft nor the server.
+ * The workspace's autosave around the page's life and the keys' (WP-51, WP-52; `../autosave.ts`):
+ * the annotation session (answers, shapes, shapes in progress), the labelmap store and the review
+ * drafts keep their work on the device when the tab is hidden or goes away and before the keys
+ * lock; saves waiting for a retry, and the background sync, run again when the connection comes
+ * back.
  */
-import { useEffect } from "react";
-import { beforeLock, onLock } from "../crypto/keys.ts";
+import { type Keeper, useAutosave } from "../autosave.ts";
 import type { LabelmapStore } from "./labelmaps.ts";
+import type { ReviewDrafts } from "./reviews.ts";
 import type { AnnotationSession } from "./session.ts";
+import type { DraftSync } from "./sync.ts";
 
-export function useAutosaveLifecycle(session: AnnotationSession, store: LabelmapStore): void {
-  useEffect(() => {
-    const keep = () => {
-      session.flushLocal();
-      void store.keepLocal();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState !== "hidden") return;
-      // A hidden tab may be killed without `pagehide` (mobile): the device first, then the
-      // server with requests that outlive the page.
-      keep();
-      void session.flush({ keepalive: true });
-    };
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!session.unkept() && !store.unkept()) return;
-      keep();
-      event.preventDefault();
-    };
-    const stopBefore = beforeLock(async () => {
-      const [answers, masks] = await Promise.all([session.keepLocal(), store.keepLocal()]);
-      // This browser keeps no drafts: the server is the only place left while the keys last.
-      if (!answers || !masks) await Promise.all([session.flush(), store.flush()]);
-    });
-    // The work is on the device now; its plaintext goes with the keys.
-    const stopLock = onLock(() => {
-      session.close();
-      store.clear();
-    });
-    window.addEventListener("pagehide", keep);
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      stopBefore();
-      stopLock();
-      window.removeEventListener("pagehide", keep);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-    };
-  }, [session, store]);
+/** The labelmap store as a keeper: masks are uploaded, never sent `keepalive`. */
+function maskKeeper(store: LabelmapStore): Keeper {
+  return {
+    flushLocal: () => void store.keepLocal(),
+    keepLocal: () => store.keepLocal(),
+    unkept: () => store.unkept(),
+    close: () => store.clear(),
+    flush: (options) => (options?.keepalive ? Promise.resolve() : store.flush()),
+  };
+}
+
+export function useAutosaveLifecycle(
+  session: AnnotationSession,
+  store: LabelmapStore,
+  reviews: ReviewDrafts,
+  sync: DraftSync,
+  onOnline?: () => void,
+): void {
+  const [masks] = useMaskKeeper(store);
+  useAutosave([session, masks, reviews, sync], onOnline);
+}
+
+const keepers = new WeakMap<LabelmapStore, Keeper>();
+
+/** One keeper per store, so the hook's dependencies stay put. */
+function useMaskKeeper(store: LabelmapStore): [Keeper] {
+  let keeper = keepers.get(store);
+  if (!keeper) {
+    keeper = maskKeeper(store);
+    keepers.set(store, keeper);
+  }
+  return [keeper];
 }

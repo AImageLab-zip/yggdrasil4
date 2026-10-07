@@ -1,15 +1,17 @@
 /**
  * Step 1, basics (spec §11 step 2): the project's public fields, its encrypted protocol and
  * notes, its sites, and the manifest settings (retention period, ethics approval reference).
+ * The text fields autosave (`basics.ts`, WP-52): there is no Save button.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { Button, Checkbox, IconButton, NumberField, TextArea, TextField } from "@yggdrasil/ui";
 import { Plus, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
-import { api, type Schemas, unwrap } from "../api/client.ts";
+import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import { useAutosave } from "../autosave.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import {
   asText,
@@ -19,7 +21,8 @@ import {
   projectKeysQuery,
   sitesQuery,
 } from "../projects/data.ts";
-import { toasts } from "../toasts.ts";
+import { isTransient } from "../upload/retry.ts";
+import { BasicsAutosave, type BasicsBackend, basicsDraftId, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
 
@@ -31,8 +34,18 @@ const messages = defineMessages({
   },
   title: { id: "wizard.basics.title", defaultMessage: "Title" },
   summary: { id: "wizard.basics.summary", defaultMessage: "Public summary" },
-  save: { id: "wizard.basics.save", defaultMessage: "Save" },
-  saved: { id: "wizard.basics.saved", defaultMessage: "Saved" },
+  saving: { id: "wizard.basics.saving", defaultMessage: "Saving…" },
+  saved: { id: "wizard.basics.saved", defaultMessage: "All changes saved." },
+  savedLocally: { id: "wizard.basics.savedLocally", defaultMessage: "Saved on this device." },
+  unsaved: { id: "wizard.basics.unsaved", defaultMessage: "Unsaved changes." },
+  offline: {
+    id: "wizard.basics.offline",
+    defaultMessage: "Cannot reach the server. Changes are kept on this device and saved later.",
+  },
+  titleRequired: {
+    id: "wizard.basics.titleRequired",
+    defaultMessage: "A title is required: the saved one stays until you type one.",
+  },
   privateTitle: { id: "wizard.basics.privateTitle", defaultMessage: "Protocol and notes" },
   privateText: {
     id: "wizard.basics.privateText",
@@ -89,81 +102,151 @@ const removeSiteMessage = defineMessage<{ name: string }>({
   defaultMessage: "Remove {name}",
 });
 
+const notSaved = defineMessage<{ code: string }>({
+  id: "wizard.basics.notSaved",
+  defaultMessage: "Not saved ({code}).",
+});
+
 const path = (projectId: string) => ({ params: { path: { project_id: projectId } } });
 
-function PublicDetails({ project }: { project: Project }) {
-  const intl = useIntl();
-  const queryClient = useQueryClient();
-  const [title, setTitle] = useState(project.title);
-  const [summary, setSummary] = useState(project.summary);
-  const save = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.PATCH("/v1/projects/{project_id}", {
-          ...path(project.id),
-          body: { title, summary },
-        }),
-      ),
-    onSuccess: async (updated) => {
-      queryClient.setQueryData(["projects", project.id], updated);
-      toasts.add({ title: intl.formatMessage(messages.saved), tone: "ok" }, { timeout: 3000 });
-    },
-  });
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    save.mutate();
+/** The Basics fields through the API (sealing the protocol and notes) and the draft store. */
+function basicsBackend(
+  queryClient: ReturnType<typeof useQueryClient>,
+  projectId: string,
+): BasicsBackend {
+  const draftId = basicsDraftId(projectId);
+  const patch = async (body: Schemas["UpdateProject"]) => {
+    const updated = unwrap(
+      await api.PATCH("/v1/projects/{project_id}", { ...path(projectId), body }),
+    );
+    queryClient.setQueryData(["projects", projectId], updated);
+    return updated;
   };
+  return {
+    loadLocal: () => keyWorker().loadDraft(draftId),
+    saveLocal: (text) => keyWorker().saveDraft(draftId, text),
+    deleteLocal: () => keyWorker().deleteDraft(draftId),
+    async save(field, value) {
+      if (field === "title" || field === "summary") {
+        return (await patch({ [field]: value }))[field];
+      }
+      let stored: Schemas["EncryptedText"] | null = null;
+      if (value.trim()) {
+        const id = uuidv7();
+        const sealed = await keyWorker().sealSmall(
+          projectId,
+          { context: { type: "project-text" }, objectId: id },
+          new TextEncoder().encode(value),
+        );
+        stored = { enc: toBase64(sealed.sealed), id, epoch: sealed.epoch };
+      }
+      return (await patch({ [field]: stored }))[field]?.id ?? "";
+    },
+    retryable: (error) =>
+      isTransient(error) || !(error instanceof ApiError) || error.status === 401,
+    code: (error) =>
+      isTransient(error)
+        ? "offline"
+        : error instanceof ApiError
+          ? error.slug || `http-${error.status}`
+          : "error",
+  };
+}
+
+/** How far a section's fields are saved, worst first. */
+function AutosaveState({ fields }: { fields: readonly (FieldState | undefined)[] }) {
+  const intl = useIntl();
+  const states = fields.filter((state): state is FieldState => state !== undefined);
+  let text: string | null = null;
+  const failed = states.find((s) => s.error && s.error !== "offline");
+  if (failed?.error === "title-required") text = intl.formatMessage(messages.titleRequired);
+  else if (failed?.error) text = intl.formatMessage(notSaved, { code: failed.error });
+  else if (states.some((s) => s.error === "offline")) text = intl.formatMessage(messages.offline);
+  else if (states.some((s) => s.saving)) text = intl.formatMessage(messages.saving);
+  else if (states.some((s) => s.dirty)) {
+    text = intl.formatMessage(
+      states.filter((s) => s.dirty).every((s) => s.local)
+        ? messages.savedLocally
+        : messages.unsaved,
+    );
+  } else if (states.length > 0) text = intl.formatMessage(messages.saved);
+  return (
+    <p
+      role="status"
+      aria-live="polite"
+      className="text-xs text-fg-muted"
+      data-guide="autosave-state"
+    >
+      {text}
+    </p>
+  );
+}
+
+function useFields(store: BasicsAutosave) {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
+
+function PublicDetails({ project, store }: { project: Project; store: BasicsAutosave }) {
+  const intl = useIntl();
+  const fields = useFields(store);
+  useEffect(() => {
+    store.init("title", project.title, project.title);
+    store.init("summary", project.summary, project.summary);
+  }, [store, project.title, project.summary]);
+  const title = fields.get("title");
+  const summary = fields.get("summary");
   return (
     <Section title={intl.formatMessage(messages.publicTitle)} guide="wizard-public">
       <p className="text-sm text-fg-muted">
         <FormattedMessage {...messages.publicText} />
       </p>
-      <Form onSubmit={submit} className="flex flex-col gap-3">
-        <TextField
-          label={intl.formatMessage(messages.title)}
-          value={title}
-          onChange={setTitle}
-          isRequired
-          maxLength={200}
-        />
-        <TextArea
-          label={intl.formatMessage(messages.summary)}
-          value={summary}
-          onChange={setSummary}
-          maxLength={2000}
-        />
-        <Failure error={save.error} />
-        <Button type="submit" className="self-start" isPending={save.isPending}>
-          <FormattedMessage {...messages.save} />
-        </Button>
-      </Form>
+      <TextField
+        label={intl.formatMessage(messages.title)}
+        value={title?.value ?? project.title}
+        onChange={(value) => store.change("title", value)}
+        isDisabled={!title}
+        isRequired
+        maxLength={200}
+      />
+      <TextArea
+        label={intl.formatMessage(messages.summary)}
+        value={summary?.value ?? project.summary}
+        onChange={(value) => store.change("summary", value)}
+        isDisabled={!summary}
+        maxLength={2000}
+      />
+      <AutosaveState fields={[title, summary]} />
     </Section>
   );
 }
 
-/** A form for the protocol or notes, starting from the decrypted text of `value`. */
+/** The protocol or notes, starting from the decrypted text of `value`. */
 function PrivateField({
   project,
+  store,
   field,
   value,
 }: {
   project: Project;
+  store: BasicsAutosave;
   field: "protocol" | "notes";
   value: EncryptedText | null;
 }) {
   const intl = useIntl();
   const label = intl.formatMessage(messages[field]);
-  if (!value) return <PrivateForm project={project} field={field} initial="" label={label} />;
-  return <OpenedField project={project} field={field} value={value} label={label} />;
+  if (!value) return <PrivateText store={store} field={field} initial="" base="" label={label} />;
+  return <OpenedField project={project} store={store} field={field} value={value} label={label} />;
 }
 
 function OpenedField({
   project,
+  store,
   field,
   value,
   label,
 }: {
   project: Project;
+  store: BasicsAutosave;
   field: "protocol" | "notes";
   value: EncryptedText;
   label: string;
@@ -178,70 +261,47 @@ function OpenedField({
     );
   }
   return (
-    <PrivateForm
-      project={project}
+    <PrivateText
+      store={store}
       field={field}
       initial={asText(opened.data) ?? ""}
+      base={value.id}
       label={label}
     />
   );
 }
 
-function PrivateForm({
-  project,
+function PrivateText({
+  store,
   field,
   initial,
+  base,
   label,
 }: {
-  project: Project;
+  store: BasicsAutosave;
   field: "protocol" | "notes";
   initial: string;
+  base: string;
   label: string;
 }) {
-  const intl = useIntl();
-  const queryClient = useQueryClient();
-  const [text, setText] = useState(initial);
-  const save = useMutation({
-    mutationFn: async () => {
-      let stored: Schemas["EncryptedText"] | null = null;
-      if (text.trim()) {
-        const id = uuidv7();
-        const sealed = await keyWorker().sealSmall(
-          project.id,
-          { context: { type: "project-text" }, objectId: id },
-          new TextEncoder().encode(text),
-        );
-        stored = { enc: toBase64(sealed.sealed), id, epoch: sealed.epoch };
-      }
-      return unwrap(
-        await api.PATCH("/v1/projects/{project_id}", {
-          ...path(project.id),
-          body: { [field]: stored },
-        }),
-      );
-    },
-    onSuccess: async (updated) => {
-      queryClient.setQueryData(["projects", project.id], updated);
-      toasts.add({ title: intl.formatMessage(messages.saved), tone: "ok" }, { timeout: 3000 });
-    },
-  });
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    save.mutate();
-  };
+  const fields = useFields(store);
+  useEffect(() => store.init(field, initial, base), [store, field, initial, base]);
+  const state = fields.get(field);
   return (
-    <Form onSubmit={submit} className="flex flex-col gap-2" data-guide={`wizard-${field}`}>
-      <TextArea label={label} value={text} onChange={setText} />
-      <Failure error={save.error} />
-      <Button type="submit" className="self-start" isPending={save.isPending}>
-        <FormattedMessage {...messages.save} />
-      </Button>
-    </Form>
+    <div className="flex flex-col gap-2" data-guide={`wizard-${field}`}>
+      <TextArea
+        label={label}
+        value={state?.value ?? initial}
+        onChange={(text) => store.change(field, text)}
+        isDisabled={!state}
+      />
+    </div>
   );
 }
 
-function PrivateDetails({ project }: { project: Project }) {
+function PrivateDetails({ project, store }: { project: Project; store: BasicsAutosave }) {
   const intl = useIntl();
+  const fields = useFields(store);
   const keys = useQuery({ ...projectKeysQuery(project.id), enabled: project.epoch > 0 });
   const holdsKey = !!keys.data?.epochs.includes(project.epoch);
   return (
@@ -252,8 +312,9 @@ function PrivateDetails({ project }: { project: Project }) {
       <Failure error={keys.error} />
       {holdsKey ? (
         <>
-          <PrivateField project={project} field="protocol" value={project.protocol} />
-          <PrivateField project={project} field="notes" value={project.notes} />
+          <PrivateField project={project} store={store} field="protocol" value={project.protocol} />
+          <PrivateField project={project} store={store} field="notes" value={project.notes} />
+          <AutosaveState fields={[fields.get("protocol"), fields.get("notes")]} />
         </>
       ) : (
         <Notice>
@@ -407,11 +468,22 @@ function ManifestText({ wizard }: { wizard: WizardState }) {
   );
 }
 
+/** The step's autosave of its text, alive while the step is (a Lock unmounts it). */
+function useBasicsAutosave(projectId: string): BasicsAutosave {
+  const queryClient = useQueryClient();
+  const [store] = useState(() => new BasicsAutosave(basicsBackend(queryClient, projectId)));
+  useAutosave([store]);
+  // Leaving the step: save what is pending now.
+  useEffect(() => () => void store.flush(), [store]);
+  return store;
+}
+
 export function BasicsStep({ wizard }: { wizard: WizardState }) {
+  const store = useBasicsAutosave(wizard.project.id);
   return (
     <div className="flex flex-col gap-4">
-      <PublicDetails project={wizard.project} />
-      <PrivateDetails project={wizard.project} />
+      <PublicDetails project={wizard.project} store={store} />
+      <PrivateDetails project={wizard.project} store={store} />
       <Sites project={wizard.project} />
       <Settings wizard={wizard} />
       <ManifestText wizard={wizard} />

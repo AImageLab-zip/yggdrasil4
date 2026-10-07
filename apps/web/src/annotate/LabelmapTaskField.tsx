@@ -163,7 +163,12 @@ export function LabelmapTaskField({
   const fromNumber = (value: number) => (Number.isFinite(value) ? value : undefined);
 
   return (
-    <div className="flex flex-col gap-2" data-guide="labelmap-task">
+    <div
+      className="flex flex-col gap-2"
+      data-guide="labelmap-task"
+      // The reader's working copy: held (painting can start), not readable, or still loading.
+      data-mask={working ? "ready" : loadError ? "error" : "loading"}
+    >
       <ToggleButtonGroup
         label={text(task.name)}
         isRequired={required}

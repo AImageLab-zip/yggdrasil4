@@ -1,7 +1,8 @@
 /**
  * Accessibility sweep (WP-37): axe (WCAG 2.2 A/AA, light and dark) on every route of the app
  * with real content, and a keyboard-only pass of the golden path's member side: sign in, unlock,
- * open the project and its workspace, answer a task and submit it without the mouse.
+ * open the project and its workspace, answer a task and submit it without the mouse. Every route
+ * is also checked for a Save button (WP-52): work autosaves.
  *
  * Other specs check the dialogs and states of each page; this one makes sure no route is left out.
  * The route list mirrors `src/router.tsx`: `ROUTES` must name each of its paths.
@@ -84,6 +85,8 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
   await page.goto(path);
   await expect(ready).toBeVisible({ timeout: 30_000 });
   await expectNoViolations(page);
+  // Work autosaves (CLAUDE.md's invariant): no route has a Save button.
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 }
 
 test("axe on every signed-out route", async ({ page }) => {

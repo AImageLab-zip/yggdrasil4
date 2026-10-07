@@ -78,8 +78,13 @@ export interface SlotState {
   /** A draft of it is kept on this device. */
   readonly local: boolean;
   readonly saving: boolean;
-  /** Why the last save failed (a problem slug, `offline`); it is retried while `offline`. */
+  /** Why the last save failed (a problem slug, `offline`); it is retried unless `stuck`. */
   readonly error?: string;
+  /**
+   * The server refused the value for good (`error` says why): it is not retried, stays in its
+   * device draft and is listed until the reader changes or discards it (WP-52).
+   */
+  readonly stuck?: boolean;
   readonly conflict?: Conflict;
   /** The value came back from a draft kept on this device (a closed tab, a lost connection). */
   readonly recovered?: boolean;
@@ -124,6 +129,8 @@ export class SaveError extends Error {
     /** `conflict` (the server's version moved), `offline` (retry later), or a problem slug. */
     readonly kind: string,
     message: string,
+    /** Retrying cannot help (the server refused the value itself: validation, a removed task). */
+    readonly permanent = false,
   ) {
     super(message);
     this.name = "SaveError";
@@ -165,6 +172,7 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
     const target = value.target as Target | undefined;
     if (
       value.v !== DRAFT_VERSION ||
+      value.kind !== undefined ||
       typeof value.task !== "string" ||
       typeof target?.id !== "string" ||
       typeof target.kind !== "string" ||
@@ -189,6 +197,84 @@ export function decodeDraft(id: string, text: string): LocalDraft | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A shape the reader is drawing and has not finished (WP-52): a polygon's vertices, or a box's
+ * first corner, in the viewer's world coordinates. It is kept on the device as the device draft of
+ * the annotation the shape will become (`id`), never sent; finishing the shape replaces it.
+ */
+export interface Sketch {
+  /** The annotation ID the finished shape takes. */
+  readonly id: string;
+  readonly taskId: string;
+  readonly target: Target;
+  readonly labelId: string;
+  readonly geometry: "Box" | "Polygon";
+  readonly points: readonly (readonly [number, number, number])[];
+  readonly savedAt?: string;
+}
+
+export function encodeSketch(sketch: Sketch): string {
+  return JSON.stringify({
+    v: DRAFT_VERSION,
+    kind: "sketch",
+    task: sketch.taskId,
+    target: sketch.target,
+    label: sketch.labelId,
+    geometry: sketch.geometry,
+    points: sketch.points,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+function decodeSketch(id: string, value: Record<string, unknown>): Sketch | null {
+  const target = value.target as Target | undefined;
+  const points = value.points;
+  const isPoint = (p: unknown) =>
+    Array.isArray(p) &&
+    p.length === 3 &&
+    p.every((n) => typeof n === "number" && Number.isFinite(n));
+  if (
+    typeof value.task !== "string" ||
+    typeof target?.id !== "string" ||
+    typeof target.kind !== "string" ||
+    typeof value.label !== "string" ||
+    (value.geometry !== "Box" && value.geometry !== "Polygon") ||
+    !Array.isArray(points) ||
+    points.length === 0 ||
+    !points.every(isPoint)
+  ) {
+    return null;
+  }
+  return {
+    id,
+    taskId: value.task,
+    target: { kind: target.kind, id: target.id },
+    labelId: value.label,
+    geometry: value.geometry,
+    points: points as [number, number, number][],
+    ...(typeof value.savedAt === "string" && { savedAt: value.savedAt }),
+  };
+}
+
+/** A device draft decoded: an answer (or a finished shape), or a shape in progress. */
+export type DeviceEntry =
+  | { readonly kind: "answer"; readonly draft: LocalDraft }
+  | { readonly kind: "sketch"; readonly sketch: Sketch };
+
+export function decodeEntry(id: string, text: string): DeviceEntry | null {
+  try {
+    const value = JSON.parse(text) as Record<string, unknown>;
+    if (value.v === DRAFT_VERSION && value.kind === "sketch") {
+      const sketch = decodeSketch(id, value);
+      return sketch && { kind: "sketch", sketch };
+    }
+  } catch {
+    return null;
+  }
+  const draft = decodeDraft(id, text);
+  return draft && { kind: "answer", draft };
 }
 
 /** Structural equality of JSON values; `undefined` is unanswered. */
@@ -248,6 +334,11 @@ export class AnnotationSession {
   private readonly inflight = new Map<string, Promise<void>>();
   /** Device writes in flight, so `keepLocal` can wait for them. */
   private readonly keeping = new Map<string, Promise<void>>();
+  /** Device writes per annotation ID, one at a time (a shape in progress and the shape it becomes share one). */
+  private readonly chains = new Map<string, Promise<void>>();
+  /** Shapes in progress, by the annotation ID they will take. */
+  private sketches = new Map<string, Sketch>();
+  private readonly sketchTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The keys locked: nothing is written or scheduled any more. */
   private closed = false;
   /** Whether this browser keeps drafts; the labelmap store reports to it too. */
@@ -269,6 +360,32 @@ export class AnnotationSession {
 
   get(key: string): SlotState | undefined {
     return this.slots.get(key);
+  }
+
+  /** Whether the session holds slot `key`, or a slot of annotation `id`. */
+  holds(key: string, id: string): boolean {
+    if (this.slots.has(key)) return true;
+    for (const state of this.slots.values()) if (state.id === id) return true;
+    return false;
+  }
+
+  /** Runs a device write or deletion of annotation `id` after the earlier ones. */
+  private local(id: string, op: () => Promise<void>): Promise<void> {
+    const run = (this.chains.get(id) ?? Promise.resolve()).catch(() => {}).then(op);
+    const settled = run.catch(() => {});
+    this.chains.set(id, settled);
+    void settled.then(() => {
+      if (this.chains.get(id) === settled) this.chains.delete(id);
+    });
+    return run;
+  }
+
+  private deleteLocal(id: string): Promise<void> {
+    return this.local(id, () => this.backend.deleteLocal(id));
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener();
   }
 
   private set(key: string, state: SlotState): void {
@@ -314,7 +431,7 @@ export class AnnotationSession {
       this.set(key, state);
       // Older drafts of the slot, and one the server already holds, are done with.
       for (const old of own) {
-        if (old !== draft || !state.local) void this.backend.deleteLocal(old.id).catch(() => {});
+        if (old !== draft || !state.local) void this.deleteLocal(old.id).catch(() => {});
       }
       if (state.dirty && !state.conflict) this.scheduleServer(key);
     }
@@ -371,6 +488,13 @@ export class AnnotationSession {
    */
   add(info: SlotInfo & { readonly shape: string }, payload: object): string {
     const key = keyOfSlot(info);
+    // The shape in progress it finishes: its device draft is replaced by the shape's.
+    if (this.sketches.has(info.shape)) {
+      clearTimeout(this.sketchTimers.get(info.shape));
+      this.sketchTimers.delete(info.shape);
+      this.sketches = new Map(this.sketches);
+      this.sketches.delete(info.shape);
+    }
     this.set(key, {
       info,
       id: info.shape,
@@ -397,7 +521,7 @@ export class AnnotationSession {
     this.slots = slots;
     this.snapshot = slots;
     for (const listener of this.listeners) listener();
-    void this.backend.deleteLocal(id).catch(() => {});
+    void this.deleteLocal(id).catch(() => {});
   }
 
   /**
@@ -423,6 +547,7 @@ export class AnnotationSession {
       dirty,
       recovered: false,
       error: undefined,
+      stuck: undefined,
       ...(derivedFrom && { derivedFrom }),
     });
     this.scheduleLocal(key);
@@ -458,7 +583,7 @@ export class AnnotationSession {
     try {
       if (!state.dirty) {
         if (state.local) {
-          await this.backend.deleteLocal(state.id);
+          await this.deleteLocal(state.id);
           this.update(key, { local: false });
         }
         return;
@@ -472,11 +597,11 @@ export class AnnotationSession {
         savedAt: new Date().toISOString(),
         ...(state.derivedFrom && { derivedFrom: state.derivedFrom }),
       };
-      await this.backend.saveLocal(state.id, encodeDraft(draft));
+      await this.local(state.id, () => this.backend.saveLocal(state.id, encodeDraft(draft)));
       this.device.report(true);
       const now = this.slots.get(key);
       // Saved to the server meanwhile: the draft is no longer needed.
-      if (now && !now.dirty) await this.backend.deleteLocal(state.id);
+      if (now && !now.dirty) await this.deleteLocal(state.id);
       else this.update(key, { local: true });
     } catch {
       // The device store failed (private mode, quota): say so; the server save carries it.
@@ -573,6 +698,7 @@ export class AnnotationSession {
         dirty,
         saving: false,
         error: undefined,
+        stuck: undefined,
       });
       if (dirty) {
         this.scheduleLocal(key);
@@ -580,7 +706,7 @@ export class AnnotationSession {
       } else if (now.local || this.localTimers.has(key)) {
         clearTimeout(this.localTimers.get(key));
         this.localTimers.delete(key);
-        await this.backend.deleteLocal(oldId).catch(() => {});
+        await this.deleteLocal(oldId).catch(() => {});
         this.update(key, { local: false });
       }
     } catch (error) {
@@ -590,6 +716,13 @@ export class AnnotationSession {
 
   private async failed(key: string, error: unknown): Promise<void> {
     const kind = error instanceof SaveError ? error.kind : "error";
+    if (error instanceof SaveError && error.permanent) {
+      // Refused for good (validation, a task gone from the manifest): retrying cannot help. The
+      // value stays in its device draft and is listed until the reader changes or discards it.
+      this.retries.delete(key);
+      this.update(key, { saving: false, error: kind, stuck: true });
+      return;
+    }
     if (kind !== "conflict") {
       // Retried with back-off, whatever failed: the value stays in its device draft meanwhile
       // (an ended session or a Lock closes the session first; the next one resumes from there).
@@ -651,7 +784,7 @@ export class AnnotationSession {
       dirty: false,
       recovered: false,
     });
-    void this.backend.deleteLocal(state.id).catch(() => {});
+    void this.deleteLocal(state.id).catch(() => {});
     this.update(key, { local: false });
   }
 
@@ -684,12 +817,106 @@ export class AnnotationSession {
     }
   }
 
+  /**
+   * Gives up the reader's unsaved value of a slot the server refused (`stuck`): back to the
+   * server's version, or gone for a shape the server never had; its device draft is deleted.
+   */
+  discard(key: string): void {
+    const state = this.slots.get(key);
+    if (!state || state.saving) return;
+    clearTimeout(this.serverTimers.get(key));
+    this.serverTimers.delete(key);
+    clearTimeout(this.localTimers.get(key));
+    this.localTimers.delete(key);
+    this.retries.delete(key);
+    if (state.info.shape !== undefined && !state.server) {
+      this.drop(key, state.id);
+      return;
+    }
+    this.set(key, {
+      ...state,
+      value: state.server?.body,
+      dirty: false,
+      local: false,
+      error: undefined,
+      stuck: undefined,
+      recovered: false,
+    });
+    void this.deleteLocal(state.id).catch(() => {});
+  }
+
+  /** Sends every save waiting for a retry now (the connection came back). */
+  retryNow(): void {
+    for (const [key, state] of this.slots) {
+      if (state.dirty && state.error && !state.stuck && !state.conflict && !state.saving) {
+        clearTimeout(this.serverTimers.get(key));
+        this.serverTimers.delete(key);
+        this.retries.delete(key);
+        void this.saveServer(key);
+      }
+    }
+  }
+
+  /** The shapes in progress, by the annotation ID they will take. */
+  getSketches = (): ReadonlyMap<string, Sketch> => this.sketches;
+
+  /** The reader started or extended a shape: kept on the device a moment later. */
+  sketch(sketch: Sketch): void {
+    this.sketches = new Map(this.sketches).set(sketch.id, sketch);
+    this.notify();
+    if (this.closed) return;
+    clearTimeout(this.sketchTimers.get(sketch.id));
+    this.sketchTimers.set(
+      sketch.id,
+      setTimeout(() => void this.writeSketch(sketch.id), this.timing.localMs),
+    );
+  }
+
+  /** The reader cancelled a shape in progress: it goes, with its device draft. */
+  dropSketch(id: string): void {
+    if (!this.sketches.has(id)) return;
+    clearTimeout(this.sketchTimers.get(id));
+    this.sketchTimers.delete(id);
+    this.sketches = new Map(this.sketches);
+    this.sketches.delete(id);
+    this.notify();
+    void this.deleteLocal(id).catch(() => {});
+  }
+
+  /** Shapes in progress found on the device (a reload, a new session after a lock). */
+  restoreSketches(sketches: readonly Sketch[]): void {
+    const fresh = sketches.filter(
+      (sketch) => !this.sketches.has(sketch.id) && !this.holds("", sketch.id),
+    );
+    if (fresh.length === 0) return;
+    this.sketches = new Map(this.sketches);
+    for (const sketch of fresh) this.sketches.set(sketch.id, sketch);
+    this.notify();
+  }
+
+  private writeSketch(id: string): Promise<void> {
+    clearTimeout(this.sketchTimers.get(id));
+    this.sketchTimers.delete(id);
+    return this.local(id, async () => {
+      const sketch = this.sketches.get(id);
+      // Finished (a slot's draft took its place) or cancelled meanwhile.
+      if (!sketch || this.closed) return;
+      try {
+        await this.backend.saveLocal(id, encodeSketch(sketch));
+        this.device.report(true);
+      } catch {
+        this.device.report(false);
+      }
+    });
+  }
+
   /** Writes every pending device draft now (the tab is going away). */
   flushLocal(): void {
     for (const [key, timer] of this.localTimers) {
       clearTimeout(timer);
       void this.saveLocal(key);
     }
+    for (const id of [...this.sketchTimers.keys()]) void this.writeSketch(id);
   }
 
   /**
@@ -700,13 +927,19 @@ export class AnnotationSession {
     for (const timer of this.localTimers.values()) clearTimeout(timer);
     this.localTimers.clear();
     const keys = [...this.slots].filter(([, s]) => s.dirty).map(([key]) => key);
-    await Promise.all(keys.map((key) => this.saveLocal(key)));
+    const sketches = [...this.sketchTimers.keys()];
+    await Promise.all([
+      ...keys.map((key) => this.saveLocal(key)),
+      ...sketches.map((id) => this.writeSketch(id)),
+    ]);
+    await Promise.all([...this.chains.values()]);
     return !this.device.getSnapshot();
   }
 
   /** Whether some value is neither on the device nor on the server (the tab must not go). */
   unkept(): boolean {
     if (this.keeping.size > 0 || this.localTimers.size > 0) return true;
+    if (this.sketchTimers.size > 0 || this.chains.size > 0) return true;
     const device = !this.device.getSnapshot();
     return [...this.slots.values()].some((s) => s.dirty && (!device || !s.local));
   }
@@ -742,6 +975,8 @@ export class AnnotationSession {
     this.closed = true;
     for (const timer of this.localTimers.values()) clearTimeout(timer);
     this.localTimers.clear();
+    for (const timer of this.sketchTimers.values()) clearTimeout(timer);
+    this.sketchTimers.clear();
     for (const timer of this.serverTimers.values()) clearTimeout(timer);
     this.serverTimers.clear();
   }

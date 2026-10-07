@@ -17,6 +17,8 @@ export interface ToastContent {
   title: string;
   description?: string;
   tone?: ToastTone;
+  /** One action, such as Undo: pressing it runs it and closes the toast. */
+  action?: { label: string; onAction: () => void };
 }
 
 /** The toasts an app shows: create one queue, render one `ToastRegion` for it, and `add` to it. */
@@ -60,6 +62,17 @@ export function ToastRegion({ queue, className }: ToastRegionProps) {
               </Text>
             )}
           </RACToastContent>
+          {toast.content.action && (
+            <RACButton
+              className={cn(buttonClasses("secondary"), "-my-1 h-7 px-2 text-xs")}
+              onPress={() => {
+                toast.content.action?.onAction();
+                queue.close(toast.key);
+              }}
+            >
+              {toast.content.action.label}
+            </RACButton>
+          )}
           {/* The close button's accessible name comes from React Aria's own catalogs. */}
           <RACButton slot="close" className={cn(buttonClasses("ghost", true), "-my-1 -me-1")}>
             <X aria-hidden />

@@ -4,7 +4,8 @@
  * render inside the app.
  *
  *   node scripts/messages.ts extract   rewrite the catalog
- *   node scripts/messages.ts check     fail on missing or unused IDs, or IDs without a namespace
+ *   node scripts/messages.ts check     fail on missing or unused IDs, IDs without a namespace, or
+ *                                      a "Save" message (work autosaves: CLAUDE.md, WP-52)
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,6 +14,11 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const catalogPath = `${root}src/i18n/en.json`;
 /** Explicit, namespaced IDs only: `signIn.codeLabel`. Generated hash IDs fail. */
+/**
+ * Work autosaves (CLAUDE.md's invariant): a message that reads "Save" is a Save button. Submit,
+ * conflict choices and named actions ("Save quotas") are not plain saves.
+ */
+const SAVE = /^\s*save\s*$/i;
 const ID_PATTERN = /^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$/;
 
 function extract(): Record<string, string> {
@@ -57,6 +63,9 @@ if (command === "extract") {
     ...Object.keys(catalog)
       .filter((id) => !(id in extracted))
       .map((id) => `unused in en.json: ${id}`),
+    ...Object.entries(extracted)
+      .filter(([, text]) => SAVE.test(text))
+      .map(([id]) => `a Save button (work autosaves; CLAUDE.md): ${id}`),
     ...Object.keys(extracted)
       .filter((id) => id in catalog && catalog[id] !== extracted[id])
       .map((id) => `out of date in en.json: ${id}`),

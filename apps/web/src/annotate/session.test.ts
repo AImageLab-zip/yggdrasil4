@@ -4,6 +4,7 @@ import {
   AnnotationSession,
   type Backend,
   decodeDraft,
+  decodeEntry,
   encodeDraft,
   type LocalDraft,
   SaveError,
@@ -513,5 +514,139 @@ describe("shapes", () => {
     expect(session.get(key)).toMatchObject({ recovered: true, dirty: true, value: payload(3) });
     await vi.advanceTimersByTimeAsync(150);
     expect(backend.server.get(id)?.body).toEqual(payload(3));
+  });
+});
+
+describe("refusals that retrying cannot fix (WP-52)", () => {
+  it("does not retry a value the server refused for good, keeps its draft, and discards it on request", async () => {
+    session.load([info], new Map(), []);
+    backend.create = async () => {
+      throw new SaveError("invalid-payload", "the body does not validate", true);
+    };
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state()).toMatchObject({
+      error: "invalid-payload",
+      stuck: true,
+      dirty: true,
+      local: true,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(backend.calls).toEqual([]);
+    expect(backend.local.size).toBe(1);
+    session.discard(KEY);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(state()).toMatchObject({ value: undefined, dirty: false, stuck: undefined });
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("tries again once the reader changes the value", async () => {
+    session.load([info], new Map(), []);
+    const create = backend.create.bind(backend);
+    let refuse = true;
+    backend.create = async (...args) => {
+      if (refuse) throw new SaveError("invalid-payload", "no", true);
+      return create(...args);
+    };
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state().stuck).toBe(true);
+    refuse = false;
+    session.change(KEY, { choice: "normal" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state()).toMatchObject({ dirty: false, stuck: undefined, error: undefined });
+  });
+
+  it("sends a save waiting for a retry at once when the connection comes back", async () => {
+    session.load([info], new Map(), []);
+    backend.offline = true;
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state().error).toBe("offline");
+    backend.offline = false;
+    session.retryNow();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state()).toMatchObject({ dirty: false, error: undefined });
+  });
+});
+
+describe("shapes in progress (WP-52)", () => {
+  const target = { kind: "series" as const, id: uuidv7() };
+  const sketch = (id: string, points: [number, number, number][]) => ({
+    id,
+    taskId: "outline",
+    target,
+    labelId: "lesion",
+    geometry: "Polygon" as const,
+    points,
+  });
+
+  it("keeps a shape in progress on the device as the annotation's draft", async () => {
+    const id = uuidv7();
+    session.sketch(sketch(id, [[1, 2, 3]]));
+    expect(session.unkept()).toBe(true);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(session.unkept()).toBe(false);
+    session.sketch(
+      sketch(id, [
+        [1, 2, 3],
+        [4, 5, 6],
+      ]),
+    );
+    await vi.advanceTimersByTimeAsync(20);
+    const decoded = decodeEntry(id, backend.local.get(id) ?? "");
+    expect(decoded).toMatchObject({
+      kind: "sketch",
+      sketch: {
+        id,
+        points: [
+          [1, 2, 3],
+          [4, 5, 6],
+        ],
+      },
+    });
+    // Not an answer: nothing for the session to recover as a slot.
+    expect(decodeDraft(id, backend.local.get(id) ?? "")).toBeNull();
+    expect(backend.calls).toEqual([]);
+  });
+
+  it("finishing it makes the shape's draft replace it under the same ID", async () => {
+    const id = uuidv7();
+    session.sketch(sketch(id, [[1, 2, 3]]));
+    backend.offline = true;
+    const key = session.add(
+      {
+        taskId: "outline",
+        taskRef: "outline@1",
+        type: "ygg.geometry.polygon@1",
+        target,
+        shape: id,
+      },
+      { body: { label: "lesion" }, selector: { space: "patient-LPS" } },
+    );
+    expect(session.getSketches().size).toBe(0);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(decodeEntry(id, backend.local.get(id) ?? "")?.kind).toBe("answer");
+    expect(session.get(key)?.dirty).toBe(true);
+  });
+
+  it("cancelling it deletes its draft; a restored one comes back once", async () => {
+    const id = uuidv7();
+    session.sketch(sketch(id, [[1, 2, 3]]));
+    await vi.advanceTimersByTimeAsync(20);
+    session.dropSketch(id);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(backend.local.size).toBe(0);
+    session.restoreSketches([sketch(id, [[7, 8, 9]])]);
+    session.restoreSketches([sketch(id, [[0, 0, 0]])]);
+    expect(session.getSketches().get(id)?.points).toEqual([[7, 8, 9]]);
+  });
+
+  it("keeps shapes in progress on the device before the keys lock", async () => {
+    const id = uuidv7();
+    session.sketch(sketch(id, [[1, 2, 3]]));
+    await session.keepLocal();
+    session.close();
+    expect(backend.local.has(id)).toBe(true);
   });
 });

@@ -4,6 +4,7 @@ import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { registry } from "../plugins.ts";
+import { projectKeysQuery } from "../projects/data.ts";
 import { isTransient } from "../upload/retry.ts";
 import {
   createAnnotation,
@@ -14,7 +15,9 @@ import {
   reviseAnnotation,
   setStatus,
 } from "./api.ts";
+import type { ReviewBackend } from "./reviews.ts";
 import { type Backend, SaveError, type ServerAnnotation, type SlotInfo } from "./session.ts";
+import type { SyncIo } from "./sync.ts";
 
 /** Problems meaning the server's annotation is not the one the save was made on. */
 const CONFLICTS = new Set([
@@ -57,6 +60,15 @@ function assetsOf(info: SlotInfo, payload: AnnotationPayload): readonly string[]
   return type?.assets?.(payload.body as never) ?? [];
 }
 
+/**
+ * Whether the server refused the request itself, for good: a 4xx other than an ended session
+ * (401), a timeout (408) or throttling (429), which a retry may get past. A 403 counts: the
+ * reader's permissions changed, and only an admin can change them back.
+ */
+export function refused(error: ApiError): boolean {
+  return error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
+}
+
 function saveError(error: unknown): SaveError {
   if (error instanceof SaveError) return error;
   if (isTransient(error)) return new SaveError("offline", String(error));
@@ -64,7 +76,7 @@ function saveError(error: unknown): SaveError {
     if (error.status === 404 || CONFLICTS.has(error.slug)) {
       return new SaveError("conflict", error.message);
     }
-    return new SaveError(error.slug || `http-${error.status}`, error.message);
+    return new SaveError(error.slug || `http-${error.status}`, error.message, refused(error));
   }
   return new SaveError("error", String(error));
 }
@@ -142,5 +154,48 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
       }),
     saveLocal: (id, text) => worker.saveAnnotationDraft(projectId, id, text),
     deleteLocal: (id) => worker.deleteAnnotationDraft(projectId, id),
+  };
+}
+
+/** Review drafts through the worker, verdicts through the API (`reviews.ts`). */
+export function reviewBackend(queryClient: QueryClient, projectId: string): ReviewBackend {
+  const worker = keyWorker();
+  return {
+    send: async (annotationId, queued, reason) => {
+      await setStatus(
+        queryClient,
+        projectId,
+        annotationId,
+        queued.revision,
+        queued.verdict,
+        reason || undefined,
+      );
+    },
+    saveLocal: (id, text) => worker.saveReviewDraft(projectId, id, text),
+    async loadLocal() {
+      // The worker opens them once it holds the project's keys.
+      await queryClient.ensureQueryData(projectKeysQuery(projectId));
+      return worker.loadReviewDrafts(projectId);
+    },
+    deleteLocal: (id) => worker.deleteReviewDraft(projectId, id),
+  };
+}
+
+/** What the background sync reads and deletes on the device (`sync.ts`). */
+export function syncIo(queryClient: QueryClient, backend: Backend, projectId: string): SyncIo {
+  const worker = keyWorker();
+  const keys = () => queryClient.ensureQueryData(projectKeysQuery(projectId));
+  return {
+    async loadAnswers() {
+      await keys();
+      return worker.loadAnnotationDrafts(projectId);
+    },
+    async loadMasks() {
+      await keys();
+      return worker.loadLabelmapDrafts(projectId);
+    },
+    deleteAnswer: (id) => worker.deleteAnnotationDraft(projectId, id),
+    deleteMask: (id) => worker.deleteLabelmapDraft(projectId, id),
+    fetchMine: (info, id) => backend.fetchMine(info, id),
   };
 }

@@ -34,24 +34,27 @@ import {
   type OpenedAnnotation,
   patientAnnotationsQuery,
   progressQuery,
-  setStatus,
   type TaskProgress,
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
-import { ReviewSection, type Verdict } from "./ReviewSection.tsx";
+import { ReviewSection } from "./ReviewSection.tsx";
+import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import {
   type AnnotationSession,
-  decodeDraft,
+  decodeEntry,
   editable,
+  keyOfSlot,
   type LocalDraft,
   type ServerAnnotation,
+  type Sketch,
   shapeKey,
   slotKey,
 } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
+import type { DraftSync } from "./sync.ts";
 import {
   hasAssetTasks,
   keyOf,
@@ -64,6 +67,7 @@ import {
   shapeSlotsOf,
   slotsOf,
 } from "./tasks.ts";
+import { problemEntry, UnsavedDrafts, type UnsavedEntry } from "./UnsavedDrafts.tsx";
 
 const messages = defineMessages({
   tasks: { id: "tasks.title", defaultMessage: "Tasks" },
@@ -156,10 +160,16 @@ export interface TaskPanelProps {
   /** What the panel shows above the tasks: the open item. */
   summary: ReactNode;
   session: AnnotationSession;
+  /** The background sync of device drafts, and what it could not send. */
+  sync: DraftSync;
+  /** The reviewer's verdict drafts. */
+  reviews: ReviewDrafts;
   mode: PanelMode;
   onModeChange: (mode: PanelMode) => void;
   /** Opens an item of the queue. */
   onOpen: (item: NextItem) => void;
+  /** Opens a patient, study or series by ID (an unsaved draft's item). */
+  onOpenItem: (id: string) => void;
   /** The `after` of the queue item on screen, so "Next item" skips it. */
   queueAfter: string | undefined;
   onAsset: (assetId: string) => void;
@@ -174,15 +184,28 @@ function nameOf(name: Name, placeholder: string): string {
   return typeof name === "string" ? name : placeholder;
 }
 
-/** Drafts kept on this device for the project, decoded; a draft that does not open is skipped. */
+/**
+ * Drafts kept on this device for the project, decoded: answers and shapes, and shapes in
+ * progress. A draft that does not open is left to the background sync, which lists it.
+ */
 const deviceDraftsQuery = (projectId: string, patientId: string) => ({
   queryKey: [...KEYED, projectId, "annotation-drafts", patientId],
-  queryFn: async ({ client }: { client: QueryClient }): Promise<LocalDraft[]> => {
+  queryFn: async ({
+    client,
+  }: {
+    client: QueryClient;
+  }): Promise<{ answers: LocalDraft[]; sketches: Sketch[] }> => {
     await client.ensureQueryData(projectKeysQuery(projectId));
     const opened = await keyWorker().loadAnnotationDrafts(projectId);
-    return opened.flatMap((entry) =>
-      "text" in entry ? (decodeDraft(entry.annotationId, entry.text) ?? []) : [],
-    );
+    const answers: LocalDraft[] = [];
+    const sketches: Sketch[] = [];
+    for (const entry of opened) {
+      if (!("text" in entry)) continue;
+      const decoded = decodeEntry(entry.annotationId, entry.text);
+      if (decoded?.kind === "answer") answers.push(decoded.draft);
+      else if (decoded?.kind === "sketch") sketches.push(decoded.sketch);
+    }
+    return { answers, sketches };
   },
   staleTime: 0,
   gcTime: 0,
@@ -265,9 +288,12 @@ export function TaskPanel({
   item: opened,
   summary,
   session,
+  sync,
+  reviews,
   mode,
   onModeChange,
   onOpen,
+  onOpenItem,
   queueAfter,
   onAsset,
   shapes,
@@ -339,13 +365,15 @@ export function TaskPanel({
       maskTasks.has(task.id) && task.level === "series" ? VOXEL_SELECTOR : undefined;
     return [
       ...slotsOf(manifest, sections, isShape, selectorOf),
-      ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data ?? []),
+      ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data?.answers ?? []),
     ];
   }, [manifest, sections, shapeTasks, maskTasks, mine, drafts.data]);
 
   const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
   useEffect(() => {
-    if (ready) session.load(slotInfos, mine.bySlot, drafts.data ?? []);
+    if (!ready) return;
+    session.load(slotInfos, mine.bySlot, drafts.data?.answers ?? []);
+    session.restoreSketches(drafts.data?.sketches ?? []);
   }, [ready, session, slotInfos, mine, drafts.data]);
 
   const slots = useSyncExternalStore(
@@ -618,17 +646,73 @@ export function TaskPanel({
     }
   };
 
-  const verdict = async (opened: OpenedAnnotation, status: Verdict, reason: string) => {
-    await setStatus(
-      queryClient,
-      project.id,
-      opened.row.id,
-      opened.row.revision,
-      status,
-      reason || undefined,
-    );
-    refresh();
+  // A verdict is kept on the device first, then sent (retried while the server is unreachable).
+  const verdict = async (opened: OpenedAnnotation, status: Verdict) => {
+    const result = await reviews.confirm(opened.row.id, status, opened.row.revision);
+    if (result === "sent") refresh();
+    return result;
   };
+
+  // Drafts kept on this device and not on the server, with why: never dropped unseen (WP-52).
+  const syncState = useSyncExternalStore(sync.subscribe, sync.getSnapshot);
+  useSyncExternalStore(reviews.subscribe, reviews.getSnapshot);
+  const unsaved = useMemo((): UnsavedEntry[] => {
+    if (!canWrite) return [];
+    const onScreen = new Set(slotInfos.map(keyOfSlot));
+    const openOf = (target: { kind: string; id: string }) =>
+      target.kind === "asset" ? undefined : () => onOpenItem(target.id);
+    const entries: UnsavedEntry[] = syncState.problems
+      .filter((problem) => !(problem.kind === "mask" && problem.target.id === series?.id))
+      .map((problem) =>
+        problemEntry(
+          problem,
+          () => void sync.discard(problem),
+          (target) => openOf(target)?.(),
+        ),
+      );
+    for (const { annotationId, error } of reviews.unreadable) {
+      entries.push({
+        key: `review|${annotationId}`,
+        reason: { kind: "unreadable", code: error },
+        discard: () => void reviews.discardUnreadable(annotationId),
+      });
+    }
+    for (const [key, state] of slots) {
+      const here = onScreen.has(key);
+      const { taskId, target } = state.info;
+      if (state.stuck && state.error) {
+        entries.push({
+          key: `slot|${key}`,
+          taskId,
+          target,
+          reason: { kind: "refused", code: state.error },
+          text: JSON.stringify(state.value ?? null),
+          discard: () => session.discard(key),
+          ...(!here && { open: openOf(target) }),
+        });
+      } else if (state.conflict && !here) {
+        entries.push({
+          key: `slot|${key}`,
+          taskId,
+          target,
+          reason: { kind: "conflict" },
+          open: openOf(target),
+        });
+      }
+    }
+    return entries;
+  }, [
+    canWrite,
+    slotInfos,
+    syncState,
+    reviews.unreadable,
+    slots,
+    series?.id,
+    sync,
+    session,
+    onOpenItem,
+    reviews,
+  ]);
 
   const levelName: Record<SectionLevel, string> = {
     patient: intl.formatMessage(messages.patient),
@@ -737,6 +821,7 @@ export function TaskPanel({
         canReview={canReview}
         taskName={(task) => nameOf(task.name, placeholder)}
         onVerdict={verdict}
+        reviews={reviews}
         labelmaps={labelmaps}
       />
     ));
@@ -761,6 +846,7 @@ export function TaskPanel({
             onSubmitted={refresh}
             canReview={canReview}
             onVerdict={verdict}
+            reviews={reviews}
             taskName={(task) => nameOf(task.name, placeholder)}
             shapes={shapes}
             toolKeys={toolKeys}
@@ -798,6 +884,7 @@ export function TaskPanel({
       ))}
       {summary}
       {canWrite && <DeviceDraftsNotice device={session.device} />}
+      <UnsavedDrafts entries={unsaved} />
       <div className="flex flex-wrap items-end justify-between gap-2">
         {canReview && (
           <ToggleButtonGroup

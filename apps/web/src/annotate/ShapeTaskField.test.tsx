@@ -13,6 +13,7 @@ import { messages } from "../i18n/index.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapStore, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { testReviews } from "./reviews.ts";
 import { AnnotationSession, type Backend } from "./session.ts";
 import { useWorkspaceShapes } from "./shapes.ts";
 import type { Section } from "./tasks.ts";
@@ -141,7 +142,8 @@ function renderShapes(
         onChange={() => {}}
         onSubmitted={() => {}}
         canReview={false}
-        onVerdict={async () => {}}
+        onVerdict={async () => "sent" as const}
+        reviews={testReviews()}
         taskName={(task) => String(task.name)}
         shapes={shapes}
         labelmaps={noLabelmaps(session)}

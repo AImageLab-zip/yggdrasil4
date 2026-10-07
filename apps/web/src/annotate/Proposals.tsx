@@ -17,11 +17,13 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import {
+  type OnVerdict,
   type PendingVerdict,
   processorLabel,
-  type Verdict,
   VerdictDialog,
+  VerdictState,
 } from "./ReviewSection.tsx";
+import type { ReviewDrafts } from "./reviews.ts";
 import { statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
@@ -46,7 +48,8 @@ export interface ProposalsProps {
   canWrite: boolean;
   taskName: string;
   onAdopt: (proposal: OpenedAnnotation) => void;
-  onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+  onVerdict: OnVerdict;
+  reviews: ReviewDrafts;
 }
 
 /** Processor-written annotations of a task on one target. */
@@ -74,6 +77,7 @@ export function Proposals({
   taskName,
   onAdopt,
   onVerdict,
+  reviews,
 }: ProposalsProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
@@ -120,6 +124,7 @@ export function Proposals({
                   />
                 )
               )}
+              <VerdictState reviews={reviews} id={item.row.id} />
               <div className="flex flex-wrap gap-2">
                 {withBodies && canWrite && (
                   <Button
@@ -158,8 +163,9 @@ export function Proposals({
         <VerdictDialog
           pending={pending}
           taskName={taskName}
+          reviews={reviews}
           onClose={() => setPending(null)}
-          onConfirm={(reason) => onVerdict(pending.item, pending.verdict, reason)}
+          onConfirm={() => onVerdict(pending.item, pending.verdict)}
         />
       )}
     </section>

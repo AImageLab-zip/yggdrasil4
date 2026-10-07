@@ -39,6 +39,24 @@ describe("number input", () => {
   });
 });
 
+describe("number input as it is typed (WP-52)", () => {
+  test("gives each typed number before the field commits, bounded, and keeps the text as typed", async () => {
+    const user = userEvent.setup();
+    const onChange = renderInput(numberValue, { minimum: 0, maximum: 100 });
+    const input = screen.getByRole("textbox", { name: "Field" }) as HTMLInputElement;
+    await user.click(input);
+    await user.keyboard("12.");
+    expect(onChange).toHaveBeenLastCalledWith({ value: 12 });
+    await user.keyboard("5");
+    expect(onChange).toHaveBeenLastCalledWith({ value: 12.5 });
+    expect(input.value).toBe("12.5");
+    await user.clear(input);
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    await user.keyboard("250");
+    expect(onChange).toHaveBeenLastCalledWith({ value: 100 });
+  });
+});
+
 describe("text input", () => {
   test("one line by default; clearing leaves it unanswered", async () => {
     const user = userEvent.setup();

@@ -31,7 +31,7 @@ import {
   UserPlus,
   UserRoundCog,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import {
   defineMessage,
@@ -70,7 +70,7 @@ import {
   remove,
   updateAccess,
 } from "../projects/members.ts";
-import { RoleName, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { RoleName, roleMessages, StatusBadge } from "../projects/ProjectBadges.tsx";
 import { toasts } from "../toasts.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/members");
@@ -120,7 +120,12 @@ const messages = defineMessages({
   removeMember: { id: "members.removeMember", defaultMessage: "Remove" },
   revokeInvitation: { id: "members.revokeInvitation", defaultMessage: "Revoke invitation" },
   cancel: { id: "members.cancel", defaultMessage: "Cancel" },
-  save: { id: "members.save", defaultMessage: "Save" },
+  done: { id: "members.done", defaultMessage: "Done" },
+  undo: { id: "members.undo", defaultMessage: "Undo" },
+  applyText: {
+    id: "members.applyText",
+    defaultMessage: "Changes apply as you make them.",
+  },
   inviteTitle: { id: "members.inviteTitle", defaultMessage: "Invite a member" },
   inviteText: {
     id: "members.inviteText",
@@ -148,6 +153,9 @@ const messages = defineMessages({
   },
   invited: { id: "members.invited", defaultMessage: "Invitation sent" },
   saved: { id: "members.saved", defaultMessage: "Saved" },
+  roleSaved: { id: "members.roleSaved", defaultMessage: "Role changed" },
+  promote: { id: "members.promote", defaultMessage: "Make admin" },
+  demote: { id: "members.demote", defaultMessage: "Remove admin role" },
   removed: { id: "members.removed", defaultMessage: "Removed; the project key was rotated" },
   revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
   keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
@@ -208,6 +216,17 @@ const removeMessage = defineMessage<{ email: string }>({
 const revokeMessage = defineMessage<{ email: string }>({
   id: "members.revokeText",
   defaultMessage: "{email} can no longer join with this invitation.",
+});
+
+const promoteMessage = defineMessage<{ email: string }>({
+  id: "members.promoteText",
+  defaultMessage:
+    "{email} becomes an admin: they can manage members, keys, the manifest and processors. Your app signs this change in the project's history.",
+});
+const demoteMessage = defineMessage<{ email: string; role: string }>({
+  id: "members.demoteText",
+  defaultMessage:
+    "{email} stops being an admin and becomes {role}. Your app signs this change in the project's history.",
 });
 
 const actionsLabel = defineMessage<{ email: string }>({
@@ -410,6 +429,11 @@ export function InviteDialog({ projectId }: { projectId: string }) {
   );
 }
 
+/**
+ * A member's role (a signed `role-change` record): a change among the other roles applies as it
+ * is picked, with Undo; a promotion to or a demotion from admin is confirmed in place first, as
+ * a signed status change rather than a save (architecture §10).
+ */
 function RoleDialog({
   projectId,
   member,
@@ -422,10 +446,43 @@ function RoleDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const [role, setRole] = useState(member.role);
-  const save = useMutation({
-    mutationFn: () => changeRole(queryClient, projectId, member.userId, role),
-    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.saved), close),
+  const [asked, setAsked] = useState<string | null>(null);
+  const apply = useMutation({
+    mutationFn: ({ to }: { from: string; to: string }) =>
+      changeRole(queryClient, projectId, member.userId, to),
+    onSuccess: async (_, { from, to }) => {
+      setRole(to);
+      setAsked(null);
+      const admin = from === "admin" || to === "admin";
+      toasts.add(
+        {
+          title: intl.formatMessage(messages.roleSaved),
+          tone: "ok",
+          // Undoing a promotion or a demotion would be one too: it is confirmed again instead.
+          ...(!admin && {
+            action: {
+              label: intl.formatMessage(messages.undo),
+              onAction: () => apply.mutate({ from: to, to: from }),
+            },
+          }),
+        },
+        { timeout: 8000 },
+      );
+      await refreshMembers(queryClient, projectId);
+    },
   });
+  const pick = (to: string) => {
+    if (to === role) {
+      setAsked(null);
+      return;
+    }
+    if (to === "admin" || role === "admin") setAsked(to);
+    else apply.mutate({ from: role, to });
+  };
+  const roleName = (id: string) => {
+    const message = roleMessages[id as keyof typeof roleMessages];
+    return message ? intl.formatMessage(message) : id;
+  };
   return (
     <MemberDialog
       title={intl.formatMessage(messages.roleTitle)}
@@ -434,22 +491,42 @@ function RoleDialog({
       guide="role-dialog"
     >
       <p className="text-sm font-medium">{member.email}</p>
-      <RoleField value={role} onChange={setRole} />
-      <Failure error={save.error} />
-      <Actions onCancel={close}>
-        <Button
-          variant="primary"
-          onPress={() => save.mutate()}
-          isPending={save.isPending}
-          isDisabled={role === member.role}
+      <RoleField value={asked ?? role} onChange={pick} />
+      {asked !== null && (
+        <div
+          className="flex flex-col gap-2 rounded-control border border-warn/40 bg-warn/10 p-2"
+          data-guide="role-confirm"
         >
-          <FormattedMessage {...messages.save} />
+          <p className="text-sm">
+            {asked === "admin"
+              ? intl.formatMessage(promoteMessage, { email: member.email })
+              : intl.formatMessage(demoteMessage, { email: member.email, role: roleName(asked) })}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" onPress={() => setAsked(null)}>
+              <FormattedMessage {...messages.cancel} />
+            </Button>
+            <Button
+              variant="primary"
+              onPress={() => apply.mutate({ from: role, to: asked })}
+              isPending={apply.isPending}
+            >
+              <FormattedMessage {...(asked === "admin" ? messages.promote : messages.demote)} />
+            </Button>
+          </div>
+        </div>
+      )}
+      <Failure error={apply.error} />
+      <div className="flex justify-end">
+        <Button onPress={close}>
+          <FormattedMessage {...messages.done} />
         </Button>
-      </Actions>
+      </div>
     </MemberDialog>
   );
 }
 
+/** A member's flags and site (enforced by the server, not signed): each change applies at once. */
 function AccessDialog({
   projectId,
   member,
@@ -461,12 +538,41 @@ function AccessDialog({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const [flags, setFlags] = useState<MemberFlags>(member.flags);
-  const [siteId, setSiteId] = useState<string | null>(member.siteId);
-  const save = useMutation({
-    mutationFn: () => updateAccess(projectId, member.userId, { flags, siteId }),
-    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.saved), close),
+  const [access, setAccess] = useState<{ flags: MemberFlags; siteId: string | null }>({
+    flags: member.flags,
+    siteId: member.siteId,
   });
+  const undoToast = useRef<string | null>(null);
+  const apply = useMutation({
+    mutationFn: (next: { flags: MemberFlags; siteId: string | null }) =>
+      updateAccess(projectId, member.userId, next),
+  });
+  const change = (next: { flags: MemberFlags; siteId: string | null }, undoable = true) => {
+    const before = access;
+    setAccess(next);
+    apply.mutate(next, {
+      onError: () => setAccess(before),
+      onSuccess: () => {
+        // The table follows once the Undo is offered for this change, never before it.
+        const refreshed = () => void refreshMembers(queryClient, projectId);
+        if (!undoable) return refreshed();
+        // One Undo at a time: the latest change's.
+        if (undoToast.current) toasts.close(undoToast.current);
+        undoToast.current = toasts.add(
+          {
+            title: intl.formatMessage(messages.saved),
+            tone: "ok",
+            action: {
+              label: intl.formatMessage(messages.undo),
+              onAction: () => change(before, false),
+            },
+          },
+          { timeout: 8000 },
+        );
+        refreshed();
+      },
+    });
+  };
   return (
     <MemberDialog
       title={intl.formatMessage(messages.accessTitle)}
@@ -475,14 +581,21 @@ function AccessDialog({
       guide="access-dialog"
     >
       <p className="text-sm font-medium">{member.email}</p>
-      <FlagsField value={flags} onChange={setFlags} />
-      <SiteField projectId={projectId} value={siteId} onChange={setSiteId} />
-      <Failure error={save.error} />
-      <Actions onCancel={close}>
-        <Button variant="primary" onPress={() => save.mutate()} isPending={save.isPending}>
-          <FormattedMessage {...messages.save} />
+      <p className="text-xs text-fg-muted">
+        <FormattedMessage {...messages.applyText} />
+      </p>
+      <FlagsField value={access.flags} onChange={(flags) => change({ ...access, flags })} />
+      <SiteField
+        projectId={projectId}
+        value={access.siteId}
+        onChange={(siteId) => change({ ...access, siteId })}
+      />
+      <Failure error={apply.error} />
+      <div className="flex justify-end">
+        <Button onPress={close}>
+          <FormattedMessage {...messages.done} />
         </Button>
-      </Actions>
+      </div>
     </MemberDialog>
   );
 }

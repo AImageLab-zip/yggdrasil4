@@ -28,7 +28,7 @@ const statusTones: Record<ProjectStatus, BadgeTone> = {
   suspended: "error",
 };
 
-const roleMessages = defineMessages({
+export const roleMessages = defineMessages({
   admin: { id: "projects.role.admin", defaultMessage: "Admin" },
   annotator: { id: "projects.role.annotator", defaultMessage: "Annotator" },
   viewer: { id: "projects.role.viewer", defaultMessage: "Viewer" },

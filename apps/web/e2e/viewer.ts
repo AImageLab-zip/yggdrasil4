@@ -97,6 +97,17 @@ export async function drawnShapes(page: Page, view: string) {
   }, view) as Promise<{ origin: Point; shapes: DrawnShape[] }>;
 }
 
+/** The shapes in progress drawn over `view`: their task and their points in the canvas. */
+export async function drawnSketches(page: Page, view: string) {
+  return page.evaluate((view) => {
+    const svg = document.querySelector(`[data-guide="shape-overlay"][data-view="${view}"]`);
+    return [...(svg?.querySelectorAll('[data-guide="shape-sketch"]') ?? [])].map((g) => ({
+      task: g.getAttribute("data-task") ?? "",
+      points: (g.getAttribute("data-points") ?? "").split(" ").filter(Boolean),
+    }));
+  }, view);
+}
+
 type Point3 = [number, number, number];
 
 /** The hooks of the volume viewer showing series `id`, by viewport (`axial`, …, or `plane`). */

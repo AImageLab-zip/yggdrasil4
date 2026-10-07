@@ -903,6 +903,45 @@ export interface LabelmapsOptions {
 
 const nameOf = (text: Name) => (typeof text === "string" ? text : "…");
 
+/** Where this device keeps the brush settings (WP-52, a preference: no patient data). */
+const BRUSH_KEY = "ygg-brush";
+
+/** The brush settings this device used last, or the defaults. */
+export function storedBrush(): BrushSettings {
+  const defaults: BrushSettings = { mode: "brush", size: BRUSH_SIZES.initial, range: {} };
+  try {
+    const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<BrushSettings>;
+    const mode =
+      value?.mode === "brush" || value?.mode === "threshold" || value?.mode === "eraser"
+        ? value.mode
+        : defaults.mode;
+    const size =
+      typeof value?.size === "number" &&
+      value.size >= BRUSH_SIZES.min &&
+      value.size <= BRUSH_SIZES.max
+        ? value.size
+        : defaults.size;
+    const number = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : undefined);
+    const lower = number(value?.range?.lower);
+    const upper = number(value?.range?.upper);
+    return {
+      mode,
+      size,
+      range: { ...(lower !== undefined && { lower }), ...(upper !== undefined && { upper }) },
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function storeBrush(brush: BrushSettings): void {
+  try {
+    localStorage.setItem(BRUSH_KEY, JSON.stringify(brush));
+  } catch {
+    // Storage refused (private mode): the defaults come back next time.
+  }
+}
+
 export function useWorkspaceLabelmaps({
   projectId,
   session,
@@ -929,11 +968,9 @@ export function useWorkspaceLabelmaps({
     new Map(),
   );
   const [tool, setTool] = useState<ArmedSegmentation | null>(null);
-  const [brush, setBrushState] = useState<BrushSettings>({
-    mode: "brush",
-    size: BRUSH_SIZES.initial,
-    range: {},
-  });
+  const [brush, setBrushState] = useState<BrushSettings>(storedBrush);
+  // The brush is a preference of this device, not data: it is remembered across reloads.
+  useEffect(() => storeBrush(brush), [brush]);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
 
   // Leaving the workspace saves what is pending (after a Lock there is nothing left to save).

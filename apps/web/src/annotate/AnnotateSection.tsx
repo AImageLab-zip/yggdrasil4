@@ -17,7 +17,8 @@ import type { OpenedAnnotation } from "./api.ts";
 import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { Proposals, processorProposals } from "./Proposals.tsx";
-import type { Verdict } from "./ReviewSection.tsx";
+import type { OnVerdict } from "./ReviewSection.tsx";
+import type { ReviewDrafts } from "./reviews.ts";
 import { ShapeTaskField } from "./ShapeTaskField.tsx";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
@@ -201,7 +202,9 @@ export interface AnnotateSectionProps {
   onSubmitted: () => void;
   /** The reader may accept and reject (processor proposals, here). */
   canReview: boolean;
-  onVerdict: (item: OpenedAnnotation, verdict: Verdict, reason: string) => Promise<void>;
+  onVerdict: OnVerdict;
+  /** The reviewer's verdict drafts. */
+  reviews: ReviewDrafts;
   taskName: (task: Task) => string;
   /** Geometry tasks, the armed tool and the reader's shapes. */
   shapes: WorkspaceShapes;
@@ -233,6 +236,7 @@ export function AnnotateSection({
   onSubmitted,
   canReview,
   onVerdict,
+  reviews,
   taskName,
   shapes,
   toolKeys,
@@ -444,6 +448,7 @@ export function AnnotateSection({
                 taskName={taskName(task)}
                 onAdopt={() => {}}
                 onVerdict={onVerdict}
+                reviews={reviews}
               />
               {maskRow?.row.status === "rejected" && (
                 <ReviewReason projectId={projectId} row={maskRow.row} />
@@ -500,6 +505,7 @@ export function AnnotateSection({
               taskName={taskName(task)}
               onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
               onVerdict={onVerdict}
+              reviews={reviews}
             />
             {state?.conflict && (
               <ConflictCard

@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
@@ -160,13 +161,13 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   const role = admin.getByRole("dialog", { name: "Change role" });
   await expect(role.getByRole("button", { name: /Role$/ })).toContainText("Viewer");
   await expectNoViolations(admin);
-  await role.getByRole("button", { name: "Cancel" }).click();
+  await role.getByRole("button", { name: "Done" }).click();
   await actions(stayingEmail).click();
   await admin.getByRole("menuitem", { name: "Edit flags and site" }).click();
   const access = admin.getByRole("dialog", { name: "Flags and site" });
   await access.getByText("Can export").click();
   await expectNoViolations(admin);
-  await access.getByRole("button", { name: "Save" }).click();
+  await access.getByRole("button", { name: "Done" }).click();
   await expect(access).toBeHidden();
   await expect(memberRow(admin, stayingEmail)).toContainText("Can export");
 
@@ -193,4 +194,70 @@ test("a removal rotates the key; the others still decrypt", async ({ browser }) 
   await expect(staying.locator('[data-guide="log-status"]')).toContainText(
     "Key epoch 2; your app holds 2 keys.",
   );
+});
+
+test("flags and site apply as they change and survive a reload; roles follow the signed-change rule", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const project = await FreshProject.create("inline-access");
+  const member = await Account.create(uniqueEmail("inline-member"));
+  await project.admit(member, "viewer");
+  ok(
+    await project.admin.session.api.POST("/v1/projects/{project_id}/sites", {
+      params: { path: { project_id: project.id } },
+      body: { name: "Parma" },
+    }),
+    "creating a site",
+  );
+  const admin = await adminPage(browser, project);
+  await openMembers(admin, project);
+  const row = () => memberRow(admin, member.email);
+  const actions = () => row().getByRole("button", { name: /^Actions for/ });
+
+  // Flags and site: each change applies at once; there is nothing to save.
+  await actions().click();
+  await admin.getByRole("menuitem", { name: "Edit flags and site" }).click();
+  const access = admin.getByRole("dialog", { name: "Flags and site" });
+  await expect(access.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await access.getByText("Can upload").click();
+  await expect(row()).toContainText("Can upload");
+  await access.getByRole("button", { name: /Site$/ }).click();
+  await admin.getByRole("option", { name: "Parma" }).click();
+  await expect(row()).toContainText("Parma");
+  await access.getByText("Reviewer").click();
+  await expect(row()).toContainText("Reviewer");
+  // Undo takes the last change back.
+  // One Undo toast at a time: the latest change's.
+  const undo = admin.getByRole("button", { name: "Undo" });
+  await expect(undo).toHaveCount(1);
+  await undo.click();
+  await expect(row()).not.toContainText("Reviewer");
+  await access.getByRole("button", { name: "Done" }).click();
+  await expect(access).toBeHidden();
+  await admin.reload();
+  await expect(row()).toContainText("Can upload");
+  await expect(row()).toContainText("Parma");
+  await expect(row()).not.toContainText("Reviewer");
+
+  // A role change among non-admin roles applies at once (a signed record, no confirmation).
+  await actions().click();
+  await admin.getByRole("menuitem", { name: "Change role" }).click();
+  const role = admin.getByRole("dialog", { name: "Change role" });
+  await expect(role.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await role.getByRole("button", { name: /Role$/ }).click();
+  await admin.getByRole("option", { name: "Annotator" }).click();
+  await expect(row()).toContainText("Annotator");
+  // A promotion to admin is confirmed in place first.
+  await role.getByRole("button", { name: /Role$/ }).click();
+  await admin.getByRole("option", { name: "Admin" }).click();
+  const confirm = role.locator('[data-guide="role-confirm"]');
+  await expect(confirm).toBeVisible();
+  await expect(row()).toContainText("Annotator");
+  await expectNoViolations(admin);
+  await confirm.getByRole("button", { name: "Make admin" }).click();
+  await expect(row()).toContainText("Admin");
+  await role.getByRole("button", { name: "Done" }).click();
+  await admin.reload();
+  await expect(row()).toContainText("Admin");
 });

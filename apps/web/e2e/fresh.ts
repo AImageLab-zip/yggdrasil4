@@ -710,6 +710,40 @@ export class FreshProject {
     );
   }
 
+  /** Publishes `manifest` (exact JSON text) as manifest version `version`. */
+  async publish(manifest: string, version: number): Promise<void> {
+    await this.replay();
+    const sha256 = createHash("sha256").update(manifest, "utf8").digest();
+    ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/manifests", {
+        params: this.params,
+        body: { manifest, record: this.sign({ type: "manifest", version, sha256 }) },
+      }),
+      `publishing manifest version ${version}`,
+    );
+  }
+
+  /** The project as its admin reads it. */
+  async read(): Promise<Schemas["ProjectOut"]> {
+    return ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}", { params: this.params }),
+      "reading the project",
+    );
+  }
+
+  /** The text of a project-bound small object (`project-text`, `audit-reason`) under epoch 1. */
+  async openText(
+    stored: { readonly id: string; readonly enc: string },
+    type: "project-text" | "audit-reason",
+  ): Promise<string> {
+    const key = await this.objectKey(stored.id);
+    const plaintext = openBoundObject(key, fromBase64(stored.enc), {
+      context: { type, projectId: this.id },
+      objectId: stored.id,
+    });
+    return new TextDecoder().decode(plaintext);
+  }
+
   /** Invites `email` with a signed invitation, as the admin's app does. */
   async invite(email: string, role = "viewer"): Promise<void> {
     await this.replay();

@@ -6,6 +6,12 @@
  * without one, the reader drags a shape's handles or body to edit it. The workspace saves, undoes
  * and deletes; this layer converts between the screen and selectors (`shapes.ts`).
  *
+ * A shape in progress (a polygon's vertices, a box's first corner) is the workspace's too
+ * (`ShapeLayer.sketches`), kept on the device like a finished one (WP-52): it survives tool and
+ * label changes, other items, reloads and the keys locking, and arming its task again continues
+ * it. A move or reshape in progress is committed when the pointer is cancelled or the page is
+ * hidden.
+ *
  * The layer is ours rather than Cornerstone's annotation tools: those keep one global state per
  * frame of reference (a shape drawn on one MR sequence would show on the others), compute
  * statistics on every change, and tie contours to segmentations. Here a selector maps to the
@@ -14,10 +20,16 @@
 import { Enums, type Types } from "@cornerstonejs/core";
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
 import type { Selector, Target } from "@yggdrasil/specs";
-import { type Shape, type ShapeLayer, useShapeLayer, useShortcut } from "@yggdrasil/viewer-shell";
+import {
+  type Shape,
+  type ShapeLayer,
+  type ShapeSketch,
+  useShapeLayer,
+  useShortcut,
+} from "@yggdrasil/viewer-shell";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { defineMessages, useIntl } from "react-intl";
-import { add, norm, scaled, sub, type Vec3 } from "./geometry.ts";
+import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
 import {
   boxesAligned,
   type DrawSpace,
@@ -217,6 +229,23 @@ function drawingIn(
   return drawing;
 }
 
+/** Whether a shape in progress lies in this view: on its series or image, in the view's plane. */
+function sketchShown(
+  sketch: ShapeSketch,
+  plane: ViewPlane,
+  seriesId: string,
+  image: ViewImage | null,
+): boolean {
+  const { target } = sketch;
+  if (target.kind === "series" ? target.id !== seriesId : target.id !== image?.assetId) {
+    return false;
+  }
+  const tolerance = Math.max(plane.half, 0.5);
+  return sketch.points.every(
+    (point) => Math.abs(dot(sub(vec(point), plane.origin), plane.normal)) <= tolerance,
+  );
+}
+
 /** The pixel frame a shape's pixel selector needs in this view, if its image is on screen. */
 function pixelsFor(shape: Shape, image: ViewImage | null, assets: readonly ViewerAsset[]) {
   if (shape.selector.space !== "pixel" || !image) return null;
@@ -258,7 +287,10 @@ function Overlay({
 }) {
   const intl = useIntl();
   const [, setTick] = useState(0);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  // A box being dragged out, and where the pointer is: the rest of a shape in progress is the
+  // workspace's (`layer.sketches`).
+  const [boxDrag, setBoxDrag] = useState<{ from: Vec3; to: Vec3 } | null>(null);
+  const [hover, setHover] = useState<Vec3 | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const element = view.viewport.element;
 
@@ -273,6 +305,21 @@ function Overlay({
   const image = view.image();
   const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets) : null;
   const armed = drawing?.ok ? drawing : null;
+  // The armed task's shape in progress here, which presses continue.
+  const active =
+    armed && layer.tool
+      ? layer.sketches.find(
+          (sketch) => sketch.taskId === layer.tool?.taskId && sketch.target.id === armed.target.id,
+        )
+      : undefined;
+  const first = active?.points[0];
+  const draft: Draft | null = boxDrag
+    ? { kind: "box", from: boxDrag.from, to: boxDrag.to }
+    : active?.geometry === "Box" && first
+      ? { kind: "box", from: vec(first), to: hover ?? vec(first), pending: true }
+      : active?.geometry === "Polygon"
+        ? { kind: "polygon", vertices: active.points.map(vec), hover: hover ?? undefined }
+        : null;
 
   const visible: Visible[] = [];
   if (plane) {
@@ -300,8 +347,8 @@ function Overlay({
 
   const finishPolygon = (vertices: readonly Vec3[]) => {
     const { armed: now, layer: shapes } = current.current;
-    setDraft(null);
     if (!now || vertices.length < 3) return;
+    setHover(null);
     shapes.add(now.target, drawPolygon(now.space, vertices));
   };
 
@@ -313,13 +360,19 @@ function Overlay({
           const now = current.current.draft;
           if (now?.kind === "polygon") finishPolygon(now.vertices);
         },
-        cancel: () => setDraft(null),
-        back: () =>
-          setDraft((now) => {
-            if (now?.kind !== "polygon") return now;
-            const vertices = now.vertices.slice(0, -1);
-            return vertices.length > 0 ? { ...now, vertices } : null;
-          }),
+        cancel: () => {
+          const { armed: now, draft: inProgress, layer: shapes } = current.current;
+          setBoxDrag(null);
+          setHover(null);
+          if (now && inProgress) {
+            shapes.sketch(now.target, inProgress.kind === "box" ? "Box" : "Polygon", null);
+          }
+        },
+        back: () => {
+          const { armed: now, draft: inProgress, layer: shapes } = current.current;
+          if (!now || inProgress?.kind !== "polygon") return;
+          shapes.sketch(now.target, "Polygon", inProgress.vertices.slice(0, -1));
+        },
       }),
     [drafts],
   );
@@ -347,7 +400,7 @@ function Overlay({
         const [x, y] = project(inProgress.from);
         const plane = planeOf(view);
         if (Math.hypot(x - start[0], y - start[1]) < DRAG_PX || !plane) return;
-        setDraft(null);
+        setHover(null);
         shapes.add(now.target, drawBox(now.space, plane, inProgress.from, world));
         return;
       }
@@ -364,18 +417,18 @@ function Overlay({
           return;
         }
         if (near(vertices.at(-1), DRAG_PX)) return;
-        setDraft({ kind: "polygon", vertices: [...vertices, world] });
+        shapes.sketch(now.target, "Polygon", [...vertices, world]);
         return;
       }
       pressed = { start, from: world };
-      if (geometry === "Box") setDraft({ kind: "box", from: world, to: world });
+      if (geometry === "Box") setBoxDrag({ from: world, to: world });
     };
     const move = (event: PointerEvent) => {
       const { draft: inProgress } = current.current;
-      if (inProgress?.kind === "box" && (pressed || inProgress.pending)) {
-        setDraft({ ...inProgress, to: current.current.worldAt(event) });
-      } else if (inProgress?.kind === "polygon") {
-        setDraft({ ...inProgress, hover: current.current.worldAt(event) });
+      if (inProgress?.kind === "box" && pressed) {
+        setBoxDrag({ from: inProgress.from, to: current.current.worldAt(event) });
+      } else if (inProgress) {
+        setHover(current.current.worldAt(event));
       }
     };
     const up = (event: PointerEvent) => {
@@ -391,12 +444,12 @@ function Overlay({
         shapes.add(now.target, drawPoint(now.space, from));
       } else if (shapes.tool?.geometry === "Box") {
         const plane = planeOf(view);
+        setBoxDrag(null);
         if (!far) {
           // A click starts a box whose opposite corner the next click sets (WCAG 2.5.7).
-          setDraft({ kind: "box", from, to: from, pending: true });
+          shapes.sketch(now.target, "Box", [from]);
           return;
         }
-        setDraft(null);
         if (plane)
           shapes.add(now.target, drawBox(now.space, plane, from, current.current.worldAt(event)));
       }
@@ -420,9 +473,12 @@ function Overlay({
     };
   }, [element, view]);
 
-  // A tool disarmed or changed drops the shape in progress.
+  // A tool disarmed or changed ends a drag; a shape in progress stays the workspace's.
   const toolKey = layer.tool ? `${layer.tool.taskId}|${layer.tool.labelId}` : "";
-  useEffect(() => setDraft(null), [toolKey]);
+  useEffect(() => {
+    setBoxDrag(null);
+    setHover(null);
+  }, [toolKey]);
 
   /** Starts dragging a shape, or one of its handles. */
   const press = (item: Visible, handle: number | undefined) => (event: React.PointerEvent) => {
@@ -456,26 +512,85 @@ function Overlay({
     const selector = dragged(drag);
     if (drag.moved && selector) layer.change(drag.key, selector);
   };
+  // A move or reshape in progress is kept when the page is hidden or goes away.
+  const ending = useRef(dragEnd);
+  ending.current = dragEnd;
+  useEffect(() => {
+    const end = () => ending.current();
+    const hidden = () => {
+      if (document.visibilityState === "hidden") end();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", end);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", end);
+    };
+  }, []);
 
   const points = (ring: readonly Vec3[]) => ring.map((p) => toCanvas(p).join(",")).join(" ");
   const testing = globalThis.__yggViewers !== undefined;
-  let preview: ReactNode = null;
-  const color = layer.tool?.color ?? "#ffffff";
-  if (draft?.kind === "box" && plane) {
-    const corners = boxCorners(draft.from, draft.to, plane);
-    preview = <polygon points={points(corners)} fill="none" stroke={color} strokeDasharray="4 3" />;
-  } else if (draft?.kind === "polygon") {
-    const path = draft.hover ? [...draft.vertices, draft.hover] : draft.vertices;
-    preview = (
+  /** A shape in progress as drawn: a box's outline, a polygon's path and vertices. */
+  const previewOf = (shape: Draft, color: string): ReactNode => {
+    if (shape.kind === "box") {
+      if (!plane) return null;
+      const corners = boxCorners(shape.from, shape.to, plane);
+      return <polygon points={points(corners)} fill="none" stroke={color} strokeDasharray="4 3" />;
+    }
+    const path = shape.hover ? [...shape.vertices, shape.hover] : shape.vertices;
+    return (
       <>
         <polyline points={points(path)} fill="none" stroke={color} strokeWidth={1.5} />
-        {draft.vertices.map((vertex, i) => {
+        {shape.vertices.map((vertex, i) => {
           const [x, y] = toCanvas(vertex);
           return <circle key={i} cx={x} cy={y} r={3} fill={color} />;
         })}
       </>
     );
-  }
+  };
+  // Shapes in progress here: the armed task's with the pointer, the others as they were left.
+  const sketches = plane
+    ? layer.sketches.filter((sketch) => sketchShown(sketch, plane, seriesId, image))
+    : [];
+  const preview: ReactNode = (
+    <>
+      {boxDrag && previewOf(draft as Draft, layer.tool?.color ?? "#ffffff")}
+      {sketches.map((sketch) => {
+        const own = sketch === active && !boxDrag;
+        const shape: Draft =
+          own && draft
+            ? draft
+            : sketch.geometry === "Box"
+              ? {
+                  kind: "box",
+                  from: vec(sketch.points[0] ?? [0, 0, 0]),
+                  to: vec(sketch.points[0] ?? [0, 0, 0]),
+                  pending: true,
+                }
+              : { kind: "polygon", vertices: sketch.points.map(vec) };
+        return (
+          <g
+            key={sketch.key}
+            data-guide="shape-sketch"
+            data-task={sketch.taskId}
+            data-points={sketch.points.map((point) => toCanvas(vec(point)).join(",")).join(" ")}
+            opacity={own ? 1 : 0.7}
+          >
+            <title>{sketch.label}</title>
+            {previewOf(shape, sketch.color)}
+            {sketch.geometry === "Box" && (
+              <circle
+                cx={toCanvas(vec(sketch.points[0] ?? [0, 0, 0]))[0]}
+                cy={toCanvas(vec(sketch.points[0] ?? [0, 0, 0]))[1]}
+                r={3}
+                fill={sketch.color}
+              />
+            )}
+          </g>
+        );
+      })}
+    </>
+  );
 
   return (
     <>
@@ -486,7 +601,8 @@ function Overlay({
         data-view={view.name}
         onPointerMove={dragMove}
         onPointerUp={dragEnd}
-        onPointerCancel={() => setDrag(null)}
+        // A cancelled pointer (a stylus lifted out of range, a system gesture) keeps the edit.
+        onPointerCancel={dragEnd}
       >
         {visible.map((item) => {
           const { shape } = item;

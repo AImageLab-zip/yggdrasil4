@@ -7,7 +7,13 @@
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { AnnotationTypePlugin, PluginRegistry, ShapeLabel } from "@yggdrasil/plugin-api";
 import type { AnnotationPayload, Manifest, Name, Selector, Target, Task } from "@yggdrasil/specs";
-import type { DrawingTool, Shape, ShapeLayer, UndoStack } from "@yggdrasil/viewer-shell";
+import type {
+  DrawingTool,
+  Shape,
+  ShapeLayer,
+  ShapeSketch,
+  UndoStack,
+} from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
@@ -124,6 +130,10 @@ export function useWorkspaceShapes({
     (listener) => session.subscribe(listener),
     () => session.getSnapshot(),
   );
+  const kept = useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.getSketches(),
+  );
   const tasks = useMemo(() => shapeTasks(manifest, registry), [manifest, registry]);
   const drawing = canWrite && !review;
 
@@ -179,6 +189,30 @@ export function useWorkspaceShapes({
     }
     return list;
   }, [slots, annotations, tasks, userId, review, drawing]);
+
+  // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
+  // continued once their task's tool is armed again.
+  const sketches = useMemo((): ShapeSketch[] => {
+    const list: ShapeSketch[] = [];
+    for (const sketch of kept.values()) {
+      const entry = tasks.get(sketch.taskId);
+      if (!entry || !drawing) continue;
+      const label = labelInfo(entry, sketch.labelId);
+      list.push({
+        key: sketch.id,
+        taskId: sketch.taskId,
+        target: sketch.target as Target,
+        geometry: sketch.geometry,
+        points: sketch.points,
+        color: label.color,
+        label: label.name,
+      });
+    }
+    return list;
+  }, [kept, tasks, drawing]);
+  /** The shape in progress of a task (one per task). */
+  const sketchOf = (taskId: string) =>
+    [...kept.values()].find((sketch) => sketch.taskId === taskId);
 
   const handleOf = (key: string) => {
     let handle = handles.get(key);
@@ -246,11 +280,35 @@ export function useWorkspaceShapes({
     series: drawing ? (seriesId ?? null) : null,
     selected,
     select: setSelected,
+    sketches,
+    sketch: (target, geometry, points) => {
+      if (!tool || !tasks.has(tool.taskId)) return;
+      const current = sketchOf(tool.taskId);
+      if (points === null || points.length === 0) {
+        if (current) session.dropSketch(current.id);
+        return;
+      }
+      // A new shape of the task elsewhere replaces the one left there.
+      const same = current && current.target.id === target.id && current.geometry === geometry;
+      if (current && !same) session.dropSketch(current.id);
+      session.sketch({
+        id: same ? current.id : uuidv7(),
+        taskId: tool.taskId,
+        target,
+        labelId: tool.labelId,
+        geometry,
+        points,
+      });
+    },
     add: (target, selector) => {
       const entry = tool && tasks.get(tool.taskId);
       if (!manifest || !entry || !tool) return;
       const payload = { body: entry.type.shape.body(tool.labelId), selector };
-      const key = session.add(newShapeInfo(manifest, entry.task, target, uuidv7()), payload);
+      // Finishing the shape in progress: the shape takes its annotation ID (and device draft).
+      const current = sketchOf(tool.taskId);
+      const id = current && current.target.id === target.id ? current.id : uuidv7();
+      if (current && current.id !== id) session.dropSketch(current.id);
+      const key = session.add(newShapeInfo(manifest, entry.task, target, id), payload);
       const handle = handleOf(key);
       setSelected(key);
       undo.push({

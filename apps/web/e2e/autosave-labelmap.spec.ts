@@ -207,6 +207,10 @@ test("(c) offline, then reloaded, keeps the stroke", async ({ context, page }) =
   const errors = await watch(context);
   const point: Point3 = [-50, 50, 0];
   await enter(page);
+  // The saved mask (earlier scenarios' strokes) is read before the connection goes.
+  await expect(
+    page.locator('[data-guide="task-tumour"] [data-guide="labelmap-task"]'),
+  ).toHaveAttribute("data-mask", "ready", { timeout: 30_000 });
   await context.setOffline(true);
   await paint(page, point);
   await draftTime(page);
