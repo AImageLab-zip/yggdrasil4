@@ -80,7 +80,7 @@ async def clean_announcement(rig: Rig) -> AsyncIterator[None]:
 
 
 async def bundled_worker(rig: Rig, state: Path, token: str = INSTANCE_TOKEN) -> BundledWorker:
-    state.mkdir(exist_ok=True)
+    await asyncio.to_thread(state.mkdir, exist_ok=True)
     api = await rig.stack.enter_async_context(rig.make_client(origin=None))
     storage = await rig.stack.enter_async_context(httpx2.AsyncClient(timeout=120))
     return BundledWorker(
@@ -178,11 +178,14 @@ async def test_the_bundled_worker(
     assert (await worker.announce()) == {"changed": False, "registrations": 1}
 
     item = await patient_with(rig, "B-1", assets=2)
+    external = rig.worker_id
     rig.worker_id = registered["id"]
     rig.keys = worker.keys
     root = await rig.root()
     with pytest.raises(AssertionError, match="unsupported-destination"):
-        await rig.start(entity_items(rig, root, item), {"formats": ["ygg-native"]}, destination="worker")
+        await rig.start(
+            entity_items(rig, root, item), {"formats": ["ygg-native"]}, destination="worker"
+        )
     export_id = await rig.start(entity_items(rig, root, item), {"formats": ["ygg-native"]})
     detail = await rig.detail(export_id)
     assert detail["operatorVisible"] is True
@@ -229,8 +232,10 @@ async def test_the_bundled_worker(
         bearer = {"Authorization": f"Bearer {INSTANCE_TOKEN}"}
         own = await http.get(f"/v1/processors/{registered['id']}/context", headers=bearer)
         assert own.status_code == 200, own.text
-        other = await http.get(f"/v1/processors/{rig.lab.data.ring.setup.id}/context", headers=bearer)
-        assert other.status_code == 401, other.text
+        other = await http.get(f"/v1/processors/{external}/context", headers=bearer)
+        assert other.status_code == 403, other.text
+        unknown = await http.get(f"/v1/processors/{uuid.uuid7()}/context", headers=bearer)
+        assert unknown.status_code == 401, unknown.text
 
 
 async def test_lost_keys_make_registrations_stale(
@@ -434,7 +439,9 @@ async def test_an_institution_run_worker(
         out, err = await checked.communicate()
         assert checked.returncode == 0, err.decode()
         assert json.loads(out)["destinations"] == ["host", "worker"]
-        once = await worker_process(origin, "run", *common, "--once", "--wait", "5", token=rig.token)
+        once = await worker_process(
+            origin, "run", *common, "--once", "--wait", "5", token=rig.token
+        )
         _, err = await once.communicate()
         assert once.returncode == 0, err.decode()
 

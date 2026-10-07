@@ -5,7 +5,8 @@ Browsers send ``Origin`` on every non-GET request, so a state-changing request w
 SameSite=Strict cookies are the first line; this check is the second.
 
 Processor routes (``/v1/processors/…``) and the hosting server's export worker's
-(``/v1/export-worker/…``) are exempt: they authenticate with a bearer token, never with cookies, so a forged cross-site request carries no credential (architecture §7).
+(``/v1/export-worker/…``) are exempt: they authenticate with a bearer token, never with cookies,
+so a forged cross-site request carries no credential (architecture §7).
 """
 
 from collections.abc import Iterable
