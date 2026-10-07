@@ -4,10 +4,7 @@
   "title": "BundledWorkerAnnouncementResponse",
   "description": "The answer to `PUT /v1/export-worker/announcement` (WP-54e).",
   "type": "object",
-  "required": [
-    "changed",
-    "registrations"
-  ],
+  "required": ["changed", "registrations"],
   "properties": {
     "changed": {
       "type": "boolean",

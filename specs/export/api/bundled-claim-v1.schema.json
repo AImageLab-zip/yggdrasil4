@@ -4,12 +4,7 @@
   "title": "BundledExportClaim",
   "description": "`POST /v1/export-worker/exports:claim` (WP-54e; request: the processor API's `claim-request`; 204 when no export arrived within `wait` seconds): the oldest queued export of any registration of the announced keys, leased. The worker makes every later call on that registration's routes (`/v1/processors/{processor}/…`) with the instance token.",
   "type": "object",
-  "required": [
-    "processor",
-    "project",
-    "root",
-    "lease"
-  ],
+  "required": ["processor", "project", "root", "lease"],
   "properties": {
     "processor": {
       "description": "The registration the export belongs to.",

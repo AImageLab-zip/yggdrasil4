@@ -4,19 +4,12 @@
   "title": "BundledWorkerAnnouncement",
   "description": "`PUT /v1/export-worker/announcement` (WP-54e), with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `[\"host\"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.",
   "type": "object",
-  "required": [
-    "publicKeys",
-    "descriptorBytes",
-    "version"
-  ],
+  "required": ["publicKeys", "descriptorBytes", "version"],
   "properties": {
     "publicKeys": {
       "title": "BundledWorkerPublicKeys",
       "type": "object",
-      "required": [
-        "x25519",
-        "ed25519"
-      ],
+      "required": ["x25519", "ed25519"],
       "properties": {
         "x25519": {
           "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
