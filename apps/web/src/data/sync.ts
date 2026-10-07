@@ -1,6 +1,7 @@
 /**
  * Filling the project index (architecture §5): list each kind's rows changed since the newest one
- * seen (minus a minute), hand their `enc_meta` to the crypto worker, and apply the plaintext. On a
+ * seen (minus a minute), hand their `enc_meta` to the crypto worker with the parent their columns
+ * name and the highest revision verified before, and apply the plaintext. On a
  * trusted device the index is kept sealed in the worker's index cache between visits.
  */
 import { queryOptions } from "@tanstack/react-query";
@@ -33,6 +34,13 @@ async function listPage(
   return unwrap(await api.GET("/v1/projects/{project_id}/series", { params }));
 }
 
+/** The parent a row's plaintext column names, which its metadata must be bound to (YGG1 1.1). */
+function parentOf(row: ListedRow): string | null {
+  if ("patientId" in row) return row.patientId;
+  if ("studyId" in row) return row.studyId;
+  return null;
+}
+
 /**
  * Brings `index` up to date, in place. Returns whether anything changed. An index last synced
  * before the server's sync horizon (it deletes tombstones after a while) is rebuilt from scratch.
@@ -57,7 +65,14 @@ async function syncKinds(projectId: string, index: ProjectIndex): Promise<boolea
     do {
       const page = await listPage(projectId, kind, since, cursor);
       const rows = page.items.filter((row) => !index.holds(kind, row));
-      const live = rows.filter((row) => !row.deletedAt);
+      const live = rows
+        .filter((row) => !row.deletedAt)
+        .map((row) => ({
+          id: row.id,
+          parentId: parentOf(row),
+          encMeta: row.encMeta,
+          minRevision: index.minRevision(row.id),
+        }));
       const opened = live.length > 0 ? await worker.openRows(projectId, kind, live) : [];
       index.apply(kind, rows, opened);
       changed ||= rows.length > 0;

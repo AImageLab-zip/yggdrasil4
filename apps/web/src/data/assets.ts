@@ -420,7 +420,13 @@ export const seriesAssetsQuery = (projectId: string, seriesId: string) =>
         rows.push(...page.items.filter((row) => row.state === "complete"));
         cursor = page.next ?? undefined;
       } while (cursor);
-      const opened = rows.length > 0 ? await keyWorker().openRows(projectId, "asset", rows) : [];
+      const encrypted = rows.map((row) => ({
+        id: row.id,
+        parentId: row.seriesId,
+        encMeta: row.encMeta,
+      }));
+      const opened =
+        rows.length > 0 ? await keyWorker().openRows(projectId, "asset", encrypted) : [];
       const assets: SeriesAsset[] = [];
       const unreadable: { row: AssetRow; error: string }[] = [];
       for (const [n, result] of opened.entries()) {

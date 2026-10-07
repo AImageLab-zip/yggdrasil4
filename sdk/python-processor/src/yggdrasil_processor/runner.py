@@ -30,16 +30,20 @@ import jsonschema
 
 from .client import ApiError, Backoff, ProcessorApi, Storage, retrying
 from .crypto import (
+    BOUND_OBJECT_VERSION,
     CHUNK_SIZE,
     AssetDecryptor,
     AssetHeader,
+    BoundContext,
     ChainEntry,
     EpochKey,
     EpochWrap,
     LogState,
+    Ygg1Error,
     derive_object_key,
     encrypt_asset,
     epoch_secret,
+    open_bound_object,
     open_epoch_chain,
     open_key,
     open_small_object,
@@ -57,6 +61,8 @@ __all__ = ["ProcessorFunction", "Runner", "StopJob"]
 log = logging.getLogger("yggdrasil_processor")
 
 ProcessorFunction = Callable[[Job], None] | Callable[[Job], Awaitable[None]]
+
+_PARENT_KIND = {"study": "patient", "series": "study"}
 
 _BATCH = 50
 """Assets per upload request and annotations per results request."""
@@ -313,6 +319,55 @@ class _Run:
             values = _with_defaults(schema, values)
         return values, hashlib.sha256(plaintext).hexdigest()
 
+    def open_meta(self, key: bytes, obj: dict[str, Any]) -> bytes:
+        """An input's ``enc_meta`` (YGG1 1.1): bound to the project, the object's kind, the
+        parent the lease names for it and its metadata revision, so a row the server moved to
+        another parent, or metadata of another row, does not open."""
+        kind, object_id = obj["kind"], obj["id"]
+        parent = obj.get("parent")
+        try:
+            context = BoundContext.entity_meta(self.runner.project, kind, parent)
+            return open_bound_object(
+                key,
+                _unb64(obj["meta"]),
+                context,
+                object_id=object_id,
+                revision=int(obj.get("metaRevision", 0)),
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the metadata of {kind} {object_id} does not verify under parent {parent} "
+                f"({error.code})"
+            ) from None
+
+    def open_payload(self, key: bytes, envelope: dict[str, Any], sealed: bytes) -> bytes:
+        """An input annotation's payload. Members' payloads (YGG1 1.1, version 2) are bound to
+        the target and task ref the envelope names; processors' are version 1 until they move
+        to YGG1 1.1 (WP-49)."""
+        annotation_id, revision = envelope["id"], int(envelope["revision"])
+        by_member = envelope["provenance"]["actor"]["kind"] == "user"
+        try:
+            if not by_member and sealed[:1] != bytes([BOUND_OBJECT_VERSION]):
+                return open_small_object(
+                    key,
+                    sealed,
+                    object_type="annotation-payload",
+                    object_id=annotation_id,
+                    revision=revision,
+                )
+            target = envelope["target"]
+            context = BoundContext.annotation_payload(
+                self.runner.project, target["kind"], target["id"], envelope["task"]
+            )
+            return open_bound_object(
+                key, sealed, context, object_id=annotation_id, revision=revision
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the payload of annotation {annotation_id} does not verify for its target and "
+                f"task ({error.code})"
+            ) from None
+
     async def download(self, obj: dict[str, Any], key: bytes, path: Path) -> None:
         access = obj["key"]
 
@@ -354,23 +409,13 @@ class _Run:
             if kind == "annotation":
                 envelope = obj["envelope"]
                 key = self.object_key(envelope["id"], obj["key"])
-                payload = open_small_object(
-                    key,
-                    _unb64(obj["payload"]),
-                    object_type="annotation-payload",
-                    object_id=envelope["id"],
-                    revision=int(envelope["revision"]),
-                )
+                payload = self.open_payload(key, envelope, _unb64(obj["payload"]))
                 annotations.append(Annotation(envelope, json.loads(payload)))
                 continue
             key = self.object_key(obj["id"], obj["key"])
             meta = None
             if obj.get("meta"):
-                meta = json.loads(
-                    open_small_object(
-                        key, _unb64(obj["meta"]), object_type="entity-meta", object_id=obj["id"]
-                    )
-                )
+                meta = json.loads(self.open_meta(key, obj))
             if kind == "asset":
                 path = inputs / f"{obj['id']}{input_suffix(meta)}"
                 assets[obj["id"]] = Asset(obj["id"], obj["parent"], path, meta)
@@ -382,9 +427,13 @@ class _Run:
         for entity in entities.values():
             parent = entities.get(entity.parent) if entity.parent else None
             if parent is not None:
+                if parent.kind != _PARENT_KIND.get(entity.kind):
+                    raise TrustError(f"{entity.kind} {entity.id} names a {parent.kind} as parent")
                 parent.children.append(entity)
         for asset in assets.values():
             series = entities.get(asset.series)
+            if series is not None and series.kind != "series":
+                raise TrustError(f"asset {asset.id} names a {series.kind} as parent")
             if series is not None:
                 series.assets.append(asset)
         limit = asyncio.Semaphore(_DOWNLOADS)

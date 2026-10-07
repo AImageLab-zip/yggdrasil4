@@ -151,7 +151,7 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times, the passkey that opened them), passkey public keys and PRF support | Key bundle and its slots, which only the user's passkey, device key or recovery code opens, and the last few bundles and slot sets it replaced (kept for an operator's restore) |
 | Project request | ID, the verified email, requester name, institution, project title and summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support (section 16), status, the superadmin who handled it and when, the latest message emailed to the requester, the project it created, timestamps | |
 
-Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), and its update and deletion times.
+Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), the revision its encrypted metadata is bound to (YGG1 1.1), and its update and deletion times.
 
 The plaintext columns are what superadmins see: sizes, counts, timing, modality types and task progress. This **metadata leakage is deliberate and documented** to users. It lets the admin console and progress bars work without decryption.
 

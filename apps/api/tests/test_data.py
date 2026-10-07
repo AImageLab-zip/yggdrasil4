@@ -43,8 +43,8 @@ def container_length(plaintext: int) -> int:
     return HEADER_BYTES + plaintext + max(1, -(-plaintext // CHUNK_SIZE)) * TAG_BYTES
 
 
-def meta(epoch: int = 1) -> dict[str, Any]:
-    return {"enc": b64(os.urandom(80)), "epoch": epoch}
+def meta(epoch: int = 1, revision: int = 0) -> dict[str, Any]:
+    return {"enc": b64(os.urandom(80)), "epoch": epoch, "revision": revision}
 
 
 @dataclass
@@ -446,11 +446,13 @@ async def test_writes_need_the_current_epoch(data: Data) -> None:
 
     patient_id = await data.patient()
     await data.ring.rotate()
-    old = await data.admin.patch(f"{data.url}/patients/{patient_id}", json={"encMeta": meta(1)})
+    old = await data.admin.patch(
+        f"{data.url}/patients/{patient_id}", json={"encMeta": meta(1, revision=1)}
+    )
     assert (old.status_code, problem_type(old)) == (409, "stale-epoch")
     new = await data.admin.patch(
         f"{data.url}/patients/{patient_id}",
-        json={"encMeta": meta(2), "completion": {"forms": True}},
+        json={"encMeta": meta(2, revision=1), "completion": {"forms": True}},
     )
     assert new.status_code == 200, new.text
     assert (new.json()["encMeta"]["epoch"], new.json()["completion"]) == (2, {"forms": True})
@@ -601,15 +603,91 @@ async def test_children_filter_by_parent(data: Data) -> None:
     assert second not in [row["id"] for row in only]
 
 
-async def test_sealed_rows_carry_their_key(data: Data) -> None:
+async def test_members_never_write_sealed_metadata(data: Data) -> None:
+    """Review finding M2: a `sealed` key on a member-written row would let whoever holds only the
+    epoch public key (the operator) forge its metadata; members derive (specs/ygg1 §2.3)."""
     sealed = {**meta(), "keyMode": "sealed", "sealedKey": b64(os.urandom(80))}
-    body = {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": sealed}
-    created = await data.post("/patients", body)
-    assert created["encMeta"] == {**sealed, "keyMode": "sealed"}
+    patient = await data.admin.post(
+        f"{data.url}/patients",
+        json={"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": sealed},
+    )
+    assert (patient.status_code, problem_type(patient)) == (422, "invalid-key-mode")
+    assert patient.json()["errors"][0]["pointer"] == "/body/encMeta/keyMode"
+    patient_id = await data.patient()
+    study = await data.admin.post(
+        f"{data.url}/studies",
+        json={"id": str(uuid.uuid7()), "patientId": patient_id, "ordinal": 0, "encMeta": sealed},
+    )
+    assert (study.status_code, problem_type(study)) == (422, "invalid-key-mode")
+    series_id = await data.series()
+    for path in (f"/patients/{patient_id}", f"/series/{series_id}"):
+        update = await data.admin.patch(
+            f"{data.url}{path}", json={"encMeta": {**sealed, "revision": 1}}
+        )
+        assert (update.status_code, problem_type(update)) == (422, "invalid-key-mode"), path
+    asset = await data.admin.post(
+        f"{data.url}/assets",
+        json={
+            "assets": [
+                asset_body(
+                    series_id, os.urandom(container_length(100)), encMeta={**sealed, "revision": 0}
+                )
+            ]
+        },
+    )
+    assert (asset.status_code, problem_type(asset)) == (422, "invalid-key-mode")
+    assert asset.json()["errors"][0]["pointer"] == "/body/assets/0/encMeta/keyMode"
     derived = await data.post(
         "/patients", {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()}
     )
     assert (derived["encMeta"]["keyMode"], derived["encMeta"]["sealedKey"]) == ("derived", None)
+
+
+async def test_metadata_revisions(data: Data) -> None:
+    """YGG1 1.1 binds `enc_meta` to a per-row revision the server stores and advances by one."""
+    first = {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta(revision=1)}
+    refused = await data.admin.post(f"{data.url}/patients", json=first)
+    assert (refused.status_code, problem_type(refused)) == (409, "stale-revision")
+    assert refused.json()["errors"][0]["pointer"] == "/body/encMeta/revision"
+    patient = await data.post(
+        "/patients", {"id": str(uuid.uuid7()), "siteId": data.sites[0], "encMeta": meta()}
+    )
+    assert patient["encMeta"]["revision"] == 0
+    url = f"{data.url}/patients/{patient['id']}"
+
+    async def update(body: dict[str, Any]) -> httpx2.Response:
+        return await data.admin.patch(url, json={"encMeta": body})
+
+    stale = await update(meta(revision=0))
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-revision")
+    skipped = await update(meta(revision=2))
+    assert (skipped.status_code, problem_type(skipped)) == (409, "stale-revision")
+    second = meta(revision=1)
+    done = await update(second)
+    assert done.status_code == 200, done.text
+    assert (done.json()["encMeta"]["revision"], done.json()["encMeta"]["enc"]) == (1, second["enc"])
+    # A retry whose answer was lost: the same bytes at the same revision change nothing.
+    again = await update(second)
+    assert again.status_code == 200, again.text
+    assert again.json()["encMeta"]["revision"] == 1
+    # Other bytes at the stored revision lost a race: 409.
+    lost = await update(meta(revision=1))
+    assert (lost.status_code, problem_type(lost)) == (409, "stale-revision")
+    assert (await update(meta(revision=2))).status_code == 200
+    listed = (await data.admin.get(f"{data.url}/patients")).json()["items"]
+    assert next(row for row in listed if row["id"] == patient["id"])["encMeta"]["revision"] == 2
+
+    series_id = await data.series()
+    asset = await data.admin.post(
+        f"{data.url}/assets",
+        json={
+            "assets": [
+                asset_body(series_id, os.urandom(container_length(100)), encMeta=meta(revision=1))
+            ]
+        },
+    )
+    assert (asset.status_code, problem_type(asset)) == (409, "stale-revision")
+    assert asset.json()["errors"][0]["pointer"] == "/body/assets/0/encMeta/revision"
 
 
 # --- Project secrets --------------------------------------------------------------------------

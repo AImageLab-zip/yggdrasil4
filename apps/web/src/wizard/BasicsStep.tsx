@@ -208,7 +208,7 @@ function PrivateForm({
         const id = uuidv7();
         const sealed = await keyWorker().sealSmall(
           project.id,
-          { type: "project-text", objectId: id },
+          { context: { type: "project-text" }, objectId: id },
           new TextEncoder().encode(text),
         );
         stored = { enc: toBase64(sealed.sealed), id, epoch: sealed.epoch };

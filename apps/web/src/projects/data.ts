@@ -178,7 +178,7 @@ export const openedQuery = (projectId: string, text: EncryptedText, type: TextTy
       return keyWorker().openSmall(
         projectId,
         text.epoch,
-        { type, objectId: text.id },
+        { context: { type }, objectId: text.id },
         fromBase64(text.enc),
       );
     },

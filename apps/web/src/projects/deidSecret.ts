@@ -39,7 +39,7 @@ export async function ensureDeidSecret(
   const id = uuidv7();
   const { epoch, sealed } = await keyWorker().sealSmall(
     projectId,
-    { type: "project-secret", objectId: id },
+    { context: { type: "project-secret" }, objectId: id },
     value,
   );
   unwrap(

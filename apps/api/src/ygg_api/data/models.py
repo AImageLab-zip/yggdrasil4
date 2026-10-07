@@ -73,6 +73,9 @@ class EncryptedRow(ScopedRow):
     key_mode: Mapped[KeyMode] = mapped_column(enum_column(KeyMode))
     sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The object key sealed to the epoch public key; set exactly for `sealed` rows."""
+    meta_revision: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    """The revision `enc_meta` is bound to (YGG1 1.1, specs/ygg1 §4.1; plaintext, spec §4): 0
+    when the row is created, +1 on every rewrite. Readers reject one lower than they verified."""
 
 
 def _row_args(table: str, parent: tuple[str, str] | None) -> tuple[Any, ...]:
@@ -94,6 +97,7 @@ def _row_args(table: str, parent: tuple[str, str] | None) -> tuple[Any, ...]:
     return (
         one_of("key_mode", KeyMode),
         CheckConstraint("(key_mode = 'sealed') = (sealed_key IS NOT NULL)", name="sealed_key"),
+        CheckConstraint("meta_revision BETWEEN 0 AND 4294967295", name="meta_revision"),
         site_link,
         # Target of the children's composite foreign keys.
         UniqueConstraint("project_id", "site_id", "id", name=f"uq_{table}_project_id_site_id_id"),

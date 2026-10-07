@@ -101,7 +101,7 @@ export function sealManifestText(projectId: string, text: string): Promise<strin
     const id = uuidv7();
     const sealed = await worker.sealSmall(
       projectId,
-      { type: TYPE, objectId: id },
+      { context: { type: TYPE }, objectId: id },
       new TextEncoder().encode(value),
     );
     return { enc: toBase64(sealed.sealed), id, epoch: sealed.epoch } satisfies Encrypted;
@@ -130,7 +130,7 @@ export const openedManifestQuery = (projectId: string, version: number, text: st
           const bytes = await worker.openSmall(
             projectId,
             value.epoch,
-            { type: TYPE, objectId: value.id },
+            { context: { type: TYPE }, objectId: value.id },
             fromBase64(value.enc),
           );
           return asText(bytes) ?? value;

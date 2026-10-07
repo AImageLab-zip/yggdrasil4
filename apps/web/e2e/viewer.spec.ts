@@ -13,8 +13,7 @@
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { deriveObjectKey, epochSecret, openSmallObject, ready } from "@yggdrasil/crypto";
-import { fromBase64 } from "../../../scripts/seed/client.ts";
+import { epochSecret, ready } from "@yggdrasil/crypto";
 import {
   COLOUR_JPEG,
   colourJpegDicom,
@@ -24,7 +23,7 @@ import {
   type PixelEncoding,
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
-import { FreshProject } from "./fresh.ts";
+import { FreshProject, openRowMeta } from "./fresh.ts";
 import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 import {
   enableViewerHooks,
@@ -182,14 +181,9 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
     ).data?.items ?? [];
   const orientationOf = new Map<string, number>();
   for (const asset of assets) {
-    const meta = JSON.parse(
-      new TextDecoder().decode(
-        openSmallObject(deriveObjectKey(secret, asset.id), fromBase64(asset.encMeta.enc), {
-          type: "entity-meta",
-          objectId: asset.id,
-        }),
-      ),
-    ) as { image?: { orientation?: number } };
+    const meta = openRowMeta(project.id, secret, "asset", asset) as {
+      image?: { orientation?: number };
+    };
     if (meta.image) orientationOf.set(asset.seriesId, meta.image.orientation ?? 1);
   }
   expect([...orientationOf.values()].sort()).toEqual([6, 7]);

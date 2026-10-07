@@ -29,20 +29,27 @@ function staleEpoch(): ApiError {
   });
 }
 
-/** Validates `meta` against `entity-meta-v1` and seals it as the `enc_meta` of row `id`. */
+/**
+ * Validates `meta` against `entity-meta-v1` and seals it as the `enc_meta` of row `id` (YGG1 1.1):
+ * bound to the row's kind, its parent (`parentId`: the patient of a study, the study of a series,
+ * the series of an asset; null for a patient) and `revision` (0 for a new row, the stored one
+ * + 1 for a rewrite).
+ */
 export async function sealMeta(
   projectId: string,
   id: string,
   meta: EntityMeta,
+  parentId: string | null,
+  revision = 0,
 ): Promise<Schemas["EncMeta"]> {
   const checked = validate(ENTITY_META, meta);
   if (!checked.ok) throw new Error(`invalid entity-meta: ${JSON.stringify(checked.errors)}`);
   const { epoch, sealed } = await keyWorker().sealSmall(
     projectId,
-    { type: "entity-meta", objectId: id },
+    { context: { type: "entity-meta", kind: meta.kind, parentId }, objectId: id, revision },
     new TextEncoder().encode(JSON.stringify(meta)),
   );
-  return { enc: toBase64(sealed), epoch, keyMode: "derived" };
+  return { enc: toBase64(sealed), epoch, keyMode: "derived", revision };
 }
 
 /** Seals the chunks from `first` whose plaintext is `plaintext` (`encryptChunks`). */
@@ -92,7 +99,7 @@ export async function sealAssetSource(
   const id = uuidv7();
   const worker = keyWorker();
   const sealed = await worker.sealAsset(projectId, id, transfer(plaintext, [plaintext.buffer]));
-  const encMeta = await sealMeta(projectId, id, meta);
+  const encMeta = await sealMeta(projectId, id, meta, seriesId);
   if (encMeta.epoch !== sealed.epoch) throw staleEpoch();
   const header = await parseAssetHeader(sealed.header);
   const ref = { id, epoch: sealed.epoch, keyMode: "derived" as const };

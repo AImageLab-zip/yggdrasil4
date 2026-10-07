@@ -18,7 +18,7 @@ const sites = [
   { id: BOLOGNA, name: "Bologna", createdAt: "", updatedAt: "" },
 ];
 const at = "2026-10-04T10:00:00Z";
-const encMeta = { enc: "", epoch: 1, keyMode: "derived" as const };
+const encMeta = { enc: "", epoch: 1, keyMode: "derived" as const, revision: 0 };
 const row = { encMeta, createdAt: at, updatedAt: at, deletedAt: null };
 
 /** Two patients at two sites: MO-001 (done, a CT study), BO-002 (started), and one unreadable. */
@@ -32,15 +32,15 @@ function seedIndex(): ProjectIndex {
       { ...row, id: "p3", siteId: BOLOGNA, completion: {} },
     ] satisfies ListedRow[],
     [
-      { id: "p1", meta: { kind: "patient", pseudonym: "MO-001" } },
-      { id: "p2", meta: { kind: "patient", pseudonym: "BO-002" } },
+      { id: "p1", meta: { kind: "patient", pseudonym: "MO-001" }, revision: 0 },
+      { id: "p2", meta: { kind: "patient", pseudonym: "BO-002" }, revision: 0 },
       { id: "p3", error: "authentication-failed" },
     ] satisfies OpenedRow[],
   );
   index.apply(
     "study",
     [{ ...row, id: "st1", siteId: MODENA, patientId: "p1", ordinal: 0 }],
-    [{ id: "st1", meta: { kind: "study", label: "Baseline", date: "2019-03-02" } }],
+    [{ id: "st1", meta: { kind: "study", label: "Baseline", date: "2019-03-02" }, revision: 0 }],
   );
   const series = { ...row, siteId: MODENA, studyId: "st1", plugin: "ygg.volume@1" };
   index.apply(
@@ -50,8 +50,8 @@ function seedIndex(): ProjectIndex {
       { ...series, id: "se2", modality: "mri", assetCount: 0, totalBytes: 0, deidReceipt: null },
     ] as ListedRow[],
     [
-      { id: "se1", meta: { kind: "series", description: "CT chest" } },
-      { id: "se2", meta: { kind: "series", description: "MR T1" } },
+      { id: "se1", meta: { kind: "series", description: "CT chest" }, revision: 0 },
+      { id: "se2", meta: { kind: "series", description: "MR T1" }, revision: 0 },
     ],
   );
   return index;
@@ -133,7 +133,9 @@ describe("Worklist", () => {
       "MO-001CompleteModena",
     ]);
     expect(screen.getByText("2 patients")).toBeDefined();
-    expect(screen.getByText("1 record could not be decrypted and is not listed.")).toBeDefined();
+    expect(
+      screen.getByText("1 record could not be decrypted or verified and is not listed."),
+    ).toBeDefined();
 
     await userEvent.click(within(patients[1] as HTMLElement).getByRole("button"));
     const study = within(tree).getByRole("row", { name: /Baseline/ });

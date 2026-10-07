@@ -203,6 +203,8 @@ class EntityObject(ApiModel):
     modality: Annotated[str | None, Field(exclude_if=is_none)] = None
     """The modality plugin of a series."""
     meta: Base64Bytes
+    meta_revision: int
+    """The revision `meta` is bound to (YGG1 1.1), with the project, the kind and `parent`."""
     key: KeyAccess
 
 
@@ -220,6 +222,8 @@ class AssetObject(ApiModel):
     meta: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
     """The asset's `entity-meta` small object; absent for assets a processor wrote, which the
     referencing annotation's body describes."""
+    meta_revision: Annotated[int | None, Field(exclude_if=is_none)] = None
+    """The revision `meta` is bound to, with `meta`."""
     key: KeyAccess
 
 
@@ -430,6 +434,7 @@ async def lease_objects(
                     parent=parent,
                     modality=row.plugin if isinstance(row, Series) else None,
                     meta=row.enc_meta,
+                    meta_revision=row.meta_revision,
                     key=_key(row.epoch, row.key_mode, row.sealed_key, given[row.id]),
                 )
             )
@@ -458,6 +463,7 @@ async def lease_objects(
                     url=storage.presign_get(asset.object_key, expires_in=ttl),
                     url_expires=expires,
                     meta=asset.enc_meta or None,
+                    meta_revision=asset.meta_revision if asset.enc_meta else None,
                     key=_key(asset.epoch, asset.key_mode, asset.sealed_key, given[asset.id]),
                 )
             )

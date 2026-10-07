@@ -2,7 +2,8 @@
  * Annotations on the page (spec §6, §12): the reader's and others' annotations of a patient with
  * their payloads decrypted in the worker, the progress counts and the "next item" queue, and the
  * writes the task panel makes. Payloads are `annotation-payload` small objects bound to the
- * annotation ID and the revision (specs/ygg1 §4), sealed under the current epoch.
+ * annotation ID, the revision, the target and the task ref (specs/ygg1 §4.1, YGG1 1.1), sealed
+ * under the current epoch.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
@@ -50,6 +51,11 @@ async function listAnnotations(
   return items;
 }
 
+/** Who wrote an annotation's current revision: a member (`user`) or a processor. */
+export function writerOf(provenance: Annotation["provenance"]): "member" | "processor" {
+  return provenance.actor.kind === "user" ? "member" : "processor";
+}
+
 /** Decrypts the current payloads of `rows` in the worker; a bad one keeps its error. */
 export async function openAnnotations(
   projectId: string,
@@ -58,7 +64,14 @@ export async function openAnnotations(
   if (rows.length === 0) return [];
   const opened = await keyWorker().openAnnotations(
     projectId,
-    rows.map(({ id, revision, payload }) => ({ id, revision, payload })),
+    rows.map(({ id, revision, target, task, provenance, payload }) => ({
+      id,
+      revision,
+      target,
+      task,
+      writer: writerOf(provenance),
+      payload,
+    })),
   );
   return rows.map((row, i) => {
     const result = opened[i];
@@ -137,17 +150,25 @@ export async function nextItem(projectId: string, after?: string): Promise<NextI
 
 // --- Writes -------------------------------------------------------------------------------------
 
-/** The payload of revision `revision` of annotation `id`, sealed under the current epoch. */
+/**
+ * The payload of revision `revision` of annotation `id`, sealed under the current epoch and bound
+ * to its target and task ref (YGG1 1.1), so the server cannot re-target it.
+ */
 async function sealPayload(
   projectId: string,
-  id: string,
+  input: Pick<WriteInput, "id" | "task" | "target" | "payload">,
   revision: number,
-  payload: AnnotationPayload,
 ): Promise<Schemas["Payload"]> {
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const plaintext = new TextEncoder().encode(JSON.stringify(input.payload));
+  const context = {
+    type: "annotation-payload",
+    targetKind: input.target.kind,
+    targetId: input.target.id,
+    task: input.task,
+  } as const;
   const { epoch, sealed } = await keyWorker().sealSmall(
     projectId,
-    { type: "annotation-payload", objectId: id, revision },
+    { context, objectId: input.id, revision },
     plaintext,
   );
   return { enc: toBase64(sealed), epoch, keyMode: "derived" };
@@ -158,7 +179,7 @@ export async function sealReason(projectId: string, text: string): Promise<Encry
   const id = uuidv7();
   const { epoch, sealed } = await keyWorker().sealSmall(
     projectId,
-    { type: "audit-reason", objectId: id },
+    { context: { type: "audit-reason" }, objectId: id },
     new TextEncoder().encode(text),
   );
   return { id, enc: toBase64(sealed), epoch };
@@ -217,7 +238,7 @@ export async function createAnnotation(
           target: input.target,
           status: input.status,
           provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
-          payload: await sealPayload(projectId, input.id, 1, input.payload),
+          payload: await sealPayload(projectId, input, 1),
           assets: [...(input.assets ?? [])],
         },
       }),
@@ -229,7 +250,7 @@ export async function createAnnotation(
 export async function reviseAnnotation(
   queryClient: QueryClient,
   projectId: string,
-  input: Omit<WriteInput, "type" | "target"> & { readonly revision: number },
+  input: Omit<WriteInput, "type"> & { readonly revision: number },
 ): Promise<OpenedAnnotation> {
   const row = await sealed(queryClient, projectId, async () =>
     unwrap(
@@ -240,7 +261,7 @@ export async function reviseAnnotation(
           task: input.task,
           status: input.status,
           provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
-          payload: await sealPayload(projectId, input.id, input.revision, input.payload),
+          payload: await sealPayload(projectId, input, input.revision),
           assets: [...(input.assets ?? [])],
         },
       }),

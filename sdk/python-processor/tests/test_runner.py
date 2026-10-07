@@ -20,6 +20,7 @@ import pytest
 from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 
 from yggdrasil_processor import Job, Runner
+from yggdrasil_processor.crypto import uuid7
 from yggdrasil_processor.trust import TrustError
 
 
@@ -164,6 +165,24 @@ def test_a_failing_function_fails_the_job(tmp_path: Path) -> None:
     }
     assert fake.messages() == ["trying"]
     assert fake.results == []
+
+
+@pytest.mark.parametrize("moved", ["series", "asset"])
+def test_inputs_bound_to_another_parent_are_refused(tmp_path: Path, moved: str) -> None:
+    """Review finding M2: the server moves a row to another parent in the lease (or the
+    database). Its metadata is bound to the parent its writer saw, so the job reads nothing."""
+    fake = FakeApi()
+    job = fake.add_job(b"abc")
+    lease = fake.queue[-1]
+    obj = next(o for o in lease["objects"] if o["kind"] == moved)
+    obj["parent"] = uuid7()
+    ran: list[Job] = []
+    run(runner(fake, ran.append, tmp_path).run(max_jobs=1))
+    assert ran == []
+    assert fake.status[job] == "failed"
+    error = fake.errors[job]
+    message = fake.opened(error["id"], error["content"], "job-log")["message"]
+    assert f"the metadata of {moved} {obj['id']} does not verify" in message
 
 
 def test_cancellation_stops_the_job(tmp_path: Path) -> None:

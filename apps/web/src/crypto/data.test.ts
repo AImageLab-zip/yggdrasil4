@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { createHash } from "node:crypto";
 import {
+  type BoundContext,
   createProjectEpoch,
   deriveObjectKey,
   type EpochKey,
@@ -10,6 +11,7 @@ import {
   openSmallObject,
   randomObjectKey,
   ready,
+  sealBoundObject,
   sealKey,
   sealSmallObject,
   uuidv7,
@@ -18,6 +20,7 @@ import {
 import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
+import type { EncryptedPayload } from "./data.ts";
 import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
 import { member, ProjectLog, person, rejection, reload, sync, worker } from "./testing.ts";
 
@@ -49,70 +52,199 @@ async function keyedProject(trustDevice = true): Promise<Keyed> {
   return { keys, projectId: log.projectId, epoch, secret: await epochSecret(log.projectId, epoch) };
 }
 
-function row(project: Keyed, meta: unknown, id = uuidv7()): EncryptedRow {
-  const plaintext = new TextEncoder().encode(JSON.stringify(meta));
-  const enc = sealSmallObject(deriveObjectKey(project.secret, id), plaintext, {
-    type: "entity-meta",
-    objectId: id,
-  });
-  return { id, encMeta: { enc: toBase64(enc), epoch: 1, keyMode: "derived" } };
+const encoder = new TextEncoder();
+
+/** Metadata as a member writes it (YGG1 1.1): bound to the project, kind, parent and revision. */
+function row(
+  project: Keyed,
+  meta: { kind: RowKind } & Record<string, unknown>,
+  { id = uuidv7(), parentId = null as string | null, revision = 0 } = {},
+): EncryptedRow {
+  const context = { type: "entity-meta", projectId: project.projectId, kind: meta.kind, parentId };
+  const enc = sealBoundObject(
+    deriveObjectKey(project.secret, id),
+    encoder.encode(JSON.stringify(meta)),
+    { context: context as BoundContext, objectId: id, revision },
+  );
+  return { id, parentId, encMeta: { enc: toBase64(enc), epoch: 1, keyMode: "derived", revision } };
 }
 
 describe("rows", () => {
-  it("opens derived and sealed metadata and reports bad rows one by one", async () => {
+  it("opens members' metadata and reports bad rows one by one", async () => {
     const project = await keyedProject();
-    const patient = { kind: "patient", pseudonym: "P-1", form: { age: { value: 54 } } };
+    const patient = { kind: "patient", pseudonym: "P-1", form: { age: { value: 54 } } } as const;
     const good = row(project, patient);
+    const rewritten = row(project, patient, { revision: 3 });
 
-    // A processor's row: a random key sealed to the epoch public key.
-    const sealedId = uuidv7();
-    const key = randomObjectKey();
-    const sealedKey = await sealKey(project.epoch.publicKey, key, {
-      purpose: "object-key",
-      subjectId: sealedId,
-      epoch: 1,
-    });
-    const enc = sealSmallObject(key, new TextEncoder().encode(JSON.stringify(patient)), {
-      type: "entity-meta",
-      objectId: sealedId,
-    });
-    const sealed: EncryptedRow = {
-      id: sealedId,
-      encMeta: { enc: toBase64(enc), epoch: 1, keyMode: "sealed", sealedKey: toBase64(sealedKey) },
-    };
-
-    const study = row(project, { kind: "study", label: "baseline" });
-    const invalid = row(project, { kind: "patient" });
+    // A study listed as a patient (no parent column): its metadata is bound to another kind.
+    const study = { ...row(project, { kind: "study", label: "baseline" }, { parentId: good.id }) };
+    const asPatient = { ...study, parentId: null };
+    const invalid = row(project, { kind: "patient" } as never);
     const notJson = (() => {
       const id = uuidv7();
-      const bytes = sealSmallObject(deriveObjectKey(project.secret, id), new Uint8Array([0xff]), {
-        type: "entity-meta",
+      const context = { type: "entity-meta", projectId: project.projectId, kind: "patient" };
+      const bytes = sealBoundObject(deriveObjectKey(project.secret, id), new Uint8Array([0xff]), {
+        context: { ...context, parentId: null } as BoundContext,
         objectId: id,
       });
-      return { id, encMeta: { enc: toBase64(bytes), epoch: 1, keyMode: "derived" as const } };
+      return {
+        id,
+        parentId: null,
+        encMeta: { enc: toBase64(bytes), epoch: 1, keyMode: "derived" as const, revision: 0 },
+      };
     })();
     // The server moves a row's metadata onto another row: the object ID no longer matches.
     const moved = { ...good, id: uuidv7() };
     const future = { ...row(project, patient), encMeta: { ...good.encMeta, epoch: 2 } };
+    // Version 1 metadata (before YGG1 1.1) no longer opens.
+    const legacyId = uuidv7();
+    const legacy: EncryptedRow = {
+      id: legacyId,
+      parentId: null,
+      encMeta: {
+        enc: toBase64(
+          sealSmallObject(
+            deriveObjectKey(project.secret, legacyId),
+            encoder.encode(JSON.stringify(patient)),
+            { type: "entity-meta", objectId: legacyId },
+          ),
+        ),
+        epoch: 1,
+        keyMode: "derived",
+        revision: 0,
+      },
+    };
 
     const opened = await project.keys.openRows(project.projectId, "patient", [
       good,
-      sealed,
-      study,
+      rewritten,
+      asPatient,
       invalid,
       notJson,
       moved,
       future,
+      legacy,
     ]);
     expect(opened).toEqual([
-      { id: good.id, meta: patient },
-      { id: sealedId, meta: patient },
-      { id: study.id, error: "invalid-meta" },
+      { id: good.id, meta: patient, revision: 0 },
+      { id: rewritten.id, meta: patient, revision: 3 },
+      { id: study.id, error: "authentication-failed" },
       { id: invalid.id, error: "invalid-meta" },
       { id: notJson.id, error: "invalid-meta" },
       { id: moved.id, error: "authentication-failed" },
       { id: future.id, error: "no-epoch-key" },
+      { id: legacy.id, error: "malformed" },
     ]);
+  });
+
+  it("refuses a member-written row sealed with only the epoch public key (M2)", async () => {
+    // Before WP-47 this row opened as valid: anyone holding `pk_e` (the operator) could write a
+    // patient's metadata. Members derive their keys, so `sealed` is refused for member kinds.
+    const project = await keyedProject();
+    const patient = { kind: "patient", pseudonym: "P-forged", form: {} } as const;
+    const id = uuidv7();
+    const key = randomObjectKey();
+    const sealedKey = await sealKey(project.epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: id,
+      epoch: 1,
+    });
+    const context = { type: "entity-meta", projectId: project.projectId, kind: "patient" };
+    const enc = sealBoundObject(key, encoder.encode(JSON.stringify(patient)), {
+      context: { ...context, parentId: null } as BoundContext,
+      objectId: id,
+    });
+    const forged: EncryptedRow = {
+      id,
+      parentId: null,
+      encMeta: {
+        enc: toBase64(enc),
+        epoch: 1,
+        keyMode: "sealed",
+        sealedKey: toBase64(sealedKey),
+        revision: 0,
+      },
+    };
+    for (const kind of ["patient", "study", "series", "asset"] as const) {
+      expect(await project.keys.openRows(project.projectId, kind, [forged])).toEqual([
+        { id, error: "rejected" },
+      ]);
+    }
+  });
+
+  it("refuses a series the server moved to another study", async () => {
+    const project = await keyedProject();
+    const [study, other] = [uuidv7(), uuidv7()];
+    const series = row(project, { kind: "series", description: "Axial" }, { parentId: study });
+    const asset = row(
+      project,
+      { kind: "asset", format: "nifti", mediaType: "application/gzip" },
+      { parentId: series.id },
+    );
+    const { keys, projectId } = project;
+    expect(await keys.openRows(projectId, "series", [series])).toEqual([
+      { id: series.id, meta: { kind: "series", description: "Axial" }, revision: 0 },
+    ]);
+    // The row's `study_id` changed in the database: the metadata is bound to the old study.
+    expect(await keys.openRows(projectId, "series", [{ ...series, parentId: other }])).toEqual([
+      { id: series.id, error: "authentication-failed" },
+    ]);
+    expect(await keys.openRows(projectId, "asset", [{ ...asset, parentId: other }])).toEqual([
+      { id: asset.id, error: "authentication-failed" },
+    ]);
+    // Or the same row presented as another kind (a series as a study of the same parent).
+    expect(await keys.openRows(projectId, "study", [series])).toEqual([
+      { id: series.id, error: "authentication-failed" },
+    ]);
+  });
+
+  it("refuses an older enc_meta replayed after a newer one was seen", async () => {
+    const project = await keyedProject();
+    const id = uuidv7();
+    const first = row(project, { kind: "patient", pseudonym: "P-1", form: {} }, { id });
+    const second = row(
+      project,
+      { kind: "patient", pseudonym: "P-1b", form: {} },
+      { id, revision: 1 },
+    );
+    const { keys, projectId } = project;
+    const [opened] = await keys.openRows(projectId, "patient", [second]);
+    expect(opened).toMatchObject({ id, revision: 1 });
+    // The server serves revision 0 again; the reader verified 1.
+    expect(await keys.openRows(projectId, "patient", [{ ...first, minRevision: 1 }])).toEqual([
+      { id, error: "rejected" },
+    ]);
+    // Nor can it relabel the old bytes as revision 1.
+    const relabelled = { ...first, encMeta: { ...first.encMeta, revision: 1 }, minRevision: 1 };
+    expect(await keys.openRows(projectId, "patient", [relabelled])).toEqual([
+      { id, error: "authentication-failed" },
+    ]);
+
+    // Through the index: a sync after the newer revision rejects the replay, and the index keeps
+    // the row out and listed as unreadable.
+    const index = new ProjectIndex();
+    const listed = (r: EncryptedRow, updatedAt: string): ListedRow => ({
+      id: r.id,
+      siteId: uuidv7(),
+      encMeta: r.encMeta,
+      createdAt: "2026-10-01T00:00:00Z",
+      updatedAt,
+      deletedAt: null,
+      completion: {},
+    });
+    const newer = listed(second, "2026-10-02T00:00:00Z");
+    index.apply("patient", [newer], await keys.openRows(projectId, "patient", [second]));
+    expect(index.minRevision(id)).toBe(1);
+    const older = listed(first, "2026-10-03T00:00:00Z");
+    const replay = await keys.openRows(projectId, "patient", [
+      { ...first, minRevision: index.minRevision(id) },
+    ]);
+    index.apply("patient", [older], replay);
+    expect(index.patients.has(id)).toBe(false);
+    expect(index.unreadable.get(id)?.error).toBe("rejected");
+    // The revision survives the index cache.
+    const restored = ProjectIndex.deserialize(index.serialize());
+    expect(restored?.minRevision(id)).toBe(1);
   });
 
   it("needs a verified project", async () => {
@@ -122,29 +254,50 @@ describe("rows", () => {
 });
 
 describe("annotation payloads", () => {
-  const seal = (key: Uint8Array, id: string, revision: number, document: unknown) =>
-    toBase64(
-      sealSmallObject(key, new TextEncoder().encode(JSON.stringify(document)), {
-        type: "annotation-payload",
+  const PAYLOAD = { body: { label: "lesion" }, selector: { space: "pixel" } };
+
+  function payloadOf(
+    project: Keyed,
+    key: Uint8Array,
+    id: string,
+    { revision = 1, target = { kind: "series", id: uuidv7() }, task = "finding@3" } = {},
+    document: unknown = PAYLOAD,
+  ) {
+    const context = {
+      type: "annotation-payload",
+      projectId: project.projectId,
+      targetKind: target.kind,
+      targetId: target.id,
+      task,
+    } as BoundContext;
+    const enc = toBase64(
+      sealBoundObject(key, encoder.encode(JSON.stringify(document)), {
+        context,
         objectId: id,
         revision,
       }),
     );
+    const writer = "member" as const;
+    return { id, revision, target: target as EncryptedPayload["target"], task, writer, enc };
+  }
 
-  it("opens derived and sealed payloads bound to their revision", async () => {
-    const project = await keyedProject();
-    const payload = { body: { label: "lesion" }, selector: { space: "pixel" } };
-    const derived = (id: string, revision: number, document: unknown = payload) => ({
+  function derived(project: Keyed, id: string, options = {}, document: unknown = PAYLOAD) {
+    const { enc, ...rest } = payloadOf(
+      project,
+      deriveObjectKey(project.secret, id),
       id,
-      revision,
-      payload: {
-        enc: seal(deriveObjectKey(project.secret, id), id, revision, document),
-        epoch: 1,
-        keyMode: "derived" as const,
-      },
-    });
-    const good = derived(uuidv7(), 3);
+      options,
+      document,
+    );
+    return { ...rest, payload: { enc, epoch: 1, keyMode: "derived" as const } };
+  }
 
+  it("opens payloads bound to their revision, target and task", async () => {
+    const project = await keyedProject();
+    const good = derived(project, uuidv7(), { revision: 3 });
+
+    // A processor's payload: a random key sealed to the epoch public key, still version 1
+    // until processors move to YGG1 1.1 (WP-49).
     const sealedId = uuidv7();
     const key = randomObjectKey();
     const sealedKey = await sealKey(project.epoch.publicKey, key, {
@@ -152,27 +305,72 @@ describe("annotation payloads", () => {
       subjectId: sealedId,
       epoch: 1,
     });
-    const sealed = {
+    const sealed: EncryptedPayload = {
       id: sealedId,
       revision: 1,
+      target: { kind: "series", id: uuidv7() },
+      task: "finding@3",
+      writer: "processor",
       payload: {
-        enc: seal(key, sealedId, 1, payload),
+        enc: toBase64(
+          sealSmallObject(key, encoder.encode(JSON.stringify(PAYLOAD)), {
+            type: "annotation-payload",
+            objectId: sealedId,
+            revision: 1,
+          }),
+        ),
         epoch: 1,
-        keyMode: "sealed" as const,
+        keyMode: "sealed",
         sealedKey: toBase64(sealedKey),
       },
     };
     // The server serves an older revision's payload as the current one.
     const replayed = { ...good, revision: 4 };
-    const invalid = derived(uuidv7(), 1, { body: "lesion" });
+    const invalid = derived(project, uuidv7(), {}, { body: "lesion" });
 
     expect(
       await project.keys.openAnnotations(project.projectId, [good, sealed, replayed, invalid]),
     ).toEqual([
-      { id: good.id, revision: 3, payload },
-      { id: sealedId, revision: 1, payload },
+      { id: good.id, revision: 3, payload: PAYLOAD },
+      { id: sealedId, revision: 1, payload: PAYLOAD },
       { id: good.id, revision: 4, error: "authentication-failed" },
       { id: invalid.id, revision: 1, error: "invalid-payload" },
+    ]);
+  });
+
+  it("refuses an annotation re-targeted to another series or task", async () => {
+    const project = await keyedProject();
+    const target = { kind: "series", id: uuidv7() };
+    const good = derived(project, uuidv7(), { target, task: "finding@3" });
+    const { keys, projectId } = project;
+    expect(await keys.openAnnotations(projectId, [good])).toEqual([
+      { id: good.id, revision: 1, payload: PAYLOAD },
+    ]);
+    const retargeted = { ...good, target: { kind: "series" as const, id: uuidv7() } };
+    const otherKind = { ...good, target: { kind: "study" as const, id: target.id } };
+    const otherTask = { ...good, task: "grade@3" };
+    const otherVersion = { ...good, task: "finding@4" };
+    expect(
+      await keys.openAnnotations(projectId, [retargeted, otherKind, otherTask, otherVersion]),
+    ).toEqual(
+      [retargeted, otherKind, otherTask, otherVersion].map(({ id }) => ({
+        id,
+        revision: 1,
+        error: "authentication-failed",
+      })),
+    );
+    // A member's payload never comes with a sealed key (M2): only the epoch public key is needed
+    // to make one.
+    const sealedKey = toBase64(
+      await sealKey(project.epoch.publicKey, randomObjectKey(), {
+        purpose: "object-key",
+        subjectId: good.id,
+        epoch: 1,
+      }),
+    );
+    const forged = { ...good, payload: { ...good.payload, keyMode: "sealed" as const, sealedKey } };
+    expect(await keys.openAnnotations(projectId, [forged])).toEqual([
+      { id: good.id, revision: 1, error: "rejected" },
     ]);
   });
 });
@@ -477,7 +675,8 @@ describe("index performance", () => {
           : kind === "study"
             ? { kind, timepoint: "baseline", date: "2020-01-15", label: "baseline" }
             : { kind, description: "Axial 1 mm", header: { Modality: "CT", SliceThickness: 1 } };
-      const sealed = row(project, meta);
+      const parent = kind === "patient" ? null : (parents[n % parents.length] ?? null);
+      const sealed = row(project, meta, { parentId: parent });
       encrypted.push(sealed);
       const base = {
         id: sealed.id,
@@ -487,15 +686,14 @@ describe("index performance", () => {
         updatedAt: now,
         deletedAt: null,
       };
-      const parent = parents[n % Math.max(1, parents.length)] ?? "";
       rows.push(
         kind === "patient"
           ? { ...base, completion: {} }
           : kind === "study"
-            ? { ...base, patientId: parent, ordinal: 0 }
+            ? { ...base, patientId: parent ?? "", ordinal: 0 }
             : {
                 ...base,
-                studyId: parent,
+                studyId: parent ?? "",
                 modality: "ct",
                 plugin: "ygg.volume@1",
                 assetCount: 300,

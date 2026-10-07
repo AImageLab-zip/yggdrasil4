@@ -16,6 +16,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
+  type BoundContext,
   createKeyBundle,
   createProjectEpoch,
   decryptAsset,
@@ -28,12 +29,14 @@ import {
   type Identity,
   type LogRecord,
   type LogState,
+  openBoundObject,
   openKey,
   openSmallObject,
   type RecordBody,
   randomObjectKey,
   ready,
   replayLog,
+  sealBoundObject,
   sealKey,
   sealSmallObject,
   signRecord,
@@ -228,10 +231,10 @@ export class FreshProject {
     );
     const secretId = uuidv7();
     const secret = randomBytes(32);
-    const enc = sealSmallObject(
+    const enc = sealBoundObject(
       deriveObjectKey(await epochSecret(this.id, epoch), secretId),
       secret,
-      { type: "project-secret", objectId: secretId },
+      { context: { type: "project-secret", projectId: this.id }, objectId: secretId },
     );
     ok(
       await api.PUT("/v1/projects/{project_id}/secrets/{name}", {
@@ -243,9 +246,12 @@ export class FreshProject {
     this.secret = secret.toString("hex");
   }
 
-  /** A small object of the project under epoch 1, with a key derived from `objectId`. */
+  /**
+   * A member's small object of the project under epoch 1 (YGG1 1.1, version 2), with a key
+   * derived from `objectId`, bound to `context` and `revision`.
+   */
   private async seal(
-    type: string,
+    context: BoundContext,
     objectId: string,
     document: unknown,
     revision = 0,
@@ -253,14 +259,21 @@ export class FreshProject {
     if (!this.epoch) throw new Error("the project is not keyed");
     const key = deriveObjectKey(await epochSecret(this.id, this.epoch), objectId);
     const plaintext = new TextEncoder().encode(JSON.stringify(document));
-    return toBase64(sealSmallObject(key, plaintext, { type, objectId, revision }));
+    return toBase64(sealBoundObject(key, plaintext, { context, objectId, revision }));
   }
 
-  private async meta(objectId: string, document: unknown) {
+  /** A new row's metadata, bound to its kind and parent (null for a patient). */
+  private async meta(
+    objectId: string,
+    document: { readonly kind: "patient" | "study" | "series" | "asset" } & Record<string, unknown>,
+    parentId: string | null,
+  ) {
+    const context = { type: "entity-meta", projectId: this.id, kind: document.kind, parentId };
     return {
-      enc: await this.seal("entity-meta", objectId, document),
+      enc: await this.seal(context as BoundContext, objectId, document),
       epoch: 1,
       keyMode: "derived" as const,
+      revision: 0,
     };
   }
 
@@ -282,7 +295,7 @@ export class FreshProject {
         body: {
           id: patient,
           siteId,
-          encMeta: await this.meta(patient, { kind: "patient", pseudonym }),
+          encMeta: await this.meta(patient, { kind: "patient", pseudonym }, null),
         },
       }),
       `creating patient ${pseudonym}`,
@@ -294,7 +307,7 @@ export class FreshProject {
           id: study,
           patientId: patient,
           ordinal: 0,
-          encMeta: await this.meta(study, { kind: "study" }),
+          encMeta: await this.meta(study, { kind: "study" }, patient),
         },
       }),
       "creating a study",
@@ -307,7 +320,7 @@ export class FreshProject {
           studyId: study,
           modality,
           plugin,
-          encMeta: await this.meta(series, { kind: "series" }),
+          encMeta: await this.meta(series, { kind: "series" }, study),
         },
       }),
       "creating a series",
@@ -334,7 +347,18 @@ export class FreshProject {
           status: "submitted",
           provenance: { method: "manual", derivedFrom: [] },
           payload: {
-            enc: await this.seal("annotation-payload", id, payload, 1),
+            enc: await this.seal(
+              {
+                type: "annotation-payload",
+                projectId: this.id,
+                targetKind: target.kind,
+                targetId: target.id,
+                task,
+              },
+              id,
+              payload,
+              1,
+            ),
             epoch: 1,
             keyMode: "derived",
           },
@@ -348,9 +372,10 @@ export class FreshProject {
 
   /**
    * A processor's result, as the processor API will take it: `plaintext` uploaded as a derived
-   * asset of `seriesId` and `payload` as the annotation's, each under a random key sealed to the
-   * epoch's public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path).
-   * Returns the annotation's and the asset's IDs.
+   * asset of `seriesId` (through the member routes, so under a derived key: members never write
+   * `sealed` keys) and `payload` as the annotation's, under a random key sealed to the epoch's
+   * public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path). Returns
+   * the annotation's and the asset's IDs.
    */
   async propose(
     file: string,
@@ -373,18 +398,17 @@ export class FreshProject {
     };
     const { api } = this.admin.session;
     const assetId = uuidv7();
-    const asset = await sealed(assetId);
     const parts: Uint8Array[] = [];
     const params = {
-      key: asset.key,
+      key: await this.objectKey(assetId),
       assetId,
       epoch: 1,
-      keyMode: "sealed" as const,
+      keyMode: "derived" as const,
       plaintextLength: plaintext.length,
     };
     for await (const part of encryptAsset(params, [plaintext])) parts.push(part);
     const container = Buffer.concat(parts);
-    const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" };
+    const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" } as const;
     const slots = ok(
       await api.POST("/v1/projects/{project_id}/assets", {
         params: this.params,
@@ -397,17 +421,7 @@ export class FreshProject {
               size: container.length,
               chunkSize: 65536,
               sha256: createHash("sha256").update(container).digest("base64"),
-              encMeta: {
-                enc: toBase64(
-                  sealSmallObject(asset.key, new TextEncoder().encode(JSON.stringify(meta)), {
-                    type: "entity-meta",
-                    objectId: assetId,
-                  }),
-                ),
-                epoch: 1,
-                keyMode: "sealed",
-                sealedKey: asset.sealedKey,
-              },
+              encMeta: await this.meta(assetId, meta, seriesId),
             },
           ],
         },
@@ -482,11 +496,24 @@ export class FreshProject {
     return Promise.all(
       page.items.map(async (row) => {
         const key = await this.objectKey(row.id, row.payload.sealedKey);
-        const plaintext = openSmallObject(key, fromBase64(row.payload.enc), {
-          type: "annotation-payload",
-          objectId: row.id,
-          revision: row.revision,
-        });
+        // Processors' payloads are version 1 until they move to YGG1 1.1 (WP-49).
+        const plaintext = row.payload.sealedKey
+          ? openSmallObject(key, fromBase64(row.payload.enc), {
+              type: "annotation-payload",
+              objectId: row.id,
+              revision: row.revision,
+            })
+          : openBoundObject(key, fromBase64(row.payload.enc), {
+              context: {
+                type: "annotation-payload",
+                projectId: this.id,
+                targetKind: row.target.kind,
+                targetId: row.target.id,
+                task: row.task,
+              },
+              objectId: row.id,
+              revision: row.revision,
+            });
         return { row, payload: JSON.parse(new TextDecoder().decode(plaintext)) };
       }),
     );
@@ -500,7 +527,7 @@ export class FreshProject {
   async storeObject(seriesId: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
     const { api } = this.admin.session;
     const assetId = uuidv7();
-    const meta = { kind: "asset", format: "png", mediaType: "image/png" };
+    const meta = { kind: "asset", format: "png", mediaType: "image/png" } as const;
     const slots = ok(
       await api.POST("/v1/projects/{project_id}/assets", {
         params: this.params,
@@ -512,7 +539,7 @@ export class FreshProject {
               size: bytes.length,
               chunkSize: 65536,
               sha256: createHash("sha256").update(bytes).digest("base64"),
-              encMeta: await this.meta(assetId, meta),
+              encMeta: await this.meta(assetId, meta, seriesId),
             },
           ],
         },
@@ -617,4 +644,33 @@ export class FreshProject {
       `inviting ${email}`,
     );
   }
+}
+
+/** A row as the API lists it, with the plaintext columns its metadata is bound to. */
+interface ListedRow {
+  readonly id: string;
+  readonly encMeta: { readonly enc: string; readonly revision: number };
+  readonly patientId?: string;
+  readonly studyId?: string;
+  readonly seriesId?: string;
+}
+
+/**
+ * The metadata of a listed row of `kind`, opened as a reader must (YGG1 1.1): bound to the
+ * project, the kind, the parent its column names and its revision. `secret` is the epoch secret.
+ */
+export function openRowMeta(
+  projectId: string,
+  secret: Uint8Array,
+  kind: "patient" | "study" | "series" | "asset",
+  row: ListedRow,
+) {
+  const parentId = row.patientId ?? row.studyId ?? row.seriesId ?? null;
+  const context = { type: "entity-meta", projectId, kind, parentId } as BoundContext;
+  const plaintext = openBoundObject(deriveObjectKey(secret, row.id), fromBase64(row.encMeta.enc), {
+    context,
+    objectId: row.id,
+    revision: row.encMeta.revision,
+  });
+  return JSON.parse(new TextDecoder().decode(plaintext));
 }

@@ -188,6 +188,61 @@ export async function runUpload(
     }
   }
 
+  /**
+   * Rewrites the metadata of an existing patient or series at `revision` (the stored one + 1).
+   * If the row moved on meanwhile (`stale-revision`: another writer, or a retry of a rewrite that
+   * did land), seals again on top of the revision stored now: the last writer wins, as before.
+   */
+  async function rewriteMeta(
+    kind: "patient" | "series",
+    id: string,
+    parentId: string | null,
+    meta: PatientMeta | SeriesMeta,
+    revision: number,
+  ): Promise<void> {
+    const patch = async (next: number) => {
+      const encMeta = await sealMeta(projectId, id, defined(meta), parentId, next);
+      if (kind === "patient") {
+        return unwrap(
+          await api.PATCH("/v1/projects/{project_id}/patients/{patient_id}", {
+            params: { path: { project_id: projectId, patient_id: id } },
+            body: { encMeta },
+            signal,
+          }),
+        );
+      }
+      return unwrap(
+        await api.PATCH("/v1/projects/{project_id}/series/{series_id}", {
+          params: { path: { project_id: projectId, series_id: id } },
+          body: { encMeta },
+          signal,
+        }),
+      );
+    };
+    const stored = async () =>
+      kind === "patient"
+        ? unwrap(
+            await api.GET("/v1/projects/{project_id}/patients/{patient_id}", {
+              params: { path: { project_id: projectId, patient_id: id } },
+              signal,
+            }),
+          )
+        : unwrap(
+            await api.GET("/v1/projects/{project_id}/series/{series_id}", {
+              params: { path: { project_id: projectId, series_id: id } },
+              signal,
+            }),
+          );
+    await write(async () => {
+      try {
+        return await patch(revision);
+      } catch (error) {
+        if (!isSlug(error, "stale-revision")) throw error;
+        return patch((await stored()).encMeta.revision + 1);
+      }
+    });
+  }
+
   // --- Patients ---------------------------------------------------------------------------
 
   const patientWrites = new Map<string, Promise<{ id: string; context: number }>>();
@@ -205,21 +260,13 @@ export async function runUpload(
           return unwrap(
             await api.POST("/v1/projects/{project_id}/patients", {
               ...path,
-              body: { id, siteId, encMeta: await sealMeta(projectId, id, defined(meta)) },
+              body: { id, siteId, encMeta: await sealMeta(projectId, id, defined(meta), null) },
             }),
           );
         });
       } else if (patient.formEdited) {
-        await write(async () => {
-          const meta: PatientMeta = { ...existing.meta, form };
-          return unwrap(
-            await api.PATCH("/v1/projects/{project_id}/patients/{patient_id}", {
-              params: { path: { project_id: projectId, patient_id: id } },
-              body: { encMeta: await sealMeta(projectId, id, defined(meta)) },
-              signal,
-            }),
-          );
-        });
+        const meta: PatientMeta = { ...existing.meta, form };
+        await rewriteMeta("patient", id, null, meta, existing.revision + 1);
       }
       run.written.add(key);
     }
@@ -270,7 +317,7 @@ export async function runUpload(
                 id,
                 patientId,
                 ordinal: ordinalOf(patient, study, patientId),
-                encMeta: await sealMeta(projectId, id, studyMeta),
+                encMeta: await sealMeta(projectId, id, studyMeta, patientId),
               },
             }),
           ),
@@ -333,7 +380,7 @@ export async function runUpload(
               studyId,
               modality: series.modality,
               plugin: series.plugin,
-              encMeta: await sealMeta(projectId, seriesId, meta),
+              encMeta: await sealMeta(projectId, seriesId, meta, studyId),
               deidReceipt: { ...described.receipt },
             },
           }),
@@ -419,15 +466,8 @@ export async function runUpload(
           sequence: series.sequence,
           geometry: volume.geometry,
         });
-        await write(async () =>
-          unwrap(
-            await api.PATCH("/v1/projects/{project_id}/series/{series_id}", {
-              params: { path: { project_id: projectId, series_id: seriesId } },
-              body: { encMeta: await sealMeta(projectId, seriesId, meta) },
-              signal,
-            }),
-          ),
-        );
+        // The series was created at revision 0 (by this run, or by its earlier attempt).
+        await rewriteMeta("series", seriesId, studyId, meta, 1);
       }
       run.written.add(geometryKey);
     }

@@ -465,7 +465,7 @@ async def request_slots(
             role=asset.role,
             creator_user_id=auth.user.id,
         )
-        asset.enc_meta.store(row, project)
+        asset.enc_meta.store(row, project, pointer=f"/body/assets/{index}/encMeta")
         db.add(row)
         rows.append(row)
         adding += asset.size

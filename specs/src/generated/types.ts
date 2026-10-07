@@ -1188,6 +1188,10 @@ export interface EntityObject {
    * Encrypted metadata (YGG1 small object).
    */
   meta: Base64;
+  /**
+   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
+   */
+  metaRevision?: number;
   key: KeyAccess;
 }
 export interface GrantedKey {
@@ -1240,6 +1244,10 @@ export interface AssetObject {
    * Encrypted asset metadata (YGG1 small object).
    */
   meta?: Base64;
+  /**
+   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
+   */
+  metaRevision?: number;
   key: KeyAccess;
 }
 export interface AnnotationObject {

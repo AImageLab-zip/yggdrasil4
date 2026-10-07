@@ -28,6 +28,8 @@
 import {
   addSlot,
   adminSet,
+  type BoundContext,
+  type BoundRef,
   createKeyBundle,
   createProjectEpoch,
   decodeRecord,
@@ -44,6 +46,8 @@ import {
   type KeySlot,
   type LogRecord,
   type LogState,
+  type OpenBoundOptions,
+  openBoundObject,
   openEpochChain,
   openKey,
   openSmallObject,
@@ -56,10 +60,9 @@ import {
   type SignedRecordBytes,
   type SlotKind,
   type SlotSecret,
-  type SmallObjectContext,
   type StoredKeys,
   safetyCode,
-  sealSmallObject,
+  sealBoundObject,
   sealUnderDeviceKey,
   signBundleUpdate,
   signRecord,
@@ -226,8 +229,26 @@ export interface Removal {
   readonly rotation: Rotation | null;
 }
 
-/** A small object of a project, under the key derived for `objectId` (key mode `derived`). */
-export type ProjectObject = SmallObjectContext;
+type WithoutProject<T> = T extends unknown ? Omit<T, "projectId"> : never;
+
+/** What a member's small object of a project is bound to besides the project (specs/ygg1 §4.1). */
+export type ProjectContext = WithoutProject<BoundContext>;
+
+/**
+ * A member-written small object of a project (YGG1 1.1 version 2), under the key derived for
+ * `objectId` (key mode `derived`); the worker binds it to the project it is asked about.
+ */
+export interface ProjectObject {
+  readonly context: ProjectContext;
+  readonly objectId: string;
+  /** The row's metadata revision for `entity-meta`, the annotation revision for payloads. */
+  readonly revision?: number;
+}
+
+function bound(projectId: string, object: ProjectObject): BoundRef {
+  const context = { ...object.context, projectId } as BoundContext;
+  return { context, objectId: object.objectId, revision: object.revision ?? 0 };
+}
 
 export type UnlockMethod =
   | { readonly kind: "device" }
@@ -889,33 +910,39 @@ export function createKeyService() {
       return [...keys.keys()].sort((a, b) => a - b);
     },
 
-    /** Opens a small object of the project encrypted under `epoch`. */
+    /**
+     * Opens a member's context-bound small object of the project encrypted under `epoch`; with
+     * `minRevision`, an older revision is `rejected`.
+     */
     async openSmall(
       projectId: string,
       epoch: number,
       object: ProjectObject,
       sealed: Uint8Array,
+      options: OpenBoundOptions = {},
     ): Promise<Uint8Array> {
       const project = requireProject(projectId);
+      const ref = bound(projectId, object);
       const key = deriveObjectKey(await secretOf(projectId, project, epoch), object.objectId);
       try {
-        return openSmallObject(key, sealed, object);
+        return openBoundObject(key, sealed, ref, options);
       } finally {
         key.fill(0);
       }
     },
 
-    /** Seals a small object of the project under the current epoch. */
+    /** Seals a member's context-bound small object of the project under the current epoch. */
     async sealSmall(
       projectId: string,
       object: ProjectObject,
       plaintext: Uint8Array,
     ): Promise<{ epoch: number; sealed: Uint8Array }> {
       const project = requireProject(projectId);
+      const ref = bound(projectId, object);
       const { epoch } = project.trust.state;
       const key = deriveObjectKey(await secretOf(projectId, project, epoch), object.objectId);
       try {
-        return { epoch, sealed: sealSmallObject(key, plaintext, object) };
+        return { epoch, sealed: sealBoundObject(key, plaintext, ref) };
       } finally {
         key.fill(0);
       }
@@ -931,7 +958,7 @@ export function createKeyService() {
       rows: readonly EncryptedRow[],
     ): Promise<OpenedRow[]> {
       const project = requireProject(projectId);
-      return openRows(kind, rows, (ref) => objectKey(projectId, project, ref));
+      return openRows(projectId, kind, rows, (ref) => objectKey(projectId, project, ref));
     },
 
     /**
@@ -943,7 +970,7 @@ export function createKeyService() {
       items: readonly EncryptedPayload[],
     ): Promise<OpenedPayload[]> {
       const project = requireProject(projectId);
-      return openPayloads(items, (ref) => objectKey(projectId, project, ref));
+      return openPayloads(projectId, items, (ref) => objectKey(projectId, project, ref));
     },
 
     /**

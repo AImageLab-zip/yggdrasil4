@@ -12,7 +12,8 @@
  *   of one site, and a PNG photo uploaded by the annotator for a patient of the other.
  *
  * Each step checks what already exists, so running it again changes nothing. Data is created
- * only while the project has no patients. The script starts its own API (port 8190) and job
+ * only while the project has no patients. Data, texts and the secret written before YGG1 1.1
+ * (small objects of version 1, which clients no longer open) are deleted or replaced first. The script starts its own API (port 8190) and job
  * worker against the development database and stops them when it ends.
  */
 
@@ -20,12 +21,13 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import {
+  type BoundContext,
   createProjectEpoch,
   deriveObjectKey,
   encryptAsset,
   epochSecret,
   ready,
-  sealSmallObject,
+  sealBoundObject,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
@@ -248,21 +250,23 @@ class Uploader {
     return { path: { project_id: this.project.id } };
   }
 
-  meta(id: string, value: EntityMeta): Schemas["EncMeta"] {
+  /** A new row's metadata, bound to the project, its kind and `parentId` (YGG1 1.1). */
+  meta(id: string, value: EntityMeta, parentId: string | null): Schemas["EncMeta"] {
     const checked = validate("urn:ygg:schema:data:entity-meta:1", value);
     if (!checked.ok) throw new Error(`invalid entity-meta: ${JSON.stringify(checked.errors)}`);
     const plaintext = new TextEncoder().encode(JSON.stringify(value));
-    const enc = sealSmallObject(deriveObjectKey(this.secret, id), plaintext, {
-      type: "entity-meta",
+    const context = { type: "entity-meta", projectId: this.project.id, kind: value.kind, parentId };
+    const enc = sealBoundObject(deriveObjectKey(this.secret, id), plaintext, {
+      context: context as BoundContext,
       objectId: id,
     });
-    return { enc: toBase64(enc), epoch: this.epoch, keyMode: "derived" };
+    return { enc: toBase64(enc), epoch: this.epoch, keyMode: "derived", revision: 0 };
   }
 
   async patient(siteId: string, value: PatientMeta): Promise<string> {
     const id = uuidv7();
     const { api } = this.member.session;
-    const body = { id, siteId, encMeta: this.meta(id, value) };
+    const body = { id, siteId, encMeta: this.meta(id, value, null) };
     ok(
       await api.POST("/v1/projects/{project_id}/patients", { params: this.params, body }),
       "patient",
@@ -273,7 +277,7 @@ class Uploader {
   async study(patientId: string, ordinal: number, value: StudyMeta): Promise<string> {
     const id = uuidv7();
     const { api } = this.member.session;
-    const body = { id, patientId, ordinal, encMeta: this.meta(id, value) };
+    const body = { id, patientId, ordinal, encMeta: this.meta(id, value, patientId) };
     ok(await api.POST("/v1/projects/{project_id}/studies", { params: this.params, body }), "study");
     return id;
   }
@@ -291,7 +295,7 @@ class Uploader {
       studyId,
       modality,
       plugin,
-      encMeta: this.meta(id, value),
+      encMeta: this.meta(id, value, studyId),
       // Synthetic data holds nothing to remove: the receipt says so rather than name a profile.
       deidReceipt: {
         profile: { id: "synthetic", version: 1 },
@@ -333,7 +337,7 @@ class Uploader {
             size: container.length,
             chunkSize: 65536 as const,
             sha256: createHash("sha256").update(container).digest("base64"),
-            encMeta: this.meta(id, meta),
+            encMeta: this.meta(id, meta, seriesId),
           })),
         },
       }),
@@ -370,10 +374,12 @@ async function seedData(
     }),
     "listing patients",
   );
-  if (existing.items.length > 0) {
+  const [found] = existing.items;
+  if (found && !isVersion1(found.encMeta.enc)) {
     log("data already present");
     return;
   }
+  if (found) await deleteVersion1Data(project, ada);
   const key = await project.epochKey();
   const secret = await epochSecret(project.id, key);
   const modena = siteIds.get("Modena") ?? "";
@@ -482,25 +488,65 @@ async function seedData(
   log("patient SEED-002: photo (PNG), uploaded by the annotator");
 }
 
+/** Whether a small object (base64) is of version 1: written before YGG1 1.1. */
+function isVersion1(enc: string): boolean {
+  return Buffer.from(enc, "base64")[0] === 1;
+}
+
+/** Tombstones every patient (with what lies below) of data written before YGG1 1.1. */
+async function deleteVersion1Data(project: Project, member: Person): Promise<void> {
+  const { api } = member.session;
+  const path = { project_id: project.id };
+  for (;;) {
+    const page = ok(
+      await api.GET("/v1/projects/{project_id}/patients", {
+        params: { path, query: { limit: 100 } },
+      }),
+      "listing patients",
+    );
+    if (page.items.length === 0) break;
+    for (const patient of page.items) {
+      const result = await api.DELETE("/v1/projects/{project_id}/patients/{patient_id}", {
+        params: { path: { ...path, patient_id: patient.id } },
+      });
+      if (!result.response.ok) throw new Error(`deleting patient: ${result.response.status}`);
+    }
+  }
+  log("deleted data written before YGG1 1.1 (version 1 metadata)");
+}
+
+/** A small object of a project-level type (YGG1 1.1: bound to the project). */
+function sealProjectText(
+  projectId: string,
+  secret: Uint8Array,
+  type: "project-secret" | "project-text",
+  plaintext: Uint8Array,
+): { enc: string; id: string } {
+  const id = uuidv7();
+  const enc = sealBoundObject(deriveObjectKey(secret, id), plaintext, {
+    context: { type, projectId },
+    objectId: id,
+  });
+  return { enc: toBase64(enc), id };
+}
+
 async function seedSecret(project: Project): Promise<void> {
   const { api } = project.admin.session;
   const params = { path: { project_id: project.id } };
   const existing = ok(await api.GET("/v1/projects/{project_id}/secrets", { params }), "secrets");
-  if (existing.some((s) => s.name === "deid-uid")) return;
+  const found = existing.find((s) => s.name === "deid-uid");
+  if (found && !isVersion1(found.value.enc)) return;
   const key = await project.epochKey();
-  const id = uuidv7();
-  const enc = sealSmallObject(
-    deriveObjectKey(await epochSecret(project.id, key), id),
+  const { enc, id } = sealProjectText(
+    project.id,
+    await epochSecret(project.id, key),
+    "project-secret",
     randomBytes(32),
-    {
-      type: "project-secret",
-      objectId: id,
-    },
   );
   ok(
     await api.PUT("/v1/projects/{project_id}/secrets/{name}", {
       params: { path: { project_id: project.id, name: "deid-uid" } },
-      body: { enc: toBase64(enc), id, epoch: key.epoch },
+      body: { enc, id, epoch: key.epoch },
     }),
     "setting the de-identification secret",
   );
@@ -510,17 +556,13 @@ async function seedSecret(project: Project): Promise<void> {
 /** The project's protocol and notes, encrypted as `project-text`. */
 async function seedTexts(project: Project): Promise<void> {
   const current = await project.get();
-  if (current.protocol) return;
+  if (current.protocol && !isVersion1(current.protocol.enc)) return;
   const key = await project.epochKey();
   const secret = await epochSecret(project.id, key);
-  const text = (plaintext: string) => {
-    const id = uuidv7();
-    const enc = sealSmallObject(deriveObjectKey(secret, id), new TextEncoder().encode(plaintext), {
-      type: "project-text",
-      objectId: id,
-    });
-    return { enc: toBase64(enc), id, epoch: key.epoch };
-  };
+  const text = (plaintext: string) => ({
+    ...sealProjectText(project.id, secret, "project-text", new TextEncoder().encode(plaintext)),
+    epoch: key.epoch,
+  });
   ok(
     await project.admin.session.api.PATCH("/v1/projects/{project_id}", {
       params: { path: { project_id: project.id } },

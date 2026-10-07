@@ -5,10 +5,11 @@ import {
   deriveObjectKey,
   epochSecret,
   generateIdentity,
-  openSmallObject,
+  openBoundObject,
   ready,
   recordHash,
   rotateEpoch,
+  sealBoundObject,
   sealSmallObject,
   trustStoreKey,
   uuidv7,
@@ -187,22 +188,35 @@ describe("epoch keys", () => {
 
     // A text the admin encrypted under epoch 1 opens; a new one is sealed under epoch 2.
     const textId = uuidv7();
-    const object = { type: "project-text", objectId: textId };
+    const object = { context: { type: "project-text" }, objectId: textId } as const;
+    // What the worker binds it to (YGG1 1.1): the project.
+    const ref = { context: { type: "project-text", projectId: pid }, objectId: textId } as const;
     const oldKey = deriveObjectKey(await epochSecret(pid, first), textId);
-    const enc = sealSmallObject(oldKey, new TextEncoder().encode("protocol v1"), object);
+    const enc = sealBoundObject(oldKey, new TextEncoder().encode("protocol v1"), ref);
     expect(new TextDecoder().decode(await keys.openSmall(pid, 1, object, enc))).toBe("protocol v1");
 
     const sealed = await keys.sealSmall(pid, object, new TextEncoder().encode("protocol v2"));
     expect(sealed.epoch).toBe(2);
     const newKey = deriveObjectKey(await epochSecret(pid, next), textId);
-    expect(new TextDecoder().decode(openSmallObject(newKey, sealed.sealed, object))).toBe(
+    expect(new TextDecoder().decode(openBoundObject(newKey, sealed.sealed, ref))).toBe(
       "protocol v2",
     );
     // The derived key is bound to the object ID.
-    const elsewhere = { type: "project-text", objectId: uuidv7() };
+    const elsewhere = { context: { type: "project-text" }, objectId: uuidv7() } as const;
     expect((await rejection(keys.openSmall(pid, 1, elsewhere, enc))).code).toBe(
       "authentication-failed",
     );
+    // And the text to its type: a protocol text does not open as an audit reason.
+    const reason = { context: { type: "audit-reason" }, objectId: textId } as const;
+    expect((await rejection(keys.openSmall(pid, 1, reason, enc))).code).toBe(
+      "authentication-failed",
+    );
+    // Version 1 text (before YGG1 1.1) is refused.
+    const legacy = sealSmallObject(oldKey, new TextEncoder().encode("protocol v0"), {
+      type: "project-text",
+      objectId: textId,
+    });
+    expect((await rejection(keys.openSmall(pid, 1, object, legacy))).code).toBe("malformed");
   });
 
   it("refuses a key that does not match its epoch record", async () => {
@@ -217,7 +231,7 @@ describe("epoch keys", () => {
     const key = await wrapEpochKeyFor(log.projectId, swapped, bundle.x25519);
     const refused = await rejection(keys.openWrap(log.projectId, { epoch: 1, key, chain: [] }));
     expect(refused.code).toBe("rejected");
-    const object = { type: "project-text", objectId: uuidv7() };
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
     expect((await rejection(keys.sealSmall(log.projectId, object, new Uint8Array(1)))).code).toBe(
       "no-epoch-key",
     );
@@ -237,7 +251,7 @@ describe("epoch keys", () => {
     expect((await rejection(keys.openWrap(log.projectId, wrapped))).code).toBe("log-unverified");
     await sync(keys, log);
     await keys.openWrap(log.projectId, wrapped);
-    const object = { type: "project-text", objectId: uuidv7() };
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
     await keys.sealSmall(log.projectId, object, new Uint8Array(1));
 
     await keys.lock();

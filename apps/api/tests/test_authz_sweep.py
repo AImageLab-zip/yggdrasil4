@@ -217,7 +217,7 @@ SAMPLE_BODIES: dict[str, Callable[[], Any]] = {
                 "role": "source",
                 "size": 1024,
                 "sha256": "A" * 43 + "=",
-                "encMeta": {"enc": "A" * 64, "epoch": 1, "keyMode": "derived"},
+                "encMeta": {"enc": "A" * 64, "epoch": 1, "keyMode": "derived", "revision": 0},
             }
         ]
     },

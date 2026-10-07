@@ -1320,6 +1320,18 @@
             "description": "The asset's `entity-meta` small object; absent for assets a processor wrote, which the\nreferencing annotation's body describes.",
             "title": "Meta"
           },
+          "metaRevision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision `meta` is bound to, with `meta`.",
+            "title": "Metarevision"
+          },
           "parent": {
             "description": "The series holding the asset.",
             "format": "uuid",
@@ -2074,7 +2086,7 @@
       },
       "EncMeta": {
         "additionalProperties": false,
-        "description": "A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is\nthe row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 \u00a72, \u00a74).",
+        "description": "A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is\nthe row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 \u00a72, \u00a74). Since\nYGG1 1.1 it is bound to the project, the row's kind and parent, and `revision`.",
         "properties": {
           "enc": {
             "contentEncoding": "base64",
@@ -2089,6 +2101,13 @@
           "keyMode": {
             "$ref": "#/components/schemas/KeyMode",
             "default": "derived"
+          },
+          "revision": {
+            "description": "The row's metadata revision, bound into `enc` (specs/ygg1 \u00a74.1): 0 when the row is\ncreated, the stored revision + 1 on every rewrite (409 `stale-revision` otherwise).",
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
           },
           "sealedKey": {
             "anyOf": [
@@ -2106,7 +2125,8 @@
         },
         "required": [
           "enc",
-          "epoch"
+          "epoch",
+          "revision"
         ],
         "title": "EncMeta",
         "type": "object"
@@ -2166,6 +2186,11 @@
             "title": "Meta",
             "type": "string"
           },
+          "metaRevision": {
+            "description": "The revision `meta` is bound to (YGG1 1.1), with the project, the kind and `parent`.",
+            "title": "Metarevision",
+            "type": "integer"
+          },
           "modality": {
             "anyOf": [
               {
@@ -2196,6 +2221,7 @@
           "kind",
           "id",
           "meta",
+          "metaRevision",
           "key"
         ],
         "title": "EntityObject",
@@ -6859,6 +6885,13 @@
             "$ref": "#/components/schemas/KeyMode",
             "default": "derived"
           },
+          "revision": {
+            "description": "The row's metadata revision, bound into `enc` (specs/ygg1 \u00a74.1): 0 when the row is\ncreated, the stored revision + 1 on every rewrite (409 `stale-revision` otherwise).",
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "sealedKey": {
             "anyOf": [
               {
@@ -6875,7 +6908,8 @@
         },
         "required": [
           "enc",
-          "epoch"
+          "epoch",
+          "revision"
         ],
         "title": "StoredAssetMeta",
         "type": "object"

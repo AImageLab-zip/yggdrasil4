@@ -17,6 +17,7 @@ from nacl.public import PrivateKey
 from nacl.signing import SigningKey
 
 from yggdrasil_processor.crypto import (
+    BoundContext,
     EpochKey,
     Record,
     decrypt_asset,
@@ -28,6 +29,7 @@ from yggdrasil_processor.crypto import (
     open_small_object,
     random_object_key,
     record_hash,
+    seal_bound_object,
     seal_key,
     seal_small_object,
     uuid7,
@@ -238,21 +240,23 @@ class FakeApi:
 
     def add_job(self, content: bytes, parameters: bytes | None = b'{"gain":3}') -> str:
         """A queued series job reading one asset holding ``content``."""
-        job, series, asset = uuid7(), uuid7(), uuid7()
+        job, study, series, asset = uuid7(), uuid7(), uuid7(), uuid7()
         series_key, series_access = self.object_key(series, "derived")
         asset_key, asset_access = self.object_key(asset, "sealed")
-        series_meta = seal_small_object(
+        # Metadata as members write it (YGG1 1.1): bound to the parent row and the revision.
+        series_meta = seal_bound_object(
             series_key,
             json.dumps({"kind": "series", "sequence": "T1"}).encode(),
-            object_type="entity-meta",
+            BoundContext.entity_meta(self.project, "series", study),
             object_id=series,
+            revision=1,
         )
-        asset_meta = seal_small_object(
+        asset_meta = seal_bound_object(
             asset_key,
             json.dumps(
                 {"kind": "asset", "format": "nifti", "mediaType": "application/gzip"}
             ).encode(),
-            object_type="entity-meta",
+            BoundContext.entity_meta(self.project, "asset", series),
             object_id=asset,
         )
         container = b"".join(
@@ -279,9 +283,10 @@ class FakeApi:
                 {
                     "kind": "series",
                     "id": series,
-                    "parent": uuid7(),
+                    "parent": study,
                     "modality": "ygg.volume@1",
                     "meta": b64(series_meta),
+                    "metaRevision": 1,
                     "key": series_access,
                 },
                 {
@@ -294,6 +299,7 @@ class FakeApi:
                     "url": f"{STORAGE}/{asset}",
                     "urlExpires": "2030-01-01T00:00:00Z",
                     "meta": b64(asset_meta),
+                    "metaRevision": 0,
                     "key": asset_access,
                 },
             ],

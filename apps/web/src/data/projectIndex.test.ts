@@ -3,7 +3,7 @@ import type { OpenedRow } from "../crypto/service.ts";
 import { assetGeometry, chunkRange } from "./assets.ts";
 import { type ListedRow, ProjectIndex } from "./projectIndex.ts";
 
-const encMeta = { enc: "", epoch: 1, keyMode: "derived" as const };
+const encMeta = { enc: "", epoch: 1, keyMode: "derived" as const, revision: 0 };
 const site = "01928c4e-0000-7000-8000-000000000001";
 
 function patient(id: string, updatedAt: string, deletedAt: string | null = null): ListedRow {
@@ -26,6 +26,7 @@ function study(id: string, patientId: string, ordinal: number, updatedAt: string
 const named = (id: string, pseudonym: string, form = {}): OpenedRow => ({
   id,
   meta: { kind: "patient", pseudonym, form },
+  revision: 0,
 });
 
 describe("ProjectIndex", () => {
@@ -59,7 +60,7 @@ describe("ProjectIndex", () => {
     index.apply(
       "study",
       [study("s", "a", 0, "2026-10-04T10:02:00Z")],
-      [{ id: "s", meta: { kind: "study" } }],
+      [{ id: "s", meta: { kind: "study" }, revision: 0 }],
     );
     index.clear();
     expect(index.patients.size + index.studies.size + index.unreadable.size).toBe(0);
@@ -79,8 +80,8 @@ describe("ProjectIndex", () => {
       "study",
       [study("s2", "a", 1, "2026-10-04T10:00:00Z"), study("s1", "a", 0, "2026-10-04T10:00:00Z")],
       [
-        { id: "s2", meta: { kind: "study", label: "follow-up" } },
-        { id: "s1", meta: { kind: "study", label: "baseline" } },
+        { id: "s2", meta: { kind: "study", label: "follow-up" }, revision: 0 },
+        { id: "s1", meta: { kind: "study", label: "baseline" }, revision: 0 },
       ],
     );
     const old = (v: Readonly<Record<string, unknown>> | undefined) => Number(v?.value) > 60;

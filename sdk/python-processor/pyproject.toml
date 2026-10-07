@@ -27,6 +27,11 @@ ygg-processor = "yggdrasil_processor.cli:main"
 requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
 
+# uv caches the wheel it builds for `--with ./sdk/python-processor` (CI's per-Python job) by
+# pyproject.toml alone; a persistent cache (self-hosted runners) would then test stale sources.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "README.md" }, { file = "src/**/*" }]
+
 # The SDK supports Python 3.10: keep ruff from emitting newer syntax.
 [tool.ruff]
 extend = "../../pyproject.toml"

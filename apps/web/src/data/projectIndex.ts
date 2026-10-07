@@ -5,6 +5,10 @@
  * the worker's index cache); `sync.ts` fills it from the API.
  *
  * Assets are not indexed: viewers list a series' assets when they open it (`seriesAssetsQuery`).
+ *
+ * Each row's metadata is bound to its parent and its metadata revision (YGG1 1.1). The index
+ * remembers the highest revision it verified per row, kept with the cached index, and the next
+ * sync rejects a lower one (`rejected`): the server cannot roll a row's metadata back.
  */
 import type { PatientMeta, SeriesMeta, StudyMeta } from "@yggdrasil/specs";
 import type { Schemas } from "../api/client.ts";
@@ -17,6 +21,8 @@ interface Entry {
   readonly siteId: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** The verified metadata revision. */
+  readonly revision: number;
 }
 
 export interface PatientEntry extends Entry {
@@ -40,7 +46,11 @@ export interface SeriesEntry extends Entry {
   readonly meta: SeriesMeta;
 }
 
-/** A row whose metadata did not decrypt or validate (`OpenedRow` error codes). */
+/**
+ * A row whose metadata did not decrypt, verify or validate (`OpenedRow` error codes): above all a
+ * row bound to another parent than its column names (`authentication-failed`) or a rolled-back
+ * revision (`rejected`).
+ */
 export interface UnreadableRow {
   readonly kind: IndexedKind;
   readonly id: string;
@@ -63,11 +73,13 @@ export interface PatientQuery {
 
 /** Margin of re-syncs: a late commit can carry an older `updatedAt` (architecture §5). */
 const RESYNC_MARGIN_MS = 60_000;
-const SNAPSHOT_VERSION = 1;
+/** 2 since YGG1 1.1 (WP-47): entries carry their revision, and `revisions` is kept. */
+const SNAPSHOT_VERSION = 2;
 
 interface Snapshot {
   readonly version: number;
   readonly newest: Partial<Record<IndexedKind, string>>;
+  readonly revisions: [string, number][];
   readonly patients: PatientEntry[];
   readonly studies: StudyEntry[];
   readonly series: SeriesEntry[];
@@ -89,6 +101,11 @@ export class ProjectIndex {
   readonly series = new Map<string, SeriesEntry>();
   /** Rows that could not be read, by ID; they stay out of the maps above. */
   readonly unreadable = new Map<string, UnreadableRow>();
+  /**
+   * The highest metadata revision verified per row ID, kept while a row is unreadable so a
+   * rollback stays refused; forgotten with the row's tombstone.
+   */
+  private readonly revisions = new Map<string, number>();
   private readonly studiesByPatient = new Map<string, Set<string>>();
   private readonly seriesByStudy = new Map<string, Set<string>>();
   /** The newest `updatedAt` seen per kind (ISO strings sort by time). */
@@ -104,6 +121,7 @@ export class ProjectIndex {
       this.studies,
       this.series,
       this.unreadable,
+      this.revisions,
       this.studiesByPatient,
       this.seriesByStudy,
     ]) {
@@ -116,6 +134,11 @@ export class ProjectIndex {
   since(kind: IndexedKind): string | undefined {
     const newest = this.newest[kind];
     return newest && new Date(Date.parse(newest) - RESYNC_MARGIN_MS).toISOString();
+  }
+
+  /** The highest metadata revision verified for row `id`, if any: a sync's `minRevision`. */
+  minRevision(id: string): number | undefined {
+    return this.revisions.get(id);
   }
 
   /** Whether the index already holds this version of the row (rows re-listed by the margin). */
@@ -135,7 +158,10 @@ export class ProjectIndex {
         this.newest[kind] = row.updatedAt;
       }
       this.remove(kind, row.id);
-      if (row.deletedAt) continue;
+      if (row.deletedAt) {
+        this.revisions.delete(row.id);
+        continue;
+      }
       const result = metas.get(row.id);
       if (!result) continue;
       if ("error" in result) {
@@ -147,11 +173,13 @@ export class ProjectIndex {
         });
         continue;
       }
+      this.revisions.set(row.id, Math.max(result.revision, this.revisions.get(row.id) ?? 0));
       const base = {
         id: row.id,
         siteId: row.siteId,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        revision: result.revision,
       };
       // `openRows` checked that each document's kind is the requested one.
       if (kind === "patient" && "completion" in row && result.meta.kind === "patient") {
@@ -253,6 +281,7 @@ export class ProjectIndex {
     return {
       version: SNAPSHOT_VERSION,
       newest: { ...this.newest },
+      revisions: [...this.revisions],
       patients: [...this.patients.values()],
       studies: [...this.studies.values()],
       series: [...this.series.values()],
@@ -263,6 +292,7 @@ export class ProjectIndex {
   private static fromSnapshot(snapshot: Snapshot): ProjectIndex {
     const index = new ProjectIndex();
     Object.assign(index.newest, snapshot.newest);
+    for (const [id, revision] of snapshot.revisions) index.revisions.set(id, revision);
     for (const patient of snapshot.patients) index.patients.set(patient.id, patient);
     for (const study of snapshot.studies) {
       index.studies.set(study.id, study);

@@ -22,6 +22,7 @@ import {
   deriveObjectKey,
   type EpochKey,
   epochSecret,
+  openBoundObject,
   openKey,
   openSmallObject,
   ready,
@@ -211,18 +212,26 @@ async function register(values: Record<string, string | string[] | boolean | und
 
 // --- series ----------------------------------------------------------------------------------
 
+/** A series row's metadata (YGG1 1.1: bound to its study and its revision). */
 async function rowMeta(
   project: Project,
   keys: Map<number, EpochKey>,
-  id: string,
-  meta: Schemas["EncMeta"],
+  row: Schemas["SeriesOut"],
 ): Promise<Record<string, unknown>> {
+  const meta = row.encMeta;
   const key = keys.get(meta.epoch);
   if (!key) throw new Error(`no key of epoch ${meta.epoch}`);
-  const objectKey = deriveObjectKey(await epochSecret(project.id, key), id);
-  const plaintext = openSmallObject(objectKey, fromBase64(meta.enc), {
+  const objectKey = deriveObjectKey(await epochSecret(project.id, key), row.id);
+  const context = {
     type: "entity-meta",
-    objectId: id,
+    projectId: project.id,
+    kind: "series",
+    parentId: row.studyId,
+  } as const;
+  const plaintext = openBoundObject(objectKey, fromBase64(meta.enc), {
+    context,
+    objectId: row.id,
+    revision: meta.revision,
   });
   return JSON.parse(decoder.decode(plaintext)) as Record<string, unknown>;
 }
@@ -237,7 +246,7 @@ async function series(): Promise<void> {
     "listing series",
   );
   for (const row of page.items) {
-    const meta = await rowMeta(project, keys, row.id, row.encMeta);
+    const meta = await rowMeta(project, keys, row);
     console.log(
       `${row.id}  ${row.modality.padEnd(6)} ${String(row.assetCount).padStart(4)} assets  ${meta.description ?? ""}`,
     );

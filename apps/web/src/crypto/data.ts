@@ -3,18 +3,30 @@
  * series and asset rows, and the chunks of asset containers, read and written. The service resolves each object's
  * key (`ObjectKeyOf`) from the project's epoch keys; these functions decrypt and check what the
  * page fetched and return only plaintext.
+ *
+ * Members' metadata and payloads are context-bound small objects (YGG1 1.1, specs/ygg1 §2.3,
+ * §4.1): a row's `enc_meta` is bound to the project, its kind, the parent its plaintext column
+ * names and its metadata revision; a payload to its target and task ref. A row the server moved
+ * to another parent, a payload re-targeted, a revision older than one already verified, or a
+ * `sealed` key on a member-written kind never opens.
  */
 import {
   type AssetHeader,
+  BOUND_OBJECT_VERSION,
+  type BoundContext,
+  checkKeyMode,
   chunkSpan,
   containerDigest,
   decryptChunk,
   encryptChunk,
   type KeyMode,
   newAssetHeader,
+  openBoundObject,
   openSmallObject,
   parseAssetHeader,
   TAG_BYTES,
+  type TargetKind,
+  type Writer,
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { type AnnotationPayload, type EntityMeta, validate } from "@yggdrasil/specs";
@@ -33,24 +45,34 @@ export interface ObjectKeyRef {
 /** The object key of `ref`; the caller wipes it. */
 export type ObjectKeyOf = (ref: ObjectKeyRef) => Promise<Uint8Array>;
 
-/** A row's `enc_meta` as the API lists it (bytes in base64). */
+/** A row's `enc_meta` as the API lists it (bytes in base64), with what it must be bound to. */
 export interface EncryptedRow {
   readonly id: string;
+  /**
+   * The row's parent as its plaintext column names it: the patient of a study, the study of a
+   * series, the series of an asset; null for a patient.
+   */
+  readonly parentId: string | null;
   readonly encMeta: {
     readonly enc: string;
     readonly epoch: number;
     readonly keyMode: KeyMode;
     readonly sealedKey?: string | null;
+    /** The row's metadata revision (specs/ygg1 §4.1). */
+    readonly revision: number;
   };
+  /** The highest metadata revision this reader verified for the row: a lower one is `rejected`. */
+  readonly minRevision?: number;
 }
 
 /**
- * A row's decrypted metadata, or why it could not be read: a YGG1 code (`authentication-failed`,
- * `malformed`), `no-epoch-key`, or `invalid-meta` when the plaintext is not an `entity-meta-v1`
- * document of the row's kind.
+ * A row's decrypted metadata and its verified revision, or why it could not be read: a YGG1 code
+ * (`authentication-failed` for a row bound to another parent, `rejected` for a rolled-back
+ * revision or a `sealed` key, `malformed`), `no-epoch-key`, or `invalid-meta` when the plaintext
+ * is not an `entity-meta-v1` document of the row's kind.
  */
 export type OpenedRow =
-  | { readonly id: string; readonly meta: EntityMeta }
+  | { readonly id: string; readonly meta: EntityMeta; readonly revision: number }
   | { readonly id: string; readonly error: string };
 
 const ENTITY_META = "urn:ygg:schema:data:entity-meta:1";
@@ -69,28 +91,36 @@ function errorCode(error: unknown): string {
   throw error;
 }
 
-/** Decrypts and validates the metadata of rows of one kind; a bad row never fails the others. */
+/**
+ * Decrypts and validates the metadata of rows of one kind of project `projectId`; a bad row never
+ * fails the others. Only members write metadata, so a `sealed` key is `rejected` (§2.3).
+ */
 export async function openRows(
+  projectId: string,
   kind: RowKind,
   rows: readonly EncryptedRow[],
   keyOf: ObjectKeyOf,
 ): Promise<OpenedRow[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedRow[] = [];
-  for (const { id, encMeta } of rows) {
+  for (const { id, parentId, encMeta, minRevision } of rows) {
     let key: Uint8Array | undefined;
     try {
-      const { epoch, keyMode, sealedKey } = encMeta;
+      const { epoch, keyMode, sealedKey, revision } = encMeta;
+      checkKeyMode(kind, "member", keyMode);
+      const context: BoundContext = { type: "entity-meta", projectId, kind, parentId };
       key = await keyOf({
         id,
         epoch,
         keyMode,
         sealedKey: sealedKey ? fromBase64(sealedKey) : null,
       });
-      const plaintext = openSmallObject(key, fromBase64(encMeta.enc), {
-        type: "entity-meta",
-        objectId: id,
-      });
+      const plaintext = openBoundObject(
+        key,
+        fromBase64(encMeta.enc),
+        { context, objectId: id, revision },
+        { minRevision },
+      );
       let document: unknown;
       try {
         document = JSON.parse(decoder.decode(plaintext));
@@ -100,7 +130,7 @@ export async function openRows(
       }
       const result = validate(ENTITY_META, document);
       if (!result.ok || result.value.kind !== kind) opened.push({ id, error: "invalid-meta" });
-      else opened.push({ id, meta: result.value });
+      else opened.push({ id, meta: result.value, revision });
     } catch (error) {
       opened.push({ id, error: errorCode(error) });
     } finally {
@@ -115,6 +145,12 @@ export interface EncryptedPayload {
   /** The annotation's ID. */
   readonly id: string;
   readonly revision: number;
+  /** The annotation's target, as its plaintext columns name it. */
+  readonly target: { readonly kind: TargetKind; readonly id: string };
+  /** The revision's task ref, `<task id>@<manifest version>`. */
+  readonly task: string;
+  /** Who wrote the revision, as its provenance says: members derive keys, processors seal. */
+  readonly writer: Writer;
   readonly payload: {
     readonly enc: string;
     readonly epoch: number;
@@ -135,30 +171,47 @@ export type OpenedPayload =
 const PAYLOAD = "urn:ygg:schema:annotation:payload:1";
 
 /**
- * Decrypts annotation payloads (small objects of type `annotation-payload`, bound to the
- * annotation ID and the revision); a bad one never fails the others.
+ * Decrypts annotation payloads of project `projectId` (small objects of type
+ * `annotation-payload`, bound to the annotation ID, the revision, the target and the task ref);
+ * a bad one never fails the others.
+ *
+ * Members write version 2 with `derived` keys; a member's payload with a `sealed` key is
+ * `rejected` (§2.3). Processors' payloads (`sealed` keys) are opened as version 2 when they are,
+ * and as version 1 until processors move to YGG1 1.1 (WP-49).
  */
 export async function openPayloads(
+  projectId: string,
   items: readonly EncryptedPayload[],
   keyOf: ObjectKeyOf,
 ): Promise<OpenedPayload[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedPayload[] = [];
-  for (const { id, revision, payload } of items) {
+  for (const { id, revision, target, task, writer, payload } of items) {
     let key: Uint8Array | undefined;
     try {
       const { epoch, keyMode, sealedKey } = payload;
+      checkKeyMode("annotation", writer, keyMode);
       key = await keyOf({
         id,
         epoch,
         keyMode,
         sealedKey: sealedKey ? fromBase64(sealedKey) : null,
       });
-      const plaintext = openSmallObject(key, fromBase64(payload.enc), {
-        type: "annotation-payload",
-        objectId: id,
-        revision,
-      });
+      const sealed = fromBase64(payload.enc);
+      const plaintext =
+        writer === "processor" && sealed[0] !== BOUND_OBJECT_VERSION
+          ? openSmallObject(key, sealed, { type: "annotation-payload", objectId: id, revision })
+          : openBoundObject(key, sealed, {
+              context: {
+                type: "annotation-payload",
+                projectId,
+                targetKind: target.kind,
+                targetId: target.id,
+                task,
+              },
+              objectId: id,
+              revision,
+            });
       let document: unknown;
       try {
         document = JSON.parse(decoder.decode(plaintext));

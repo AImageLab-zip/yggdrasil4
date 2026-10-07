@@ -25,7 +25,7 @@ from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.data.models import EncryptedRow, KeyMode, ScopedRow
-from ygg_api.errors import ProblemError
+from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.authz import ProjectAccess
 from ygg_api.projects.epochs import SealedKey, check_current
 from ygg_api.projects.models import Project
@@ -34,11 +34,13 @@ from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import SMALL_OVERHEAD
 
 MAX_ENC_META_BYTES = 256 * 1024
+MAX_REVISION = 2**32 - 1
 
 
 class EncMeta(ApiModel):
     """A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is
-    the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4)."""
+    the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4). Since
+    YGG1 1.1 it is bound to the project, the row's kind and parent, and `revision`."""
 
     enc: Annotated[Base64Bytes, byte_length(SMALL_OVERHEAD, MAX_ENC_META_BYTES)]
     epoch: Annotated[int, Field(ge=1)]
@@ -46,6 +48,9 @@ class EncMeta(ApiModel):
     sealed_key: SealedKey | None = None
     """The object key sealed to the epoch public key (purpose `object-key`); exactly for
     `sealed` rows."""
+    revision: Annotated[int, Field(ge=0, le=MAX_REVISION)]
+    """The row's metadata revision, bound into `enc` (specs/ygg1 §4.1): 0 when the row is
+    created, the stored revision + 1 on every rewrite (409 `stale-revision` otherwise)."""
 
     @model_validator(mode="after")
     def _sealed_key_iff_sealed(self) -> Self:
@@ -56,16 +61,56 @@ class EncMeta(ApiModel):
     @classmethod
     def of(cls, row: EncryptedRow) -> EncMeta:
         return cls(
-            enc=row.enc_meta, epoch=row.epoch, key_mode=row.key_mode, sealed_key=row.sealed_key
+            enc=row.enc_meta,
+            epoch=row.epoch,
+            key_mode=row.key_mode,
+            sealed_key=row.sealed_key,
+            revision=row.meta_revision,
         )
 
-    def store(self, row: EncryptedRow, project: Project) -> None:
-        """Write onto ``row``; the metadata must use the current epoch (architecture §4.2)."""
+    def store(self, row: EncryptedRow, project: Project, *, pointer: str = "/body/encMeta") -> None:
+        """Write a member's metadata onto ``row``, new (``row.enc_meta`` unset) or existing.
+
+        Members derive their keys (422 `invalid-key-mode` for `sealed`, specs/ygg1 §2.3), use
+        the current epoch (409 `stale-epoch`, architecture §4.2) and the next revision: 0 for a
+        new row, the stored one + 1 for a rewrite (409 `stale-revision`). Sending the stored
+        revision with the stored bytes again (a retry whose answer was lost) changes nothing.
+        """
+        if self.key_mode is not KeyMode.DERIVED:
+            detail = "Members derive metadata keys from the epoch secret."
+            raise ProblemError(
+                422,
+                "invalid-key-mode",
+                detail,
+                errors=[
+                    InvalidParam(
+                        pointer=f"{pointer}/keyMode", detail=detail, code="invalid-key-mode"
+                    )
+                ],
+            )
         check_current(project, self.epoch)
+        new = row.enc_meta is None
+        if not new and self.revision == row.meta_revision and self.enc == row.enc_meta:
+            return
+        expected = 0 if new else row.meta_revision + 1
+        if self.revision != expected:
+            raise ProblemError(
+                409,
+                "stale-revision",
+                f"The metadata changed meanwhile: seal revision {expected} of what is stored now.",
+                errors=[
+                    InvalidParam(
+                        pointer=f"{pointer}/revision",
+                        detail=f"Use revision {expected}.",
+                        code="stale-revision",
+                    )
+                ],
+            )
         row.enc_meta = self.enc
         row.epoch = self.epoch
         row.key_mode = self.key_mode
         row.sealed_key = self.sealed_key
+        row.meta_revision = self.revision
 
 
 class RowOut(ApiModel):

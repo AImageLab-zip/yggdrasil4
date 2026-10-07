@@ -10,6 +10,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import type { AnnotationTypePlugin, PluginRegistry } from "@yggdrasil/plugin-api";
+import { writerOf } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { projectKeysQuery } from "../projects/data.ts";
@@ -114,10 +115,13 @@ export async function countUses(
       );
       const opened = await worker.openAnnotations(
         projectId,
-        page.items.map((item) => ({
-          id: item.id,
-          revision: item.revision,
-          payload: item.payload,
+        page.items.map(({ id, revision, target, task, provenance, payload }) => ({
+          id,
+          revision,
+          target,
+          task,
+          writer: writerOf(provenance),
+          payload,
         })),
       );
       for (const result of opened) {

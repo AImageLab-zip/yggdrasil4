@@ -2578,6 +2578,11 @@ export interface components {
              */
             meta?: string | null;
             /**
+             * Metarevision
+             * @description The revision `meta` is bound to, with `meta`.
+             */
+            metaRevision?: number | null;
+            /**
              * Parent
              * Format: uuid
              * @description The series holding the asset.
@@ -2945,7 +2950,8 @@ export interface components {
         /**
          * EncMeta
          * @description A row's encrypted metadata: a YGG1 small object of type `entity-meta` whose object ID is
-         *     the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4).
+         *     the row's ID, under the key that `epoch` and `keyMode` identify (specs/ygg1 §2, §4). Since
+         *     YGG1 1.1 it is bound to the project, the row's kind and parent, and `revision`.
          */
         EncMeta: {
             /** Enc */
@@ -2954,6 +2960,12 @@ export interface components {
             epoch: number;
             /** @default derived */
             keyMode: components["schemas"]["KeyMode"];
+            /**
+             * Revision
+             * @description The row's metadata revision, bound into `enc` (specs/ygg1 §4.1): 0 when the row is
+             *     created, the stored revision + 1 on every rewrite (409 `stale-revision` otherwise).
+             */
+            revision: number;
             /**
              * Sealedkey
              * @description The object key sealed to the epoch public key (purpose `object-key`); exactly for
@@ -2998,6 +3010,11 @@ export interface components {
             kind: "patient" | "study" | "series";
             /** Meta */
             meta: string;
+            /**
+             * Metarevision
+             * @description The revision `meta` is bound to (YGG1 1.1), with the project, the kind and `parent`.
+             */
+            metaRevision: number;
             /**
              * Modality
              * @description The modality plugin of a series.
@@ -5340,6 +5357,12 @@ export interface components {
             epoch: number;
             /** @default derived */
             keyMode: components["schemas"]["KeyMode"];
+            /**
+             * Revision
+             * @description The row's metadata revision, bound into `enc` (specs/ygg1 §4.1): 0 when the row is
+             *     created, the stored revision + 1 on every rewrite (409 `stale-revision` otherwise).
+             */
+            revision: number;
             /**
              * Sealedkey
              * @description The object key sealed to the epoch public key (purpose `object-key`); exactly for

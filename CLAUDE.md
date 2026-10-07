@@ -51,7 +51,7 @@ pnpm --filter @yggdrasil/landing dev    # landing page and docs on :4321 (build-
 pnpm --filter @yggdrasil/landing test   # astro build + link checker; `… a11y` then runs axe on dist/ (both themes, phone width)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
-make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; recovery codes in .seed/)
+make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; replaces pre-YGG1-1.1 data; recovery codes in .seed/)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
@@ -84,6 +84,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry. Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too.
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
+- **Members' small objects are context-bound** (YGG1 1.1, `docs/architecture.md` §4.4): the worker's `sealSmall(projectId, { context, objectId, revision })`, derived keys only, never `sealed`; an `enc_meta` rewrite carries the stored revision + 1.
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.
 - **Every user-facing string goes through FormatJS catalogs.** Explicit namespaced IDs (`signIn.title`) in `defineMessages`, or `defineMessage<Values>` for messages with arguments; `pnpm --filter @yggdrasil/web messages` rewrites `src/i18n/en.json` (built-in plugins' components included), and `pnpm test` fails on missing, unused or stale IDs. UI voice is short, literal and technical.

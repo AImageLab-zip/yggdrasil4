@@ -74,6 +74,7 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
   - the output bindings as task refs;
   - the sealed parameters;
   - every object the job may read: patients, studies and series with their encrypted metadata, assets with presigned GET URLs (Range requests work), and annotations with their envelope and encrypted payload.
+  - Encrypted metadata is a YGG1 1.1 small object bound to the project, the object's kind, its `parent` and its `metaRevision` (specs/ygg1 §4.1); members' payloads are bound to the envelope's target and task ref. A processor MUST open them with exactly these values and refuse the job when they do not verify: the server could otherwise move a row to another parent or re-target an annotation.
 - **Heartbeat.** Renews the lease and may move the job to `running` or `uploading`. The response carries the job status: on `cancelled` the processor MUST stop.
 - **Logs.** Encrypted progress and log lines. `seq` increases per job; a repeated `seq` is ignored, so retries are safe.
 - **Uploads.**

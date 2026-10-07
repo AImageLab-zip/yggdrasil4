@@ -1,18 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import {
-  decryptAsset,
-  deriveObjectKey,
-  epochSecret,
-  openSmallObject,
-  ready,
-} from "@yggdrasil/crypto";
+import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/crypto";
 import { readPart10 } from "@yggdrasil/deid";
 import { validate } from "@yggdrasil/specs";
-import { fromBase64 } from "../../../scripts/seed/client.ts";
 import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
-import { FreshProject } from "./fresh.ts";
+import { FreshProject, openRowMeta } from "./fresh.ts";
 import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 
 // Real ingest (WP-22): synthetic DICOM MR studies go through the volume plugin's ingest worker,
@@ -169,32 +162,26 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   const secret = await epochSecret(project.id, project.epoch);
   const { api } = project.admin.session;
   const params = { params: { path: { project_id: project.id } } };
-  const open = (id: string, enc: string) => {
-    const meta = JSON.parse(
-      new TextDecoder().decode(
-        openSmallObject(deriveObjectKey(secret, id), fromBase64(enc), {
-          type: "entity-meta",
-          objectId: id,
-        }),
-      ),
-    );
+  const open = (
+    kind: "patient" | "study" | "series" | "asset",
+    row: Parameters<typeof openRowMeta>[3],
+  ) => {
+    const meta = openRowMeta(project.id, secret, kind, row);
     expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
     return meta;
   };
   const patients = (await api.GET("/v1/projects/{project_id}/patients", params)).data?.items ?? [];
-  const byPseudonym = new Map(
-    patients.map((row) => [open(row.id, row.encMeta.enc).pseudonym, row]),
-  );
+  const byPseudonym = new Map(patients.map((row) => [open("patient", row).pseudonym, row]));
   expect(byPseudonym.get("ING-001")?.completion).toEqual({ "required-series": true });
   expect(byPseudonym.get("ING-002")?.completion).toEqual({});
 
   const studies = (await api.GET("/v1/projects/{project_id}/studies", params)).data?.items ?? [];
-  const studyMetas = studies.map((row) => open(row.id, row.encMeta.enc));
+  const studyMetas = studies.map((row) => open("study", row));
   expect(studyMetas.map((meta) => meta.timepoint)).toEqual(["baseline", "baseline"]);
   for (const { date } of studyMetas) expect(date < "2024-03-01").toBe(true);
 
   const seriesRows = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
-  const seriesMetas = seriesRows.map((row) => ({ row, meta: open(row.id, row.encMeta.enc) }));
+  const seriesMetas = seriesRows.map((row) => ({ row, meta: open("series", row) }));
   expect(seriesMetas.map(({ meta }) => meta.sequence).sort()).toEqual([
     "flair",
     "t1",
@@ -217,7 +204,7 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
 
   const assets = (await api.GET("/v1/projects/{project_id}/assets", params)).data?.items ?? [];
   expect(assets).toHaveLength(14);
-  const metas = assets.map((asset) => open(asset.id, asset.encMeta.enc));
+  const metas = assets.map((asset) => open("asset", asset));
   for (const meta of metas) {
     expect(meta).toMatchObject({ format: "dicom", mediaType: "application/dicom" });
     expect(meta.dicom.sopInstanceUid).toMatch(/^2\.25\./);

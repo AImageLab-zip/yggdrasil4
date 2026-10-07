@@ -70,7 +70,7 @@ function rowFor(recorded: Uint8Array) {
     size: recorded.length,
     sha256: base64(sha256(recorded)),
     chunkSize: CHUNK,
-    encMeta: { enc: "", epoch: 1, keyMode: "derived" as const, sealedKey: null },
+    encMeta: { enc: "", epoch: 1, keyMode: "derived" as const, sealedKey: null, revision: 0 },
   };
 }
 

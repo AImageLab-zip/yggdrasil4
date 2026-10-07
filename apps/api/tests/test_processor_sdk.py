@@ -41,6 +41,7 @@ from ygg_api.settings import Settings
 from yggdrasil_processor import Job, Runner, read_labelmap
 from yggdrasil_processor.client import ApiError
 from yggdrasil_processor.crypto import (
+    BoundContext,
     EpochKey,
     decrypt_asset,
     derive_object_key,
@@ -48,6 +49,7 @@ from yggdrasil_processor.crypto import (
     epoch_secret,
     open_key,
     open_small_object,
+    seal_bound_object,
     seal_key,
     seal_small_object,
 )
@@ -135,14 +137,17 @@ class Member:
             epoch_secret(self.lab.data.ring.setup.id, self.epoch_key), object_id
         )
 
-    def meta(self, object_id: str, document: dict[str, Any]) -> dict[str, Any]:
-        sealed = seal_small_object(
-            self.key(object_id),
-            json.dumps(document).encode(),
-            object_type="entity-meta",
-            object_id=object_id,
+    def meta(
+        self, object_id: str, document: dict[str, Any], parent: str | None = None
+    ) -> dict[str, Any]:
+        """Row metadata as members write it (YGG1 1.1): bound to the kind and parent."""
+        context = BoundContext.entity_meta(
+            str(self.lab.data.ring.setup.id), document["kind"], parent
         )
-        return {"enc": b64(sealed), "epoch": 1}
+        sealed = seal_bound_object(
+            self.key(object_id), json.dumps(document).encode(), context, object_id=object_id
+        )
+        return {"enc": b64(sealed), "epoch": 1, "revision": 0}
 
     async def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         response = await self.http.post(f"{self.url}{path}", json=body)
@@ -170,7 +175,7 @@ class Member:
                 "id": study,
                 "patientId": patient,
                 "ordinal": 0,
-                "encMeta": self.meta(study, {"kind": "study", "label": "baseline"}),
+                "encMeta": self.meta(study, {"kind": "study", "label": "baseline"}, patient),
             },
         )
         image = nib.Nifti1Image(volume, affine)
@@ -186,6 +191,7 @@ class Member:
                 "encMeta": self.meta(
                     series,
                     {"kind": "series", "geometry": geometry_of(volume.shape, affine)},
+                    study,
                 ),
             },
         )
@@ -210,7 +216,7 @@ class Member:
                         "seriesId": series,
                         "size": len(container),
                         "sha256": b64(hashlib.sha256(container).digest()),
-                        "encMeta": self.meta(asset, meta),
+                        "encMeta": self.meta(asset, meta, series),
                     }
                 ]
             },

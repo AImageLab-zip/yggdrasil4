@@ -1,17 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, type Page, type Request, test } from "@playwright/test";
-import {
-  decryptAsset,
-  deriveObjectKey,
-  epochSecret,
-  openSmallObject,
-  ready,
-} from "@yggdrasil/crypto";
+import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/crypto";
 import { validate } from "@yggdrasil/specs";
-import { fromBase64 } from "../../../scripts/seed/client.ts";
 import { type StubHeader, stubFile } from "../src/upload/stub/stub.ts";
 import { expectNoViolations } from "./axe.ts";
-import { FreshProject } from "./fresh.ts";
+import { FreshProject, openRowMeta } from "./fresh.ts";
 import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 
 // Uploads go through the stub ingest (src/upload/stub/, enabled in this suite's web server) into
@@ -269,20 +262,16 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   const secret = await epochSecret(project.id, project.epoch);
   const { api } = project.admin.session;
   const params = { params: { path: { project_id: project.id } } };
-  const open = (id: string, enc: string) => {
-    const meta = JSON.parse(
-      new TextDecoder().decode(
-        openSmallObject(deriveObjectKey(secret, id), fromBase64(enc), {
-          type: "entity-meta",
-          objectId: id,
-        }),
-      ),
-    );
+  const open = (
+    kind: "patient" | "study" | "series" | "asset",
+    row: Parameters<typeof openRowMeta>[3],
+  ) => {
+    const meta = openRowMeta(project.id, secret, kind, row);
     expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
     return meta;
   };
   const patients = (await api.GET("/v1/projects/{project_id}/patients", params)).data?.items ?? [];
-  const metas = patients.map((p) => open(p.id, p.encMeta.enc));
+  const metas = patients.map((p) => open("patient", p));
   expect(metas.map((m) => m.pseudonym).sort()).toEqual(["E2E-001", "E2E-002", "E2E-003"]);
   expect(metas.find((m) => m.pseudonym === "E2E-003")?.form).toEqual({
     age: { value: 70 },
@@ -290,7 +279,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   });
   const studies = (await api.GET("/v1/projects/{project_id}/studies", params)).data?.items ?? [];
   expect(studies).toHaveLength(2);
-  const studyMetas = studies.map((s) => open(s.id, s.encMeta.enc));
+  const studyMetas = studies.map((s) => open("study", s));
   // Study dates moved back by each patient's date shift.
   for (const { date } of studyMetas) expect(date < "2024-03-01").toBe(true);
   // Each patient's first study took the manifest's first timepoint.

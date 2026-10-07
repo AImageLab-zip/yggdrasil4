@@ -105,6 +105,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             id: server.id,
             revision: server.revision + 1,
             task: info.taskRef,
+            target: info.target,
             payload,
             status,
             assets: assetsOf(info, payload),

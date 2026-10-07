@@ -52,13 +52,17 @@ function indexWith(pseudonym: string, siteId: string, form = {}): ProjectIndex {
   const row: ListedRow = {
     id: "p1",
     siteId,
-    encMeta: { enc: "", epoch: 1, keyMode: "derived" },
+    encMeta: { enc: "", epoch: 1, keyMode: "derived", revision: 0 },
     createdAt: at,
     updatedAt: at,
     deletedAt: null,
     completion: {},
   };
-  index.apply("patient", [row], [{ id: "p1", meta: { kind: "patient", pseudonym, form } }]);
+  index.apply(
+    "patient",
+    [row],
+    [{ id: "p1", meta: { kind: "patient", pseudonym, form }, revision: 0 }],
+  );
   return index;
 }
 

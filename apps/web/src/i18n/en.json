@@ -1703,5 +1703,5 @@
   "workspace.worklist.site": "Site",
   "workspace.worklist.started": "In progress",
   "workspace.worklist.todo": "Not started",
-  "workspace.worklist.unreadable": "{count, plural, one {# record could not be decrypted and is not listed.} other {# records could not be decrypted and are not listed.}}"
+  "workspace.worklist.unreadable": "{count, plural, one {# record could not be decrypted or verified and is not listed.} other {# records could not be decrypted or verified and are not listed.}}"
 }

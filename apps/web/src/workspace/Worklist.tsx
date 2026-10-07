@@ -60,7 +60,7 @@ const imagesMessage = defineMessage<{ count: number }>({
 const unreadableMessage = defineMessage<{ count: number }>({
   id: "workspace.worklist.unreadable",
   defaultMessage:
-    "{count, plural, one {# record could not be decrypted and is not listed.} other {# records could not be decrypted and are not listed.}}",
+    "{count, plural, one {# record could not be decrypted or verified and is not listed.} other {# records could not be decrypted or verified and are not listed.}}",
 });
 
 const statusIcons: Record<PatientStatus, ReactNode> = {

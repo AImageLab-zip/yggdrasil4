@@ -33,6 +33,7 @@
       "parent": "0192f0c4-0003-7a51-9b3e-5c2a1f0e0003",
       "modality": "ygg.volume@1",
       "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "metaRevision": 1,
       "key": { "epoch": 2, "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=" }
     },
     {

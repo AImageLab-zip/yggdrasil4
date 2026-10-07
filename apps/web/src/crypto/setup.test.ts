@@ -44,7 +44,7 @@ describe("project setup", () => {
     const wrap = first.wraps[0];
     if (!wrap) throw new Error("no wrap");
     expect(await keys.openWrap(log.projectId, { epoch: 1, key: wrap.key, chain: [] })).toEqual([1]);
-    const object = { type: "project-text", objectId: uuidv7() };
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
     const { epoch, sealed } = await keys.sealSmall(log.projectId, object, new Uint8Array([7]));
     expect(epoch).toBe(1);
     expect(await keys.openSmall(log.projectId, 1, object, sealed)).toEqual(new Uint8Array([7]));
