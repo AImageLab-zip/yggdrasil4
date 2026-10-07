@@ -714,6 +714,32 @@ async def test_project_secrets(data: Data, sign_in: SignIn) -> None:
     assert write.status_code == 403
 
 
+async def test_concurrent_secret_creations_keep_the_first(data: Data, sign_in: SignIn) -> None:
+    """WP-53: two admins creating `deid-uid` at once get one 201 and one 409; the stored secret
+    is the one that got 201, and a later create does not replace it."""
+    other = await data.ring.join(sign_in, role="admin")
+    url = f"{data.url}/secrets/deid-uid"
+    mine = {"enc": b64(os.urandom(64)), "id": str(uuid.uuid7()), "epoch": 1}
+    theirs = {"enc": b64(os.urandom(64)), "id": str(uuid.uuid7()), "epoch": 1}
+    responses = await asyncio.gather(
+        data.admin.post(url, json=mine), other.http.post(url, json=theirs)
+    )
+    assert sorted(r.status_code for r in responses) == [201, 409], [r.text for r in responses]
+    winner = next(r for r in responses if r.status_code == 201)
+    loser = next(r for r in responses if r.status_code == 409)
+    assert problem_type(loser) == "secret-exists"
+    listed = (await data.admin.get(f"{data.url}/secrets")).json()
+    assert [s["value"] for s in listed] == [winner.json()["value"]]
+
+    again = await other.http.post(url, json=theirs)
+    assert (again.status_code, problem_type(again)) == (409, "secret-exists")
+    assert (await data.admin.get(f"{data.url}/secrets")).json() == listed
+    stale = await data.admin.post(f"{data.url}/secrets/other", json={**mine, "epoch": 2})
+    assert (stale.status_code, problem_type(stale)) == (409, "stale-epoch")
+    viewer = await data.ring.join(sign_in, role="viewer")
+    assert (await viewer.http.post(f"{data.url}/secrets/third", json=mine)).status_code == 403
+
+
 async def test_an_id_taken_anywhere_gets_one_answer(
     data: Data,
     new_project: NewProject,

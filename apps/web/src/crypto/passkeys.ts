@@ -8,10 +8,11 @@ import {
   type PublicKeyCredentialCreationOptionsJSON,
   startRegistration,
 } from "@simplewebauthn/browser";
+import type { QueryClient } from "@tanstack/react-query";
 import { PRF_INPUT } from "@yggdrasil/crypto";
 import { transfer } from "@yggdrasil/plugin-api/rpc";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { keyWorker } from "./keys.ts";
+import { keysQuery, keyWorker, latestBundle, saveBundle } from "./keys.ts";
 
 /** The PRF evaluation every unlocking ceremony asks for. */
 export const prfExtension = { prf: { eval: { first: PRF_INPUT } } };
@@ -111,4 +112,37 @@ export async function registerPasskey(
   } finally {
     wipe(output);
   }
+}
+
+/**
+ * What adding a passkey did: `unlocks` (it signs in and has a key slot), `no-prf` (it signs in;
+ * the authenticator gave no PRF, so it cannot unlock keys), `locked` (it signs in; the keys were
+ * locked, so no slot was added) or `sign-in` (no keys set up yet: key setup can use it later).
+ */
+export type PasskeyAdded = "unlocks" | "no-prf" | "locked" | "sign-in";
+
+/**
+ * Registers a passkey for `userId` and, when this tab holds the account's unlocked keys, adds
+ * its `passkey-prf` key slot from the same ceremony (Security → "Add a passkey" and the Passkeys
+ * page both come here, so a registered passkey never looks like it unlocks keys when it does not).
+ */
+export async function addPasskey(
+  queryClient: QueryClient,
+  userId: string,
+  name = "",
+): Promise<{ passkey: PasskeyCredential; added: PasskeyAdded }> {
+  const status = await keyWorker().status();
+  // A superadmin's passkey-less session may not read the keys: it adds a sign-in passkey only.
+  const bundle = await queryClient
+    .fetchQuery({ ...keysQuery(userId), staleTime: 0 })
+    .catch(() => null);
+  const unlock = status.unlocked && status.userId === userId && bundle !== null;
+  const { passkey, canUnlock } = await registerPasskey(name, { unlock });
+  if (!passkey.prf) return { passkey, added: "no-prf" };
+  if (!bundle) return { passkey, added: "sign-in" };
+  if (!unlock) return { passkey, added: "locked" };
+  if (!canUnlock) return { passkey, added: "no-prf" };
+  const latest = await latestBundle(queryClient, userId);
+  await saveBundle(queryClient, latest, await keyWorker().addPasskey(latest));
+  return { passkey, added: "unlocks" };
 }

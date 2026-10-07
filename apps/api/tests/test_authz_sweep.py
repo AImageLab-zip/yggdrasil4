@@ -148,6 +148,7 @@ GATES: dict[str, GateSpec] = {
     "projects_update_site": P.MANIFEST_EDIT,
     "projects_delete_site": P.MANIFEST_EDIT,
     "projects_list_secrets": P.DATA_READ,
+    "projects_create_secret": P.MANIFEST_EDIT,
     "projects_put_secret": P.MANIFEST_EDIT,
     "members_list_members": P.USAGE_READ,
     "members_invite": P.MEMBERS_MANAGE,

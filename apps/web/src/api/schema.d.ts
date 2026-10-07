@@ -1764,10 +1764,19 @@ export interface paths {
         get?: never;
         /**
          * Put Secret
-         * @description Set a secret, encrypted under the current epoch (201 when new).
+         * @description Set or replace a secret, encrypted under the current epoch (201 when new).
+         *
+         *     Replacing is a deliberate rotation; clients create secrets with ``POST`` (create-only).
          */
         put: operations["projects_put_secret"];
-        post?: never;
+        /**
+         * Create Secret
+         * @description Create a secret, encrypted under the current epoch, unless it exists (409).
+         *
+         *     The project row is locked, so of two concurrent creations the first stores its value and the
+         *     second gets 409 and keeps the stored one.
+         */
+        post: operations["projects_create_secret"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9998,6 +10007,58 @@ export interface operations {
             };
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    projects_create_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EncryptedText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretOut"];
+                };
+            };
+            /** @description The secret exists (`secret-exists`): read it instead */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

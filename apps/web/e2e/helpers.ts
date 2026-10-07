@@ -93,10 +93,13 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
 }
 
 /**
- * A CDP virtual authenticator: a platform passkey provider with user verification and PRF, which
- * answers WebAuthn prompts on its own.
+ * A CDP virtual authenticator: a platform passkey provider with user verification and PRF (unless
+ * `prf` is false), which answers WebAuthn prompts on its own.
  */
-export async function addVirtualAuthenticator(page: Page): Promise<CDPSession> {
+export async function addVirtualAuthenticator(
+  page: Page,
+  { prf = true } = {},
+): Promise<CDPSession> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -107,7 +110,7 @@ export async function addVirtualAuthenticator(page: Page): Promise<CDPSession> {
       hasUserVerification: true,
       isUserVerified: true,
       automaticPresenceSimulation: true,
-      hasPrf: true,
+      hasPrf: prf,
     },
   });
   return cdp;

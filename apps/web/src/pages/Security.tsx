@@ -19,7 +19,7 @@ import {
   trustThisDevice,
   withoutSlots,
 } from "../crypto/keys.ts";
-import { registerPasskey } from "../crypto/passkeys.ts";
+import { addPasskey as registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -127,12 +127,9 @@ export function SecurityPage() {
 
   const addPasskey = useMutation({
     mutationFn: async () => {
-      const { canUnlock } = await registerPasskey("", { unlock: true });
+      const { added } = await registerPasskey(queryClient, userId);
       void queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
-      if (!canUnlock) return false;
-      const latest = await latestBundle(queryClient, userId);
-      await saveBundle(queryClient, latest, await keyWorker().addPasskey(latest));
-      return true;
+      return added === "unlocks";
     },
     onSuccess: (canUnlock) =>
       canUnlock

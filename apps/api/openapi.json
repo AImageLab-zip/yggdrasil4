@@ -14347,8 +14347,83 @@
       }
     },
     "/v1/projects/{project_id}/secrets/{name}": {
+      "post": {
+        "description": "Create a secret, encrypted under the current epoch, unless it exists (409).\n\nThe project row is locked, so of two concurrent creations the first stores its value and the\nsecond gets 409 and keeps the stored one.",
+        "operationId": "projects_create_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptedText"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The secret exists (`secret-exists`): read it instead"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Secret",
+        "tags": [
+          "projects"
+        ]
+      },
       "put": {
-        "description": "Set a secret, encrypted under the current epoch (201 when new).",
+        "description": "Set or replace a secret, encrypted under the current epoch (201 when new).\n\nReplacing is a deliberate rotation; clients create secrets with ``POST`` (create-only).",
         "operationId": "projects_put_secret",
         "parameters": [
           {

@@ -75,6 +75,12 @@ function partOf(request: Request): string | null {
 const isStoragePut = (request: Request) =>
   request.method() === "PUT" && new URL(request.url()).pathname.includes("/a/");
 
+/** A recorded object upload: a PUT of ciphertext to the storage origin, not an API call. */
+const isStorageUpload = (request: { url: string; method: string }) =>
+  request.method === "PUT" &&
+  new URL(request.url).pathname.includes("/a/") &&
+  !new URL(request.url).pathname.startsWith("/v1/");
+
 test("uploads stub files through the ingest seam, resumes, and keeps real IDs local", async ({
   page,
 }, testInfo) => {
@@ -242,13 +248,19 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
     });
 
   // Nothing identifying or plaintext left the browser: no real ID or mapping line, no stub
-  // header, no payload byte pattern, and no pseudonym or description outside ciphertext.
+  // header, no payload byte pattern, and no pseudonym or description outside ciphertext. URLs
+  // and API bodies (JSON, binary fields in standard base64, which has no "-") are checked for
+  // every marker. Object uploads are tens of MiB of ciphertext, where a short marker such as
+  // "MRN-" turns up by chance (WP-53): they are checked for the markers of 8 bytes or more,
+  // which include the payload's own pattern.
   const forbidden = ["MRN-", "real_id", "YGG-STUB", MARKER, "E2E-00", "Chest CT"];
+  const inCiphertext = forbidden.filter((text) => text.length >= 8);
   const bodyBytes = puts.reduce((total, r) => total + (r.body?.length ?? 0), 0);
   expect(bodyBytes).toBeGreaterThan(LARGE);
   for (const request of sent) {
-    for (const text of forbidden) {
-      expect(request.url).not.toContain(text);
+    const markers = isStorageUpload(request) ? inCiphertext : forbidden;
+    for (const text of forbidden) expect(request.url).not.toContain(text);
+    for (const text of markers) {
       expect(request.body?.includes(Buffer.from(text)) ?? false, `${text} in ${request.url}`).toBe(
         false,
       );

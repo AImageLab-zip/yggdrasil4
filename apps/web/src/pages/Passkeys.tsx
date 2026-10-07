@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, EmptyState, Modal, TextField } from "@yggdrasil/ui";
 import { KeyRound, Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -8,7 +8,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, signInWithPasskey } from "../auth/session.ts";
 import { keyStatusQuery, keysQuery, saveBundle, toBase64 } from "../crypto/keys.ts";
-import { type PasskeyCredential, registerPasskey } from "../crypto/passkeys.ts";
+import { addPasskey, type PasskeyAdded, type PasskeyCredential } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -38,6 +38,20 @@ const messages = defineMessages({
   },
   add: { id: "passkeys.add", defaultMessage: "Add passkey" },
   added: { id: "passkeys.added", defaultMessage: "Passkey added" },
+  addedUnlocks: {
+    id: "passkeys.addedUnlocks",
+    defaultMessage: "Passkey added. It signs in and unlocks your keys.",
+  },
+  addedNoPrf: {
+    id: "passkeys.addedNoPrf",
+    defaultMessage:
+      "Passkey added. It signs in, but it does not unlock your keys: the authenticator has no PRF support.",
+  },
+  addedLocked: {
+    id: "passkeys.addedLocked",
+    defaultMessage:
+      "Passkey added. It signs in, but it does not unlock your keys: they were locked. Unlock them, then add a passkey on the Security page.",
+  },
   listLabel: { id: "passkeys.listLabel", defaultMessage: "Registered passkeys" },
   empty: { id: "passkeys.empty", defaultMessage: "No passkeys yet." },
   emptyNext: {
@@ -52,7 +66,20 @@ const messages = defineMessages({
   cancel: { id: "passkeys.cancel", defaultMessage: "Cancel" },
   deleted: { id: "passkeys.deleted", defaultMessage: "Passkey deleted" },
   loading: { id: "passkeys.loading", defaultMessage: "Loading passkeys…" },
+  lockedText: {
+    id: "passkeys.lockedText",
+    defaultMessage:
+      "Your keys are locked in this tab: a passkey added now signs in, but does not unlock your keys.",
+  },
+  lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock your keys" },
 });
+
+const ADDED: Record<PasskeyAdded, { id: string; defaultMessage: string }> = {
+  unlocks: messages.addedUnlocks,
+  "no-prf": messages.addedNoPrf,
+  locked: messages.addedLocked,
+  "sign-in": messages.added,
+};
 
 const detailsMessage = defineMessage<{ created: string; lastUsed: string }>({
   id: "passkeys.details",
@@ -75,12 +102,21 @@ export function PasskeysPage() {
   const passkeys = useQuery(passkeysQuery);
   const [name, setName] = useState("");
   const required = me?.passkeyRequired ?? false;
+  const bundle = useQuery({ ...keysQuery(me?.id ?? ""), enabled: !!me && !required });
+  const keyStatus = useQuery(keyStatusQuery);
+  const locked = !!bundle.data && keyStatus.data?.unlocked === false;
 
+  // With the keys unlocked here, the same ceremony also adds the passkey's key slot.
   const register = useMutation({
-    mutationFn: (passkeyName: string) => registerPasskey(passkeyName),
-    onSuccess: async () => {
+    mutationFn: (passkeyName: string) => addPasskey(queryClient, me?.id ?? "", passkeyName),
+    onSuccess: async ({ added }) => {
       setName("");
-      toasts.add({ title: intl.formatMessage(messages.added), tone: "ok" }, { timeout: 5000 });
+      const title = intl.formatMessage(ADDED[added]);
+      if (added === "unlocks" || added === "sign-in") {
+        toasts.add({ title, tone: "ok" }, { timeout: 5000 });
+      } else {
+        toasts.add({ title, tone: "warn" });
+      }
       await queryClient.invalidateQueries({ queryKey: passkeysQuery.queryKey });
     },
   });
@@ -182,6 +218,18 @@ export function PasskeysPage() {
             </div>
           )}
         </section>
+      )}
+
+      {locked && (
+        <p className="text-sm" data-guide="passkeys-locked">
+          <FormattedMessage {...messages.lockedText} />{" "}
+          <Link
+            to="/security"
+            className="rounded-control font-medium underline outline-none focus-visible:focus-ring"
+          >
+            <FormattedMessage {...messages.lockedUnlock} />
+          </Link>
+        </p>
       )}
 
       <Form

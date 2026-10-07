@@ -59,7 +59,7 @@ test: ## Run all test suites (Python tests need `make dev-up`)
 
 check: lint typecheck test ## Everything a PR must pass
 
-e2e: ## Run the Playwright suite (needs `make dev-up`; starts its own API, worker and web server)
+e2e: ## Run the Playwright suite (needs `make dev-up`; starts its own API, worker and web server on a clean ygg_e2e unless YGG_E2E_KEEP=1)
 	pnpm --filter @yggdrasil/web e2e
 
 fmt: ## Apply formatters and safe lint fixes

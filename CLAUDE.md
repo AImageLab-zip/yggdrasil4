@@ -41,7 +41,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 make setup      # pnpm install + uv sync --all-packages
 make dev-up     # start services, configure Garage and the bucket, migrate (idempotent; after setup)
 make check      # lint + typecheck + tests (what PRs must pass)
-make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker and web :5180 on database ygg_e2e, seeded first with recovery codes in .seed/e2e)
+make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker and web :5180 on database ygg_e2e, dropped, migrated and seeded each run with recovery codes in .seed/e2e; YGG_E2E_KEEP=1 keeps it)
 make fmt        # Biome + ruff fixes
 make gen        # regenerate code, YGG1 test vectors, de-identification rules (downloads the pinned DICOM standard once), apps/web/src/api/schema.d.ts and the en catalog (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000

@@ -6,7 +6,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
-import { api, unwrap } from "../api/client.ts";
+import { ApiError, api, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { openedQuery, projectKeysQuery, secretsQuery } from "./data.ts";
 
@@ -16,8 +16,12 @@ export const DEID_SECRET = "deid-uid";
 export async function deidSecret(
   queryClient: QueryClient,
   projectId: string,
+  { fresh = false } = {},
 ): Promise<Uint8Array | null> {
-  const secrets = await queryClient.fetchQuery(secretsQuery(projectId));
+  const secrets = await queryClient.fetchQuery({
+    ...secretsQuery(projectId),
+    ...(fresh ? { staleTime: 0 } : {}),
+  });
   const found = secrets.find((secret) => secret.name === DEID_SECRET);
   if (!found) return null;
   return queryClient.fetchQuery(openedQuery(projectId, found.value, "project-secret"));
@@ -25,8 +29,9 @@ export async function deidSecret(
 
 /**
  * The secret, created first if the project has none (it needs `manifest.edit`). The project's
- * keys must be open. Creating twice at once would leave the last writer's: only admins create
- * it, once, before data exists.
+ * keys must be open. Creation is create-only (`POST`): when another admin created it meanwhile,
+ * the server answers 409 `secret-exists` and this returns the stored secret instead, so every
+ * uploader derives UIDs and date shifts from the same one (WP-53).
  */
 export async function ensureDeidSecret(
   queryClient: QueryClient,
@@ -42,12 +47,21 @@ export async function ensureDeidSecret(
     { context: { type: "project-secret" }, objectId: id },
     value,
   );
-  unwrap(
-    await api.PUT("/v1/projects/{project_id}/secrets/{name}", {
-      params: { path: { project_id: projectId, name: DEID_SECRET } },
-      body: { id, epoch, enc: toBase64(sealed) },
-    }),
-  );
-  await queryClient.invalidateQueries({ queryKey: secretsQuery(projectId).queryKey });
+  try {
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/secrets/{name}", {
+        params: { path: { project_id: projectId, name: DEID_SECRET } },
+        body: { id, epoch, enc: toBase64(sealed) },
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof ApiError && error.slug === "secret-exists")) throw error;
+    value.fill(0);
+    const stored = await deidSecret(queryClient, projectId, { fresh: true });
+    if (!stored) throw error;
+    return stored;
+  } finally {
+    await queryClient.invalidateQueries({ queryKey: secretsQuery(projectId).queryKey });
+  }
   return value;
 }

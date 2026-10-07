@@ -2,8 +2,11 @@
 key of the de-identification UID mapping (spec §7). The server stores each as `EncryptedText`
 whose ciphertext is a `project-secret` small object, and never opens it.
 
-Admins set them (`manifest.edit`); every member who reads data can read them. Replacing a
-secret is possible but changes what it derives: re-uploads would no longer map to the same UIDs.
+Admins set them (`manifest.edit`); every member who reads data can read them. Clients create a
+secret with ``POST …/secrets/{name}``, which answers 409 ``secret-exists`` when it is there
+already: two admins creating one at once keep the first, and the second reads and uses it
+(WP-53). ``PUT`` replaces, for deliberate rotation only: it changes what the secret derives, so
+re-uploads would no longer map to the same UIDs.
 """
 
 from datetime import datetime
@@ -15,6 +18,7 @@ from sqlalchemy import select
 from ygg_api import audit
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
+from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import ProjectSecret
@@ -52,6 +56,41 @@ async def list_secrets(
     return [SecretOut.of(secret) for secret in secrets]
 
 
+@router.post(
+    "/{name}",
+    status_code=201,
+    responses={409: {"description": "The secret exists (`secret-exists`): read it instead"}},
+)
+async def create_secret(
+    name: SecretName,
+    body: EncryptedText,
+    access: Annotated[ProjectAccess, allowed(Permission.MANIFEST_EDIT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> SecretOut:
+    """Create a secret, encrypted under the current epoch, unless it exists (409).
+
+    The project row is locked, so of two concurrent creations the first stores its value and the
+    second gets 409 and keeps the stored one.
+    """
+    project = access.project
+    check_current(project, body.epoch)
+    if await db.get(ProjectSecret, (project.id, name)) is not None:
+        raise ProblemError(409, "secret-exists", "The project already has this secret.")
+    secret = ProjectSecret(project_id=project.id, name=name, value=body.model_dump(mode="json"))
+    db.add(secret)
+    await audit.append(
+        db,
+        audit.AuditAction.SECRET_UPDATE,
+        actor_id=auth.user.id,
+        object_id=body.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(secret)
+    return SecretOut.of(secret)
+
+
 @router.put("/{name}", responses={201: {"description": "Created"}})
 async def put_secret(
     name: SecretName,
@@ -61,7 +100,10 @@ async def put_secret(
     auth: CurrentAuth,
     db: Session,
 ) -> SecretOut:
-    """Set a secret, encrypted under the current epoch (201 when new)."""
+    """Set or replace a secret, encrypted under the current epoch (201 when new).
+
+    Replacing is a deliberate rotation; clients create secrets with ``POST`` (create-only).
+    """
     project = access.project
     check_current(project, body.epoch)
     value = body.model_dump(mode="json")
