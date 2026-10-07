@@ -1,6 +1,6 @@
 # Export worker HTTP API v1
 
-Status: v1, added in the minor release after `specs-v1.1.0` (WP-54b). Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:export:api:<payload>:1`; the worker's descriptor: [`worker-descriptor-v1`](worker-descriptor-v1.schema.json). Claims, input pages, heartbeats and failure are implemented by the server in WP-54b; archive parts, completion, purges and links in WP-54c; the worker program (`ygg-export-worker` in the processor SDK), the part limits and project names in the lease, the manifest-version route and the archive's contents ([`native-v1.md`](native-v1.md)) in WP-54d.
+Status: v1, added in the minor release after `specs-v1.1.0` (WP-54b). Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:export:api:<payload>:1`; the worker's descriptor: [`worker-descriptor-v1`](worker-descriptor-v1.schema.json). Claims, input pages, heartbeats and failure are implemented by the server in WP-54b; archive parts, completion, purges and links in WP-54c; the worker program (`ygg-export-worker` in the processor SDK), the part limits and project names in the lease, the manifest-version route and the archive's contents ([`native-v1.md`](native-v1.md)) in WP-54d; the hosting server's export worker (§7) in WP-54e.
 
 An **export worker** is a processor of another kind (spec §14, `docs/architecture.md` §18): a project registers it with the same admin-signed `processor` record, and an admin's client grants it the keys of exactly the objects an export contains. The worker decrypts them, packages them as a streaming zip and stores the archive in the host's export storage (`host`) or its own (`worker`). The API never decrypts. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -28,6 +28,8 @@ Everything in `specs/processor/api-v1.md` §1 applies: base path `/v1`, JSON bod
 | `urn:ygg:problem:checksum-mismatch` | 409 | The completed object's size or checksum differs from its chunks'; the object is deleted and the part must be uploaded again |
 | `urn:ygg:problem:parts-incomplete` | 409 | `complete` before every listed part is complete, or with parts the request does not list |
 | `urn:ygg:problem:invalid-parts` | 422 | `complete` does not number the parts from 1 without gaps |
+| `urn:ygg:problem:export-worker-stale` | 409 | A `bundled` registration whose keys the hosting server's worker no longer announces (§7) |
+| `urn:ygg:problem:not-announced` | 409 | An instance claim before the hosting server's worker announced itself (§7) |
 | `urn:ygg:problem:location-required` | 422 | `complete` of a `worker`-destination export without its location |
 | `urn:ygg:problem:invalid-location` | 422 | `complete` of a `host` export with a location |
 
@@ -117,3 +119,17 @@ Called from a project admin's browser session (`data.export`, which only admins 
 
 A presigned GET lives at most a day (the server's setting) and never past the expiry; each request through the link signs a fresh one. Each redirect counts as a download and records only its time and the client's coarse network (IPv4 /24, IPv6 /48).
 
+
+## 7. The hosting server's export worker
+
+**Unreleased** (WP-54e). A server MAY run an export worker of its own for every project (the reference server's optional `export-worker` service, `ygg-export-worker bundled`): **its operator can see what it packages**, so a server that offers it MUST tell admins so before they start an export on it, and records it (`export.operator-visible`). It has one identity for the instance and authenticates with an **instance token** the server is configured with (`YGG_EXPORT_WORKER_TOKEN`), compared as a hash, never with a registration's token.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `PUT /v1/export-worker/announcement` | `announcement-request` | 200 `announcement-response` |
+| `POST /v1/export-worker/exports:claim` | processor API `claim-request` | 200 `bundled-claim`, or 204 when no export arrived within `wait` seconds |
+
+- **Announcement.** On every start (and now and then while it runs) the worker sends its public keys, the exact bytes of the export-worker descriptor it runs with and its version. Its descriptor MUST list the destinations `["host"]` only (422 `descriptor-invalid` otherwise): it writes to the host's export storage and nowhere else. Keys the server has not seen before (a first start, or a lost volume) answer `changed: true`, are an instance audit event (`export-worker.keys`), and cancel the unfinished exports of registrations of earlier keys, which nothing can package any more.
+- **Registration** is the member endpoint of §5 with the announced keys and the announced descriptor bytes (422 `descriptor-invalid` for other bytes): the server records the registration as `bundled`. Admins' clients read the keys and descriptor from `GET /v1/export-worker` (a signed-in member route of the reference server: `{ "bundled": null | { "publicKeys", "descriptor", "descriptorBytes", "version", "keysSince", "announced" } }`). A `bundled` registration whose keys are no longer the announced ones is **stale** (the reference server's export worker listing says so): creating or starting an export on it answers 409 `export-worker-stale`, as does the instance token on its routes; admins register the worker again.
+- **Claim.** A long poll like §4's: the oldest queued export of any active `bundled` registration of the announced keys, in a project that runs exports, leased. The answer names the registration (`processor`), the project and the project's **root** (the SHA-256 of its genesis record, hexadecimal), which the worker replays the project's log against and pins per registration: an anchor taken from the server, since no out-of-band anchor protects an export from the operator who runs this worker. 409 `not-announced` before any announcement.
+- **Everything else** goes through the registration's own routes (§4 and the processor API's context and log) with the instance token, which the server accepts there only for `bundled` registrations of the announced keys (403 `forbidden` for another registration).

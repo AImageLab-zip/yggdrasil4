@@ -33,6 +33,7 @@ The `example.org` names on this page are placeholders: use your own.
 | `migrate` | Runs on every start: database migrations, then the API's key and the bucket (`YGG_S3_BUCKET`) on Garage (through Garage's admin API); then the bucket's CORS and lifecycle rules. The encrypted files live under `p/`, export archives under `exports/`, where every object expires after at most 34 days, a backstop behind the deletion at each export's expiry. Then it exits. |
 | `postgres` | PostgreSQL 17: projects, members, encrypted index rows and the audit log. |
 | `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files, and export archives until they expire. |
+| `export-worker` | Optional (see [Export worker](#export-worker)): the hosting server's export worker, which decrypts what project admins grant it and packages it into `exports/`. Off unless you turn it on. |
 
 The database and Garage sit on an internal network with no route out. Every container runs without Linux capabilities, cannot gain privileges, and has a read-only root filesystem; only Garage runs as root (its image has no other user), and Caddy binds ports 80 and 443 as an ordinary user. No container has a secret in its environment, where `docker inspect` would show it: secrets are files (see [Configure](#3-configure)). Garage's admin API listens on a socket only `migrate` mounts, and Caddy's admin API is off. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the address Caddy received; [Client addresses](#client-addresses) explains how to make that the client's.
 
@@ -87,22 +88,23 @@ Then edit `deploy/.env` (its comments explain every line):
 - `YGG_PROJECT_REQUESTS`: `false` if the instance takes no project requests. The public form and its link disappear, and superadmins create projects themselves.
 - `YGG_TOMBSTONE_RETENTION_DAYS` and `YGG_PROJECT_REQUEST_RETENTION_DAYS`: retention periods, 90 and 365 days by default. Deleted rows are kept as tombstones with their encrypted metadata, so members' apps learn of deletions; handled project requests keep the requester's name, institution and email. A daily job deletes them that many days after the deletion or the decision; an app that last synced before then lists the project again in full. `0`, or the variable set to an empty value, keeps them for good. Your privacy notice states these periods: if you change them, change it too.
 
-`init-env.sh` writes the secrets as files in `deploy/secrets/`: the database password (`postgres_password`), the sign-in code pepper (`auth_pepper`), the API's S3 secret key (`s3_secret_access_key`; its ID is `YGG_S3_ACCESS_KEY_ID` in `deploy/.env`), and Garage's RPC secret and admin token. It also creates two empty files for you to fill in if you need them: `smtp_password`, and `metrics_token` (at least 32 characters; lets Prometheus scrape `http://api:8000/metrics` on the compose network). Compose mounts each file into the containers that need it, under `/run/secrets/`, so no secret appears in a container's environment. The directory is open to its owner only (mode 700) and the files are readable by all (mode 644), because each container reads them under its own user: keep the directory's mode, or move it elsewhere and set `YGG_SECRETS_DIR`. Never change a secret on a running instance: the S3 key and the database password lock the API out of its own data if they change. Back up `deploy/.env` and `deploy/secrets/` (see [Backups](#backups)).
+`init-env.sh` writes the secrets as files in `deploy/secrets/`: the database password (`postgres_password`), the sign-in code pepper (`auth_pepper`), the API's S3 secret key (`s3_secret_access_key`; its ID is `YGG_S3_ACCESS_KEY_ID` in `deploy/.env`), and Garage's RPC secret and admin token. It also writes `export_worker_token`, which the optional [export worker](#export-worker) and the API share. It creates two empty files for you to fill in if you need them: `smtp_password`, and `metrics_token` (at least 32 characters; lets Prometheus scrape `http://api:8000/metrics` on the compose network). Compose mounts each file into the containers that need it, under `/run/secrets/`, so no secret appears in a container's environment. The directory is open to its owner only (mode 700) and the files are readable by all (mode 644), because each container reads them under its own user: keep the directory's mode, or move it elsewhere and set `YGG_SECRETS_DIR`. Never change a secret on a running instance: the S3 key and the database password lock the API out of its own data if they change. Back up `deploy/.env` and `deploy/secrets/` (see [Backups](#backups)).
 
 Every API setting, with its default, is documented in <a href={sourceFile("apps/api/src/ygg_api/settings.py")}><code>apps/api/src/ygg_api/settings.py</code></a>; `deploy/compose.yml` passes the ones an instance needs.
 
 ### 4. Images
 
-From the first tagged release on, each release publishes two images to the GitHub Container Registry, `yggdrasil-api` and `yggdrasil-web`, and lists their digests in its release notes. Pin them by digest in `deploy/.env`:
+From the first tagged release on, each release publishes three images to the GitHub Container Registry, `yggdrasil-api`, `yggdrasil-web` and `yggdrasil-export-worker`, and lists their digests in its release notes. Pin them by digest in `deploy/.env` (the third only with the [export worker](#export-worker)):
 
 ```bash
 YGG_API_IMAGE=ghcr.io/<owner>/yggdrasil-api:X.Y.Z@sha256:…
 YGG_WEB_IMAGE=ghcr.io/<owner>/yggdrasil-web:X.Y.Z@sha256:…
+YGG_EXPORT_WORKER_IMAGE=ghcr.io/<owner>/yggdrasil-export-worker:X.Y.Z@sha256:…
 ```
 
 and pull them with `docker compose -f deploy/compose.yml pull`.
 
-Or build both from the checkout. The landing site bakes its own URL and the app's into its pages, so build the web image yourself whenever you serve the landing site:
+Or build them from the checkout. The landing site bakes its own URL and the app's into its pages, so build the web image yourself whenever you serve the landing site:
 
 ```bash
 export YGG_VERSION="$(git describe --tags | sed 's/^v//')" \
@@ -138,7 +140,7 @@ For redundancy, back the bucket up to another site (below), or run Garage as a c
 
 ## Backups
 
-Back up four things: the database, the bucket (`YGG_S3_BUCKET`) without its `exports/` prefix, `deploy/.env` and `deploy/secrets/`. Never back up or replicate `exports/`.
+Back up four things: the database, the bucket (`YGG_S3_BUCKET`) without its `exports/` prefix, `deploy/.env` and `deploy/secrets/`. Never back up or replicate `exports/`. The export worker's volume needs no backup.
 
 ```bash
 # The database, in PostgreSQL's custom format (consistent while the instance runs).
@@ -166,6 +168,18 @@ The prefix `exports/` of the bucket holds export archives: plain, unencrypted zi
 Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code. The only recovery mode at launch is re-share: a member who lost their keys gets new ones, and an admin shares the project key with them again.
 :::
 
+## Export worker
+
+Project admins export a chosen part of their data as an asynchronous job: their browser grants the exact objects' keys to an **export worker** the project registered, which decrypts them, packages them as a zip and stores it until it expires. A project can register a worker its institution runs on its own machine (the host never holds that worker's keys; see the processor SDK's README, "Export worker"), or, if you run one, **this server's own export worker**.
+
+:::caution[The operator can see what the bundled worker packages]
+The bundled export worker runs on this machine and decrypts every export it packages. Anyone who controls the machine can see that data while it is packaged, and the archive itself is a plain zip in the bucket's `exports/` prefix until it expires. Admins are told so before they start an export on it, and the project's audit log records `export.operator-visible`. Run it only if your terms of use say so; otherwise leave it off and projects use institution-run workers.
+:::
+
+To run it, uncomment `COMPOSE_PROFILES=export-worker` in `deploy/.env` (and pin `YGG_EXPORT_WORKER_IMAGE` with released images), then `docker compose -f deploy/compose.yml up -d --wait`. On its first start it makes its keys in its volume (`export-worker-state`) and announces their public halves to the API with the token in `deploy/secrets/export_worker_token`; project admins then register it from their project, and it packages the exports of every project that did. It reaches only the API and Garage's S3 port, on an internal network of its own, and writes only to the host's export storage. Its archives count against each project's storage quota.
+
+Do not back up its volume. If the volume is lost, the worker makes new keys on its next start: projects that registered the old ones see the registration as stale, their waiting exports are cancelled, and an admin registers the worker again. To turn it off, remove the profile and run `docker compose -f deploy/compose.yml up -d --remove-orphans`.
+
 ## Export downloads
 
 An export link (`https://<app>/x/<token>`) works without signing in, in a browser or from the command line. One link may hold several archive parts; each is a complete zip.
@@ -185,7 +199,7 @@ curl -fsS 'https://ygg.example.org/x/<token>?format=txt' | xargs -n 1 curl -L -C
 ## Upgrades
 
 1. Read the release notes, and take a backup.
-2. `git fetch --tags && git checkout vX.Y.Z`, then pin the new image digests (or rebuild).
+2. `git fetch --tags && git checkout vX.Y.Z`, then pin the new image digests (or rebuild), and run `deploy/init-env.sh --missing` to add any secret file the new release needs (it leaves the others as they are).
 3. `docker compose -f deploy/compose.yml pull` (or `build`), then `docker compose -f deploy/compose.yml up -d --wait`.
 
 `migrate` runs before the new API and worker start; migrations only move forward, so going back to an older release means restoring the backup taken before the upgrade. Upgrade one release at a time when the notes ask for it.
