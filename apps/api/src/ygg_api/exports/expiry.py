@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
 from ygg_api.exports.models import LEASED, Export, ExportStatus
+from ygg_api.exports.sweep import schedule_purge
 from ygg_api.settings import Settings, get_settings
 
 MAX_EXPIRIES = 3
@@ -47,6 +48,7 @@ async def expire_leases(db: AsyncSession, now: datetime | None = None) -> tuple[
                 object_id=export.id,
                 project_id=export.project_id,
             )
+            await schedule_purge(db, export)
             failed += 1
         else:
             export.status = ExportStatus.QUEUED

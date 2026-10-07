@@ -28,6 +28,14 @@ _RECORD_FIELDS = frozenset(vars(logging.makeLogRecord({}))) | {
 
 access_logger = logging.getLogger("ygg_api.access")
 
+_LINK_PATH = re.compile(r"^/x/[^/]+")
+
+
+def loggable_path(path: str) -> str:
+    """``path`` as the access log records it: an export link's token is a bearer secret, so
+    ``/x/<token>…`` becomes ``/x/<redacted>…`` (architecture §18)."""
+    return _LINK_PATH.sub("/x/<redacted>", path, count=1)
+
 
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: time, level, logger, message, request ID and extras."""
@@ -104,14 +112,15 @@ class RequestIdMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
+            path = loggable_path(scope["path"])
             access_logger.info(
                 "%s %s %d",
                 scope["method"],
-                scope["path"],
+                path,
                 status,
                 extra={
                     "method": scope["method"],
-                    "path": scope["path"],
+                    "path": path,
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },

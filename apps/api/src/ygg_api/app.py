@@ -18,6 +18,8 @@ from ygg_api.data import assets
 from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.exports import api as export_api
+from ygg_api.exports import archive as export_archive
+from ygg_api.exports import links as export_links
 from ygg_api.exports import routes as export_routes
 from ygg_api.exports import workers as export_workers
 from ygg_api.hardening import HardeningMiddleware
@@ -58,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine = db.create_engine(pool)
             app.state.sessionmaker = db.create_sessionmaker(engine)
             app.state.storage = Storage.from_settings(settings)
+            app.state.export_storage = Storage.for_exports(settings)
             try:
                 yield
             finally:
@@ -99,6 +102,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         processor_outputs.router,
         export_workers.router,
         export_routes.router,
+        export_links.member_router,
+        export_archive.router,
         export_api.router,
         projects.admin_router,
         usage.router,
@@ -113,6 +118,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         v1.include_router(router)
     app.include_router(v1)
+    # Export links (`/x/<token>`), outside /v1: they are the URLs people share (architecture §18).
+    app.include_router(export_links.public_router, responses=PROBLEM_RESPONSES)
     app.include_router(metrics.router)
 
     if settings.api_cors_origins:

@@ -146,6 +146,12 @@ class Settings(BaseSettings):
     )
     s3_region: str = Field("garage", description="Region used for request signing.")
     s3_bucket: str = Field("ygg-dev", description="Bucket holding all encrypted objects.")
+    s3_export_bucket: str = Field(
+        "ygg-exports",
+        description="Bucket holding export archives, the one plaintext exception (architecture "
+        "§18): a bucket of its own, never the asset bucket, excluded from backups and "
+        "replication. `ygg-admin storage-bootstrap` configures it (and creates it on Garage).",
+    )
     s3_access_key_id: str = Field(description="S3 access key ID.")
     s3_secret_access_key: SecretStr = Field(description="S3 secret access key.")
     garage_admin_url: str | None = Field(
@@ -230,6 +236,26 @@ class Settings(BaseSettings):
         24,
         ge=1,
         description="Hours an export draft may wait to be started before it is deleted.",
+    )
+    export_build_timeout_hours: int = Field(
+        72,
+        ge=1,
+        le=24 * 30,
+        description="Hours a started export may take to become ready; the export sweep fails it "
+        "after that. The export bucket aborts multipart uploads older than this.",
+    )
+    export_download_url_ttl_seconds: int = Field(
+        86400,
+        ge=60,
+        le=604800,
+        description="Lifetime of the presigned GET a link redirects to (a day by default), "
+        "never past the export's expiry; every request through the link signs a fresh one.",
+    )
+    export_link_misses_per_minute: int = Field(
+        9,
+        ge=1,
+        description="Requests for unknown link tokens one client may make per minute; the next "
+        "answers 429.",
     )
 
     # --- HTTP -----------------------------------------------------------------------------
@@ -411,6 +437,14 @@ class Settings(BaseSettings):
                 )
             if ":" in parts.netloc.rpartition("@")[0]:
                 raise ValueError("YGG_DATABASE_URL already carries a password; drop one of them.")
+        return self
+
+    @model_validator(mode="after")
+    def _exports_in_their_own_bucket(self) -> Self:
+        """Export archives are plaintext: they never share the asset bucket (architecture §18),
+        whose backups, replication and sweeps are the assets'."""
+        if self.s3_export_bucket == self.s3_bucket:
+            raise ValueError("YGG_S3_EXPORT_BUCKET must name another bucket than YGG_S3_BUCKET.")
         return self
 
     @model_validator(mode="after")

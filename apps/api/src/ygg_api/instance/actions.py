@@ -55,13 +55,15 @@ class QuotasUpdate(ApiModel):
     storage_bytes: Annotated[int | None, Field(ge=0)] = None
     members: Annotated[int | None, Field(ge=1)] = None
     processors: Annotated[int | None, Field(ge=0)] = None
+    export_bytes: Annotated[int | None, Field(ge=0)] = None
+    """Bytes of live export archives on the host (WP-54c)."""
 
 
 @router.patch("/{project_id}/quotas")
 async def update_quotas(
     project_id: uuid.UUID, body: QuotasUpdate, auth: Superadmin, db: Session
 ) -> AdminProject:
-    """Change a project's storage, member and processor quotas."""
+    """Change a project's storage, member, processor and export quotas."""
     project = await _locked(db, project_id)
     if body.storage_bytes is not None:
         project.quota_storage_bytes = body.storage_bytes
@@ -69,6 +71,8 @@ async def update_quotas(
         project.quota_members = body.members
     if body.processors is not None:
         project.quota_processors = body.processors
+    if body.export_bytes is not None:
+        project.quota_export_bytes = body.export_bytes
     await audit.append(
         db,
         audit.AuditAction.PROJECT_QUOTAS,

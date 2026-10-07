@@ -27,6 +27,8 @@ TASK_MODULES = [
     "ygg_api.projects.notify",
     "ygg_api.processors.expiry",
     "ygg_api.exports.expiry",
+    "ygg_api.exports.sweep",
+    "ygg_api.exports.notify",
     "ygg_api.instance.purge",
     "ygg_api.instance.requests",
     "ygg_api.instance.retention",

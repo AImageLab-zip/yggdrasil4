@@ -18,8 +18,10 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     LargeBinary,
+    String,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -57,6 +59,10 @@ FINAL = frozenset(
     }
 )
 """States an admin can no longer cancel (a ready export is revoked instead, WP-54c)."""
+ENDED = frozenset(
+    {ExportStatus.EXPIRED, ExportStatus.REVOKED, ExportStatus.FAILED, ExportStatus.CANCELLED}
+)
+"""States whose archive is deleted (by the host's export sweep, or for `worker` by the worker)."""
 
 
 class Destination(StrEnum):
@@ -90,6 +96,8 @@ class Export(IdMixin, TimestampMixin, Base):
         Index("ix_exports_project_id_id", "project_id", "id"),
         # The draft sweep.
         Index("ix_exports_drafts", "created_at", postgresql_where="status = 'draft'"),
+        # The export sweep: what is left to expire, fail or purge.
+        Index("ix_exports_unpurged", "status", "id", postgresql_where="purged_at IS NULL"),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
@@ -129,8 +137,76 @@ class Export(IdMixin, TimestampMixin, Base):
     link_hash: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
     """SHA-256 of the link token (WP-54c)."""
     link: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    """The link token as an `export-link` small object for the project's admins (WP-54c)."""
+    """The link token as an `export-link` small object for the project's admins
+    (`EncryptedText`, its `id` the export ID)."""
     downloads: Mapped[int] = mapped_column(default=0)
+    """Requests through the link that were redirected to a part."""
+    location: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    """`worker` destination: where the worker stored the archive, a signed `job-log` small
+    object bound to the project and the export (`JobError`'s shape); opaque to the server."""
+
+
+class ExportPart(Base):
+    """An archive part (`part-NNNN.zip`): a multipart upload while open, an object once
+    complete. A `worker`-destination export lists its parts here too, with no object."""
+
+    __tablename__ = "export_parts"
+    __table_args__ = (
+        CheckConstraint("number BETWEEN 1 AND 9999", name="number"),
+        CheckConstraint(
+            "(completed_at IS NULL) = (sha256 IS NULL) AND (completed_at IS NULL) = (size IS NULL)",
+            name="completed",
+        ),
+    )
+
+    export_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("exports.id", ondelete="CASCADE"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(primary_key=True)
+    object_key: Mapped[str | None] = mapped_column(String(200))
+    """`x/{export}/{random}/part-NNNN.zip` in the export bucket (`host` only)."""
+    upload_id: Mapped[str | None] = mapped_column(String(1024))
+    """The open multipart upload; null once complete (or for `worker`)."""
+    lease_id: Mapped[uuid.UUID | None]
+    """The lease that opened the upload; another lease starts the part again."""
+    size: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The whole part's SHA-256 as the worker states it (storage verified each chunk's)."""
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExportChunk(Base):
+    """A chunk (multipart part) of an open archive part whose URL was issued: its length and
+    SHA-256, which the URL signs, reserved against the export quota until the part completes."""
+
+    __tablename__ = "export_chunks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["export_id", "part"],
+            ["export_parts.export_id", "export_parts.number"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    export_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    part: Mapped[int] = mapped_column(primary_key=True)
+    chunk: Mapped[int] = mapped_column(primary_key=True)
+    size: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class ExportDownload(Base):
+    """One request through an export's link that was redirected to a part: its time and the
+    client's coarse network only (spec §4)."""
+
+    __tablename__ = "export_downloads"
+    __table_args__ = (Index("ix_export_downloads_export_id_at", "export_id", "at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    export_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exports.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    network: Mapped[str | None] = mapped_column(String(64))
+    """IPv4 /24 or IPv6 /48, as sessions record it."""
 
 
 class ExportInput(Base):

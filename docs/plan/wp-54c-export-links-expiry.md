@@ -1,6 +1,6 @@
 # WP-54c · Export II: archive parts, links, downloads, expiry, revocation, purge and quotas
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1b — pre-G2 hardening and completion (3b. Export)
 - **Depends on:** WP-54b
 - **Spec:** §4 (Export, Export archive rows), §14 (link, expiry, audit), §16 (backups); `specs/export/api-v1.md`; `docs/architecture.md` §8, §9, §17, §18
@@ -47,4 +47,51 @@ The worker program (WP-54d). The bundled worker and its Compose service (WP-54e)
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **Export bucket** (`settings.py`, `storage.py`, `admin.py`, `health.py`): `YGG_S3_EXPORT_BUCKET` (default `ygg-exports`; the settings refuse the asset bucket's name), `Storage.for_exports(settings)` (`app.state.export_storage`, dependency `ExportStorage`), `bootstrap_exports` (CORS GET/HEAD with `Range`; lifecycle: abort incomplete multipart uploads after ⌈build timeout⌉ days + 1, expire objects after that + 30 days, i.e. 4 and 34 days by default; Garage v2.4.1 accepts both), `presign_checked_part` + `checked_part_headers` (a part URL signing `Content-Length` and `x-amz-checksum-sha256`), `create_multipart_upload(key, checksum=True)`, `list_keys`. `ygg-admin storage-bootstrap` provisions and configures both buckets; `/v1/health/ready`'s `storage` pings both. `deploy/garage/init.sh` creates `ygg-exports` and `ygg-exports-e2e` and lets the dev key create buckets (the API tests make one per session). Settings `YGG_EXPORT_BUILD_TIMEOUT_HOURS` (72), `YGG_EXPORT_DOWNLOAD_URL_TTL_SECONDS` (86,400), `YGG_EXPORT_LINK_MISSES_PER_MINUTE` (9); `deploy/compose.yml` and `.env.example` pass and document them.
+- **Migration `0020`**: `export_parts`, `export_chunks`, `export_downloads`, `exports.location`, `projects.quota_export_bytes` (copied from the storage quota). Spec §4's Export row now lists the open upload and the chunks' sizes and SHA-256.
+- **Worker routes** (`exports/archive.py`, tag `processor`): `POST …/exports/{eid}/parts`, `…/parts/{n}:complete`, `…/parts/{n}:abort`, `…/exports/{eid}:complete`, `GET …/exports/purges`, `POST …/exports/{eid}:purged`. The lease lists the completed parts (`exports/api.py`). `:fail`, the third lease expiry, cancel, revoke and the quota failure defer `exports.purge_export`.
+- **Member routes** (`exports/links.py`, tag `exports`): `PUT …/exports/{eid}/link` (`{token, link: EncryptedText}`), `POST …/exports/{eid}:revoke`. `ExportOut` (list and detail) gains `size`, `parts` (number, size, SHA-256) and `link` (the sealed copy); the detail gains `location`.
+- **Public routes** (`exports/links.py`, tag `links`, outside `/v1`): `GET /x/{token}` (303 for one part; JSON index for several, or to `Accept: application/json`) and `GET /x/{token}/{n}` (303). Caddy routes `/x/*` to the API; Vite's dev server proxies `/x/` too. The API's access log writes `/x/<redacted>` (`logs.loggable_path`); Caddy keeps no access log.
+- **Sweep** (`exports/sweep.py`): `exports.sweep` every 15 minutes (expire, build timeout, purge ended `host` exports, reconcile the whole bucket), `exports.purge_export` (queue `purge`), `schedule_purge`. **Email** (`exports/notify.py`): `exports.send_ready_email` to the creating admin, linking `/projects/{id}/exports`.
+- **Quota** (`exports/quota.py`): `used_bytes(project_id)`; `Quotas.exportBytes` on project creation (defaults to the storage quota), the superadmin `PATCH …/quotas`, `AdminProject.usage.exportBytes`; the console's quota dialog has an "Export archives" field and the project page a fourth meter.
+- **Audit:** `export.ready`, `export.link`, `export.download`, `export.revoke`, `export.expire`, `export.purge`.
+- **Contract text** (`specs/export/api-v1.md`, Unreleased entry in `specs/README.md`, no schema change): the parts semantics, problem types and links (§6).
+- **Tests:** `apps/api/tests/test_export_links.py` (13 tests, real Garage); the sweep lists the 10 new operations (`links_open_link`, `links_open_part` as public).
+
+**Verification** (this session)
+
+- `make check`: green (pytest 1175 passed, 6 skipped, with `test_export_links.py` 13 and the authz sweep listing the 10 new operations; specs 356; crypto 338; web 372 with the messages check; lint, Biome, ruff, mypy, tsc, the workflow check).
+- `apps/api/tests/test_export_links.py` against the real Garage covers every acceptance item: a chunk URL refuses more bytes (403) and other bytes (400) and a PUT without the signed digest; part completion needs every chunk stored and listed; the export needs every part (`parts-incomplete`) and becomes `ready` with `expires_at = ready_at + days`; signed out, `/x/{token}` answers 303 to a presigned GET served as `application/octet-stream` + `attachment`, a Range request answers 206 with exactly those bytes and a resumed download (first half, then `bytes=n-` through a second link request) matches the SHA-256; a three-part export's link lists its parts and each redirects; past `expires_at` the link answers 410 at once and after the sweep the object is gone (HEAD 404, the prefix listing empty), `purged_at` set and `export.expire`, `export.purge` audited; after a revoke 410 at once and, once the deferred job ran, the objects are gone; a replaced link's old token is 404 and the new one works; an unknown token is 404 and the 10th miss from one address within a minute is 429; presigned URLs never outlive `expires_at`; 12 requests from two networks give 12 downloads and 2 `export.download` events; the quota refuses a chunk past it (and fails the export); reconciliation deletes objects planted with no export (and an orphan multipart upload) while the asset sweeps (`abort_stale_uploads`, `reconcile_prefixes`, `purge_assets` at +40 days) leave the export bucket alone. Also: requeued leases keep completed parts, `worker`-destination completion with a signed location, `purges` and `:purged`, cancel and failure deleting stored parts, the build timeout.
+- `make gen`: no drift. `alembic check` passes in `test_migrations.py`.
+- `make e2e` on a fresh `ygg_e2e`: 107 passed, 2 skipped (opt-in); `console.spec.ts` sets the export quota in the quota dialog and sees "0 B of 2 GiB".
+- `make smoke`: green (19 passed), with `storage-bootstrap` provisioning both buckets on the production Garage, run twice (idempotent), and `headers.spec.ts` "export links go to the API, not the app" (Caddy routes `/x/<token>` and `/x/<token>/<n>` to the API, which answers a problem with the security headers).
+
+**Deviations and decisions**
+
+- **No `exports/` prefix fallback:** Garage's single-node mode and the API's key create the second bucket through the admin API (`storage-bootstrap`) and `garage bucket create` (dev), so only the bucket was built; the settings refuse an export bucket equal to the asset bucket. Arch §8, §17, §18 and the install guide say so. An S3 provider with a single bucket cannot host `host` exports.
+- **Column `projects.quota_export_bytes`**, not `export_quota_bytes` as the WP named it: the other quotas are `quota_*`. The API field is `quotas.exportBytes`.
+- **The link PUT carries the token itself** (`{token, link}`), not only its hash: the WP asks the server to refuse another token shape, which it can only check on the token; it stores only the SHA-256. The token travels to the server on every download anyway.
+- **Index as JSON** (not an HTML page): the API renders no user-facing text outside the FormatJS catalogs. A multi-part export's link answers the index; a single-part one redirects, and answers the index to `Accept: application/json` (for WP-54f's link page). Index requests are not downloads.
+- **Link answers beyond the WP:** a known token of an export not ready yet is 409 `export-not-ready`; failed or cancelled is 410 `link-gone`; a project that is not active, read-only or archived (suspended) is 409 `project-status`.
+- **Revoke** is for `ready` exports only (409 `export-status` otherwise; unfinished exports are cancelled). A link can be set from the draft on (WP-54f posts it before the start), not once the export ended, and not for `worker` exports (409 `export-destination`).
+- **Part restarts:** a part opened under an earlier lease is aborted and started again (new random key) on the new lease's first chunk request; the first parts call moves the export to `uploading` (a later heartbeat with `running` is then 409 `export-status`).
+- **Part integrity:** each chunk is storage-verified (signed length and SHA-256); completion checks ListParts, then HEAD's size and composite checksum (SHA-256 of the chunk digests; Garage reports it without the `-N` suffix). The whole part's SHA-256 is the worker's statement (no read-back).
+- **Quota failure** fails the export with the worker as actor (`export.fail`) and answers 409 `export-quota-exceeded`; the request that crossed it gets no URL.
+- **`export.purge`** is also recorded when the host deletes a `host` export's files (no actor), not only for the worker's confirmation, so every deletion is in the chain. Completed part rows stay after the purge as the export's record (quota counts only unpurged exports).
+- **Reconciliation** runs in every sweep (every 15 minutes) over the whole export bucket, and deletes keys that are not under a live export's prefix whatever they are. Hence the dedicated buckets for the E2E suite (`ygg-exports-e2e`) and the API tests (one per session), and the dev key's `--create-bucket` right.
+- **Rate limit:** `ratelimit.hit` takes an optional `window_seconds`; link misses use a one-minute window per `client_network` and the 10th answers 429.
+- **Garage gotcha:** a presigned GET's `response-content-disposition` is honoured on a 200 but not on a 206 (Range); Caddy's S3 site adds `attachment` to every answer in production, so only development lacks it on ranges.
+
+**Follow-ups**
+
+- WP-54d: the worker program uses `parts` (sends the slot's `headers`, chunks ≥ 5 MiB except the last of a part, at most 10,000 per part), `parts/{n}:complete` with every chunk's SHA-256 and the part's, `:complete`, and for `worker` `GET …/exports/purges` + `:purged`; a requeued lease lists `parts` to keep.
+- WP-54f: the Exports page at `/projects/{id}/exports` (the ready email links it), Copy link from `ExportOut.link` (an `export-link` `EncryptedText`, id = export ID), Replace link (`PUT …/link`), Revoke; the link page, if any, reads the JSON index (`Accept: application/json`); `make e2e` uses `ygg-exports-e2e`.
+- `make smoke` drives `/x/*` only with an unknown token; WP-54e's smoke downloads a real export through it.
+
+**Gotchas**
+
+- The API tests set `YGG_S3_EXPORT_BUCKET` in `os.environ` and clear `get_settings`'s cache in the `settings` fixture, so background tasks (which call `get_settings()`) use the session's bucket; the bucket is emptied and deleted at the end of the session. A crashed session leaves an empty-ish `ygg-exports-test-*` bucket behind (harmless; `garage bucket list` shows it).
+- S3 multipart parts other than the last must be at least 5 MiB, or completion fails (`upload-invalid`); a single-chunk part can be any size. A PUT of more bytes than signed on a large body may surface as a connection reset rather than a 403.
+- `test_unknown_tokens_are_rate_limited` waits for the next minute when it starts in the last 10 seconds of one (fixed windows).

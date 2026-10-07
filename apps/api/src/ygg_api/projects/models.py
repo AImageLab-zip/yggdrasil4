@@ -74,6 +74,9 @@ class Project(IdMixin, TimestampMixin, Base):
     quota_storage_bytes: Mapped[int] = mapped_column(BigInteger)
     quota_members: Mapped[int]
     quota_processors: Mapped[int]
+    quota_export_bytes: Mapped[int] = mapped_column(BigInteger)
+    """Bytes of live `host` export archives the project may hold (WP-54c); by default its
+    storage quota."""
     manifest_version: Mapped[int | None]
     """The latest published manifest version; null before the first."""
     epoch: Mapped[int] = mapped_column(default=0)

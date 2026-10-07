@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import type { ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
 import { devSecurityHeaders } from "./scripts/devHeaders.ts";
 
@@ -24,6 +25,22 @@ const storageOrigin = new URL(
     process.env.YGG_S3_ENDPOINT_URL ??
     "http://127.0.0.1:3900",
 ).origin;
+
+/**
+ * The dev server's proxy to the API. The API trusts forwarded headers from 127.0.0.1 only
+ * (`make dev-api`, e2e/api.sh), which is where this proxy connects from. It sets them from the
+ * connection itself, so a client's own X-Forwarded-For never reaches the API (review finding I4).
+ */
+const toApi: ProxyOptions = {
+  target: apiUrl,
+  configure: (proxy) => {
+    proxy.on("proxyReq", (proxyReq, req) => {
+      proxyReq.removeHeader("forwarded");
+      proxyReq.removeHeader("x-forwarded-proto");
+      proxyReq.setHeader("x-forwarded-for", req.socket.remoteAddress ?? "unknown");
+    });
+  },
+};
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), devSecurityHeaders(storageOrigin)],
@@ -61,19 +78,9 @@ export default defineConfig({
     port,
     strictPort: true,
     proxy: {
-      "/v1": {
-        target: apiUrl,
-        // The API trusts forwarded headers from 127.0.0.1 only (`make dev-api`, e2e/api.sh),
-        // which is where this proxy connects from. It sets them from the connection itself, so
-        // a client's own X-Forwarded-For never reaches the API (review finding I4).
-        configure: (proxy) => {
-          proxy.on("proxyReq", (proxyReq, req) => {
-            proxyReq.removeHeader("forwarded");
-            proxyReq.removeHeader("x-forwarded-proto");
-            proxyReq.setHeader("x-forwarded-for", req.socket.remoteAddress ?? "unknown");
-          });
-        },
-      },
+      "/v1": toApi,
+      // Export links (`/x/<token>`), which Caddy also sends to the API (WP-54c).
+      "/x/": toApi,
     },
   },
   test: {

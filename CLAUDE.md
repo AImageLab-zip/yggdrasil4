@@ -69,7 +69,7 @@ API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.p
 
 Dev services listen on 127.0.0.1:
 - Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
-- Garage S3 on 3900: region `garage`, bucket `ygg-dev`, key in `deploy/dev.env`.
+- Garage S3 on 3900: region `garage`, bucket `ygg-dev`, export bucket `ygg-exports` (the E2E suite's `ygg-exports-e2e`, a bucket per API test session), key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
 Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.

@@ -25,12 +25,21 @@ def subject_hash(settings: Settings, kind: str, subject: str) -> bytes:
     )
 
 
-async def hit(db: AsyncSession, settings: Settings, kind: str, subject: str, limit: int) -> None:
-    """Count one request by ``subject``; answer 429 once it exceeds ``limit`` this window.
+async def hit(
+    db: AsyncSession,
+    settings: Settings,
+    kind: str,
+    subject: str,
+    limit: int,
+    *,
+    window_seconds: int | None = None,
+) -> None:
+    """Count one request by ``subject``; answer 429 once it exceeds ``limit`` this window
+    (``rate_limit_window_seconds`` unless ``window_seconds`` is given).
 
     The count is written in the caller's transaction, so the caller must commit it.
     """
-    window = settings.rate_limit_window_seconds
+    window = window_seconds or settings.rate_limit_window_seconds
     epoch = int(datetime.now(UTC).timestamp())
     start = epoch - epoch % window
     bucket = subject_hash(settings, kind, subject)

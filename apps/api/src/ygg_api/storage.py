@@ -41,6 +41,11 @@ CORS_ALLOWED_HEADERS = ["range", "content-type", "x-amz-checksum-sha256"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
 ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
+EXPORT_CORS_METHODS = ["GET", "HEAD"]
+"""The export bucket serves downloads only; workers upload from outside browsers."""
+EXPORT_CORS_ALLOWED_HEADERS = ["range"]
+EXPORT_MAX_DAYS = 30
+"""The longest an export is kept once ready (spec §14)."""
 OBJECT_CONTENT_TYPE = "application/octet-stream"
 """The only Content-Type objects are uploaded and served with (presigned URLs sign it)."""
 
@@ -117,6 +122,17 @@ class Storage:
             presign_expiry_seconds=settings.s3_presign_expiry_seconds,
         )
 
+    @classmethod
+    def for_exports(cls, settings: Settings) -> Storage:
+        """The export bucket (architecture §18): plaintext archives, on the same S3 service
+        and host as the assets, in a bucket of their own."""
+        return cls(
+            bucket=settings.s3_export_bucket,
+            client=_client(settings, settings.s3_endpoint_url),
+            presigner=_client(settings, settings.presign_endpoint_url),
+            presign_expiry_seconds=settings.s3_presign_expiry_seconds,
+        )
+
     # --- Presigned URLs (no network) ------------------------------------------------------
 
     # The S3 host serves inert downloads only (WP-38, review finding H1): whatever an object
@@ -151,6 +167,30 @@ class Storage:
             key,
             expires_in,
             ContentType=OBJECT_CONTENT_TYPE,
+            ContentLength=size,
+            ChecksumSHA256=checksum_header(sha256),
+        )
+
+    def presign_checked_part(
+        self,
+        key: str,
+        upload_id: str,
+        part_number: int,
+        size: int,
+        sha256: bytes,
+        *,
+        expires_in: int | None = None,
+    ) -> str:
+        """A part URL that signs the part's length and SHA-256, for a multipart upload created
+        with ``checksum=True``: storage refuses other lengths (403) and other bytes (400), so the
+        URL can only store the declared part (export archives, architecture §18). The PUT sends
+        `checked_part_headers(sha256)`."""
+        return self._presign(
+            "upload_part",
+            key,
+            expires_in,
+            UploadId=upload_id,
+            PartNumber=part_number,
             ContentLength=size,
             ChecksumSHA256=checksum_header(sha256),
         )
@@ -226,14 +266,24 @@ class Storage:
 
         return await asyncio.to_thread(list_all)
 
-    async def create_multipart_upload(self, key: str) -> str:
-        """Start a multipart upload; returns its upload ID."""
-        created = await asyncio.to_thread(
-            self.client.create_multipart_upload,
-            Bucket=self.bucket,
-            Key=key,
-            ContentType=OBJECT_CONTENT_TYPE,
-        )
+    async def create_multipart_upload(self, key: str, *, checksum: bool = False) -> str:
+        """Start a multipart upload; returns its upload ID. With ``checksum``, storage verifies
+        each part against the SHA-256 its PUT carries (`presign_checked_part`)."""
+        if checksum:
+            created = await asyncio.to_thread(
+                self.client.create_multipart_upload,
+                Bucket=self.bucket,
+                Key=key,
+                ContentType=OBJECT_CONTENT_TYPE,
+                ChecksumAlgorithm="SHA256",
+            )
+        else:
+            created = await asyncio.to_thread(
+                self.client.create_multipart_upload,
+                Bucket=self.bucket,
+                Key=key,
+                ContentType=OBJECT_CONTENT_TYPE,
+            )
         return created["UploadId"]
 
     async def complete_multipart_upload(
@@ -275,6 +325,18 @@ class Storage:
         )
         if errors := result.get("Errors"):
             raise RuntimeError(f"Storage refused to delete {len(errors)} objects: {errors[:3]}")
+
+    async def list_keys(self, prefix: str = "") -> list[str]:
+        """Every object key under ``prefix``."""
+
+        def run() -> list[str]:
+            keys: list[str] = []
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                keys.extend(item["Key"] for item in page.get("Contents", []))
+            return keys
+
+        return await asyncio.to_thread(run)
 
     async def delete_prefix(self, prefix: str) -> int:
         """Delete every object whose key starts with ``prefix``; returns how many there were."""
@@ -367,6 +429,60 @@ class Storage:
 
         await asyncio.to_thread(apply)
 
+    async def bootstrap_exports(self, web_origins: list[str], build_timeout_hours: int) -> None:
+        """Configure the export bucket. Idempotent.
+
+        - CORS lets the web origins GET and HEAD with ``Range`` (downloads only).
+        - Lifecycle: multipart uploads left incomplete longer than the build timeout are
+          aborted, and objects older than the longest an export can live (build timeout plus 30
+          days, plus a day) expire, a backstop behind the export sweep.
+        """
+        build_days = -(-build_timeout_hours // 24)
+
+        def apply() -> None:
+            self.client.put_bucket_cors(
+                Bucket=self.bucket,
+                CORSConfiguration={
+                    "CORSRules": [
+                        {
+                            "AllowedOrigins": web_origins,
+                            "AllowedMethods": EXPORT_CORS_METHODS,
+                            "AllowedHeaders": EXPORT_CORS_ALLOWED_HEADERS,
+                            "ExposeHeaders": CORS_EXPOSED_HEADERS,
+                            "MaxAgeSeconds": CORS_MAX_AGE_SECONDS,
+                        }
+                    ]
+                },
+            )
+            self.client.put_bucket_lifecycle_configuration(
+                Bucket=self.bucket,
+                LifecycleConfiguration={
+                    "Rules": [
+                        {
+                            "ID": "abort-incomplete-multipart-uploads",
+                            "Status": "Enabled",
+                            "Filter": {"Prefix": ""},
+                            "AbortIncompleteMultipartUpload": {
+                                "DaysAfterInitiation": build_days + 1
+                            },
+                        },
+                        {
+                            "ID": "expire-archives",
+                            "Status": "Enabled",
+                            "Filter": {"Prefix": ""},
+                            "Expiration": {"Days": build_days + EXPORT_MAX_DAYS + 1},
+                        },
+                    ]
+                },
+            )
+
+        await asyncio.to_thread(apply)
+
+
+def checked_part_headers(sha256: bytes) -> dict[str, str]:
+    """The headers a part PUT from `presign_checked_part` must carry."""
+    return {"x-amz-checksum-sha256": checksum_header(sha256)}
+
 
 def get_storage(request: Request) -> Storage:
     storage: Storage = request.app.state.storage
@@ -375,3 +491,12 @@ def get_storage(request: Request) -> Storage:
 
 AppStorage = Annotated[Storage, Depends(get_storage)]
 """The application's storage, as a route dependency."""
+
+
+def get_export_storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.export_storage
+    return storage
+
+
+ExportStorage = Annotated[Storage, Depends(get_export_storage)]
+"""The export bucket, as a route dependency."""

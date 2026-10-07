@@ -56,6 +56,7 @@ const messages = defineMessages({
   quotas: { id: "admin.project.quotas", defaultMessage: "Quotas" },
   storage: { id: "admin.project.storage", defaultMessage: "Storage" },
   processorsQuota: { id: "admin.project.processorsQuota", defaultMessage: "Processors" },
+  exportsQuota: { id: "admin.project.exportsQuota", defaultMessage: "Export archives" },
   activeUsers: { id: "admin.project.activeUsers", defaultMessage: "Active users" },
   activity: { id: "admin.project.activity", defaultMessage: "Activity" },
   uploads: { id: "admin.project.uploads", defaultMessage: "Uploads per day" },
@@ -184,6 +185,8 @@ function Usage({
     intl.formatNumber(usage.processors),
     intl.formatNumber(quotas.processors),
   );
+  const exportQuota = quotas.exportBytes ?? quotas.storageBytes;
+  const exportsText = of(formatBytes(intl, usage.exportBytes), formatBytes(intl, exportQuota));
   const storage = project.storageByModality.map((share) => ({
     key: `${share.modality}/${share.role}`,
     label: (
@@ -220,7 +223,7 @@ function Usage({
         />
       </div>
       <Section title={intl.formatMessage(messages.quotas)}>
-        <div className="grid gap-3 sm:grid-cols-3" data-guide="console-quotas-usage">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-guide="console-quotas-usage">
           <Meter
             label={intl.formatMessage(messages.storage)}
             value={usage.storageBytes}
@@ -240,6 +243,13 @@ function Usage({
             value={usage.processors}
             maxValue={Math.max(quotas.processors, 1)}
             valueLabel={processorsText}
+            showValue
+          />
+          <Meter
+            label={intl.formatMessage(messages.exportsQuota)}
+            value={usage.exportBytes}
+            maxValue={Math.max(exportQuota, 1)}
+            valueLabel={exportsText}
             showValue
           />
         </div>

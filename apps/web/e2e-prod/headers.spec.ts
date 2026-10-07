@@ -139,6 +139,18 @@ test("the API answers under /v1 only; its docs and metrics are not exposed", asy
   expect(foreign.status()).toBe(403);
 });
 
+test("export links go to the API, not the app", async ({ request }) => {
+  // An unknown token: the API's problem, not the single-page app's page (WP-54c).
+  const token = `ygx_${"A".repeat(43)}`;
+  for (const path of [`/x/${token}`, `/x/${token}/2`]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(404);
+    expect(response.headers()["content-type"], path).toContain("application/problem+json");
+    expect((await response.json()).type, path).toBe("urn:ygg:problem:not-found");
+    expectSecurityHeaders(response);
+  }
+});
+
 test("a client cannot pick the address the API records", async ({ request }) => {
   // Caddy replaces any X-Forwarded-For it receives; the API trusts the one Caddy sets.
   const email = createUser(uniqueEmail("xff"));

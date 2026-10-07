@@ -138,6 +138,15 @@ GATES: dict[str, GateSpec] = {
     "processor_list_export_inputs": Gate.PROCESSOR,
     "processor_heartbeat_export": Gate.PROCESSOR,
     "processor_fail_export": Gate.PROCESSOR,
+    "processor_request_part_url": Gate.PROCESSOR,
+    "processor_complete_part": Gate.PROCESSOR,
+    "processor_abort_part": Gate.PROCESSOR,
+    "processor_complete_export": Gate.PROCESSOR,
+    "processor_list_purges": Gate.PROCESSOR,
+    "processor_confirm_purge": Gate.PROCESSOR,
+    # Export links (`/x/<token>`): anyone holding one, no session (the token is the credential).
+    "links_open_link": Gate.PUBLIC,
+    "links_open_part": Gate.PUBLIC,
     # Projects (spec §2): the permission a member needs.
     "projects_get_project": P.PROJECT_READ,
     "projects_update_project": P.MANIFEST_EDIT,
@@ -224,6 +233,8 @@ GATES: dict[str, GateSpec] = {
     "exports_add_inputs": P.DATA_EXPORT,
     "exports_start_export": P.DATA_EXPORT,
     "exports_cancel_export": P.DATA_EXPORT,
+    "exports_set_link": P.DATA_EXPORT,
+    "exports_revoke_export": P.DATA_EXPORT,
 }
 
 # Bodies for operations whose handler picks the permission from the body: without one, every

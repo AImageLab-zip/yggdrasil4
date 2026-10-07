@@ -37,7 +37,7 @@ function project(
     updatedAt: "2026-01-01T00:00:00Z",
     creatorId: "00000000-0000-7000-8000-000000000001",
     resumeStatus: null,
-    quotas: { storageBytes: 100, members: 10, processors: 2 },
+    quotas: { storageBytes: 100, members: 10, processors: 2, exportBytes: 100 },
     recovery: { mode: "re-share", adminsWithKey: 2 },
     usage: {
       storageBytes: 0,
@@ -48,6 +48,7 @@ function project(
       members: 1,
       pendingMembers: 0,
       processors: 0,
+      exportBytes: 0,
       jobsFailed7d: 0,
       lastActivityAt: null,
       ...usage,

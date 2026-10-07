@@ -1,5 +1,5 @@
 """The export worker's half of `specs/export/api-v1.md` that WP-54b implements: claims, input
-pages, heartbeats and failure (archive parts, completion and purges: WP-54c).
+pages, heartbeats and failure (archive parts, completion and purges: `archive`, WP-54c).
 
 Export workers authenticate like processors, with the bearer token of their registration
 (`processors.api`): a processor's token on these routes answers 403 `not-an-export-worker`, and
@@ -34,8 +34,10 @@ from ygg_api.exports.models import (
     Export,
     ExportInput,
     ExportInputKind,
+    ExportPart,
     ExportStatus,
 )
+from ygg_api.exports.sweep import schedule_purge
 from ygg_api.processors.api import (
     CLAIM_POLL_SECONDS,
     Caller,
@@ -101,7 +103,7 @@ class ExportLease(ApiModel):
     totals: Counters
     progress: Counters
     parts: Annotated[list[ArchivePart] | None, Field(exclude_if=is_none)] = None
-    """Archive parts an earlier lease stored (WP-54c)."""
+    """Archive parts an earlier lease completed: a new lease keeps them."""
 
 
 class ExportInputsPage(ApiModel):
@@ -155,9 +157,16 @@ class ExportState(ApiModel):
 router = APIRouter(prefix="/processors/{processor_id}/exports", tags=["processor"])
 
 
-def _lease_out(export: Export, project: Project, settings: Settings) -> ExportLease:
+def _lease_out(
+    export: Export, project: Project, settings: Settings, parts: list[ExportPart]
+) -> ExportLease:
     if export.lease_id is None or export.lease_expires_at is None:
         raise RuntimeError("A leased export without its lease")
+    kept = [
+        ArchivePart(number=row.number, size=row.size, sha256=row.sha256.hex())
+        for row in sorted(parts, key=lambda row: row.number)
+        if row.completed_at is not None and row.size is not None and row.sha256 is not None
+    ]
     return ExportLease(
         export=export.id,
         lease=export.lease_id,
@@ -169,6 +178,7 @@ def _lease_out(export: Export, project: Project, settings: Settings) -> ExportLe
         parameters=GrantedPayload.model_validate(export.parameters),
         totals=Counters(objects=export.objects_total, bytes=export.bytes_total),
         progress=Counters(objects=export.objects_done, bytes=export.bytes_done),
+        parts=kept or None,
     )
 
 
@@ -212,8 +222,9 @@ async def _try_claim(
         object_id=export.id,
         project_id=project.id,
     )
+    parts = list(await db.scalars(select(ExportPart).where(ExportPart.export_id == export.id)))
     await db.commit()
-    return _lease_out(export, project, settings)
+    return _lease_out(export, project, settings, parts)
 
 
 @router.post(
@@ -364,6 +375,7 @@ async def fail_export(
             object_id=export.id,
             project_id=caller.project.id,
         )
+        await schedule_purge(db, export)
         await db.commit()
         await db.refresh(export)
     return ExportState.of(export)

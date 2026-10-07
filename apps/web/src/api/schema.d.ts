@@ -253,7 +253,7 @@ export interface paths {
         head?: never;
         /**
          * Update Quotas
-         * @description Change a project's storage, member and processor quotas.
+         * @description Change a project's storage, member, processor and export quotas.
          */
         patch: operations["admin_update_quotas"];
         trace?: never;
@@ -514,7 +514,7 @@ export interface paths {
         };
         /**
          * Ready
-         * @description The database and object storage both answer.
+         * @description The database and object storage (the asset and export buckets) answer.
          */
         get: operations["health_ready"];
         put?: never;
@@ -757,6 +757,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/exports/purges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Purges
+         * @description The worker's `worker`-destination exports that expired or were revoked and whose
+         *     deletion it has not confirmed yet.
+         */
+        get: operations["processor_list_purges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/processors/{processor_id}/exports/{export_id}/inputs": {
         parameters: {
             query?: never;
@@ -772,6 +793,90 @@ export interface paths {
         get: operations["processor_list_export_inputs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Part Url
+         * @description A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The
+         *     first request for a part starts its multipart upload; each URL reserves the chunk's length
+         *     against the export quota (past it, the export fails).
+         */
+        post: operations["processor_request_part_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}/parts/{part}:abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Part
+         * @description Drop an unfinished archive part: its upload is aborted and its reservation freed.
+         */
+        post: operations["processor_abort_part"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}/parts/{part}:complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Part
+         * @description Complete an archive part's multipart upload from the chunks storage verified; never a
+         *     read-back. Repeating it for a completed part with the same size and SHA-256 changes
+         *     nothing.
+         */
+        post: operations["processor_complete_part"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}:complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Export
+         * @description Make the export `ready` and fix its expiry; repeating it returns the export.
+         */
+        post: operations["processor_complete_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -814,6 +919,26 @@ export interface paths {
          *     cancelled export answers `cancelled`: stop and abort the uploads.
          */
         post: operations["processor_heartbeat_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}:purged": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Purge
+         * @description Confirm that the worker deleted its copy of an expired or revoked export.
+         */
+        post: operations["processor_confirm_purge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1514,6 +1639,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/exports/{export_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Link
+         * @description Set or replace an export's link; a replaced token stops working at once.
+         */
+        put: operations["exports_set_link"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/exports/{export_id}:cancel": {
         parameters: {
             query?: never;
@@ -1529,6 +1674,27 @@ export interface paths {
          *     its next heartbeat and must stop.
          */
         post: operations["exports_cancel_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports/{export_id}:revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Export
+         * @description Revoke a ready export: its link stops at once and its files are deleted (by the host, or
+         *     for a worker-stored archive by the worker, which confirms it).
+         */
+        post: operations["exports_revoke_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2214,6 +2380,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/x/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Link
+         * @description Follow an export link, signed out: a single-part export redirects to its download, a
+         *     multi-part one answers its index (so does any export to `Accept: application/json`).
+         */
+        get: operations["links_open_link"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/x/{token}/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Part
+         * @description Follow the link of one archive part, signed out: 303 to its download URL.
+         */
+        get: operations["links_open_part"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2790,6 +2997,15 @@ export interface components {
         };
         /** ArchivePart */
         ArchivePart: {
+            /** Number */
+            number: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
+        /** ArchivePartIn */
+        ArchivePartIn: {
             /** Number */
             number: number;
             /** Sha256 */
@@ -3418,6 +3634,21 @@ export interface components {
          * @enum {string}
          */
         EthicsStatus: "approved" | "pending" | "not-required";
+        /**
+         * ExportCompleteRequest
+         * @description `urn:ygg:schema:export:api:complete-request:1`.
+         */
+        ExportCompleteRequest: {
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /** @description `worker` destination: where the worker stored the archive, sealed and signed. */
+            location?: components["schemas"]["SignedJobError"] | null;
+            /** Parts */
+            parts: components["schemas"]["ArchivePartIn"][];
+        };
         /** ExportCreateRequest */
         ExportCreateRequest: {
             /**
@@ -3478,6 +3709,13 @@ export interface components {
              */
             inputs: components["schemas"]["ExportInputOut"][];
             /**
+             * @description The link token sealed for the project's admins (an `export-link` small object), once
+             *     set; the server cannot open it.
+             */
+            link: components["schemas"]["EncryptedText"] | null;
+            /** @description `worker` destination: the sealed, signed note of where the worker stored the archive. */
+            location: components["schemas"]["JobError"] | null;
+            /**
              * Next
              * @description Pass as `after` for the next page of inputs; null on the last.
              */
@@ -3489,6 +3727,11 @@ export interface components {
             operatorVisible: boolean;
             /** @description The parameters as the admin's client sealed them (admins derive their key). */
             parameters: components["schemas"]["GrantedPayload"];
+            /**
+             * Parts
+             * @description The completed archive parts (for `worker`, as the worker listed them).
+             */
+            parts: components["schemas"]["PartOut"][];
             /** @description What the worker reported done. */
             progress: components["schemas"]["ygg_api__exports__routes__Counters"];
             /** Purged */
@@ -3497,6 +3740,11 @@ export interface components {
             ready: string | null;
             /** Revoked */
             revoked: string | null;
+            /**
+             * Size
+             * @description Bytes of the completed archive parts.
+             */
+            size: number;
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
@@ -3651,7 +3899,7 @@ export interface components {
             parameters: components["schemas"]["GrantedPayload"];
             /**
              * Parts
-             * @description Archive parts an earlier lease stored (WP-54c).
+             * @description Archive parts an earlier lease completed: a new lease keeps them.
              */
             parts?: components["schemas"]["ArchivePart"][] | null;
             progress: components["schemas"]["ygg_api__exports__api__Counters"];
@@ -3690,10 +3938,20 @@ export interface components {
              */
             id: string;
             /**
+             * @description The link token sealed for the project's admins (an `export-link` small object), once
+             *     set; the server cannot open it.
+             */
+            link: components["schemas"]["EncryptedText"] | null;
+            /**
              * Operatorvisible
              * @description Whether the hosting server's worker packages it: the operator can see the data.
              */
             operatorVisible: boolean;
+            /**
+             * Parts
+             * @description The completed archive parts (for `worker`, as the worker listed them).
+             */
+            parts: components["schemas"]["PartOut"][];
             /** @description What the worker reported done. */
             progress: components["schemas"]["ygg_api__exports__routes__Counters"];
             /** Purged */
@@ -3702,6 +3960,11 @@ export interface components {
             ready: string | null;
             /** Revoked */
             revoked: string | null;
+            /**
+             * Size
+             * @description Bytes of the completed archive parts.
+             */
+            size: number;
             /** Started */
             started: string | null;
             status: components["schemas"]["ExportStatus"];
@@ -3727,6 +3990,27 @@ export interface components {
              * @description Pass as `after` for the next page (older exports); null on the last.
              */
             next: string | null;
+        };
+        /** ExportPurge */
+        ExportPurge: {
+            /**
+             * Export
+             * Format: uuid
+             */
+            export: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "expired" | "revoked";
+        };
+        /**
+         * ExportPurges
+         * @description `urn:ygg:schema:export:api:purges:1`.
+         */
+        ExportPurges: {
+            /** Exports */
+            exports: components["schemas"]["ExportPurge"][];
         };
         /**
          * ExportState
@@ -4351,6 +4635,62 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
         };
+        /**
+         * LinkIndex
+         * @description What a link to a multi-part export answers (and any link, to `Accept:
+         *     application/json`).
+         */
+        LinkIndex: {
+            /**
+             * Expires
+             * Format: date-time
+             * @description When the link stops and the files are deleted.
+             */
+            expires: string;
+            /**
+             * Export
+             * Format: uuid
+             */
+            export: string;
+            /** Parts */
+            parts: components["schemas"]["LinkPart"][];
+            /**
+             * Size
+             * @description All parts together, in bytes.
+             */
+            size: number;
+        };
+        /** LinkPart */
+        LinkPart: {
+            /** Number */
+            number: number;
+            /**
+             * Sha256
+             * @description Lowercase hexadecimal.
+             */
+            sha256: string;
+            /** Size */
+            size: number;
+            /**
+             * Url
+             * @description This part's link: it answers 303 to a fresh download URL.
+             */
+            url: string;
+        };
+        /** LinkRequest */
+        LinkRequest: {
+            /**
+             * @description The same token sealed for the project's admins: an `export-link` small object whose
+             *     `id` is the export ID, at the current epoch.
+             */
+            link: components["schemas"]["EncryptedText"];
+            /**
+             * Token
+             * @description The new link token, made by the client: ``ygx_`` and 256 random bits (unpadded URL-safe
+             *     base64). The server stores only its SHA-256.
+             */
+            token: string;
+        };
         /** Liveness */
         Liveness: {
             /**
@@ -4689,6 +5029,84 @@ export interface components {
              * @description `task@manifestVersion`.
              */
             task: string;
+        };
+        /** PartChunk */
+        PartChunk: {
+            /** Chunk */
+            chunk: number;
+            /** Sha256 */
+            sha256: string;
+        };
+        /**
+         * PartCompleteRequest
+         * @description `urn:ygg:schema:export:api:part-complete-request:1`.
+         */
+        PartCompleteRequest: {
+            /** Chunks */
+            chunks: components["schemas"]["PartChunk"][];
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /**
+             * Sha256
+             * @description The whole part's SHA-256.
+             */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
+        /** PartOut */
+        PartOut: {
+            /** Number */
+            number: number;
+            /**
+             * Sha256
+             * @description Lowercase hexadecimal, as the worker stated it.
+             */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
+        /**
+         * PartRequest
+         * @description `urn:ygg:schema:export:api:part-request:1`.
+         */
+        PartRequest: {
+            /** Chunk */
+            chunk: number;
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /** Part */
+            part: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
+        /**
+         * PartResponse
+         * @description `urn:ygg:schema:export:api:part-response:1`.
+         */
+        PartResponse: {
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /**
+             * Headers
+             * @description Send these with the PUT, exactly.
+             */
+            headers: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
         };
         /** PartUrl */
         PartUrl: {
@@ -5290,6 +5708,12 @@ export interface components {
              */
             annotations: number;
             /**
+             * Exportbytes
+             * @description Bytes of live export archives on the host (complete parts and reserved chunks): what
+             *     the export quota counts.
+             */
+            exportBytes: number;
+            /**
              * Jobsfailed7D
              * @description Jobs that failed or expired in the last 7 days.
              */
@@ -5484,6 +5908,12 @@ export interface components {
         /** Quotas */
         Quotas: {
             /**
+             * Exportbytes
+             * @description Bytes of live export archives on the host (WP-54c); when creating, the storage quota
+             *     if absent. Always present in answers.
+             */
+            exportBytes?: number | null;
+            /**
              * Members
              * @default 50
              */
@@ -5504,6 +5934,11 @@ export interface components {
          * @description Members present are changed. A quota below the current usage refuses new writes only.
          */
         QuotasUpdate: {
+            /**
+             * Exportbytes
+             * @description Bytes of live export archives on the host (WP-54c).
+             */
+            exportBytes?: number | null;
             /** Members */
             members?: number | null;
             /** Processors */
@@ -8126,6 +8561,46 @@ export interface operations {
             };
         };
     };
+    processor_list_purges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportPurges"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     processor_list_export_inputs: {
         parameters: {
             query: {
@@ -8153,6 +8628,184 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportInputsPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_request_part_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_abort_part: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                part: number;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_complete_part: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                part: number;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_complete_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportState"];
                 };
             };
             /** @description Client error */
@@ -8244,6 +8897,45 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ExportHeartbeatResponse"];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_confirm_purge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
@@ -10065,7 +10757,93 @@ export interface operations {
             };
         };
     };
+    exports_set_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     exports_cancel_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_revoke_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -12136,6 +12914,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicKeys"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    links_open_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link token (`ygx_…`). */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkIndex"];
+                };
+            };
+            /** @description A single-part export: its download URL. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    links_open_part: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link token (`ygx_…`). */
+                token: string;
+                part: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The part's download URL. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Client error */

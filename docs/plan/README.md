@@ -157,7 +157,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
 | [54b](wp-54b-export-jobs-api.md) | Export I: contracts, admin-only permission, export workers and export jobs | 38, 39, 48, 49; after 54 | M | done-with-followups |
-| [54c](wp-54c-export-links-expiry.md) | Export II: archive parts, links, downloads, expiry, revocation, purge and quotas | 54b | M | todo |
+| [54c](wp-54c-export-links-expiry.md) | Export II: archive parts, links, downloads, expiry, revocation, purge and quotas | 54b | M | done-with-followups |
 | [54d](wp-54d-export-worker.md) | Export III: the streaming export worker and the native archive | 54c | M | todo |
 | [54e](wp-54e-export-deployments.md) | Export IV: the hosting server's export worker and institution-run workers | 54d | M | todo |
 | [54f](wp-54f-export-ui.md) | Export V: Export page, selection and grants, export list, link page; E2E and smoke | 54e | M | todo |

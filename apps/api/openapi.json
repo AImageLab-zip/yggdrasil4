@@ -1269,6 +1269,34 @@
         "title": "ArchivePart",
         "type": "object"
       },
+      "ArchivePartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "maximum": 9999.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "sha256"
+        ],
+        "title": "ArchivePartIn",
+        "type": "object"
+      },
       "AssetIn": {
         "additionalProperties": false,
         "properties": {
@@ -2480,6 +2508,43 @@
         "title": "EthicsStatus",
         "type": "string"
       },
+      "ExportCompleteRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:complete-request:1`.",
+        "properties": {
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedJobError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`worker` destination: where the worker stored the archive, sealed and signed."
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePartIn"
+            },
+            "maxItems": 9999,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lease",
+          "parts"
+        ],
+        "title": "ExportCompleteRequest",
+        "type": "object"
+      },
       "ExportCreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2579,6 +2644,28 @@
             "title": "Inputs",
             "type": "array"
           },
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link token sealed for the project's admins (an `export-link` small object), once\nset; the server cannot open it."
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`worker` destination: the sealed, signed note of where the worker stored the archive."
+          },
           "next": {
             "anyOf": [
               {
@@ -2599,6 +2686,14 @@
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload",
             "description": "The parameters as the admin's client sealed them (admins derive their key)."
+          },
+          "parts": {
+            "description": "The completed archive parts (for `worker`, as the worker listed them).",
+            "items": {
+              "$ref": "#/components/schemas/PartOut"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "progress": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
@@ -2639,6 +2734,11 @@
               }
             ],
             "title": "Revoked"
+          },
+          "size": {
+            "description": "Bytes of the completed archive parts.",
+            "title": "Size",
+            "type": "integer"
           },
           "started": {
             "anyOf": [
@@ -2689,8 +2789,12 @@
           "expires",
           "revoked",
           "purged",
+          "size",
+          "parts",
+          "link",
           "parameters",
           "error",
+          "location",
           "inputs",
           "next"
         ],
@@ -2998,7 +3102,7 @@
                 "type": "null"
               }
             ],
-            "description": "Archive parts an earlier lease stored (WP-54c).",
+            "description": "Archive parts an earlier lease completed: a new lease keeps them.",
             "title": "Parts"
           },
           "progress": {
@@ -3070,10 +3174,29 @@
             "title": "Id",
             "type": "string"
           },
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncryptedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link token sealed for the project's admins (an `export-link` small object), once\nset; the server cannot open it."
+          },
           "operatorVisible": {
             "description": "Whether the hosting server's worker packages it: the operator can see the data.",
             "title": "Operatorvisible",
             "type": "boolean"
+          },
+          "parts": {
+            "description": "The completed archive parts (for `worker`, as the worker listed them).",
+            "items": {
+              "$ref": "#/components/schemas/PartOut"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "progress": {
             "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
@@ -3114,6 +3237,11 @@
               }
             ],
             "title": "Revoked"
+          },
+          "size": {
+            "description": "Bytes of the completed archive parts.",
+            "title": "Size",
+            "type": "integer"
           },
           "started": {
             "anyOf": [
@@ -3163,7 +3291,10 @@
           "ready",
           "expires",
           "revoked",
-          "purged"
+          "purged",
+          "size",
+          "parts",
+          "link"
         ],
         "title": "ExportOut",
         "type": "object"
@@ -3196,6 +3327,48 @@
           "next"
         ],
         "title": "ExportPage",
+        "type": "object"
+      },
+      "ExportPurge": {
+        "additionalProperties": false,
+        "properties": {
+          "export": {
+            "format": "uuid",
+            "title": "Export",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "expired",
+              "revoked"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export",
+          "reason"
+        ],
+        "title": "ExportPurge",
+        "type": "object"
+      },
+      "ExportPurges": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:purges:1`.",
+        "properties": {
+          "exports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPurge"
+            },
+            "title": "Exports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exports"
+        ],
+        "title": "ExportPurges",
         "type": "object"
       },
       "ExportState": {
@@ -4421,6 +4594,95 @@
         "title": "LeaseOut",
         "type": "object"
       },
+      "LinkIndex": {
+        "additionalProperties": false,
+        "description": "What a link to a multi-part export answers (and any link, to `Accept:\napplication/json`).",
+        "properties": {
+          "expires": {
+            "description": "When the link stops and the files are deleted.",
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "export": {
+            "format": "uuid",
+            "title": "Export",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LinkPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "size": {
+            "description": "All parts together, in bytes.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "export",
+          "expires",
+          "size",
+          "parts"
+        ],
+        "title": "LinkIndex",
+        "type": "object"
+      },
+      "LinkPart": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Lowercase hexadecimal.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "description": "This part's link: it answers 303 to a fresh download URL.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "sha256",
+          "url"
+        ],
+        "title": "LinkPart",
+        "type": "object"
+      },
+      "LinkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/EncryptedText",
+            "description": "The same token sealed for the project's admins: an `export-link` small object whose\n`id` is the export ID, at the current epoch."
+          },
+          "token": {
+            "description": "The new link token, made by the client: ``ygx_`` and 256 random bits (unpadded URL-safe\nbase64). The server stores only its SHA-256.",
+            "pattern": "^ygx_[A-Za-z0-9_-]{43}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "link"
+        ],
+        "title": "LinkRequest",
+        "type": "object"
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -5101,6 +5363,165 @@
           "task"
         ],
         "title": "OutputTask",
+        "type": "object"
+      },
+      "PartChunk": {
+        "additionalProperties": false,
+        "properties": {
+          "chunk": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Chunk",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk",
+          "sha256"
+        ],
+        "title": "PartChunk",
+        "type": "object"
+      },
+      "PartCompleteRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:part-complete-request:1`.",
+        "properties": {
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/PartChunk"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Chunks",
+            "type": "array"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The whole part's SHA-256.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 1.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lease",
+          "size",
+          "sha256",
+          "chunks"
+        ],
+        "title": "PartCompleteRequest",
+        "type": "object"
+      },
+      "PartOut": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "Lowercase hexadecimal, as the worker stated it.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "sha256"
+        ],
+        "title": "PartOut",
+        "type": "object"
+      },
+      "PartRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:part-request:1`.",
+        "properties": {
+          "chunk": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Chunk",
+            "type": "integer"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          },
+          "part": {
+            "maximum": 9999.0,
+            "minimum": 1.0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "maximum": 5368709120.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lease",
+          "part",
+          "chunk",
+          "size",
+          "sha256"
+        ],
+        "title": "PartRequest",
+        "type": "object"
+      },
+      "PartResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:part-response:1`.",
+        "properties": {
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send these with the PUT, exactly.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "headers",
+          "expires"
+        ],
+        "title": "PartResponse",
         "type": "object"
       },
       "PartUrl": {
@@ -6297,6 +6718,11 @@
             "title": "Annotations",
             "type": "integer"
           },
+          "exportBytes": {
+            "description": "Bytes of live export archives on the host (complete parts and reserved chunks): what\nthe export quota counts.",
+            "title": "Exportbytes",
+            "type": "integer"
+          },
           "jobsFailed7d": {
             "description": "Jobs that failed or expired in the last 7 days.",
             "title": "Jobsfailed7D",
@@ -6357,6 +6783,7 @@
           "members",
           "pendingMembers",
           "processors",
+          "exportBytes",
           "jobsFailed7d",
           "lastActivityAt"
         ],
@@ -6654,6 +7081,19 @@
       "Quotas": {
         "additionalProperties": false,
         "properties": {
+          "exportBytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of live export archives on the host (WP-54c); when creating, the storage quota\nif absent. Always present in answers.",
+            "title": "Exportbytes"
+          },
           "members": {
             "default": 50,
             "minimum": 1.0,
@@ -6680,6 +7120,19 @@
         "additionalProperties": false,
         "description": "Members present are changed. A quota below the current usage refuses new writes only.",
         "properties": {
+          "exportBytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of live export archives on the host (WP-54c).",
+            "title": "Exportbytes"
+          },
           "members": {
             "anyOf": [
               {
@@ -9746,7 +10199,7 @@
     },
     "/v1/admin/projects/{project_id}/quotas": {
       "patch": {
-        "description": "Change a project's storage, member and processor quotas.",
+        "description": "Change a project's storage, member, processor and export quotas.",
         "operationId": "admin_update_quotas",
         "parameters": [
           {
@@ -10480,7 +10933,7 @@
     },
     "/v1/health/ready": {
       "get": {
-        "description": "The database and object storage both answer.",
+        "description": "The database and object storage (the asset and export buckets) answer.",
         "operationId": "health_ready",
         "responses": {
           "200": {
@@ -11124,6 +11577,65 @@
         ]
       }
     },
+    "/v1/processors/{processor_id}/exports/purges": {
+      "get": {
+        "description": "The worker's `worker`-destination exports that expired or were revoked and whose\ndeletion it has not confirmed yet.",
+        "operationId": "processor_list_purges",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPurges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "List Purges",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
     "/v1/processors/{processor_id}/exports/{export_id}/inputs": {
       "get": {
         "description": "A page of the export's inputs in object ID order, with their granted keys and, for\nassets, fresh presigned GETs. Objects deleted since the export started are left out.",
@@ -11249,6 +11761,326 @@
           }
         ],
         "summary": "List Export Inputs",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}/parts": {
+      "post": {
+        "description": "A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The\nfirst request for a part starts its multipart upload; each URL reserves the chunk's length\nagainst the export quota (past it, the export fails).",
+        "operationId": "processor_request_part_url",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Request Part Url",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}/parts/{part}:abort": {
+      "post": {
+        "description": "Drop an unfinished archive part: its upload is aborted and its reservation freed.",
+        "operationId": "processor_abort_part",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "title": "Part",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Abort Part",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}/parts/{part}:complete": {
+      "post": {
+        "description": "Complete an archive part's multipart upload from the chunks storage verified; never a\nread-back. Repeating it for a completed part with the same size and SHA-256 changes\nnothing.",
+        "operationId": "processor_complete_part",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "title": "Part",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Complete Part",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}:complete": {
+      "post": {
+        "description": "Make the export `ready` and fix its expiry; repeating it returns the export.",
+        "operationId": "processor_complete_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Complete Export",
         "tags": [
           "processor"
         ]
@@ -11407,6 +12239,68 @@
           }
         ],
         "summary": "Heartbeat Export",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}:purged": {
+      "post": {
+        "description": "Confirm that the worker deleted its copy of an expired or revoked export.",
+        "operationId": "processor_confirm_purge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Confirm Purge",
         "tags": [
           "processor"
         ]
@@ -14413,6 +15307,80 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/exports/{export_id}/link": {
+      "put": {
+        "description": "Set or replace an export's link; a replaced token stops working at once.",
+        "operationId": "exports_set_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Set Link",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/exports/{export_id}:cancel": {
       "post": {
         "description": "Cancel an export that is not ready or ended; a worker holding its lease learns it from\nits next heartbeat and must stop.",
@@ -14472,6 +15440,70 @@
           }
         },
         "summary": "Cancel Export",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports/{export_id}:revoke": {
+      "post": {
+        "description": "Revoke a ready export: its link stops at once and its files are deleted (by the host, or\nfor a worker-stored archive by the worker, which confirms it).",
+        "operationId": "exports_revoke_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Revoke Export",
         "tags": [
           "exports"
         ]
@@ -17784,6 +18816,130 @@
         "summary": "Get Public Keys",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/x/{token}": {
+      "get": {
+        "description": "Follow an export link, signed out: a single-part export redirects to its download, a\nmulti-part one answers its index (so does any export to `Accept: application/json`).",
+        "operationId": "links_open_link",
+        "parameters": [
+          {
+            "description": "The link token (`ygx_\u2026`).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The link token (`ygx_\u2026`).",
+              "maxLength": 200,
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "303": {
+            "description": "A single-part export: its download URL."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Open Link",
+        "tags": [
+          "links"
+        ]
+      }
+    },
+    "/x/{token}/{part}": {
+      "get": {
+        "description": "Follow the link of one archive part, signed out: 303 to its download URL.",
+        "operationId": "links_open_part",
+        "parameters": [
+          {
+            "description": "The link token (`ygx_\u2026`).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The link token (`ygx_\u2026`).",
+              "maxLength": 200,
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Part",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "The part's download URL."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Open Part",
+        "tags": [
+          "links"
         ]
       }
     }

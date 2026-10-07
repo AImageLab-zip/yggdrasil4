@@ -217,7 +217,13 @@ async def test_projects_table_and_detail(
     assert (usage["processors"], usage["jobsFailed7d"]) == (2, 1)
     assert usage["lastActivityAt"] is not None
     assert row["recovery"] == {"mode": "re-share", "adminsWithKey": 2}
-    assert row["quotas"] == {"storageBytes": 100 * 2**30, "members": 50, "processors": 5}
+    assert row["quotas"] == {
+        "storageBytes": 100 * 2**30,
+        "members": 50,
+        "processors": 5,
+        "exportBytes": 100 * 2**30,
+    }
+    assert usage["exportBytes"] == 0
 
     empty = rows[str(shell.id)]
     assert (empty["status"], empty["usage"]["storageBytes"], empty["usage"]["members"]) == (
@@ -351,9 +357,16 @@ async def test_quotas(lab: Lab, superadmin: httpx2.AsyncClient) -> None:  # noqa
     await lab.asset(tree.series[0])
     used = container_length(100)
 
-    changed = await superadmin.patch(url, json={"storageBytes": used + 10, "processors": 0})
+    changed = await superadmin.patch(
+        url, json={"storageBytes": used + 10, "processors": 0, "exportBytes": 2**30}
+    )
     assert changed.status_code == 200, changed.text
-    assert changed.json()["quotas"] == {"storageBytes": used + 10, "members": 50, "processors": 0}
+    assert changed.json()["quotas"] == {
+        "storageBytes": used + 10,
+        "members": 50,
+        "processors": 0,
+        "exportBytes": 2**30,
+    }
     over = await lab.admin.post(
         f"{lab.url}/assets",
         json={"assets": [asset_body(tree.series[0], os.urandom(container_length(100)))]},

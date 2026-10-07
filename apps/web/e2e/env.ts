@@ -42,6 +42,9 @@ export const apiEnv: Record<string, string> = {
   // Multipart from 6 MiB in parts of 5 MiB (S3's minimum), so uploads test both paths cheaply.
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),
   YGG_UPLOAD_PART_SIZE_BYTES: String(5 * 2 ** 20),
+  // Export archives in a bucket of the suite's own (deploy/garage/init.sh creates it): the
+  // export sweep deletes every object of its bucket that no export of its database owns.
+  YGG_S3_EXPORT_BUCKET: "ygg-exports-e2e",
 };
 
 /** Recovery codes of the accounts `make seed` creates in the E2E database (`seed.setup.ts`). */

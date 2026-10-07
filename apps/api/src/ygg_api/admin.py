@@ -39,22 +39,32 @@ def _migrate(settings: Settings, _: argparse.Namespace) -> None:
 
 
 def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
+    buckets = (settings.s3_bucket, settings.s3_export_bucket)
     if settings.garage_admin_url is not None and settings.garage_admin_token is not None:
-        GarageAdmin(
+        garage = GarageAdmin(
             settings.garage_admin_url, settings.garage_admin_token.get_secret_value()
-        ).provision(
-            access_key_id=settings.s3_access_key_id,
-            secret_access_key=settings.s3_secret_access_key.get_secret_value(),
-            bucket=settings.s3_bucket,
         )
+        for bucket in buckets:
+            garage.provision(
+                access_key_id=settings.s3_access_key_id,
+                secret_access_key=settings.s3_secret_access_key.get_secret_value(),
+                bucket=bucket,
+            )
         logger.info(
-            "Garage key and bucket provisioned",
-            extra={"bucket": settings.s3_bucket, "access_key_id": settings.s3_access_key_id},
+            "Garage key and buckets provisioned",
+            extra={"buckets": buckets, "access_key_id": settings.s3_access_key_id},
         )
-    asyncio.run(Storage.from_settings(settings).bootstrap(settings.web_origins))
+
+    async def configure() -> None:
+        await Storage.from_settings(settings).bootstrap(settings.web_origins)
+        await Storage.for_exports(settings).bootstrap_exports(
+            settings.web_origins, settings.export_build_timeout_hours
+        )
+
+    asyncio.run(configure())
     logger.info(
-        "Bucket configured",
-        extra={"bucket": settings.s3_bucket, "web_origins": settings.web_origins},
+        "Buckets configured",
+        extra={"buckets": buckets, "web_origins": settings.web_origins},
     )
 
 
@@ -274,9 +284,9 @@ def main(argv: list[str] | None = None) -> None:
     ).set_defaults(run=_migrate)
     commands.add_parser(
         "storage-bootstrap",
-        help="Set the bucket CORS rules (from the web-origins setting) and the lifecycle rule "
-        "that aborts incomplete multipart uploads; with YGG_GARAGE_ADMIN_URL, first create "
-        "the bucket and import the S3 key on that Garage server.",
+        help="Set the CORS rules (from the web-origins setting) and lifecycle rules of the "
+        "asset and export buckets; with YGG_GARAGE_ADMIN_URL, first create both buckets and "
+        "import the S3 key on that Garage server.",
     ).set_defaults(run=_storage_bootstrap)
     commands.add_parser(
         "check-worker",

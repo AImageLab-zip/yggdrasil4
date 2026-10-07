@@ -27,12 +27,12 @@ The `example.org` names on this page are placeholders: use your own.
 
 | Service | Role |
 | --- | --- |
-| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` to the API and the storage host to Garage. Sets the security headers below. |
+| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` and export links (`/x/…`) to the API and the storage host to Garage. Sets the security headers below. |
 | `api` | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
 | `worker` | Background jobs: emails, expired processor leases, session clean-up, storage of deleted projects. |
-| `migrate` | Runs on every start: database migrations, then the API's key and the bucket on Garage (through Garage's admin API), then the bucket's CORS and lifecycle rules. Then it exits. |
+| `migrate` | Runs on every start: database migrations, then the API's key and the two buckets on Garage (through Garage's admin API): `YGG_S3_BUCKET` for the encrypted files and `YGG_S3_EXPORT_BUCKET` for export archives; then both buckets' CORS and lifecycle rules (the export bucket's expire every object after at most 34 days, a backstop behind the deletion at each export's expiry). Then it exits. |
 | `postgres` | PostgreSQL 17: projects, members, encrypted index rows and the audit log. |
-| `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files. |
+| `garage` | [Garage](https://garagehq.deuxfleurs.fr), single node: the encrypted files, and export archives until they expire. |
 
 The database and Garage sit on an internal network with no route out. Every container runs without Linux capabilities, cannot gain privileges, and has a read-only root filesystem; only Garage runs as root (its image has no other user), and Caddy binds ports 80 and 443 as an ordinary user. No container has a secret in its environment, where `docker inspect` would show it: secrets are files (see [Configure](#3-configure)). Garage's admin API listens on a socket only `migrate` mounts, and Caddy's admin API is off. The API trusts `X-Forwarded-For` only from Caddy's network, so rate limits and sign-in records see the address Caddy received; [Client addresses](#client-addresses) explains how to make that the client's.
 
@@ -134,11 +134,11 @@ The account signs in with an email code, must register a passkey, and from then 
 
 The bundled Garage runs as one node with one copy of every object, on the `garage-data` and `garage-meta` volumes of this machine. Its configuration is `deploy/garage/garage.prod.toml`: LMDB metadata with snapshots every six hours, writes synced to disk, no compression (every object is ciphertext).
 
-For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs and bucket CORS can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on, still on a domain apart from the RP ID. Whatever serves that address must answer as Caddy's S3 site does: `Content-Type: application/octet-stream`, `Content-Disposition: attachment` and `Content-Security-Policy: default-src 'none'; sandbox` (presigned downloads ask for the first two themselves). Avoid MinIO Community Edition, which is archived.
+For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs, bucket CORS and two buckets (one for export archives) can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on, still on a domain apart from the RP ID. Whatever serves that address must answer as Caddy's S3 site does: `Content-Type: application/octet-stream`, `Content-Disposition: attachment` and `Content-Security-Policy: default-src 'none'; sandbox` (presigned downloads ask for the first two themselves). Avoid MinIO Community Edition, which is archived.
 
 ## Backups
 
-Back up four things: the database, the bucket, `deploy/.env` and `deploy/secrets/`.
+Back up four things: the database, the bucket (`YGG_S3_BUCKET`), `deploy/.env` and `deploy/secrets/`. Never back up or replicate the export bucket (`YGG_S3_EXPORT_BUCKET`, `ygg-exports`).
 
 ```bash
 # The database, in PostgreSQL's custom format (consistent while the instance runs).
@@ -157,6 +157,10 @@ docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
 Replace `/backup` with any rclone remote (another S3 bucket, SFTP) to keep the copy off this machine. Run both on a schedule, the dump first: an object that the dump does not mention is harmless, a row whose object is missing is not.
 
 To restore, start a fresh instance with the same `deploy/.env` and `deploy/secrets/`, stop `api` and `worker`, restore the dump (`pg_restore --clean --if-exists -U ygg -d ygg`), copy the objects back into the bucket with `rclone sync` in the other direction, and start everything again.
+
+:::caution[Leave the export bucket out]
+The export bucket holds export archives: plain, unencrypted zips of the data and annotations a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear. A backup or replica of it would keep that plaintext after the instance deleted it, outside the expiry the admin chose and the deletion the privacy notice promises. Copy only `YGG_S3_BUCKET`, as above, and exclude `YGG_S3_EXPORT_BUCKET` from any replication or snapshot of the storage volume you set up. Restoring needs nothing from it: exports are made again from the encrypted data.
+:::
 
 :::danger[Backups do not hold keys]
 Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code. The only recovery mode at launch is re-share: a member who lost their keys gets new ones, and an admin shares the project key with them again.

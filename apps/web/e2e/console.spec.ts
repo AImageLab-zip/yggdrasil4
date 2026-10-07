@@ -164,9 +164,12 @@ test("quotas change from the console", async ({ page }) => {
   await page.getByRole("button", { name: "Quotas" }).click();
   const dialog = page.getByRole("dialog", { name: "Change quotas" });
   await dialog.getByRole("textbox", { name: "Members" }).fill("3");
+  await dialog.getByRole("textbox", { name: "Export archives" }).fill("2");
   await dialog.getByRole("button", { name: "Save quotas" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('[data-guide="console-quotas-usage"]')).toContainText("1 of 3");
+  const usage = page.locator('[data-guide="console-quotas-usage"]');
+  await expect(usage).toContainText("1 of 3");
+  await expect(usage).toContainText("0 B of 2 GiB");
 });
 
 test("non-superadmins are sent away from the console", async ({ page }) => {

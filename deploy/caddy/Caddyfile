@@ -63,6 +63,14 @@ http://127.0.0.1:2080 {
 		reverse_proxy api:8000
 	}
 
+	# Export links (WP-54c): the API checks the token, the expiry and revocation, then redirects
+	# to a presigned GET on the S3 host. The token is a bearer secret: Caddy keeps no access log
+	# (no `log` directive) and the API's access log redacts it. An operator who adds a `log`
+	# here should filter the URI, e.g. `format filter { request>uri regexp ^/x/[^/]+ /x/redacted }`.
+	handle /x/* {
+		reverse_proxy api:8000
+	}
+
 	# The landing build's security.txt (spec §16), here too.
 	handle /.well-known/security.txt {
 		root * /srv/site

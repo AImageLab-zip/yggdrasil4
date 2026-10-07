@@ -43,8 +43,9 @@ async def live() -> Liveness:
     responses={503: {"model": Readiness, "description": "A dependency is unavailable."}},
 )
 async def ready(request: Request, response: Response, session: Session) -> Readiness:
-    """The database and object storage both answer."""
+    """The database and object storage (the asset and export buckets) answer."""
     storage: Storage = request.app.state.storage
+    exports: Storage = request.app.state.export_storage
 
     async def check(name: str, probe: Awaitable[object]) -> CheckStatus:
         try:
@@ -57,7 +58,7 @@ async def ready(request: Request, response: Response, session: Session) -> Readi
 
     database, storage_status = await asyncio.gather(
         check("database", session.execute(text("SELECT 1"))),
-        check("storage", storage.ping()),
+        check("storage", asyncio.gather(storage.ping(), exports.ping())),
     )
     healthy = database == "ok" and storage_status == "ok"
     if not healthy:

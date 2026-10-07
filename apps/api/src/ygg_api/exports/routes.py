@@ -46,13 +46,15 @@ from ygg_api.exports.models import (
     Export,
     ExportInput,
     ExportInputKind,
+    ExportPart,
     ExportStatus,
 )
+from ygg_api.exports.sweep import schedule_purge
 from ygg_api.processors.models import Deployment, Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import Epoch, GrantedPayload, JobError, utc
 from ygg_api.projects import epochs
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
-from ygg_api.schema import UUID7, ApiModel
+from ygg_api.schema import UUID7, ApiModel, EncryptedText
 
 MAX_INPUTS_PER_REQUEST = 10_000
 MAX_ERRORS = 100
@@ -103,6 +105,13 @@ class Counters(ApiModel):
     """Ciphertext bytes of the input assets."""
 
 
+class PartOut(ApiModel):
+    number: int
+    size: int
+    sha256: str
+    """Lowercase hexadecimal, as the worker stated it."""
+
+
 class ExportOut(ApiModel):
     """An export as admins list it."""
 
@@ -128,9 +137,22 @@ class ExportOut(ApiModel):
     expires: datetime | None
     revoked: datetime | None
     purged: datetime | None
+    size: int
+    """Bytes of the completed archive parts."""
+    parts: list[PartOut]
+    """The completed archive parts (for `worker`, as the worker listed them)."""
+    link: EncryptedText | None
+    """The link token sealed for the project's admins (an `export-link` small object), once
+    set; the server cannot open it."""
 
     @classmethod
-    def of(cls, row: Export) -> ExportOut:
+    def of(cls, row: Export, parts: list[ExportPart] | None = None) -> ExportOut:
+        done = [
+            PartOut(number=part.number, size=part.size, sha256=part.sha256.hex())
+            for part in sorted(parts or [], key=lambda part: part.number)
+            if part.completed_at is not None and part.size is not None and part.sha256 is not None
+        ]
+
         def at(moment: datetime | None) -> datetime | None:
             return utc(moment) if moment is not None else None
 
@@ -153,7 +175,29 @@ class ExportOut(ApiModel):
             expires=at(row.expires_at),
             revoked=at(row.revoked_at),
             purged=at(row.purged_at),
+            size=sum(part.size for part in done),
+            parts=done,
+            link=EncryptedText.model_validate(row.link) if row.link is not None else None,
         )
+
+
+async def _parts_of(
+    db: AsyncSession, export_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[ExportPart]]:
+    found: dict[uuid.UUID, list[ExportPart]] = defaultdict(list)
+    if export_ids:
+        for part in await db.scalars(
+            select(ExportPart).where(
+                ExportPart.export_id.in_(export_ids), ExportPart.completed_at.is_not(None)
+            )
+        ):
+            found[part.export_id].append(part)
+    return found
+
+
+async def export_out(db: AsyncSession, row: Export) -> ExportOut:
+    """``row`` as admins see it, with its completed parts."""
+    return ExportOut.of(row, (await _parts_of(db, [row.id]))[row.id])
 
 
 class ExportInputOut(ApiModel):
@@ -169,6 +213,8 @@ class ExportDetail(ExportOut):
     """The parameters as the admin's client sealed them (admins derive their key)."""
     error: JobError | None
     """The sealed, signed details the worker gave when it failed the export, if any."""
+    location: JobError | None
+    """`worker` destination: the sealed, signed note of where the worker stored the archive."""
     inputs: list[ExportInputOut]
     """A page of the granted objects, in ID order."""
     next: str | None
@@ -537,9 +583,10 @@ async def cancel_export(
         object_id=export.id,
         project_id=access.project.id,
     )
+    await schedule_purge(db, export)
     await db.commit()
     await db.refresh(export)
-    return ExportOut.of(export)
+    return await export_out(db, export)
 
 
 @router.get("")
@@ -559,8 +606,10 @@ async def list_exports(
     rows = list(await db.scalars(query.order_by(Export.id.desc()).limit(limit + 1)))
     more = len(rows) > limit
     rows = rows[:limit]
+    parts = await _parts_of(db, [row.id for row in rows])
     return ExportPage(
-        items=[ExportOut.of(row) for row in rows], next=str(rows[-1].id) if more else None
+        items=[ExportOut.of(row, parts[row.id]) for row in rows],
+        next=str(rows[-1].id) if more else None,
     )
 
 
@@ -588,9 +637,10 @@ async def get_export(
     more = len(rows) > limit
     rows = rows[:limit]
     return ExportDetail(
-        **ExportOut.of(export).model_dump(),
+        **(await export_out(db, export)).model_dump(),
         parameters=GrantedPayload.model_validate(export.parameters),
         error=JobError.model_validate(export.error) if export.error else None,
+        location=JobError.model_validate(export.location) if export.location else None,
         inputs=[
             ExportInputOut(kind=row.kind, id=row.object_id, revision=row.revision, epoch=row.epoch)
             for row in rows
