@@ -131,3 +131,53 @@ def test_the_database_password_needs_a_url_without_one() -> None:
 def test_a_garage_admin_url_needs_its_token() -> None:
     with pytest.raises(ValidationError, match="YGG_GARAGE_ADMIN_URL needs"):
         Settings(garage_admin_url="unix:/run/garage/admin.sock", **REQUIRED)
+
+
+# --- Retention defaults (WP-54) -------------------------------------------------------------
+
+RETENTION = ("YGG_TOMBSTONE_RETENTION_DAYS", "YGG_PROJECT_REQUEST_RETENTION_DAYS")
+
+
+def test_retention_defaults_to_90_and_365_days(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variable in RETENTION:
+        monkeypatch.delenv(variable, raising=False)
+    loaded = Settings(_env_file=None, **REQUIRED)
+    assert loaded.tombstone_retention_days == 90
+    assert loaded.project_request_retention_days == 365
+
+
+@pytest.mark.parametrize("value", ["", " ", "0"])
+def test_an_empty_or_zero_retention_keeps_everything(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for variable in RETENTION:
+        monkeypatch.setenv(variable, value)
+    loaded = Settings(_env_file=None, **REQUIRED)
+    assert loaded.tombstone_retention_days is None
+    assert loaded.project_request_retention_days is None
+
+
+def test_retention_periods_from_the_environment_and_env_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "YGG_TOMBSTONE_RETENTION_DAYS=\nYGG_PROJECT_REQUEST_RETENTION_DAYS=30\n", encoding="utf-8"
+    )
+    for variable in RETENTION:
+        monkeypatch.delenv(variable, raising=False)
+    loaded = Settings(**REQUIRED)
+    assert loaded.tombstone_retention_days is None  # empty in .env: kept for good
+    assert loaded.project_request_retention_days == 30
+    # The environment wins over the file, both ways.
+    monkeypatch.setenv("YGG_TOMBSTONE_RETENTION_DAYS", "14")
+    monkeypatch.setenv("YGG_PROJECT_REQUEST_RETENTION_DAYS", "")
+    loaded = Settings(**REQUIRED)
+    assert loaded.tombstone_retention_days == 14
+    assert loaded.project_request_retention_days is None
+
+
+def test_a_one_day_tombstone_retention_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("YGG_TOMBSTONE_RETENTION_DAYS", "1")
+    with pytest.raises(ValidationError, match="0 \\(keep\\) or at least 2"):
+        Settings(_env_file=None, **REQUIRED)

@@ -61,6 +61,10 @@ class InstanceInfo(ApiModel):
 
     project_requests: bool
     """Whether this instance takes project requests (the public form)."""
+    terms_url: str | None
+    """The terms of use on the instance's landing site, or null when it has none."""
+    privacy_url: str | None
+    """The privacy notice on the instance's landing site, or null when it has none."""
 
 
 info_router = APIRouter(prefix="/instance", tags=["requests"])
@@ -69,7 +73,12 @@ info_router = APIRouter(prefix="/instance", tags=["requests"])
 @info_router.get("")
 async def instance_info(settings: AppSettings) -> InstanceInfo:
     """Public facts about this instance."""
-    return InstanceInfo(project_requests=settings.project_requests)
+    site = settings.site_url.rstrip("/") if settings.site_url else None
+    return InstanceInfo(
+        project_requests=settings.project_requests,
+        terms_url=f"{site}/terms/" if site else None,
+        privacy_url=f"{site}/privacy/" if site else None,
+    )
 
 
 class ProjectRequestIn(ApiModel):

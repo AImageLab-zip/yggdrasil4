@@ -181,6 +181,21 @@ async def test_requests_are_limited_per_ip_and_per_email(
         app.dependency_overrides.pop(get_app_settings)
 
 
+async def test_the_instance_links_its_legal_texts_on_the_landing_site(
+    app: FastAPI, client: httpx2.AsyncClient, settings: Settings
+) -> None:
+    """WP-54: the terms of use and the privacy notice live on the docs site (YGG_SITE_URL)."""
+    app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
+        update={"site_url": "https://www.ygg.example.org/"}
+    )
+    try:
+        info = (await client.get("/v1/instance")).json()
+    finally:
+        app.dependency_overrides.pop(get_app_settings)
+    assert info["termsUrl"] == "https://www.ygg.example.org/terms/"
+    assert info["privacyUrl"] == "https://www.ygg.example.org/privacy/"
+
+
 async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     app: FastAPI,
     client: httpx2.AsyncClient,
@@ -188,14 +203,18 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     settings: Settings,
 ) -> None:
     info = await client.get("/v1/instance")
-    assert info.json() == {"projectRequests": True}
+    assert info.json() == {"projectRequests": True, "termsUrl": None, "privacyUrl": None}
     token = await verification_token(client, queued_code, new_email())
 
     app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
         update={"project_requests": False}
     )
     try:
-        assert (await client.get("/v1/instance")).json() == {"projectRequests": False}
+        assert (await client.get("/v1/instance")).json() == {
+            "projectRequests": False,
+            "termsUrl": None,
+            "privacyUrl": None,
+        }
         closed = await client.post("/v1/project-requests", json=form(token))
         assert (closed.status_code, problem_type(closed)) == (404, "requests-closed")
         asked = await client.post(

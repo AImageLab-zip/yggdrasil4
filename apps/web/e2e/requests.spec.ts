@@ -4,6 +4,7 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  expectLegalLinks,
   readMail,
   readOtp,
   setUpKeys,
@@ -115,6 +116,11 @@ test("a request is approved and its requester sets the project up", async ({ bro
   await expect(requester.locator('[data-guide="request-responsibility"]')).toContainText(
     "responsible for the data they upload",
   );
+  // Next to it: sending accepts the terms of use; both legal texts are linked (WP-54).
+  const terms = requester.locator('[data-guide="request-terms"]');
+  await expect(terms).toContainText("Sending this request accepts the terms of use");
+  await expectLegalLinks(terms);
+  await expectLegalLinks(requester.locator("footer"));
   await expectNoViolations(requester);
 
   const asked = new Date(Date.now() - 1000);
@@ -285,11 +291,13 @@ test("an instance that takes no requests hides the form", async ({ page }) => {
   // The server answers `projectRequests: false` when YGG_PROJECT_REQUESTS is off (pytest covers
   // the server side); here the app's reaction to it.
   await page.route("**/v1/instance", (route) =>
-    route.fulfill({ json: { projectRequests: false } }),
+    route.fulfill({ json: { projectRequests: false, termsUrl: null, privacyUrl: null } }),
   );
   await page.goto("/sign-in");
   await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
   await expect(page.locator('[data-guide="sign-in-request"]')).toHaveCount(0);
+  // Without a landing site (YGG_SITE_URL unset) there are no legal texts to link (WP-54).
+  await expect(page.locator('[data-guide="legal-links"]')).toHaveCount(0);
   await page.goto("/request");
   await expect(page.getByRole("heading", { name: "No project requests here" })).toBeVisible();
   await expect(page.locator('[data-guide="request-form"]')).toHaveCount(0);

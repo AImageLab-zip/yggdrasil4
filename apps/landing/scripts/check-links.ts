@@ -6,6 +6,9 @@
  * - Other links must be absolute `https:` URLs (or the configured local defaults, `http:` on
  *   localhost). They are not fetched: the check runs offline and must not depend on other sites.
  *
+ * - The legal texts (`/terms/`, `/privacy/`) must show their draft banner until it is removed
+ *   on purpose, with this check.
+ *
  * Exits with status 1 and lists every broken link.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -101,6 +104,15 @@ for (const file of files) {
         problems.push(`${where}: no element #${id} in ${url.pathname}`);
       }
     }
+  }
+}
+
+// The legal texts are drafts until the owner's review (WP-54): each shows the draft banner.
+for (const path of ["/terms/", "/privacy/"]) {
+  const file = target(path);
+  if (!file) problems.push(`${path}: the page does not exist`);
+  else if (!load(file).querySelector(".sl-banner [data-legal-draft]")) {
+    problems.push(`${path}: no "DRAFT, pending review" banner`);
   }
 }
 

@@ -20,13 +20,20 @@ import {
 import { CircleCheck } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
-import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import {
+  defineMessage,
+  defineMessages,
+  FormattedMessage,
+  type MessageTag,
+  useIntl,
+} from "react-intl";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { instanceQuery } from "../api/instance.ts";
 import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AboutButton } from "../shell/AboutDialog.tsx";
+import { LegalLink, LegalLinks, useLegalLinks } from "../shell/LegalLinks.tsx";
 import { toasts } from "../toasts.ts";
 
 type Ethics = Schemas["EthicsStatus"];
@@ -89,7 +96,7 @@ const messages = defineMessages({
   responsibility: {
     id: "request.responsibility",
     defaultMessage:
-      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The operator of this instance provides the project space and does not take on formal GDPR roles.",
+      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The project's institution decides how its data is processed; the operator of this instance hosts it on the institution's behalf.",
   },
   verify: { id: "request.verify", defaultMessage: "Verify email and continue" },
   send: { id: "request.send", defaultMessage: "Send request" },
@@ -106,6 +113,12 @@ const messages = defineMessages({
     defaultMessage:
       "This instance does not take project requests. Ask its operator for a project space.",
   },
+});
+
+const acceptTerms = defineMessage<{ terms: MessageTag; privacy: MessageTag }>({
+  id: "request.acceptTerms",
+  defaultMessage:
+    "Sending this request accepts the <terms>terms of use</terms>. The <privacy>privacy notice</privacy> says how your details are handled and how long they are kept.",
 });
 
 const codeSent = defineMessage<{ email: string }>({
@@ -216,9 +229,12 @@ function Shell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </main>
-      <footer className="flex justify-center gap-2 px-4 py-2">
-        <GuideButton />
-        <AboutButton />
+      <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2">
+        <LegalLinks />
+        <div className="flex gap-2">
+          <GuideButton />
+          <AboutButton />
+        </div>
       </footer>
     </div>
   );
@@ -258,6 +274,7 @@ export function RequestProjectPage() {
   usePageGuide(TOURS.request);
   const intl = useIntl();
   const instance = useQuery(instanceQuery);
+  const legal = useLegalLinks();
   const [fields, setFields] = useState<Fields>(EMPTY);
   const [step, setStep] = useState<"form" | "code">("form");
   const [code, setCode] = useState("");
@@ -524,12 +541,33 @@ export function RequestProjectPage() {
               </RadioGroup>
             </Section>
 
-            <p
-              className="rounded-control border border-line bg-subtle p-3 text-sm"
+            <div
+              className="flex flex-col gap-2 rounded-control border border-line bg-subtle p-3 text-sm"
               data-guide="request-responsibility"
             >
-              <FormattedMessage {...messages.responsibility} />
-            </p>
+              <p>
+                <FormattedMessage {...messages.responsibility} />
+              </p>
+              {legal && (
+                <p data-guide="request-terms">
+                  <FormattedMessage
+                    {...acceptTerms}
+                    values={{
+                      terms: (text) => (
+                        <LegalLink href={legal.termsUrl} guide="legal-terms">
+                          {text}
+                        </LegalLink>
+                      ),
+                      privacy: (text) => (
+                        <LegalLink href={legal.privacyUrl} guide="legal-privacy">
+                          {text}
+                        </LegalLink>
+                      ),
+                    }}
+                  />
+                </p>
+              )}
+            </div>
             <p role="alert" className="text-sm text-error-fg empty:hidden">
               {formError ? errorMessage(intl, formError) : null}
             </p>

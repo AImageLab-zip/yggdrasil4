@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { API_PORT, apiEnv, WEB_PORT, WEB_URL } from "./e2e/env.ts";
+import { API_PORT, apiEnv, SITE_PORT, SITE_URL, WEB_PORT, WEB_URL } from "./e2e/env.ts";
 
 const root = new URL("../..", import.meta.url).pathname;
 
@@ -59,6 +59,18 @@ export default defineConfig({
       },
       url: `http://127.0.0.1:${WEB_PORT}`,
       reuseExistingServer: !process.env.CI,
+    },
+    {
+      // The landing site, for the terms of use and privacy notice the app links (WP-54).
+      // `--ignore-lock`: no lock file shared with a dev server, and no automatic backgrounding
+      // (Astro detaches when it detects a coding agent, which Playwright reads as an exit).
+      name: "site",
+      command: `pnpm --filter @yggdrasil/landing exec astro dev --host 127.0.0.1 --port ${SITE_PORT} --ignore-lock`,
+      cwd: root,
+      env: { YGG_SITE_URL: SITE_URL, YGG_APP_URL: WEB_URL },
+      url: `${SITE_URL}/terms/`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
     },
   ],
 });

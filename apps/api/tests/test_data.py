@@ -6,6 +6,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
@@ -584,9 +585,11 @@ async def test_deleting_a_patient_tombstones_everything_below(data: Data) -> Non
     patient = (await data.admin.get(f"{data.url}/studies/{study}")).json()["patientId"]
 
     assert (await data.admin.delete(f"{data.url}/patients/{patient}")).status_code == 204
+    # Inside the sync horizon (90-day tombstone retention by default, WP-54).
+    since = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for kind, row_id in (("studies", study), ("series", series), ("assets", body["id"])):
         assert (await data.admin.get(f"{data.url}/{kind}/{row_id}")).status_code == 404
-        listed = await data.admin.get(f"{data.url}/{kind}?updatedSince=2000-01-01T00:00:00Z")
+        listed = await data.admin.get(f"{data.url}/{kind}?updatedSince={since}")
         [row] = [r for r in listed.json()["items"] if r["id"] == row_id]
         assert row["deletedAt"] is not None, kind
     gone = await data.admin.post(f"{data.url}/assets/downloads", json={"ids": [body["id"]]})

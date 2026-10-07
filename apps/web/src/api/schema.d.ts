@@ -3238,10 +3238,20 @@ export interface components {
          */
         InstanceInfo: {
             /**
+             * Privacyurl
+             * @description The privacy notice on the instance's landing site, or null when it has none.
+             */
+            privacyUrl: string | null;
+            /**
              * Projectrequests
              * @description Whether this instance takes project requests (the public form).
              */
             projectRequests: boolean;
+            /**
+             * Termsurl
+             * @description The terms of use on the instance's landing site, or null when it has none.
+             */
+            termsUrl: string | null;
         };
         /** InvalidParam */
         InvalidParam: {

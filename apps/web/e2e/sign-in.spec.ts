@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createUser, readOtp, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import { createUser, expectLegalLinks, readOtp, signInWithOtp, uniqueEmail } from "./helpers.ts";
 
 test("email code sign-in and sign-out", async ({ page }) => {
   const email = createUser(uniqueEmail());
@@ -7,6 +7,8 @@ test("email code sign-in and sign-out", async ({ page }) => {
   await signInWithOtp(page, email);
   await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
   await expect(page).toHaveURL("/");
+  // The signed-in app's footer links the terms of use and the privacy notice (WP-54).
+  await expectLegalLinks(page.locator("footer"));
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
@@ -16,6 +18,22 @@ test("email code sign-in and sign-out", async ({ page }) => {
   await page.goto("/devices");
   await expect(page).toHaveURL("/sign-in?redirect=%2Fdevices");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+});
+
+test("the sign-in page links the terms of use and the privacy notice", async ({ page }) => {
+  await page.goto("/sign-in");
+  const legal = page.getByRole("navigation", { name: "Legal" });
+  await expect(legal.getByRole("link", { name: /^Terms of use/ })).toBeVisible();
+  await expect(legal.getByRole("link", { name: /^Privacy notice/ })).toBeVisible();
+  await expectLegalLinks(legal);
+  // Following one opens the landing site's page in a new tab; the sign-in page stays.
+  const opened = page.context().waitForEvent("page");
+  await legal.getByRole("link", { name: /^Terms of use/ }).click();
+  const terms = await opened;
+  await expect(terms.getByRole("heading", { name: "Terms of use", level: 1 })).toBeVisible();
+  await expect(terms.getByText("DRAFT, pending review.", { exact: true })).toBeVisible();
+  await terms.close();
+  await expect(page.getByRole("button", { name: "Send code" })).toBeVisible();
 });
 
 test("sign-in returns to the page that asked for it", async ({ page }) => {

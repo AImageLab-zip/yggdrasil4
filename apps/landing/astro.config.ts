@@ -34,6 +34,7 @@ export default defineConfig({
           items: [
             { label: "Security policy", link: "/security/" },
             { label: "Privacy notice", link: "/privacy/" },
+            { label: "Terms of use", link: "/terms/" },
           ],
         },
       ],

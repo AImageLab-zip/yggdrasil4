@@ -12,6 +12,7 @@ from ``updatedSince``. It prints the timings and checks that each list uses the
 import os
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -73,7 +74,8 @@ async def test_index_lists_scale(
 
     rows, full = await list_all(data, "patients")
     assert rows == PATIENTS
-    since = "2000-01-01T00:00:00+00:00"
+    # Inside the sync horizon (90-day tombstone retention by default, WP-54).
+    since = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     synced, incremental = await list_all(data, "patients", since)
     assert synced == PATIENTS
 

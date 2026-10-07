@@ -12,6 +12,7 @@ import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AboutButton } from "../shell/AboutDialog.tsx";
+import { LegalLinks } from "../shell/LegalLinks.tsx";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -212,9 +213,12 @@ export function SignInPage() {
           )}
         </div>
       </main>
-      <footer className="flex justify-center gap-2 px-4 py-2">
-        <GuideButton />
-        <AboutButton />
+      <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2">
+        <LegalLinks />
+        <div className="flex gap-2">
+          <GuideButton />
+          <AboutButton />
+        </div>
       </footer>
     </div>
   );

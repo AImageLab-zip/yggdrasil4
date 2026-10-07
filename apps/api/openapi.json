@@ -2650,14 +2650,40 @@
         "additionalProperties": false,
         "description": "What the web app shows before anyone signs in.",
         "properties": {
+          "privacyUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The privacy notice on the instance's landing site, or null when it has none.",
+            "title": "Privacyurl"
+          },
           "projectRequests": {
             "description": "Whether this instance takes project requests (the public form).",
             "title": "Projectrequests",
             "type": "boolean"
+          },
+          "termsUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The terms of use on the instance's landing site, or null when it has none.",
+            "title": "Termsurl"
           }
         },
         "required": [
-          "projectRequests"
+          "projectRequests",
+          "termsUrl",
+          "privacyUrl"
         ],
         "title": "InstanceInfo",
         "type": "object"

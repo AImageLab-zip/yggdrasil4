@@ -148,7 +148,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [54](wp-54-legal-retention.md) | Retention defaults, terms of use and privacy notice drafts | after 52, 53 | M | todo |
+| [54](wp-54-legal-retention.md) | Retention defaults, terms of use and privacy notice drafts | after 52, 53 | M | done-with-followups |
 
 #### 3b. Export (decision 7)
 

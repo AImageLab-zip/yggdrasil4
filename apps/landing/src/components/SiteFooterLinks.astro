@@ -1,5 +1,8 @@
 ---
-/** The footer links of spec §16: docs, status page, security policy, privacy notice, plus the source. */
+/**
+ * The footer links of spec §16: docs, status page, security policy, privacy notice, plus the terms
+ * of use (WP-54) and the source.
+ */
 import { sourceUrl, statusUrl } from "../config.ts";
 
 const links = [
@@ -7,6 +10,7 @@ const links = [
   ...(statusUrl ? [{ href: statusUrl, label: "Status" }] : []),
   { href: "/security/", label: "Security policy" },
   { href: "/privacy/", label: "Privacy notice" },
+  { href: "/terms/", label: "Terms of use" },
   { href: sourceUrl, label: "Source code (AGPL-3.0)" },
 ];
 ---

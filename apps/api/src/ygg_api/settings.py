@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any, Literal, Self
 from urllib.parse import quote, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, model_validator
+from dotenv import dotenv_values
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -64,6 +65,50 @@ class _SecretFiles(PydanticBaseSettingsSource):
             value = value.removesuffix("\n").removesuffix("\r")
             if value:
                 values[name] = value
+        return values
+
+
+# Retention periods: unset takes the default, but an empty value means "keep for good"
+# (WP-54), unlike every other setting, where an empty variable counts as unset.
+RETENTION_SETTINGS = ("tombstone_retention_days", "project_request_retention_days")
+
+
+class _RetentionOff(PydanticBaseSettingsSource):
+    """``YGG_TOMBSTONE_RETENTION_DAYS=`` (set, empty) turns that retention off (``0``).
+
+    The environment wins over the ``.env`` files, as for the other sources; a non-empty value
+    is left to them."""
+
+    def __init__(self, settings_cls: type[BaseSettings], env_files: Any) -> None:
+        super().__init__(settings_cls)
+        if env_files is None:
+            env_files = ()
+        elif isinstance(env_files, (str, os.PathLike)):
+            env_files = (env_files,)
+        self._env_files: tuple[str | os.PathLike[str], ...] = tuple(env_files)
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False  # unused: __call__ resolves every setting itself
+
+    def __call__(self) -> dict[str, Any]:
+        environment: dict[str, str | None] = {
+            key.upper(): value for key, value in os.environ.items()
+        }
+        files: list[dict[str, str | None]] = [
+            {key.upper(): value for key, value in dotenv_values(path).items()}
+            for path in reversed(self._env_files)
+            if Path(path).is_file()
+        ]
+        values: dict[str, Any] = {}
+        for name in RETENTION_SETTINGS:
+            variable = f"YGG_{name.upper()}"
+            raw: str | None = None
+            for source in (environment, *files):
+                if variable in source:
+                    raw = source[variable] or ""
+                    break
+            if raw is not None and not raw.strip():
+                values[name] = 0
         return values
 
 
@@ -140,19 +185,22 @@ class Settings(BaseSettings):
     )
 
     # --- Retention ------------------------------------------------------------------------
+    # Defaults by the owner's decision (WP-54). `0`, or the variable set to an empty value
+    # (`_RetentionOff`), keeps everything for good: both read as None.
     tombstone_retention_days: int | None = Field(
-        None,
-        ge=2,
+        90,
+        ge=0,
         description="Days deleted patients, studies, series, assets and annotations are kept "
-        "as tombstones (encrypted metadata included) before their rows are deleted for good. "
-        "Clients that last synced longer ago list everything again (410 `sync-expired`). "
-        "Unset: tombstones are kept for good.",
+        "as tombstones (encrypted metadata included) before their rows are deleted for good "
+        "(90 by default; at least 2). Clients that last synced longer ago list everything "
+        "again (410 `sync-expired`). 0 or an empty value: tombstones are kept for good.",
     )
     project_request_retention_days: int | None = Field(
-        None,
-        ge=1,
+        365,
+        ge=0,
         description="Days approved and declined project requests (the requester's name, "
-        "institution and email) are kept after the decision. Unset: kept for good.",
+        "institution and email) are kept after the decision (365 by default). 0 or an empty "
+        "value: kept for good.",
     )
 
     # --- Processors -----------------------------------------------------------------------
@@ -231,6 +279,13 @@ class Settings(BaseSettings):
         "challenges) one client may make per window, counted per kind. A client is its IPv4 "
         "address or its IPv6 /64.",
     )
+    site_url: str | None = Field(
+        None,
+        pattern=r"^https?://[^/?#]+(/[^?#]*)?$",
+        description="The landing site and docs (the same YGG_SITE_URL compose gives Caddy). Set, "
+        "the web app links its terms of use (`/terms/`) and privacy notice (`/privacy/`) from "
+        "the footer, sign-in and the request form; unset, it shows neither link (WP-54).",
+    )
     project_requests: bool = Field(
         True,
         description="Whether the public project request form is open. Turn it off on "
@@ -300,6 +355,7 @@ class Settings(BaseSettings):
         # Files rank with the environment, above the .env files of a checkout.
         return (
             init_settings,
+            _RetentionOff(settings_cls, getattr(dotenv_settings, "env_file", _ENV_FILES)),
             env_settings,
             _SecretFiles(settings_cls),
             dotenv_settings,
@@ -320,6 +376,16 @@ class Settings(BaseSettings):
         host = parts.netloc.rpartition("@")[2]
         secret = quote(self.database_password.get_secret_value(), safe="")
         return urlunsplit(parts._replace(netloc=f"{user}:{secret}@{host}"))
+
+    @field_validator(*RETENTION_SETTINGS, mode="after")
+    @classmethod
+    def _zero_keeps_everything(cls, value: int | None, info: ValidationInfo) -> int | None:
+        if value == 0:
+            return None
+        if value is not None and info.field_name == "tombstone_retention_days" and value < 2:
+            # The sync horizon is one day inside the period.
+            raise ValueError("YGG_TOMBSTONE_RETENTION_DAYS must be 0 (keep) or at least 2.")
+        return value
 
     @model_validator(mode="after")
     def _one_database_password(self) -> Self:

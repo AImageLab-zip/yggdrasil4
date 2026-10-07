@@ -520,7 +520,9 @@ The first release of export (Phase 1b) writes the Yggdrasil Native Export, CSV (
 **Hosted by AImageLab**
 
 - EU data residency on AImageLab infrastructure, redundant and secured, run on a best-effort basis. Users are told in advance about maintenance and known risks.
-- **Responsibility (decided):** every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. AImageLab provides the project space but does not currently take on or guarantee formal GDPR roles. The terms of use and the request form say this explicitly.
+- **Responsibility (decided):** every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The terms of use and the request form say this explicitly.
+- **GDPR roles (owner's decision, 6 Oct 2026; replaces "no formal GDPR roles"):** each project's institution is the controller of its project data, and the hosting party processes it on the institution's behalf as a **processor**, under a data processing agreement concluded when the project is approved. The role for account, sign-in and request data is left to the DPO. The terms of use and the privacy notice (drafts, WP-54) are pages of the landing site (`/terms/`, `/privacy/`), marked "DRAFT, pending review" until the owner, and for the privacy notice a DPO, has reviewed them.
+- **Retention (owner's decision):** deleted rows are kept as tombstones for 90 days and handled project requests for 365 days by default (`YGG_TOMBSTONE_RETENTION_DAYS`, `YGG_PROJECT_REQUEST_RETENTION_DAYS`); the privacy notice states these periods.
 - **Non-profit hosting (decided):** there is no price list. Requesters ask to be contacted, and quotas and duration are agreed case by case.
 - Quotas per project (storage, members, processors), set at approval.
 
@@ -534,7 +536,7 @@ The first release of export (Phase 1b) writes the Yggdrasil Native Export, CSV (
 6. **Request a project** form: name, institution, email (verified by OTP), project summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support. Submissions land in the superadmin requests inbox, and AImageLab replies by email to discuss terms.
 7. Publications and how to cite (CITATION.cff, DOI).
 8. Team, partners, **sponsors and funding**.
-9. Footer: docs, status page, security policy, privacy notice.
+9. Footer: docs, status page, security policy, privacy notice, terms of use. The web app's footer, sign-in page and request form link the terms of use and the privacy notice too; sending a request accepts the terms.
 
 No tracking cookies; if analytics are needed, a self-hosted, cookie-free tool such as Umami.
 
@@ -619,7 +621,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 | Team and timeline | One developer; MVP as soon as possible, with the lean scope above |
 | Key recovery | Re-share by project admins only; no escrow and no UNIMORE custodian |
 | Service promise | Best-effort hosting on redundant, secured infrastructure; users warned in advance; no responsibility for lost keys or data |
-| Data responsibility | Uploaders and project admins are responsible for their data; formal GDPR roles not guaranteed for now |
+| Data responsibility | Uploaders and project admins are responsible for their data. GDPR roles (6 Oct 2026): the project's institution is the controller and the hosting party its processor, under a data processing agreement (section 16) |
 | De-identification | One TypeScript core for browser and CLI (section 7) |
 | Licensing | AGPL-3.0 only, DCO sign-off, no CLA, no dual licensing |
 | Yggdrasil 3 data | Re-upload through the new client |
@@ -630,7 +632,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 
 **Still open**
 
-- [ ] Write the terms of use: data responsibility, best-effort service, no GDPR role guarantee, unrecoverable data if all admins lose access.
+- [x] Write the terms of use: data responsibility, best-effort service, the processor role and data processing agreement (the owner's decision replaced "no GDPR role guarantee"), unrecoverable data if all admins lose access. **Drafted** (WP-54, with the privacy notice); pending the owner's legal review and, for the privacy notice, a DPO's, before the hosted service relies on them.
 - [ ] Who performs the external cryptography review, and when?
 - [x] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console? **No** (decided at gate G1, 4 Oct 2026): the manifest stays plaintext by default, and a project can opt in to encrypting names and guideline texts.
 - [ ] Will AImageLab offer shared GPU processors, and on what terms?

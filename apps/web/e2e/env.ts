@@ -10,6 +10,12 @@
 export const WEB_PORT = 5180;
 export const API_PORT = 8180;
 export const WEB_URL = process.env.YGG_E2E_WEB_URL ?? `http://localhost:${WEB_PORT}`;
+/**
+ * The landing site and docs (`astro dev`), whose terms of use and privacy notice the app links
+ * (WP-54): the API names them from `YGG_SITE_URL`.
+ */
+export const SITE_PORT = 4380;
+export const SITE_URL = process.env.YGG_E2E_SITE_URL ?? `http://127.0.0.1:${SITE_PORT}`;
 /** Where Node reaches the API (the browser always uses the web server's `/v1`). */
 export const API_URL = process.env.YGG_E2E_API_URL ?? `http://127.0.0.1:${API_PORT}`;
 export const MAILPIT_API = process.env.YGG_MAILPIT_API ?? "http://127.0.0.1:8025/api/v1";
@@ -32,6 +38,7 @@ export const apiEnv: Record<string, string> = {
   // Requests (WP-33b) are submitted from 127.0.0.1 by many tests and runs.
   YGG_PROJECT_REQUESTS_PER_IP: "100000",
   YGG_LOG_LEVEL: "WARNING",
+  YGG_SITE_URL: SITE_URL,
   // Multipart from 6 MiB in parts of 5 MiB (S3's minimum), so uploads test both paths cheaply.
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),
   YGG_UPLOAD_PART_SIZE_BYTES: String(5 * 2 ** 20),

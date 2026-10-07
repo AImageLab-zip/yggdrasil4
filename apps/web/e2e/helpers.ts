@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { type CDPSession, expect, type Page } from "@playwright/test";
-import { ADMIN_COMMAND, apiEnv, MAILPIT_API } from "./env.ts";
+import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
+import { ADMIN_COMMAND, apiEnv, MAILPIT_API, SITE_URL } from "./env.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 
@@ -203,4 +203,26 @@ export async function signInAsSuperadmin(page: Page): Promise<string> {
   await expect(page).toHaveURL("/admin/projects");
   await expect(page.getByRole("heading", { name: "Console" })).toBeVisible();
   return email;
+}
+
+/**
+ * The terms of use and the privacy notice inside `scope` (WP-54): links to the landing site's
+ * pages, which resolve and still carry their draft banner.
+ */
+export async function expectLegalLinks(scope: Locator): Promise<void> {
+  const page = scope.page();
+  for (const [guide, path, title] of [
+    ["legal-terms", "/terms/", "Terms of use"],
+    ["legal-privacy", "/privacy/", "Privacy notice"],
+  ] as const) {
+    const link = scope.locator(`[data-guide="${guide}"]`);
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("href", `${SITE_URL}${path}`);
+    await expect(link).toHaveAttribute("target", "_blank");
+    const response = await page.request.get(`${SITE_URL}${path}`);
+    expect(response.status(), `${SITE_URL}${path}`).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(`<title>${title}`);
+    expect(html).toContain("DRAFT, pending review");
+  }
 }
