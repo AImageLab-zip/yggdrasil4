@@ -91,6 +91,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Superadmin routes (`/v1/admin/…`, `Superadmin`) answer plaintext metadata only** (spec §4): never a project's ciphertext, reasons included.
+- **CI jobs run on `${{ vars.RUNNER || 'ubuntu-latest' }}`** (the repository variable `RUNNER=ygg` selects the self-hosted runners; `release.yml` stays on GitHub).
 - **Workflows pin every action by commit SHA** (release in a comment), images by digest, with top-level `permissions: contents: read` (`scripts/check-workflows.ts`, part of `make lint`). **Production secrets are files** (`deploy/secrets/`, `YGG_*_FILE`), never container environment variables.
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.
 - **Every API operation has a reviewed gate** in `apps/api/tests/test_authz_sweep.py` (`GATES`), and every web route is in `apps/web/e2e/a11y-routes.spec.ts` (`ROUTES`); both tests fail until a new one is listed.
