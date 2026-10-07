@@ -1,0 +1,36 @@
+{
+  "title": "Brain MRI, release 1",
+  "export": "0192f0c4-0010-7a51-9b3e-5c2a1f0e0010",
+  "created": "2026-10-08T10:00:00.000Z",
+  "project": {
+    "slug": "brain-mri",
+    "title": "Brain MRI"
+  },
+  "counts": {
+    "patients": 1,
+    "studies": 1,
+    "series": 1,
+    "assets": 1,
+    "annotations": 1,
+    "derivedAssets": 1
+  },
+  "modalities": [
+    {
+      "plugin": "ygg.volume@1",
+      "series": 1
+    }
+  ],
+  "deidentification": [],
+  "riskFlags": {},
+  "annotationProtocol": {
+    "tasks": [],
+    "statuses": []
+  },
+  "licence": null,
+  "attribution": "Yggdrasil by AImageLab",
+  "generator": {
+    "id": "ygg.export-worker",
+    "version": "0.1.0",
+    "worker": "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001"
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "job": "0192f0c4-0006-7a51-9b3e-5c2a1f0e0006",
+  "lease": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "expires": "2026-10-03T10:14:30.250Z",
+  "heartbeatSeconds": 30,
+  "epoch": 2,
+  "manifestVersion": 3,
+  "targets": [
+    {
+      "kind": "series",
+      "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004"
+    }
+  ],
+  "outputs": [
+    {
+      "output": "segmentation",
+      "task": "tumor-seg@3"
+    }
+  ],
+  "parameters": {
+    "id": "0192f0c4-000c-7a51-9b3e-5c2a1f0e000c",
+    "epoch": 2,
+    "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+    "ciphertext": "AWpvYi1wYXJhbWV0ZXJzLWNpcGhlcnRleHQ="
+  },
+  "objects": [
+    {
+      "kind": "patient",
+      "id": "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002",
+      "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "key": {
+        "epoch": 1,
+        "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+      }
+    },
+    {
+      "kind": "study",
+      "id": "0192f0c4-0003-7a51-9b3e-5c2a1f0e0003",
+      "parent": "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002",
+      "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "key": {
+        "epoch": 1,
+        "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+      }
+    },
+    {
+      "kind": "series",
+      "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004",
+      "parent": "0192f0c4-0003-7a51-9b3e-5c2a1f0e0003",
+      "modality": "ygg.volume@1",
+      "deidReceipt": {
+        "profile": {
+          "id": "ps3.15-basic"
+        }
+      },
+      "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "metaRevision": 1,
+      "key": {
+        "epoch": 2,
+        "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+      }
+    },
+    {
+      "kind": "asset",
+      "id": "0192f0c4-0005-7a51-9b3e-5c2a1f0e0005",
+      "parent": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004",
+      "size": 5243008,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "chunkSize": 65536,
+      "url": "https://storage.example.org/ygg/p/x/a/y?X-Amz-Signature=abc",
+      "urlExpires": "2026-10-03T10:14:30.250Z",
+      "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "key": {
+        "epoch": 2,
+        "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+      }
+    },
+    {
+      "kind": "annotation",
+      "envelope": {
+        "id": "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001",
+        "task": "grade@3",
+        "type": "ygg.classification.single@1",
+        "target": {
+          "kind": "patient",
+          "id": "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002"
+        },
+        "provenance": {
+          "actor": {
+            "kind": "user",
+            "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+          },
+          "method": "manual"
+        },
+        "status": "submitted",
+        "revision": 2,
+        "created": "2026-10-03T10:12:00Z",
+        "modified": "2026-10-03T10:14:30.250Z"
+      },
+      "payload": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "key": {
+        "epoch": 2,
+        "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+      }
+    }
+  ]
+}

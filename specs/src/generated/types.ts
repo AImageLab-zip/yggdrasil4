@@ -675,6 +675,10 @@ export interface EntityObject {
    */
   modality?: PluginRef;
   /**
+   * A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards (WP-54d); absent for patients and studies, and for series without one.
+   */
+  deidReceipt?: DeidReceipt;
+  /**
    * Encrypted metadata (YGG1 small object).
    */
   meta: Base64;
@@ -785,6 +789,22 @@ export interface ExportLease {
    * Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.
    */
   parts?: ExportArchivePart[];
+  limits?: ExportPartLimits;
+  project?: ExportProject;
+}
+/**
+ * Where the worker cuts archive parts (WP-54d): a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.
+ */
+export interface ExportPartLimits {
+  partMaxBytes: number;
+  partMaxEntries: number;
+}
+/**
+ * The project's slug and title (plaintext, spec §4) for the export manifest and the dataset card (WP-54d).
+ */
+export interface ExportProject {
+  slug: string;
+  title: string;
 }
 export interface ExportCounters {
   /**
@@ -797,204 +817,11 @@ export interface ExportCounters {
   bytes: number;
 }
 /**
- * `POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.
+ * `GET /v1/processors/{processorId}/exports/{exportId}/manifests/{version}?lease=` (WP-54d): a published manifest version of the export's project, which the worker copies into the archive (`project/manifest-v{n}.json`) when an exported annotation names it. The same shape as the processor context's `manifest`.
  */
-export interface ExportPartCompleteRequest {
-  /**
-   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
-   */
-  lease: Uuid;
-  /**
-   * The part's length in bytes.
-   */
-  size: number;
-  /**
-   * The whole part's SHA-256, listed by the link (WP-54c).
-   */
-  sha256: Sha256;
-  /**
-   * @minItems 1
-   * @maxItems 10000
-   */
-  chunks: [ExportPartChunk, ...ExportPartChunk[]];
-}
-export interface ExportPartChunk {
-  chunk: number;
-  sha256: Sha256;
-}
-/**
- * `POST /v1/processors/{processorId}/exports/{exportId}/parts` (WP-54c, `host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.
- */
-export interface ExportPartRequest {
-  /**
-   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
-   */
-  lease: Uuid;
-  /**
-   * The archive part number (`part-NNNN.zip`), from 1.
-   */
-  part: number;
-  /**
-   * The chunk's number within the part's multipart upload.
-   */
-  chunk: number;
-  /**
-   * The chunk's length in bytes, which the URL signs.
-   */
-  size: number;
-  /**
-   * The chunk's SHA-256, which the URL signs.
-   */
-  sha256: Sha256;
-}
-/**
- * A presigned URL for one chunk, bound to its length and SHA-256.
- */
-export interface ExportPartResponse {
-  url: string;
-  /**
-   * Headers to send with the PUT, exactly (the SHA-256 among them).
-   */
-  headers: {
-    [k: string]: string | undefined;
-  };
-  expires: Timestamp;
-}
-/**
- * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that expired or were revoked and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
- */
-export interface ExportPurges {
-  exports: ExportPurge[];
-}
-export interface ExportPurge {
-  export: Uuid;
-  reason: "expired" | "revoked";
-}
-/**
- * `POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.
- */
-export interface ExportWorkerRegistrationRequest {
-  descriptor: ExportWorkerDescriptor;
-  /**
-   * The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.
-   */
-  descriptorBytes: Base64;
-  publicKeys: ExportWorkerPublicKeys;
-  /**
-   * The admin-signed `processor` record (specs/ygg1 §13.3).
-   */
-  signed: SignedRecord;
-}
-/**
- * Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.
- */
-export interface ExportWorkerDescriptor {
-  /**
-   * Tells an export worker's descriptor from a processor's.
-   */
-  kind: "export-worker";
-  id: PluginId;
-  version: SemVer;
-  name: string;
-  description?: string;
-  homepage?: string;
-  /**
-   * The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.
-   *
-   * @minItems 1
-   */
-  formats: [LocalId, ...LocalId[]];
-  /**
-   * Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.
-   *
-   * @minItems 1
-   */
-  destinations: ["host" | "worker", ...("host" | "worker")[]];
-}
-export interface ExportWorkerPublicKeys {
-  x25519: PublicKey;
-  ed25519: PublicKey;
-}
-/**
- * Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.
- */
-export interface VolumeGeometry {
-  /**
-   * Voxel counts along i, j and k.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  dimensions: [number, number, number];
-  /**
-   * Voxel spacing in millimetres along i, j and k.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  spacing: [number, number, number];
-  /**
-   * LPS position, in millimetres, of the centre of voxel `[0, 0, 0]`.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  origin: [number, number, number];
-  /**
-   * Unit vectors, in LPS, of the i, j and k index axes. They are orthonormal.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  direction: [[number, number, number], [number, number, number], [number, number, number]];
-}
-/**
- * An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.
- */
-export interface Tour {
-  /**
-   * Stable ID of the tour, for example `projects` or `setup.tasks`.
-   */
-  id: string;
-  /**
-   * @minItems 1
-   * @maxItems 200
-   */
-  steps: [TourStep, ...TourStep[]];
-}
-/**
- * One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.
- */
-export interface TourStep {
-  anchor: TourAnchor;
-  /**
-   * An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).
-   */
-  within?: TourAnchor;
-  title?: TourText;
-  /**
-   * Paragraphs, in order.
-   *
-   * @minItems 1
-   */
-  body: [TourText, ...TourText[]];
-  side?: "top" | "right" | "bottom" | "left";
-  align?: "start" | "center" | "end";
-}
-export interface TourMessage {
-  /**
-   * A message ID of the app's catalogs, such as `guide.projects.list`.
-   */
-  message: string;
-  /**
-   * The message's arguments.
-   */
-  values?: {
-    [k: string]: string | number | undefined;
-  };
-}
-export interface TourPlainText {
-  text: string;
+export interface ExportManifestVersion {
+  version: ManifestVersion;
+  document: Manifest;
 }
 /**
  * Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.
@@ -1188,6 +1015,412 @@ export interface Guides {
   tasks?: {
     [k: string]: Text | undefined;
   };
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.
+ */
+export interface ExportPartCompleteRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * The part's length in bytes.
+   */
+  size: number;
+  /**
+   * The whole part's SHA-256, listed by the link (WP-54c).
+   */
+  sha256: Sha256;
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  chunks: [ExportPartChunk, ...ExportPartChunk[]];
+}
+export interface ExportPartChunk {
+  chunk: number;
+  sha256: Sha256;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts` (WP-54c, `host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.
+ */
+export interface ExportPartRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * The archive part number (`part-NNNN.zip`), from 1.
+   */
+  part: number;
+  /**
+   * The chunk's number within the part's multipart upload.
+   */
+  chunk: number;
+  /**
+   * The chunk's length in bytes, which the URL signs.
+   */
+  size: number;
+  /**
+   * The chunk's SHA-256, which the URL signs.
+   */
+  sha256: Sha256;
+}
+/**
+ * A presigned URL for one chunk, bound to its length and SHA-256.
+ */
+export interface ExportPartResponse {
+  url: string;
+  /**
+   * Headers to send with the PUT, exactly (the SHA-256 among them).
+   */
+  headers: {
+    [k: string]: string | undefined;
+  };
+  expires: Timestamp;
+}
+/**
+ * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that expired or were revoked and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
+ */
+export interface ExportPurges {
+  exports: ExportPurge[];
+}
+export interface ExportPurge {
+  export: Uuid;
+  reason: "expired" | "revoked";
+}
+/**
+ * `POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.
+ */
+export interface ExportWorkerRegistrationRequest {
+  descriptor: ExportWorkerDescriptor;
+  /**
+   * The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.
+   */
+  descriptorBytes: Base64;
+  publicKeys: ExportWorkerPublicKeys;
+  /**
+   * The admin-signed `processor` record (specs/ygg1 §13.3).
+   */
+  signed: SignedRecord;
+}
+/**
+ * Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.
+ */
+export interface ExportWorkerDescriptor {
+  /**
+   * Tells an export worker's descriptor from a processor's.
+   */
+  kind: "export-worker";
+  id: PluginId;
+  version: SemVer;
+  name: string;
+  description?: string;
+  homepage?: string;
+  /**
+   * The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.
+   *
+   * @minItems 1
+   */
+  formats: [LocalId, ...LocalId[]];
+  /**
+   * Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.
+   *
+   * @minItems 1
+   */
+  destinations: ["host" | "worker", ...("host" | "worker")[]];
+}
+export interface ExportWorkerPublicKeys {
+  x25519: PublicKey;
+  ed25519: PublicKey;
+}
+/**
+ * `dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`, spec §14): counts, modalities, de-identification profiles, the annotation protocol, the licence and the "Yggdrasil by AImageLab" attribution (spec §17). `dataset-card.md` says the same for people.
+ */
+export interface DatasetCard {
+  title: string;
+  summary?: string;
+  export: Uuid;
+  created: Timestamp;
+  project: DatasetCardProject;
+  counts: ExportCounts;
+  /**
+   * Exported series by modality plugin.
+   */
+  modalities: DatasetCardModality[];
+  /**
+   * The distinct de-identification receipts of the exported series (risk flags apart), each with its series count.
+   */
+  deidentification: DatasetCardDeid[];
+  /**
+   * Series counts by the risk flags their receipts list.
+   */
+  riskFlags: {
+    [k: string]: number | undefined;
+  };
+  annotationProtocol: DatasetCardProtocol;
+  licence: ExportLicence | null;
+  notes?: string;
+  attribution: "Yggdrasil by AImageLab";
+  generator: ExportGenerator;
+}
+export interface DatasetCardProject {
+  slug: string;
+  title: string;
+}
+export interface ExportCounts {
+  patients: number;
+  studies: number;
+  series: number;
+  /**
+   * Originals (assets no exported annotation references).
+   */
+  assets: number;
+  annotations: number;
+  /**
+   * Assets exported annotations reference (masks).
+   */
+  derivedAssets: number;
+}
+export interface DatasetCardModality {
+  plugin: string;
+  series: number;
+}
+export interface DatasetCardDeid {
+  profile: DeidProfileVersion;
+  /**
+   * The profile options applied, from the same catalog.
+   *
+   * @maxItems 32
+   */
+  options: LocalId[];
+  tool: DeidTool;
+  standard?: DeidStandard;
+  series: number;
+}
+export interface DatasetCardProtocol {
+  tasks: DatasetCardTask[];
+  statuses: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
+  /**
+   * The protocol text, when the admin included it.
+   */
+  text?: string;
+}
+export interface DatasetCardTask {
+  task: LocalId;
+  name: string;
+  type: string;
+  manifestVersions: ManifestVersion[];
+  /**
+   * The task's labels, restricted to those selected.
+   */
+  labels: DatasetCardLabel[];
+  annotations: number;
+}
+export interface DatasetCardLabel {
+  id: LocalId;
+  name: string;
+}
+/**
+ * The licence the dataset card states.
+ */
+export interface ExportLicence {
+  name: string;
+  /**
+   * An SPDX licence identifier, for example `CC-BY-4.0`.
+   */
+  spdx?: string;
+  url?: string;
+}
+/**
+ * The export worker: its descriptor's ID and version, and its registration ID.
+ */
+export interface ExportGenerator {
+  id: PluginId;
+  version: SemVer;
+  worker: Uuid;
+}
+/**
+ * `manifest.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`), in archive part 1: what the export is, what was selected, and every other file of every part with its part number, size and SHA-256.
+ */
+export interface ExportManifest {
+  format: "yggdrasil-native-export";
+  formatVersion: 1;
+  /**
+   * The export's ID.
+   */
+  export: Uuid;
+  /**
+   * When the export was created (the time its UUIDv7 ID carries).
+   */
+  created: Timestamp;
+  generator: ExportGenerator;
+  project: ExportManifestProject;
+  /**
+   * The project manifest versions in `project/manifest-v{n}.json`: the current one and every version an exported annotation names.
+   */
+  manifestVersions: ManifestVersion[];
+  selection: ExportSelection;
+  /**
+   * Number of archive parts (`part-0001.zip` to `part-NNNN.zip`), each a complete zip.
+   */
+  parts: number;
+  /**
+   * Every file of every part but `manifest.json` itself, by part, in each part's order.
+   */
+  files: ExportManifestFile[];
+}
+export interface ExportManifestProject {
+  id: Uuid;
+  slug: string;
+  title: string;
+}
+export interface ExportSelection {
+  names: "ids" | "pseudonyms";
+  /**
+   * The tasks and labels the admin selected, as the parameters state them.
+   */
+  tasks: ExportTaskSelection[];
+  statuses: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
+  counts: ExportCounts;
+}
+export interface ExportTaskSelection {
+  task: LocalId;
+  /**
+   * @maxItems 1000
+   */
+  labels?: LocalId[];
+}
+export interface ExportManifestFile {
+  path: string;
+  part: number;
+  size: number;
+  sha256: Sha256;
+  /**
+   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`.
+   */
+  role: "original" | "derived" | "metadata" | "annotation" | "project-manifest" | "dataset-card";
+}
+/**
+ * Plaintext of an export's `export-parameters` small object (specs/ygg1 §4), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).
+ */
+export interface ExportParameters {
+  /**
+   * What to write: `ygg-native` (the Yggdrasil Native Export); later formats are added by WP-54g and exporter plugins. A worker refuses a format its descriptor does not list.
+   *
+   * @minItems 1
+   */
+  formats: [LocalId, ...LocalId[]];
+  /**
+   * How folders under `data/` are named: `ids` (the default) by the entities' IDs; `pseudonyms` by the patient's pseudonym code, the study's label, timepoint or date and the series' sequence or description, each falling back to the ID.
+   */
+  names?: "ids" | "pseudonyms";
+  /**
+   * The tasks the admin selected, each with the labels selected (all when absent).
+   *
+   * @maxItems 1000
+   */
+  tasks?: ExportTaskSelection[];
+  /**
+   * The annotation statuses selected (all when empty or absent).
+   */
+  statuses?: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
+  licence?: ExportLicence;
+  card?: ExportCardText;
+}
+/**
+ * Texts for the dataset card.
+ */
+export interface ExportCardText {
+  title?: string;
+  summary?: string;
+  /**
+   * The annotation protocol as the admin chose to include it.
+   */
+  protocol?: string;
+  notes?: string;
+}
+/**
+ * Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.
+ */
+export interface VolumeGeometry {
+  /**
+   * Voxel counts along i, j and k.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  dimensions: [number, number, number];
+  /**
+   * Voxel spacing in millimetres along i, j and k.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  spacing: [number, number, number];
+  /**
+   * LPS position, in millimetres, of the centre of voxel `[0, 0, 0]`.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  origin: [number, number, number];
+  /**
+   * Unit vectors, in LPS, of the i, j and k index axes. They are orthonormal.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  direction: [[number, number, number], [number, number, number], [number, number, number]];
+}
+/**
+ * An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.
+ */
+export interface Tour {
+  /**
+   * Stable ID of the tour, for example `projects` or `setup.tasks`.
+   */
+  id: string;
+  /**
+   * @minItems 1
+   * @maxItems 200
+   */
+  steps: [TourStep, ...TourStep[]];
+}
+/**
+ * One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.
+ */
+export interface TourStep {
+  anchor: TourAnchor;
+  /**
+   * An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).
+   */
+  within?: TourAnchor;
+  title?: TourText;
+  /**
+   * Paragraphs, in order.
+   *
+   * @minItems 1
+   */
+  body: [TourText, ...TourText[]];
+  side?: "top" | "right" | "bottom" | "left";
+  align?: "start" | "center" | "end";
+}
+export interface TourMessage {
+  /**
+   * A message ID of the app's catalogs, such as `guide.projects.list`.
+   */
+  message: string;
+  /**
+   * The message's arguments.
+   */
+  values?: {
+    [k: string]: string | number | undefined;
+  };
+}
+export interface TourPlainText {
+  text: string;
 }
 /**
  * Static description of a modality plugin (spec §5): what the wizard shows and what a manifest modality entry may choose.

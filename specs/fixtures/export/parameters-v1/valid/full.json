@@ -1,0 +1,25 @@
+{
+  "formats": ["ygg-native"],
+  "names": "pseudonyms",
+  "tasks": [
+    {
+      "task": "mask",
+      "labels": ["tumour"]
+    },
+    {
+      "task": "grade"
+    }
+  ],
+  "statuses": ["accepted"],
+  "licence": {
+    "name": "Creative Commons Attribution 4.0 International",
+    "spdx": "CC-BY-4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "card": {
+    "title": "Brain MRI, release 1",
+    "summary": "Two patients with tumour masks.",
+    "protocol": "Outline every tumour on T1.",
+    "notes": "Synthetic data."
+  }
+}

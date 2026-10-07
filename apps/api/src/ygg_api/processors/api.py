@@ -204,6 +204,8 @@ class EntityObject(ApiModel):
     """The patient of a study, the study of a series."""
     modality: Annotated[str | None, Field(exclude_if=is_none)] = None
     """The modality plugin of a series."""
+    deid_receipt: Annotated[dict[str, Any] | None, Field(exclude_if=is_none)] = None
+    """A series' de-identification receipt (`deid/receipt-v1`, plaintext; spec §4)."""
     meta: Base64Bytes
     meta_revision: int
     """The revision `meta` is bound to (YGG1 1.1), with the project, the kind and `parent`."""
@@ -460,6 +462,7 @@ async def input_objects(
                     id=row.id,
                     parent=parent,
                     modality=row.plugin if isinstance(row, Series) else None,
+                    deid_receipt=row.deid_receipt if isinstance(row, Series) else None,
                     meta=row.enc_meta,
                     meta_revision=row.meta_revision,
                     key=_key(row.epoch, row.key_mode, row.sealed_key, given[row.id]),

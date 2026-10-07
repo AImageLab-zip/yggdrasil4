@@ -1,7 +1,7 @@
 [project]
 name = "yggdrasil-processor"
 version = "0.1.0"
-description = "Yggdrasil 4 processor SDK: claim jobs, decrypt inputs, run one function, seal and post its results"
+description = "Yggdrasil 4 processor SDK: claim jobs, decrypt inputs, run one function, seal and post its results; and the export worker"
 license = "AGPL-3.0-only"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,9 +19,13 @@ volumes = [
     "numpy>=1.26",
     "pydicom>=3.0",
 ]
+# `ygg-export-worker`: the export worker (specs/export/api-v1.md). Standard library only beyond
+# the SDK's own dependencies; the extra names the feature for installers and images.
+export = []
 
 [project.scripts]
 ygg-processor = "yggdrasil_processor.cli:main"
+ygg-export-worker = "yggdrasil_processor.export.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]

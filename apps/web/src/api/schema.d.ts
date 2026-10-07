@@ -799,6 +799,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/exports/{export_id}/manifests/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Export Manifest
+         * @description A published manifest version of the export's project (WP-54d): the annotations an
+         *     export holds name their task as `task@version`, and the archive carries those versions.
+         */
+        get: operations["processor_get_export_manifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/processors/{processor_id}/exports/{export_id}/parts": {
         parameters: {
             query?: never;
@@ -3539,6 +3560,13 @@ export interface components {
         /** EntityObject */
         EntityObject: {
             /**
+             * Deidreceipt
+             * @description A series' de-identification receipt (`deid/receipt-v1`, plaintext; spec §4).
+             */
+            deidReceipt?: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -3919,6 +3947,8 @@ export interface components {
              * Format: uuid
              */
             lease: string;
+            /** @description Where the worker cuts archive parts (WP-54d). */
+            limits: components["schemas"]["PartLimits"];
             parameters: components["schemas"]["GrantedPayload"];
             /**
              * Parts
@@ -3926,6 +3956,8 @@ export interface components {
              */
             parts?: components["schemas"]["ArchivePart"][] | null;
             progress: components["schemas"]["ygg_api__exports__api__Counters"];
+            /** @description The project's slug and title (plaintext, spec §4), for the export manifest and card. */
+            project: components["schemas"]["LeaseProject"];
             totals: components["schemas"]["ygg_api__exports__api__Counters"];
         };
         /**
@@ -4658,6 +4690,13 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
         };
+        /** LeaseProject */
+        LeaseProject: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
         /**
          * LinkIndex
          * @description What a link to a multi-part export answers (and any link, to `Accept:
@@ -5079,6 +5118,19 @@ export interface components {
             sha256: string;
             /** Size */
             size: number;
+        };
+        /** PartLimits */
+        PartLimits: {
+            /**
+             * Partmaxbytes
+             * @description Bytes of input (asset ciphertext) packed into one archive part before the next starts.
+             */
+            partMaxBytes: number;
+            /**
+             * Partmaxentries
+             * @description Zip entries written into one archive part before the next starts.
+             */
+            partMaxEntries: number;
         };
         /** PartOut */
         PartOut: {
@@ -8635,6 +8687,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportInputsPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_get_export_manifest: {
+        parameters: {
+            query: {
+                /** @description The lease ID from the claim. */
+                lease: string;
+            };
+            header?: never;
+            path: {
+                export_id: string;
+                version: number;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManifestVersionDocument"];
                 };
             };
             /** @description Client error */

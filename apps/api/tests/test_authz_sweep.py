@@ -136,6 +136,7 @@ GATES: dict[str, GateSpec] = {
     # The export worker API (specs/export/api-v1.md): an export worker's token.
     "processor_claim_export": Gate.PROCESSOR,
     "processor_list_export_inputs": Gate.PROCESSOR,
+    "processor_get_export_manifest": Gate.PROCESSOR,
     "processor_heartbeat_export": Gate.PROCESSOR,
     "processor_fail_export": Gate.PROCESSOR,
     "processor_request_part_url": Gate.PROCESSOR,

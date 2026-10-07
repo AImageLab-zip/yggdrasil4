@@ -19,12 +19,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
+from ygg_api.annotations import tasks
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -43,6 +44,7 @@ from ygg_api.processors.api import (
     Caller,
     ClaimRequest,
     InputObject,
+    ManifestVersionDocument,
     ProcessorCaller,
     epoch_mismatch,
     input_objects,
@@ -89,6 +91,18 @@ class ArchivePart(ApiModel):
     sha256: str
 
 
+class PartLimits(ApiModel):
+    part_max_bytes: int
+    """Bytes of input (asset ciphertext) packed into one archive part before the next starts."""
+    part_max_entries: int
+    """Zip entries written into one archive part before the next starts."""
+
+
+class LeaseProject(ApiModel):
+    slug: str
+    title: str
+
+
 class ExportLease(ApiModel):
     """`urn:ygg:schema:export:api:lease:1`."""
 
@@ -104,6 +118,10 @@ class ExportLease(ApiModel):
     progress: Counters
     parts: Annotated[list[ArchivePart] | None, Field(exclude_if=is_none)] = None
     """Archive parts an earlier lease completed: a new lease keeps them."""
+    limits: PartLimits
+    """Where the worker cuts archive parts (WP-54d)."""
+    project: LeaseProject
+    """The project's slug and title (plaintext, spec §4), for the export manifest and card."""
 
 
 class ExportInputsPage(ApiModel):
@@ -179,6 +197,11 @@ def _lease_out(
         totals=Counters(objects=export.objects_total, bytes=export.bytes_total),
         progress=Counters(objects=export.objects_done, bytes=export.bytes_done),
         parts=kept or None,
+        limits=PartLimits(
+            part_max_bytes=settings.export_part_max_bytes,
+            part_max_entries=settings.export_part_max_entries,
+        ),
+        project=LeaseProject(slug=project.slug, title=project.title),
     )
 
 
@@ -312,6 +335,23 @@ async def list_export_inputs(
     rows = rows[:limit]
     objects = await input_objects(db, caller.project, rows, storage, settings)
     return ExportInputsPage(objects=objects, next=rows[-1].object_id if more else None)
+
+
+@router.get("/{export_id}/manifests/{version}")
+async def get_export_manifest(
+    export_id: uuid.UUID,
+    version: Annotated[int, Path(ge=1)],
+    caller: WorkerCaller,
+    db: Session,
+    lease: Annotated[UUID7, Query(description="The lease ID from the claim.")],
+) -> ManifestVersionDocument:
+    """A published manifest version of the export's project (WP-54d): the annotations an
+    export holds name their task as `task@version`, and the archive carries those versions."""
+    export = await leased(db, caller, export_id, lease, lock=False)
+    document = await tasks.manifest(db, export.project_id, version)
+    if document is None:
+        raise ProblemError(404, "not-found", "No such manifest version.")
+    return ManifestVersionDocument(version=version, document=document)
 
 
 @router.post("/{export_id}:heartbeat")

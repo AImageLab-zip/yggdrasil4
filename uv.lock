@@ -1766,4 +1766,4 @@ requires-dist = [
     { name = "pydicom", marker = "extra == 'volumes'", specifier = ">=3.0" },
     { name = "pynacl", specifier = ">=1.6" },
 ]
-provides-extras = ["volumes"]
+provides-extras = ["volumes", "export"]

@@ -104,6 +104,8 @@ class FakeApi:
     parameters_keys: dict[str, bytes] = field(default_factory=dict)
     """The parameters key of each job that has parameters."""
     descriptor: bytes = DESCRIPTOR_BYTES
+    entry_id: str = "copy"
+    """The manifest entry the registration names (``export`` for an export worker)."""
     access: str = "per-job"
     multipart: bool = False
     failing_downloads: int = 0
@@ -129,7 +131,7 @@ class FakeApi:
         self.sign(
             "processor",
             processorId=self.processor_id,
-            entryId="copy",
+            entryId=self.entry_id,
             descriptorSha256=hashlib.sha256(self.descriptor).digest(),
             x25519=self.keys.x25519,
             ed25519=self.keys.ed25519,
@@ -182,7 +184,7 @@ class FakeApi:
             "processor": {
                 "id": self.processor_id,
                 "project": self.project,
-                "processor": "copy",
+                "processor": self.entry_id,
                 "descriptor": {"id": descriptor["id"], "version": descriptor["version"]},
                 "access": self.access,
                 "status": "active",

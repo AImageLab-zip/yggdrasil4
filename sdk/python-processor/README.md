@@ -73,6 +73,31 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 - **Progress and cancellation.** `job.log(message, level, progress)` sends encrypted log lines. `job.cancelled` (or `job.check()`, which raises) tells a long function to stop: the job was cancelled or its lease lost, and outputs are discarded.
 - **Failures.** An exception fails the job with its type and message, sealed for the project's members.
 
+## The export worker
+
+`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies). Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked.
+
+1. **Keys:** `ygg-processor keygen --keys processor-keys.json`, as for a processor.
+2. **Registration:** the admin registers the export worker with the descriptor it ships, byte for byte: `ygg-export-worker descriptor > export-worker.json`.
+3. **Check and run:** `ygg-export-worker check --root <project root> …`, then `ygg-export-worker run …` (`--once` exits after one export; signals as for `ygg-processor run`).
+
+| Setting | Flag | Environment | Default |
+| --- | --- | --- | --- |
+| API base URL | `--url` | `YGG_EXPORT_WORKER_URL` | required |
+| Registration ID | `--processor` | `YGG_EXPORT_WORKER_ID` | required |
+| Token | `--token-file` | `YGG_EXPORT_WORKER_TOKEN` | required |
+| Keys file | `--keys` | `YGG_EXPORT_WORKER_KEYS` | `processor-keys.json` |
+| Descriptor | `--descriptor` | `YGG_EXPORT_WORKER_DESCRIPTOR` | the one shipped |
+| Project root (trust anchor) | `--root` | `YGG_EXPORT_WORKER_ROOT` | required unless `--tofu` |
+| Trust on first use | `--tofu` | `YGG_EXPORT_WORKER_TOFU=1` | off |
+| Trust state | `--state` | `YGG_EXPORT_WORKER_STATE` | `<keys>.trust.json` |
+| Archives of the `worker` destination | `--output-dir` | `YGG_EXPORT_WORKER_OUTPUT_DIR` | none (such exports fail) |
+| Multipart chunk size (MiB, ≥ 5) | `--chunk-mib` | `YGG_EXPORT_WORKER_CHUNK_MIB` | 64 |
+| Part limits when a lease names none | `--part-max-bytes`, `--part-max-entries` | `YGG_EXPORT_WORKER_PART_MAX_BYTES`, `…_ENTRIES` | 50 GiB, 100,000 |
+| Claim wait (0–60 s) | `--wait` | `YGG_EXPORT_WORKER_WAIT` | 30 |
+
+A cancelled export, or a lost lease, stops it without failing it (the open upload is aborted); any other error fails it with signed details the admins can read. A new lease keeps the parts an earlier one stored.
+
 ## Docker
 
 `docker/Dockerfile` is the template: the SDK, one processor directory (module, `descriptor.json`, optional `requirements.txt`) and `ygg-processor run` as the entry point. Build it from the repository root; its header shows the build and run commands, with `YGG_PROCESSOR_ROOT` and a named volume for the trust state (`/state`), so the pinned head survives restarts.
@@ -85,4 +110,4 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 ## Development
 
 - `uv run pytest sdk/python-processor/tests` runs the SDK tests. They use an in-memory API (`tests/fake_api.py`), so they need no server; CI runs them on Python 3.10 to 3.14.
-- `uv run pytest apps/api/tests/test_processor_sdk.py` runs the runner against the real API, database and storage (after `make dev-up`).
+- `uv run pytest apps/api/tests/test_processor_sdk.py` runs the runner against the real API, database and storage (after `make dev-up`); `apps/api/tests/test_export_worker.py` does the same for the export worker (`YGG_PERF=1` adds a 4 GiB export under a 512 MiB memory budget).

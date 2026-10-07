@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "document": {
+    "manifestVersion": 1,
+    "modalities": [
+      {
+        "id": "forms",
+        "plugin": "ygg.forms@1"
+      }
+    ],
+    "tasks": []
+  }
+}

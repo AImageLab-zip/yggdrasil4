@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:dataset-card:1",
+  "title": "DatasetCard",
+  "description": "`dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`, spec §14): counts, modalities, de-identification profiles, the annotation protocol, the licence and the \"Yggdrasil by AImageLab\" attribution (spec §17). `dataset-card.md` says the same for people.",
+  "type": "object",
+  "required": [
+    "title",
+    "export",
+    "created",
+    "project",
+    "counts",
+    "modalities",
+    "deidentification",
+    "riskFlags",
+    "annotationProtocol",
+    "licence",
+    "attribution",
+    "generator"
+  ],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 10000 },
+    "export": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+    "created": { "$ref": "urn:ygg:schema:common:1#/$defs/timestamp" },
+    "project": {
+      "title": "DatasetCardProject",
+      "type": "object",
+      "required": ["slug", "title"],
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
+    "counts": { "$ref": "urn:ygg:schema:export:manifest:1#/$defs/counts" },
+    "modalities": {
+      "description": "Exported series by modality plugin.",
+      "type": "array",
+      "items": {
+        "title": "DatasetCardModality",
+        "type": "object",
+        "required": ["plugin", "series"],
+        "properties": {
+          "plugin": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "series": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "deidentification": {
+      "description": "The distinct de-identification receipts of the exported series (risk flags apart), each with its series count.",
+      "type": "array",
+      "items": {
+        "title": "DatasetCardDeid",
+        "type": "object",
+        "required": ["profile", "options", "tool", "series"],
+        "properties": {
+          "profile": { "$ref": "urn:ygg:schema:deid:receipt:1#/properties/profile" },
+          "options": { "$ref": "urn:ygg:schema:deid:receipt:1#/properties/options" },
+          "tool": { "$ref": "urn:ygg:schema:deid:receipt:1#/properties/tool" },
+          "standard": { "$ref": "urn:ygg:schema:deid:receipt:1#/properties/standard" },
+          "series": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "riskFlags": {
+      "description": "Series counts by the risk flags their receipts list.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
+    "annotationProtocol": {
+      "title": "DatasetCardProtocol",
+      "type": "object",
+      "required": ["tasks", "statuses"],
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "title": "DatasetCardTask",
+            "type": "object",
+            "required": ["task", "name", "type", "manifestVersions", "labels", "annotations"],
+            "properties": {
+              "task": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+              "name": { "type": "string", "maxLength": 200 },
+              "type": { "type": "string", "maxLength": 200 },
+              "manifestVersions": {
+                "type": "array",
+                "items": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" }
+              },
+              "labels": {
+                "description": "The task's labels, restricted to those selected.",
+                "type": "array",
+                "items": {
+                  "title": "DatasetCardLabel",
+                  "type": "object",
+                  "required": ["id", "name"],
+                  "properties": {
+                    "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+                    "name": { "type": "string", "maxLength": 200 }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "annotations": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": { "enum": ["draft", "submitted", "accepted", "rejected", "proposal"] }
+        },
+        "text": {
+          "description": "The protocol text, when the admin included it.",
+          "type": "string",
+          "maxLength": 200000
+        }
+      },
+      "additionalProperties": false
+    },
+    "licence": {
+      "anyOf": [
+        { "$ref": "urn:ygg:schema:export:parameters:1#/properties/licence" },
+        { "type": "null" }
+      ]
+    },
+    "notes": { "type": "string", "maxLength": 200000 },
+    "attribution": { "const": "Yggdrasil by AImageLab" },
+    "generator": { "$ref": "urn:ygg:schema:export:manifest:1#/$defs/generator" }
+  },
+  "additionalProperties": false
+}

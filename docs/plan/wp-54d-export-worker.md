@@ -1,6 +1,6 @@
 # WP-54d · Export III: the streaming export worker and the native archive
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1b — pre-G2 hardening and completion (3b. Export)
 - **Depends on:** WP-54c
 - **Spec:** §6 (annotation model, W3C Web Annotation shape), §14 (contents, dataset card), §17 (attribution); `specs/export/api-v1.md`; `specs/ygg1/README.md` (§3 container, §6.1 grants); `docs/architecture.md` §12, §18
@@ -46,4 +46,46 @@ Tables, NIfTI labelmaps and label filtering inside masks (WP-54g; this WP export
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **SDK** (`sdk/python-processor/src/yggdrasil_processor/export/`, extra `export`, console script `ygg-export-worker descriptor | check | run`): `zipstream.py` (`ZipStream`, a streaming ZIP64 writer: data descriptors, UTF-8 names, stored originals, deflated generated files, fixed timestamps, reproducible bytes), `sinks.py` (`HostSink`: chunk URLs bound to length and SHA-256, at most four chunks buffered, `parts/{n}:complete`; `DirectorySink` for `worker`; `HashSink` for replays), `native.py` (`Parameters`, `Names`, `annotation_document`, the dataset card's Markdown), `worker.py` (`ExportWorker`, `WorkerSettings`), `api.py` (`ExportApi`), `cli.py`, and `export-worker.json`, the descriptor admins register byte for byte. `cli.Config.from_args` takes an environment prefix (`YGG_EXPORT_WORKER_*`) and a default descriptor. Architecture §18 "As built in WP-54d" describes the pipeline.
+- **Contracts** (Unreleased in `specs/README.md`): `specs/export/native-v1.md`; schemas `export/manifest-v1`, `export/dataset-card-v1`, `export/parameters-v1`, `export/api/manifest-version-v1`, each with fixtures; `export/api/lease-v1` gains optional `limits` and `project`; `processor/api/lease-v1` entity objects an optional `deidReceipt`. `api-v1.md` and `processor/api-v1.md` updated.
+- **API:** settings `YGG_EXPORT_PART_MAX_BYTES` (50 GiB) and `YGG_EXPORT_PART_MAX_ENTRIES` (100,000), sent in every export lease with the project's slug and title (`exports/api.py`; `deploy/compose.yml`, `.env.example`); series inputs carry `deidReceipt` (`processors/api.py`, jobs too); `GET /v1/processors/{id}/exports/{eid}/manifests/{version}?lease=` (`processor_get_export_manifest`, in the authz sweep).
+- **Tests:** `sdk/python-processor/tests/test_export.py` (18, with `fake_export_api.py`; `fake_api.FakeApi` gained `entry_id`): zip validity and reproducibility, a 4 GiB + 16 MiB entry written sparsely and read back (about 3 s), parameters, names, host export, parts cut by entries and kept across leases, a kept part that differs, cancellation, lost lease, wrong root, damaged ciphertext, bad parameters, `worker` destination and purge, retries, Range windows, the CLI. `apps/api/tests/test_export_worker.py` (8 + 1 opt-in): every acceptance item against the real stack.
+
+**Verification** (this session)
+
+- `make check`: green (pytest 1222 passed, 7 skipped, the new files included; specs 372; every pnpm suite).
+- `make gen`: no drift.
+- SDK suite on Python 3.10 and 3.14 locally (442 passed, 1 skipped); CI runs 3.10–3.14.
+- Acceptance, `apps/api/tests/test_export_worker.py` against Postgres and Garage:
+  - **Selective export:** 4 patients, tasks `lesion` and `mask` with 3 labels; an export of 2 patients, `mask`, `tumour`, accepted only: the zip's names and `manifest.json`'s files are exactly the expected set (originals byte-identical, masks under `annotations/assets/`), single part, every file's size and SHA-256 as listed; the card validates and carries the attribution.
+  - **Valid zip:** every downloaded part passes `zipfile.testzip` and `unzip -t` (7z otherwise), its SHA-256 matches the link's index; `manifest.json` and `dataset-card.md` are in part 1. ZIP64: always on (every entry has ZIP64 fields, a "lowered threshold" of 0), plus `test_an_entry_over_4_gib` in the SDK suite (zipfile and `unzip -l`).
+  - **Bounded memory** (the worker as a subprocess against the app on a real port; peak RSS read as `VmHWM`): 4 GiB (16 × 256 MiB, default 64 MiB chunks, `YGG_PERF=1`): **314 MiB in 36 s**; CI: 256 MiB with 8 MiB chunks, **145 MiB**, budget 192 MiB.
+  - **Recovery:** a three-part export (16 entries a part) whose worker dies once its first part is stored, lease expired and requeued: the next lease lists that part, keeps its object (same key and SHA-256), and the archive is complete; parts 2 and 3 are byte-identical to an uninterrupted export of the same inputs, and every data and annotation file is identical in content. **Cancellation** mid-part (after the first chunk URL): nothing under `exports/{project}/{export}/` and no open upload once the purge job ran.
+  - **Integrity:** a damaged chunk fails the export with signed details (verified with the worker's Ed25519 key, opened with the epoch key); a grant under another root fails it with no part row and no object.
+  - Also: the `worker` destination (archive on disk, sizes and SHA-256 at the host, signed location note, purge after expiry) and older manifest versions through the new route (lease-fenced, 404 for an unknown version).
+- Not run: `make e2e` and `make smoke` (no web or deployment change beyond two pass-through settings).
+
+**Deviations and decisions**
+
+- **Part 1 is written last.** The export manifest in part 1 lists every file's SHA-256, which a worker only knows once it has written the other parts, so the order is parts 2 to n, then part 1. In the recovery acceptance the part that survives the kill is therefore part 2, not part 1 (the test kills the worker after its first stored part). A kept part is written again into a hash-only sink (decrypting, not uploading) to recover its files' digests, and must come out byte for byte the same, or the export fails; the alternative, a second decrypting pass over every export to hash first, would double the cost of every export rather than of resumed ones.
+- **Part limits come from the lease** (new optional `limits`, always sent by the reference server); the worker's `--part-max-bytes` and `--part-max-entries` only stand in when a lease names none, so every lease of an export cuts the same parts. `partMaxBytes` counts asset ciphertext; a patient, study, series or annotation is one entry, an asset one plus one for its metadata; part 1's own files (manifest, card, project manifests) are not counted.
+- **What the worker needed from the server, added additively:** the project's slug and title in the lease (plaintext already, spec §4), series receipts in the inputs (for the card's de-identification profiles), and a lease-fenced route for older manifest versions (annotations name `task@version`). No new column, no new plaintext.
+- **Parameters** (`parameters-v1`, closed): `formats` (required), `names` (`ids` | `pseudonyms`), `tasks` (with `labels`), `statuses`, `licence` (`name`, `spdx`, `url`), `card` (`title`, `summary`, `protocol`, `notes`). The worker exports exactly the granted inputs; `tasks` and `statuses` describe the selection for the manifest and the card (the browser filters labels, as arch §18 says). The protocol text travels in the parameters until WP-54g adds project texts as inputs.
+- **Annotation documents** are W3C-shaped (`@context`, `id` as `urn:uuid:`, `type: Annotation`, `motivation`, `creator` as `Person` or `Software`, `body` a `Dataset` with `conformsTo` and the decrypted body, `target` with `id`, `kind`, `source` (archive path) and `selector`) with `task`, `status`, `revision`, `provenance` and `assets` beside; no JSON Schema for them (native-v1 §5 shows the shape).
+- **Memory budget in CI:** "a 256 MiB version with a proportional budget" is 8 MiB chunks (an eighth of the default) and 192 MiB of peak RSS, which covers the interpreter (about 45 MiB) and four chunks plus the read window.
+- **The worker validates the lease's export ID** as a canonical UUID before using it in a path; archive names refuse `..`, absolute and empty segments.
+
+**Follow-ups**
+
+- WP-54e: the bundled service and image run `ygg-export-worker run` (the descriptor is the shipped one; `--output-dir` only for institution-run workers).
+- WP-54f: the admin's client seals parameters as `parameters-v1` (`names`, `tasks`, `statuses`, `licence`, `card`) and grants the inputs as the tests' `Rig.start` does; it shows the dataset card's choices.
+- WP-54g: tables, NIfTI labelmaps and label filtering inside masks, project texts as inputs; adding formats changes the shipped descriptor's bytes, so existing registrations must re-register (the signed `descriptorSha256`).
+- An input deleted after the export started changes the parts that hold it: a fresh lease writes them without it, but a part an earlier lease stored with it no longer comes out the same and the export fails (the admin starts a new one). Rare; acceptable for now.
+
+**Gotchas**
+
+- Peak RSS of a subprocess: read `VmHWM` from `/proc/self/status`; `ru_maxrss` includes the RSS of the forked parent (the test process) and reads about 400 MiB for any child.
+- Garage serves `Range` requests as 206; the worker treats a 200 as valid only for a whole-object range.
+- `apps/api/tests/test_export_worker.py`'s `rig` fixture publishes manifest version 3 (three labels on `lesion` and `mask`) and deletes its project's `exports/{project}/` afterwards; the bucket is shared with other databases.

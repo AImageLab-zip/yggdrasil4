@@ -250,6 +250,20 @@ class Settings(BaseSettings):
         description="Lifetime of the presigned GET a link redirects to (a day by default), "
         "never past the export's expiry; every request through the link signs a fresh one.",
     )
+    export_part_max_bytes: int = Field(
+        50 * 2**30,
+        ge=64 * 2**20,
+        le=5 * 2**40,
+        description="Bytes of input an export worker packs into one archive part before it "
+        "starts the next (50 GiB); each part is a complete zip. Sent with every lease.",
+    )
+    export_part_max_entries: int = Field(
+        100_000,
+        ge=16,
+        le=10_000_000,
+        description="Zip entries an export worker writes into one archive part before it starts "
+        "the next; bounds the central directory the worker holds in memory. Sent with every lease.",
+    )
     export_link_misses_per_minute: int = Field(
         9,
         ge=1,

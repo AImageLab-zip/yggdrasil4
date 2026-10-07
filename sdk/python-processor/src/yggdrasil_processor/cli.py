@@ -61,19 +61,30 @@ class Config:
     tofu: bool = False
 
     @classmethod
-    def from_args(cls, args: argparse.Namespace, env: dict[str, str]) -> Config:
+    def from_args(
+        cls,
+        args: argparse.Namespace,
+        env: dict[str, str],
+        prefix: str = _ENV,
+        descriptor: Path | None = None,
+    ) -> Config:
+        """Reads flags, then ``<prefix>*`` variables (``YGG_PROCESSOR_`` for processors,
+        ``YGG_EXPORT_WORKER_`` for the export worker); ``descriptor`` is the default
+        descriptor file."""
+
         def setting(name: str, variable: str | None = None) -> str | None:
             value = getattr(args, name, None)
             if value is not None:
                 return str(value)
-            return env.get(_ENV + (variable or name.upper()))
+            return env.get(prefix + (variable or name.upper()))
 
         url = setting("url")
         processor_id = setting("processor", "ID")
         if not url:
-            raise ConfigError("the API URL is missing (--url or YGG_PROCESSOR_URL)")
+            raise ConfigError(f"the API URL is missing (--url or {prefix}URL)")
         if not processor_id:
-            raise ConfigError("the processor ID is missing (--processor or YGG_PROCESSOR_ID)")
+            what = "processor" if prefix == _ENV else "registration"
+            raise ConfigError(f"the {what} ID is missing (--processor or {prefix}ID)")
         token_file = setting("token_file")
         if token_file:
             try:
@@ -81,9 +92,9 @@ class Config:
             except OSError as error:
                 raise ConfigError(f"cannot read {token_file}: {error.strerror}") from None
         else:
-            token = env.get(_ENV + "TOKEN", "").strip()
+            token = env.get(prefix + "TOKEN", "").strip()
         if not token:
-            raise ConfigError("the token is missing (YGG_PROCESSOR_TOKEN or --token-file)")
+            raise ConfigError(f"the token is missing ({prefix}TOKEN or --token-file)")
         keys = Path(setting("keys") or "processor-keys.json")
         state = setting("state")
         work_dir = setting("work_dir")
@@ -91,7 +102,7 @@ class Config:
         if not 0 <= wait <= 60:
             raise ConfigError("--wait is 0 to 60 seconds")
         root_text = setting("root")
-        tofu = bool(getattr(args, "tofu", False)) or env.get(_ENV + "TOFU", "") in ("1", "true")
+        tofu = bool(getattr(args, "tofu", False)) or env.get(prefix + "TOFU", "") in ("1", "true")
         root = None
         if root_text:
             try:
@@ -102,7 +113,7 @@ class Config:
             raise ConfigError("give the project's root (--root) or --tofu, not both")
         if root is None and not tofu:
             raise ConfigError(
-                "the project's root is missing (--root or YGG_PROCESSOR_ROOT, shown in the "
+                f"the project's root is missing (--root or {prefix}ROOT, shown in the "
                 "registration dialog); --tofu trusts the log on first use instead"
             )
         return cls(
@@ -110,7 +121,7 @@ class Config:
             processor_id=processor_id,
             token=token,
             keys=keys,
-            descriptor=Path(setting("descriptor") or "descriptor.json"),
+            descriptor=Path(setting("descriptor") or descriptor or "descriptor.json"),
             state=Path(state) if state else keys.with_name(keys.stem + ".trust.json"),
             work_dir=Path(work_dir) if work_dir else None,
             wait=wait,

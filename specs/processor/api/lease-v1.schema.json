@@ -135,6 +135,10 @@
           "description": "Modality plugin of a series.",
           "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
         },
+        "deidReceipt": {
+          "description": "A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards (WP-54d); absent for patients and studies, and for series without one.",
+          "$ref": "urn:ygg:schema:deid:receipt:1"
+        },
         "meta": {
           "description": "Encrypted metadata (YGG1 small object).",
           "$ref": "urn:ygg:schema:common:1#/$defs/base64"

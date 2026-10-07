@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:manifest:1",
+  "title": "ExportManifest",
+  "description": "`manifest.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`), in archive part 1: what the export is, what was selected, and every other file of every part with its part number, size and SHA-256.",
+  "type": "object",
+  "required": [
+    "format",
+    "formatVersion",
+    "export",
+    "created",
+    "generator",
+    "project",
+    "manifestVersions",
+    "selection",
+    "parts",
+    "files"
+  ],
+  "properties": {
+    "format": { "const": "yggdrasil-native-export" },
+    "formatVersion": { "const": 1 },
+    "export": {
+      "description": "The export's ID.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "created": {
+      "description": "When the export was created (the time its UUIDv7 ID carries).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "generator": { "$ref": "#/$defs/generator" },
+    "project": {
+      "title": "ExportManifestProject",
+      "type": "object",
+      "required": ["id", "slug", "title"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
+    "manifestVersions": {
+      "description": "The project manifest versions in `project/manifest-v{n}.json`: the current one and every version an exported annotation names.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" }
+    },
+    "selection": {
+      "title": "ExportSelection",
+      "type": "object",
+      "required": ["names", "tasks", "statuses", "counts"],
+      "properties": {
+        "names": { "enum": ["ids", "pseudonyms"] },
+        "tasks": {
+          "description": "The tasks and labels the admin selected, as the parameters state them.",
+          "type": "array",
+          "items": { "$ref": "urn:ygg:schema:export:parameters:1#/properties/tasks/items" }
+        },
+        "statuses": {
+          "type": "array",
+          "items": { "enum": ["draft", "submitted", "accepted", "rejected", "proposal"] }
+        },
+        "counts": { "$ref": "#/$defs/counts" }
+      },
+      "additionalProperties": false
+    },
+    "parts": {
+      "description": "Number of archive parts (`part-0001.zip` to `part-NNNN.zip`), each a complete zip.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9999
+    },
+    "files": {
+      "description": "Every file of every part but `manifest.json` itself, by part, in each part's order.",
+      "type": "array",
+      "items": {
+        "title": "ExportManifestFile",
+        "type": "object",
+        "required": ["path", "part", "size", "sha256", "role"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "part": { "type": "integer", "minimum": 1, "maximum": 9999 },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "$ref": "urn:ygg:schema:common:1#/$defs/sha256" },
+          "role": {
+            "description": "`original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`.",
+            "enum": [
+              "original",
+              "derived",
+              "metadata",
+              "annotation",
+              "project-manifest",
+              "dataset-card"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "generator": {
+      "title": "ExportGenerator",
+      "description": "The export worker: its descriptor's ID and version, and its registration ID.",
+      "type": "object",
+      "required": ["id", "version", "worker"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/pluginId" },
+        "version": { "$ref": "urn:ygg:schema:common:1#/$defs/semver" },
+        "worker": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" }
+      },
+      "additionalProperties": false
+    },
+    "counts": {
+      "title": "ExportCounts",
+      "type": "object",
+      "required": ["patients", "studies", "series", "assets", "annotations", "derivedAssets"],
+      "properties": {
+        "patients": { "type": "integer", "minimum": 0 },
+        "studies": { "type": "integer", "minimum": 0 },
+        "series": { "type": "integer", "minimum": 0 },
+        "assets": {
+          "description": "Originals (assets no exported annotation references).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "annotations": { "type": "integer", "minimum": 0 },
+        "derivedAssets": {
+          "description": "Assets exported annotations reference (masks).",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

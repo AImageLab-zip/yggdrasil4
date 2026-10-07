@@ -2276,6 +2276,19 @@
       "EntityObject": {
         "additionalProperties": false,
         "properties": {
+          "deidReceipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A series' de-identification receipt (`deid/receipt-v1`, plaintext; spec \u00a74).",
+            "title": "Deidreceipt"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3087,6 +3100,10 @@
             "title": "Lease",
             "type": "string"
           },
+          "limits": {
+            "$ref": "#/components/schemas/PartLimits",
+            "description": "Where the worker cuts archive parts (WP-54d)."
+          },
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload"
           },
@@ -3108,6 +3125,10 @@
           "progress": {
             "$ref": "#/components/schemas/ygg_api__exports__api__Counters"
           },
+          "project": {
+            "$ref": "#/components/schemas/LeaseProject",
+            "description": "The project's slug and title (plaintext, spec \u00a74), for the export manifest and card."
+          },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__api__Counters"
           }
@@ -3122,7 +3143,9 @@
           "days",
           "parameters",
           "totals",
-          "progress"
+          "progress",
+          "limits",
+          "project"
         ],
         "title": "ExportLease",
         "type": "object"
@@ -4594,6 +4617,25 @@
         "title": "LeaseOut",
         "type": "object"
       },
+      "LeaseProject": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "LeaseProject",
+        "type": "object"
+      },
       "LinkIndex": {
         "additionalProperties": false,
         "description": "What a link to a multi-part export answers (and any link, to `Accept:\napplication/json`).",
@@ -5424,6 +5466,27 @@
           "chunks"
         ],
         "title": "PartCompleteRequest",
+        "type": "object"
+      },
+      "PartLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "partMaxBytes": {
+            "description": "Bytes of input (asset ciphertext) packed into one archive part before the next starts.",
+            "title": "Partmaxbytes",
+            "type": "integer"
+          },
+          "partMaxEntries": {
+            "description": "Zip entries written into one archive part before the next starts.",
+            "title": "Partmaxentries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "partMaxBytes",
+          "partMaxEntries"
+        ],
+        "title": "PartLimits",
         "type": "object"
       },
       "PartOut": {
@@ -11729,6 +11792,97 @@
           }
         ],
         "summary": "List Export Inputs",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}/manifests/{version}": {
+      "get": {
+        "description": "A published manifest version of the export's project (WP-54d): the annotations an\nexport holds name their task as `task@version`, and the archive carries those versions.",
+        "operationId": "processor_get_export_manifest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The lease ID from the claim.",
+            "in": "query",
+            "name": "lease",
+            "required": true,
+            "schema": {
+              "description": "The lease ID from the claim.",
+              "format": "uuid",
+              "title": "Lease",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestVersionDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Get Export Manifest",
         "tags": [
           "processor"
         ]

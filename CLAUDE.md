@@ -60,6 +60,7 @@ uv run ygg-admin restore-keys <email>        # put back the bundle and slots the
 YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT)
 uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON, ciphertext only) as WP-29b's API will; fixtures until then
 uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run need --root <project root> (the register dialog shows it) or --tofu
+uv run ygg-export-worker descriptor|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
 make images     # production images yggdrasil-api:local and yggdrasil-web:local (deploy/docker)
 make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after

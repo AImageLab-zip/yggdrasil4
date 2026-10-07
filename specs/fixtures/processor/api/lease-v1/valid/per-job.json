@@ -32,6 +32,12 @@
       "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004",
       "parent": "0192f0c4-0003-7a51-9b3e-5c2a1f0e0003",
       "modality": "ygg.volume@1",
+      "deidReceipt": {
+        "profile": { "id": "ps3.15-basic", "version": 1 },
+        "options": [],
+        "tool": { "name": "@yggdrasil/deid", "version": "0.1.0" },
+        "riskFlags": []
+      },
       "meta": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
       "metaRevision": 1,
       "key": { "epoch": 2, "grant": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=" }
