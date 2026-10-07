@@ -335,12 +335,7 @@ async def test_approving_creates_the_shell_and_invites_the_requester(
         "Glioma follow-up",
         "shell",
     )
-    assert detail["quotas"] == {
-        "storageBytes": 2**40,
-        "members": 12,
-        "processors": 2,
-        "exportBytes": 2**40,
-    }
+    assert detail["quotas"] == {"storageBytes": 2**40, "members": 12, "processors": 2}
     async with sessionmaker() as db:
         account = await db.scalar(select(User).where(User.email == email))
         assert account is not None

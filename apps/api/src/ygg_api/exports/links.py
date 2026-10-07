@@ -21,8 +21,13 @@ apply. Every request checks, in order:
 - then a single-part export answers 303 to a fresh presigned GET of its part (an inert
   octet-stream attachment that serves Range), and a multi-part export answers its **index** as
   JSON (each part's number, size, SHA-256 and link ``/x/{token}/{n}``, which answers 303). A
-  single-part export answers its index too to a request that accepts ``application/json``, so a
-  link page can show it.
+  single-part export answers its index too to a request that accepts ``application/json`` (or
+  ``?format=json``), so a link page can show it.
+- ``?format=txt`` answers the **URL list**, for curl without a browser or JSON tools (owner
+  decision on WP-54c): one absolute URL per line and part, ``{app}/x/{token}/{n}/{file name}``,
+  so ``curl -L --remote-name-all $(curl -s '<link>?format=txt')`` saves every part under its
+  file name (``export-{export id}-part-NNNN.zip``). ``/x/{token}/{n}/{file name}`` answers as
+  ``/x/{token}/{n}`` does; the name is only for clients that name files after the URL.
 
 A presigned GET lives ``export_download_url_ttl_seconds`` and never past the expiry. Each
 redirect counts as a download: its time and the client's coarse network are recorded, and
@@ -33,10 +38,10 @@ import hashlib
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import Field
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
@@ -63,7 +68,7 @@ from ygg_api.projects import epochs
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import Project
 from ygg_api.schema import ApiModel, EncryptedText
-from ygg_api.storage import ExportStorage
+from ygg_api.storage import AppStorage
 
 TOKEN = re.compile(r"^ygx_[A-Za-z0-9_-]{43}$")
 """``ygx_`` and 32 random bytes in unpadded URL-safe base64."""
@@ -278,7 +283,7 @@ def _index(export: Export, parts: list[ExportPart], token: str) -> LinkIndex:
 
 async def _download(
     db: AsyncSession,
-    storage: ExportStorage,
+    storage: AppStorage,
     settings: AppSettings,
     request: Request,
     export: Export,
@@ -319,26 +324,62 @@ async def _download(
     return RedirectResponse(url, status_code=303, headers={"Referrer-Policy": "no-referrer"})
 
 
-def _wants_index(request: Request) -> bool:
-    return "application/json" in request.headers.get("accept", "")
+IndexFormat = Literal["json", "txt"]
+NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+def _wants_index(request: Request, format: IndexFormat | None) -> bool:
+    return format == "json" or "application/json" in request.headers.get("accept", "")
+
+
+def file_name(export: Export, part: ExportPart) -> str:
+    """The name a part's URL in the URL list ends with (curl's ``--remote-name``)."""
+    return f"export-{export.id}-part-{part.number:04d}.zip"
+
+
+def _url_list(
+    settings: AppSettings, export: Export, parts: list[ExportPart], token: str
+) -> PlainTextResponse:
+    """One absolute URL per part and line, for `curl --remote-name-all` or `xargs`."""
+    app = settings.web_origins[0].rstrip("/")
+    lines = "".join(f"{app}/x/{token}/{part.number}/{file_name(export, part)}\n" for part in parts)
+    return PlainTextResponse(lines, headers=NO_STORE)
 
 
 @public_router.get(
     "/{token}",
     response_model=LinkIndex,
-    responses={303: {"description": "A single-part export: its download URL."}},
+    responses={
+        200: {
+            "content": {"text/plain": {"schema": {"type": "string"}}},
+            "description": "The index: JSON, or with `format=txt` one part URL per line.",
+        },
+        303: {"description": "A single-part export: its download URL."},
+    },
 )
 async def open_link(
     token: TokenPath,
     request: Request,
     db: Session,
-    storage: ExportStorage,
+    storage: AppStorage,
     settings: AppSettings,
+    format: Annotated[
+        IndexFormat | None,
+        Query(
+            description="`json`: the index, as to `Accept: application/json`; `txt`: one "
+            "absolute part URL per line (for curl and xargs)."
+        ),
+    ] = None,
 ) -> Response | LinkIndex:
     """Follow an export link, signed out: a single-part export redirects to its download, a
-    multi-part one answers its index (so does any export to `Accept: application/json`)."""
+    multi-part one answers its index (so does any export to `Accept: application/json` or
+    `format=json`); `format=txt` answers the parts' URLs as plain text, one per line."""
     export, parts = await _resolve(db, settings, request, token, lock=True)
-    if len(parts) > 1 or _wants_index(request):
+    if format == "txt":
+        listing = _url_list(settings, export, parts, token)
+        await db.rollback()
+        return listing
+    if len(parts) > 1 or _wants_index(request, format):
         index = _index(export, parts, token)
         await db.rollback()
         return index
@@ -355,10 +396,48 @@ async def open_part(
     part: Annotated[int, Path(ge=1, le=9999)],
     request: Request,
     db: Session,
-    storage: ExportStorage,
+    storage: AppStorage,
     settings: AppSettings,
 ) -> Response:
     """Follow the link of one archive part, signed out: 303 to its download URL."""
+    return await _open_part(db, storage, settings, request, token, part)
+
+
+@public_router.get(
+    "/{token}/{part}/{name}",
+    status_code=303,
+    responses={303: {"description": "The part's download URL."}},
+)
+async def open_named_part(
+    token: TokenPath,
+    part: Annotated[int, Path(ge=1, le=9999)],
+    name: Annotated[
+        str,
+        Path(
+            pattern=r"^[A-Za-z0-9._-]{1,200}$",
+            description="A file name for clients that name downloads after the URL (the URL "
+            "list's); not checked.",
+        ),
+    ],
+    request: Request,
+    db: Session,
+    storage: AppStorage,
+    settings: AppSettings,
+) -> Response:
+    """Follow the link of one archive part as the URL list names it, signed out: 303 to its
+    download URL, as `/x/{token}/{part}`."""
+    del name
+    return await _open_part(db, storage, settings, request, token, part)
+
+
+async def _open_part(
+    db: AsyncSession,
+    storage: AppStorage,
+    settings: AppSettings,
+    request: Request,
+    token: str,
+    part: int,
+) -> Response:
     export, parts = await _resolve(db, settings, request, token, lock=True)
     found = next((row for row in parts if row.number == part), None)
     if found is None:

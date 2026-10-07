@@ -69,7 +69,7 @@ API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.p
 
 Dev services listen on 127.0.0.1:
 - Postgres on 5432 (`ygg`/`ygg`, database `ygg`).
-- Garage S3 on 3900: region `garage`, bucket `ygg-dev`, export bucket `ygg-exports` (the E2E suite's `ygg-exports-e2e`, a bucket per API test session), key in `deploy/dev.env`.
+- Garage S3 on 3900: region `garage`, bucket `ygg-dev` (shared by the dev app, the API tests and the E2E suite; export archives under `exports/`), key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
 Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
@@ -80,7 +80,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
   - In the browser, private keys live only in the crypto worker.
   - Plaintext lives only in memory: never in Blob, File, object URLs, Cache, localStorage or unencrypted IndexedDB.
   - The API never decrypts, exports included.
-  - **The one documented exception: export archives** (`docs/architecture.md` §18, from WP-54b). An export worker decrypts what an admin granted and stores a plain zip in the export bucket, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
+  - **The one documented exception: export archives** (`docs/architecture.md` §18, from WP-54b). An export worker decrypts what an admin granted and stores a plain zip under the bucket's `exports/` prefix, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry (work held in page memory registers `beforeLock` in `crypto/keys.ts` to reach its device draft before the keys lock). Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too. `pnpm --filter @yggdrasil/web test` fails on a message reading "Save", and the a11y sweep on a "Save" button; keepers of work in progress join `useAutosave` (`apps/web/src/autosave.ts`).
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
 - **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`). `@yggdrasil/crypto/testing` (pre-1.1 objects for regression tests) is never imported by application code.

@@ -24,9 +24,8 @@ x-api-env: &api-env
   YGG_S3_PUBLIC_ENDPOINT_URL: ${YGG_S3_URL:?set YGG_S3_URL in deploy/.env}
   YGG_S3_REGION: garage
   YGG_S3_BUCKET: ${YGG_S3_BUCKET:-ygg}
-  # Export archives, plaintext until they expire (architecture §18): a bucket of their own,
-  # excluded from backups and replication.
-  YGG_S3_EXPORT_BUCKET: ${YGG_S3_EXPORT_BUCKET:-ygg-exports}
+  # Export archives, plaintext until they expire (architecture §18), live under the bucket's
+  # exports/ prefix: exclude it from backups and replication.
   YGG_EXPORT_BUILD_TIMEOUT_HOURS: ${YGG_EXPORT_BUILD_TIMEOUT_HOURS:-}
   YGG_EXPORT_DOWNLOAD_URL_TTL_SECONDS: ${YGG_EXPORT_DOWNLOAD_URL_TTL_SECONDS:-}
   YGG_S3_ACCESS_KEY_ID: ${YGG_S3_ACCESS_KEY_ID:?set YGG_S3_ACCESS_KEY_ID in deploy/.env}

@@ -1,14 +1,13 @@
-"""The export quota: bytes of a project's live `host` archives (architecture §18).
+"""Bytes of a project's live `host` export archives (architecture §18), which count against its
+storage quota together with its assets (`data.assets.storage_used`).
 
 A part's chunk reserves its declared length when its URL is issued; once the part completes,
 the part's size counts instead. Archives stop counting when their export is purged.
 """
 
-import uuid
 from typing import Any
 
 from sqlalchemy import ColumnElement, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api.exports.models import Destination, Export, ExportChunk, ExportPart
 
@@ -33,7 +32,3 @@ def used_bytes(project_id: Any) -> ColumnElement[int]:
         .scalar_subquery()
     )
     return complete + reserved
-
-
-async def used(db: AsyncSession, project_id: uuid.UUID) -> int:
-    return int(await db.scalar(select(used_bytes(project_id))) or 0)

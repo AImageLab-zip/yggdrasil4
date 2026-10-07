@@ -253,7 +253,7 @@ export interface paths {
         head?: never;
         /**
          * Update Quotas
-         * @description Change a project's storage, member, processor and export quotas.
+         * @description Change a project's storage (assets and export archives), member and processor quotas.
          */
         patch: operations["admin_update_quotas"];
         trace?: never;
@@ -514,7 +514,7 @@ export interface paths {
         };
         /**
          * Ready
-         * @description The database and object storage (the asset and export buckets) answer.
+         * @description The database and object storage both answer.
          */
         get: operations["health_ready"];
         put?: never;
@@ -812,7 +812,8 @@ export interface paths {
          * Request Part Url
          * @description A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The
          *     first request for a part starts its multipart upload; each URL reserves the chunk's length
-         *     against the export quota (past it, the export fails).
+         *     against the project's storage quota, which assets and export archives share (past it, the
+         *     export fails).
          */
         post: operations["processor_request_part_url"];
         delete?: never;
@@ -2390,7 +2391,8 @@ export interface paths {
         /**
          * Open Link
          * @description Follow an export link, signed out: a single-part export redirects to its download, a
-         *     multi-part one answers its index (so does any export to `Accept: application/json`).
+         *     multi-part one answers its index (so does any export to `Accept: application/json` or
+         *     `format=json`); `format=txt` answers the parts' URLs as plain text, one per line.
          */
         get: operations["links_open_link"];
         put?: never;
@@ -2413,6 +2415,27 @@ export interface paths {
          * @description Follow the link of one archive part, signed out: 303 to its download URL.
          */
         get: operations["links_open_part"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/x/{token}/{part}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Named Part
+         * @description Follow the link of one archive part as the URL list names it, signed out: 303 to its
+         *     download URL, as `/x/{token}/{part}`.
+         */
+        get: operations["links_open_named_part"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5708,12 +5731,6 @@ export interface components {
              */
             annotations: number;
             /**
-             * Exportbytes
-             * @description Bytes of live export archives on the host (complete parts and reserved chunks): what
-             *     the export quota counts.
-             */
-            exportBytes: number;
-            /**
              * Jobsfailed7D
              * @description Jobs that failed or expired in the last 7 days.
              */
@@ -5744,7 +5761,8 @@ export interface components {
             series: number;
             /**
              * Storagebytes
-             * @description Ciphertext bytes of the live assets, pending ones included: what the storage quota
+             * @description Ciphertext bytes of the live assets, pending ones included, plus the bytes of live
+             *     export archives on the host (complete parts and reserved chunks): what the storage quota
              *     counts.
              */
             storageBytes: number;
@@ -5908,12 +5926,6 @@ export interface components {
         /** Quotas */
         Quotas: {
             /**
-             * Exportbytes
-             * @description Bytes of live export archives on the host (WP-54c); when creating, the storage quota
-             *     if absent. Always present in answers.
-             */
-            exportBytes?: number | null;
-            /**
              * Members
              * @default 50
              */
@@ -5934,11 +5946,6 @@ export interface components {
          * @description Members present are changed. A quota below the current usage refuses new writes only.
          */
         QuotasUpdate: {
-            /**
-             * Exportbytes
-             * @description Bytes of live export archives on the host (WP-54c).
-             */
-            exportBytes?: number | null;
             /** Members */
             members?: number | null;
             /** Processors */
@@ -12938,7 +12945,10 @@ export interface operations {
     };
     links_open_link: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `json`: the index, as to `Accept: application/json`; `txt`: one absolute part URL per line (for curl and xargs). */
+                format?: ("json" | "txt") | null;
+            };
             header?: never;
             path: {
                 /** @description The link token (`ygx_…`). */
@@ -12948,13 +12958,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The index: JSON, or with `format=txt` one part URL per line. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["LinkIndex"];
+                    "text/plain": string;
                 };
             };
             /** @description A single-part export: its download URL. */
@@ -12992,6 +13003,50 @@ export interface operations {
                 /** @description The link token (`ygx_…`). */
                 token: string;
                 part: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The part's download URL. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    links_open_named_part: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link token (`ygx_…`). */
+                token: string;
+                part: number;
+                /** @description A file name for clients that name downloads after the URL (the URL list's); not checked. */
+                name: string;
             };
             cookie?: never;
         };

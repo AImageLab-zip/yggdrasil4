@@ -1,7 +1,8 @@
 """Deleting export archives: the purge of one export and the export sweep (architecture §18).
 
 Export archives are plaintext, so they must not outlive their export. Their objects live in the
-export bucket under ``x/{export id}/``, which nothing else writes:
+asset bucket under the prefix ``exports/``, at ``exports/{project id}/{export id}/``, which nothing
+else writes; nothing here lists or deletes a key outside ``exports/``:
 
 - **Purge of one export** (`purge_export`, a job deferred in the same transaction as the change
   that ends the export: revocation, cancellation, failure): aborts the export's multipart uploads,
@@ -9,9 +10,17 @@ export bucket under ``x/{export id}/``, which nothing else writes:
   `export.purge`, no actor). Repeating it is harmless.
 - **The sweep** (`exports.sweep`, every 15 minutes): ready exports past `expires_at` become
   `expired` (`export.expire`); started exports not ready within `export_build_timeout_hours` fail
-  (`export.fail`); every ended `host` export not yet purged is purged; and the bucket is
-  reconciled: every object or multipart upload that does not belong to a live (not yet purged)
-  export is deleted, whatever its key, since the bucket is the exports' alone.
+  (`export.fail`); every ended `host` export not yet purged is purged; and ``exports/`` is
+  reconciled (`reconcile`).
+
+The bucket may be shared by several databases (the API tests, the E2E suite and the development
+app all use the development bucket), so the reconciliation deletes only what this database proves
+dead, or what no export of any database can still own: an object or upload under ``exports/`` goes
+if its export is a row of this database that is already purged, or if it is older than the longest
+an export can live (`orphan_age`: the build timeout plus 30 days plus a day, the same age as the
+lifecycle backstop). Anything else that no live export of this database owns is another
+database's, or not yet expired, and stays. A deleted project's exports go with its other objects
+(`instance.purge.purge_project` deletes ``exports/{project id}/`` too).
 
 A `worker`-destination export keeps nothing on the host: its worker deletes its copy and confirms
 it (`…:purged`), which sets `purged_at`.
@@ -37,17 +46,27 @@ from ygg_api.exports.models import (
     ExportStatus,
 )
 from ygg_api.settings import Settings, get_settings
-from ygg_api.storage import Storage
+from ygg_api.storage import EXPORT_MAX_DAYS, EXPORT_PREFIX, Storage
 
-PREFIX = "x/"
-EXPORT_KEY = re.compile(r"^x/([0-9a-f-]{36})/")
+EXPORT_KEY = re.compile(r"^exports/[0-9a-f-]{36}/([0-9a-f-]{36})/")
 PURGE_QUEUE = "purge"
 
 logger = logging.getLogger(__name__)
 
 
-def export_prefix(export_id: uuid.UUID) -> str:
-    return f"{PREFIX}{export_id}/"
+def project_exports_prefix(project_id: uuid.UUID) -> str:
+    """Where a project's export archives live in the bucket."""
+    return f"{EXPORT_PREFIX}{project_id}/"
+
+
+def export_prefix(export: Export) -> str:
+    return f"{project_exports_prefix(export.project_id)}{export.id}/"
+
+
+def orphan_age(settings: Settings) -> timedelta:
+    """The longest an export's objects can be needed: built within the build timeout, kept at
+    most 30 days once ready; a day more for clocks and the sweep's period."""
+    return timedelta(hours=settings.export_build_timeout_hours, days=EXPORT_MAX_DAYS + 1)
 
 
 def _now() -> datetime:
@@ -76,7 +95,7 @@ async def purge_export(db: AsyncSession, storage: Storage, export_id: uuid.UUID)
     if export.purged_at is not None:
         await db.rollback()
         return True
-    prefix = export_prefix(export_id)
+    prefix = export_prefix(export)
     for upload in await storage.list_multipart_uploads(prefix):
         await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
     await storage.delete_prefix(prefix)
@@ -108,7 +127,7 @@ async def purge_export(db: AsyncSession, storage: Storage, export_id: uuid.UUID)
 )
 async def purge_export_task(export_id: str) -> None:
     async with jobs.session() as db:
-        purged = await purge_export(db, Storage.for_exports(get_settings()), uuid.UUID(export_id))
+        purged = await purge_export(db, Storage.from_settings(get_settings()), uuid.UUID(export_id))
     logger.info("Export purge", extra={"export_id": export_id, "purged": purged})
 
 
@@ -159,45 +178,63 @@ async def fail_overdue(db: AsyncSession, settings: Settings, now: datetime | Non
     return len(rows)
 
 
-async def reconcile(db: AsyncSession, storage: Storage) -> int:
-    """Delete every object and abort every multipart upload in the export bucket that belongs
-    to no live export (no row, or a row already purged), whatever its key. Returns how many
-    objects and uploads went."""
-    keys = await storage.list_keys()
-    uploads = await storage.list_multipart_uploads("")
-    owners: set[uuid.UUID] = set()
-    for key in [*keys, *(upload["Key"] for upload in uploads)]:
-        if (match := EXPORT_KEY.match(key)) is not None:
-            try:
-                owners.add(uuid.UUID(match.group(1)))
-            except ValueError:
-                continue
-    live = (
-        set(
-            await db.scalars(
-                select(Export.id).where(Export.id.in_(owners), Export.purged_at.is_(None))
-            )
-        )
-        if owners
-        else set()
-    )
-    await db.rollback()
+def _export_of(key: str) -> uuid.UUID | None:
+    if (match := EXPORT_KEY.match(key)) is None:
+        return None
+    try:
+        return uuid.UUID(match.group(1))
+    except ValueError:
+        return None
 
-    def owned(key: str) -> bool:
-        match = EXPORT_KEY.match(key)
-        if match is None:
+
+async def reconcile(
+    db: AsyncSession,
+    storage: Storage,
+    settings: Settings,
+    now: datetime | None = None,
+    prefix: str = EXPORT_PREFIX,
+) -> int:
+    """Delete the objects and abort the multipart uploads under ``prefix`` (``exports/`` or a
+    narrower start of it) that no live export needs: those of exports of this database already
+    purged, and those older than `orphan_age` whatever their key (see the module's docstring).
+    Never touches a key outside ``exports/``. Returns how many objects and uploads went."""
+    if not prefix.startswith(EXPORT_PREFIX):
+        raise ValueError(f"The export reconciliation stays under {EXPORT_PREFIX}")
+    objects = await storage.list_objects(prefix)
+    uploads = [
+        (upload["Key"], upload["UploadId"], upload["Initiated"])
+        for upload in await storage.list_multipart_uploads(prefix)
+    ]
+    owners = {
+        export_id
+        for key in [*(key for key, _ in objects), *(key for key, _, _ in uploads)]
+        if (export_id := _export_of(key)) is not None
+    }
+    purged: set[uuid.UUID] = set()
+    if owners:
+        query = select(Export.id, Export.purged_at).where(Export.id.in_(owners))
+        rows = (await db.execute(query)).all()
+        purged = {export_id for export_id, purged_at in rows if purged_at is not None}
+        live = {export_id for export_id, purged_at in rows if purged_at is None}
+    else:
+        live = set()
+    await db.rollback()
+    cutoff = (now or _now()) - orphan_age(settings)
+
+    def dead(key: str, since: datetime) -> bool:
+        if not key.startswith(EXPORT_PREFIX):
             return False
-        try:
-            return uuid.UUID(match.group(1)) in live
-        except ValueError:
+        export_id = _export_of(key)
+        if export_id in live:
             return False
+        return export_id in purged or since < cutoff
 
     removed = 0
-    for upload in uploads:
-        if not owned(upload["Key"]):
-            await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
+    for key, upload_id, initiated in uploads:
+        if dead(key, initiated):
+            await storage.abort_multipart_upload(key, upload_id)
             removed += 1
-    stray = [key for key in keys if not owned(key)]
+    stray = [key for key, modified in objects if dead(key, modified)]
     await storage.delete_many(stray)
     return removed + len(stray)
 
@@ -205,7 +242,8 @@ async def reconcile(db: AsyncSession, storage: Storage) -> int:
 async def sweep(
     db: AsyncSession, storage: Storage, settings: Settings, now: datetime | None = None
 ) -> dict[str, int]:
-    """Expire, fail, purge and reconcile (see the module's docstring)."""
+    """Expire, fail, purge and reconcile (see the module's docstring). ``now`` moves the clock of
+    the expiry and the build timeout only."""
     expired = await expire_ready(db, now)
     failed = await fail_overdue(db, settings, now)
     await db.commit()
@@ -224,7 +262,9 @@ async def sweep(
     purged = 0
     for export_id in ended:
         purged += await purge_export(db, storage, export_id)
-    removed = await reconcile(db, storage)
+    # The reconciliation keeps the real clock: an earlier or later `now` (tests simulate expiry
+    # and the build timeout) would judge the ages of other databases' objects in the bucket.
+    removed = await reconcile(db, storage, settings)
     return {"expired": expired, "failed": failed, "purged": purged, "reconciled": removed}
 
 
@@ -234,6 +274,6 @@ async def sweep_task(timestamp: int) -> None:
     del timestamp  # the scheduled time; ages are relative to now
     settings = get_settings()
     async with jobs.session() as db:
-        counts = await sweep(db, Storage.for_exports(settings), settings)
+        counts = await sweep(db, Storage.from_settings(settings), settings)
     if any(counts.values()):
         logger.info("Export sweep", extra=counts)

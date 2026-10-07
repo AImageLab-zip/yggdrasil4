@@ -4,12 +4,13 @@ completion and purge confirmations (architecture §18).
 **Parts** (`host` destination). The worker cuts its zip stream into chunks held in memory and,
 for each buffered chunk, asks for a URL bound to its length and SHA-256 (`parts`). The first
 request for an archive part starts its multipart upload under
-``x/{export}/{random}/part-NNNN.zip`` in the export bucket, created with
+``exports/{project}/{export}/{random}/part-NNNN.zip`` in the bucket, created with
 ``ChecksumAlgorithm=SHA256`` so storage verifies every chunk against the signed digest (a
 different length is 403, different bytes 400). A part opened under an earlier lease is started
 again (its upload aborted), so a new lease keeps the completed parts and redoes only the
-unfinished one. Each URL reserves the chunk's length against the project's export quota; past it,
-the export fails (`export-quota-exceeded`) and its stored parts are deleted.
+unfinished one. Each URL reserves the chunk's length against the project's storage quota, which
+its assets and export archives share; past it, the export fails (`export-quota-exceeded`) and its
+stored parts are deleted.
 
 ``parts/{part}:complete`` checks the chunks against the URLs issued and against ListParts (the
 digests storage verified), completes the multipart upload with them, and checks the object's size
@@ -39,9 +40,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
 from ygg_api.auth.sessions import AppSettings
+from ygg_api.data import assets
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.exports import notify, quota
+from ygg_api.exports import notify
 from ygg_api.exports.api import ExportState, WorkerCaller, leased
 from ygg_api.exports.models import (
     Destination,
@@ -55,7 +57,7 @@ from ygg_api.processors.api import Caller, CompleteRequest, epoch_mismatch
 from ygg_api.processors.schema import SignedJobError
 from ygg_api.projects.models import Project
 from ygg_api.schema import UUID7, ApiModel
-from ygg_api.storage import ExportStorage, Storage, checked_part_headers, checksum_header
+from ygg_api.storage import AppStorage, Storage, checked_part_headers, checksum_header
 
 Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 PartNumber = Annotated[int, Field(ge=1, le=9999)]
@@ -127,8 +129,8 @@ class ExportPurges(ApiModel):
 router = APIRouter(prefix="/processors/{processor_id}/exports", tags=["processor"])
 
 
-def _key(export_id: uuid.UUID, number: int) -> str:
-    return f"{export_prefix(export_id)}{secrets.token_hex(16)}/part-{number:04d}.zip"
+def _key(export: Export, number: int) -> str:
+    return f"{export_prefix(export)}{secrets.token_hex(16)}/part-{number:04d}.zip"
 
 
 def _host_only(export: Export) -> None:
@@ -176,7 +178,7 @@ async def _open_part(
                 ExportChunk.export_id == export.id, ExportChunk.part == number
             )
         )
-    key = _key(export.id, number)
+    key = _key(export, number)
     upload_id = await storage.create_multipart_upload(key, checksum=True)
     if part is None:
         part = ExportPart(export_id=export.id, number=number)
@@ -201,7 +203,7 @@ async def _fail_over_quota(db: AsyncSession, caller: Caller, export: Export) -> 
     return ProblemError(
         409,
         "export-quota-exceeded",
-        "The project's export quota is full; the export failed.",
+        "The project's storage quota (assets and export archives) is full; the export failed.",
     )
 
 
@@ -211,12 +213,13 @@ async def request_part_url(
     body: PartRequest,
     caller: WorkerCaller,
     db: Session,
-    storage: ExportStorage,
+    storage: AppStorage,
     settings: AppSettings,
 ) -> PartResponse:
     """A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The
     first request for a part starts its multipart upload; each URL reserves the chunk's length
-    against the export quota (past it, the export fails)."""
+    against the project's storage quota, which assets and export archives share (past it, the
+    export fails)."""
     project = await _lock_project(db, caller)
     export = await leased(db, caller, export_id, body.lease)
     _host_only(export)
@@ -224,8 +227,8 @@ async def request_part_url(
     digest = bytes.fromhex(body.sha256)
     previous = await db.get(ExportChunk, (export.id, body.part, body.chunk))
     held = previous.size if previous is not None else 0
-    in_use = await quota.used(db, project.id)
-    if in_use - held + body.size > project.quota_export_bytes:
+    in_use = await assets.storage_used(db, project, complete_only=False)
+    if in_use - held + body.size > project.quota_storage_bytes:
         raise await _fail_over_quota(db, caller, export)
     if previous is None:
         db.add(
@@ -263,7 +266,7 @@ async def complete_part(
     body: PartCompleteRequest,
     caller: WorkerCaller,
     db: Session,
-    storage: ExportStorage,
+    storage: AppStorage,
 ) -> Response:
     """Complete an archive part's multipart upload from the chunks storage verified; never a
     read-back. Repeating it for a completed part with the same size and SHA-256 changes
@@ -363,7 +366,7 @@ async def abort_part(
     body: CompleteRequest,
     caller: WorkerCaller,
     db: Session,
-    storage: ExportStorage,
+    storage: AppStorage,
 ) -> Response:
     """Drop an unfinished archive part: its upload is aborted and its reservation freed."""
     export = await leased(db, caller, export_id, body.lease)

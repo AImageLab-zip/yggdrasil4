@@ -147,6 +147,7 @@ GATES: dict[str, GateSpec] = {
     # Export links (`/x/<token>`): anyone holding one, no session (the token is the credential).
     "links_open_link": Gate.PUBLIC,
     "links_open_part": Gate.PUBLIC,
+    "links_open_named_part": Gate.PUBLIC,
     # Projects (spec §2): the permission a member needs.
     "projects_get_project": P.PROJECT_READ,
     "projects_update_project": P.MANIFEST_EDIT,

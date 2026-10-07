@@ -72,11 +72,9 @@ class Project(IdMixin, TimestampMixin, Base):
     resume_status: Mapped[ProjectStatus | None] = mapped_column(enum_column(ProjectStatus))
     """While suspended, the status that lifting the suspension restores."""
     quota_storage_bytes: Mapped[int] = mapped_column(BigInteger)
+    """Bytes of live assets and live `host` export archives together (WP-54c follow-up)."""
     quota_members: Mapped[int]
     quota_processors: Mapped[int]
-    quota_export_bytes: Mapped[int] = mapped_column(BigInteger)
-    """Bytes of live `host` export archives the project may hold (WP-54c); by default its
-    storage quota."""
     manifest_version: Mapped[int | None]
     """The latest published manifest version; null before the first."""
     epoch: Mapped[int] = mapped_column(default=0)

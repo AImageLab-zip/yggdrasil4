@@ -6718,11 +6718,6 @@
             "title": "Annotations",
             "type": "integer"
           },
-          "exportBytes": {
-            "description": "Bytes of live export archives on the host (complete parts and reserved chunks): what\nthe export quota counts.",
-            "title": "Exportbytes",
-            "type": "integer"
-          },
           "jobsFailed7d": {
             "description": "Jobs that failed or expired in the last 7 days.",
             "title": "Jobsfailed7D",
@@ -6765,7 +6760,7 @@
             "type": "integer"
           },
           "storageBytes": {
-            "description": "Ciphertext bytes of the live assets, pending ones included: what the storage quota\ncounts.",
+            "description": "Ciphertext bytes of the live assets, pending ones included, plus the bytes of live\nexport archives on the host (complete parts and reserved chunks): what the storage quota\ncounts.",
             "title": "Storagebytes",
             "type": "integer"
           },
@@ -6783,7 +6778,6 @@
           "members",
           "pendingMembers",
           "processors",
-          "exportBytes",
           "jobsFailed7d",
           "lastActivityAt"
         ],
@@ -7081,19 +7075,6 @@
       "Quotas": {
         "additionalProperties": false,
         "properties": {
-          "exportBytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes of live export archives on the host (WP-54c); when creating, the storage quota\nif absent. Always present in answers.",
-            "title": "Exportbytes"
-          },
           "members": {
             "default": 50,
             "minimum": 1.0,
@@ -7120,19 +7101,6 @@
         "additionalProperties": false,
         "description": "Members present are changed. A quota below the current usage refuses new writes only.",
         "properties": {
-          "exportBytes": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes of live export archives on the host (WP-54c).",
-            "title": "Exportbytes"
-          },
           "members": {
             "anyOf": [
               {
@@ -10199,7 +10167,7 @@
     },
     "/v1/admin/projects/{project_id}/quotas": {
       "patch": {
-        "description": "Change a project's storage, member, processor and export quotas.",
+        "description": "Change a project's storage (assets and export archives), member and processor quotas.",
         "operationId": "admin_update_quotas",
         "parameters": [
           {
@@ -10933,7 +10901,7 @@
     },
     "/v1/health/ready": {
       "get": {
-        "description": "The database and object storage (the asset and export buckets) answer.",
+        "description": "The database and object storage both answer.",
         "operationId": "health_ready",
         "responses": {
           "200": {
@@ -11768,7 +11736,7 @@
     },
     "/v1/processors/{processor_id}/exports/{export_id}/parts": {
       "post": {
-        "description": "A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The\nfirst request for a part starts its multipart upload; each URL reserves the chunk's length\nagainst the export quota (past it, the export fails).",
+        "description": "A URL for one buffered chunk of an archive part, bound to its length and SHA-256. The\nfirst request for a part starts its multipart upload; each URL reserves the chunk's length\nagainst the project's storage quota, which assets and export archives share (past it, the\nexport fails).",
         "operationId": "processor_request_part_url",
         "parameters": [
           {
@@ -18821,7 +18789,7 @@
     },
     "/x/{token}": {
       "get": {
-        "description": "Follow an export link, signed out: a single-part export redirects to its download, a\nmulti-part one answers its index (so does any export to `Accept: application/json`).",
+        "description": "Follow an export link, signed out: a single-part export redirects to its download, a\nmulti-part one answers its index (so does any export to `Accept: application/json` or\n`format=json`); `format=txt` answers the parts' URLs as plain text, one per line.",
         "operationId": "links_open_link",
         "parameters": [
           {
@@ -18835,6 +18803,28 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "description": "`json`: the index, as to `Accept: application/json`; `txt`: one absolute part URL per line (for curl and xargs).",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "json",
+                    "txt"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`json`: the index, as to `Accept: application/json`; `txt`: one absolute part URL per line (for curl and xargs).",
+              "title": "Format"
+            }
           }
         ],
         "responses": {
@@ -18844,9 +18834,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/LinkIndex"
                 }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The index: JSON, or with `format=txt` one part URL per line."
           },
           "303": {
             "description": "A single-part export: its download URL."
@@ -18938,6 +18933,83 @@
           }
         },
         "summary": "Open Part",
+        "tags": [
+          "links"
+        ]
+      }
+    },
+    "/x/{token}/{part}/{name}": {
+      "get": {
+        "description": "Follow the link of one archive part as the URL list names it, signed out: 303 to its\ndownload URL, as `/x/{token}/{part}`.",
+        "operationId": "links_open_named_part",
+        "parameters": [
+          {
+            "description": "The link token (`ygx_\u2026`).",
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "description": "The link token (`ygx_\u2026`).",
+              "maxLength": 200,
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Part",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A file name for clients that name downloads after the URL (the URL list's); not checked.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "A file name for clients that name downloads after the URL (the URL list's); not checked.",
+              "pattern": "^[A-Za-z0-9._-]{1,200}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "The part's download URL."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Open Named Part",
         "tags": [
           "links"
         ]

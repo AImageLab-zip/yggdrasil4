@@ -12,7 +12,7 @@ The same export worker runs in two shapes: as an optional service of the product
 ## Inputs from earlier WPs
 
 - **WP-54d:** `ygg-export-worker` (SDK extra `export`), its descriptor, the `host` and `worker` destinations, the purge confirmation.
-- **WP-54b:** `processors.deployment` (`external` so far), the export-worker routes; **WP-54c:** the export bucket and `storage-bootstrap`.
+- **WP-54b:** `processors.deployment` (`external` so far), the export-worker routes; **WP-54c:** export storage under the bucket's `exports/` prefix (owner decision: no second bucket) and `storage-bootstrap`.
 - **Deployment** (WP-36, WP-38, WP-45): `deploy/compose.yml` (`caddy`, `api`, `worker`, `migrate`, `postgres`, `garage`; networks `proxy`, `egress`, `data`), `deploy/init-env.sh`, `.env.example`, `deploy/docker/*.Dockerfile`, `release.yml` (signed images by digest), `deploy/smoke.sh` and `apps/web/e2e-prod`. Presigned URLs are signed for the public storage host (`YGG_S3_URL`), which a container inside Compose must reach with that Host header (for example network aliases on `caddy`).
 - **Processor trust** (WP-48): `--root` / `YGG_PROCESSOR_ROOT` and `--tofu`; a state volume for the pin.
 
@@ -23,7 +23,7 @@ The same export worker runs in two shapes: as an optional service of the product
 - **Disclosure, server side:** an export started on a bundled worker records `decrypted_by = bundled` and appends `export.operator-visible`; the bundled worker offers only the `host` destination.
 - **Institution-run mode:** documented and tested: `ygg-processor keygen`, `public-keys`, registering it (the public keys pasted by an admin, WP-54f's dialog; until then the script below), `--root` per project (several `project=root` pairs, or one process per project: choose and record), `--output-dir` for the `worker` destination, a systemd unit and a `docker run` example with the state volume.
 - **Script:** `node scripts/export.ts register|start|status` (like `scripts/processor.ts`): on `seed-demo` as its admin, registers a worker (bundled or from given keys), selects a subset, grants keys with `packages/crypto`, starts an export and prints the link, so the shapes can be exercised before the UI.
-- **Docs:** the install guide (enabling the bundled worker and what it means: the operator can see exports while packaging; the export bucket out of backups), the SDK README (running an institution worker), arch §17 and §18, `CLAUDE.md` commands.
+- **Docs:** the install guide (enabling the bundled worker and what it means: the operator can see exports while packaging; the bucket's `exports/` prefix out of backups), the SDK README (running an institution worker), arch §17 and §18, `CLAUDE.md` commands.
 
 ## Out of scope
 
@@ -32,9 +32,9 @@ The Export page and the registration dialog (WP-54f). External S3 and multi-arch
 ## Acceptance
 
 - **Bundled:** with `make dev-up` plus the bundled worker (the dev equivalent of the profile), `node scripts/export.ts start` produces a ready export whose link downloads a valid zip; the export row says `bundled` and the audit chain holds `export.operator-visible` next to `export.create`.
-- **Institution-run, host never holding keys:** keys generated outside the API in a temporary directory (the "institution"), the worker started with `--root` of the project and `--output-dir`: the export completes at the `worker` destination; the export bucket holds nothing for it; no private key of the worker exists in the database, the API's settings or the bundled worker's volume (the test searches them for the key bytes); `deployment` is `external`; the audit chain has no `export.operator-visible`. A forged log served to it is refused (WP-48's anchor).
+- **Institution-run, host never holding keys:** keys generated outside the API in a temporary directory (the "institution"), the worker started with `--root` of the project and `--output-dir`: the export completes at the `worker` destination; `exports/{project}/` holds nothing for it; no private key of the worker exists in the database, the API's settings or the bundled worker's volume (the test searches them for the key bytes); `deployment` is `external`; the audit chain has no `export.operator-visible`. A forged log served to it is refused (WP-48's anchor).
 - **Expiry at the worker:** after the export expires, the institution worker deletes its local archive and the export shows `purged_at`.
-- **Smoke:** `make smoke` runs with the bundled worker enabled: the service is healthy, announces its keys, and an export started through `scripts/export.ts` against the smoke stack becomes ready and downloads through `/x/<token>` on the app's host with the storage host's inert headers.
+- **Smoke:** `make smoke` runs with the bundled worker enabled: the service is healthy, announces its keys, and an export started through `scripts/export.ts` against the smoke stack becomes ready and downloads through `/x/<token>` on the app's host with the storage host's inert headers, with curl too (`curl -L` on the link, and `?format=txt` with `--remote-name-all` for a multi-part export; owner decision on WP-54c). The bundled worker's archives count against the project's storage quota.
 - `make images` builds the new image; `make check` is green; actionlint passes on `release.yml`.
 
 ## Handoff notes

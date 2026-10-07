@@ -14,15 +14,22 @@ import base64
 import hashlib
 import os
 import secrets
+import shutil
 import time
 import uuid
+from asyncio.subprocess import PIPE
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
+import uvicorn
 from conftest import ClientFactory
+from fastapi import FastAPI
 from signing import b64
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -32,8 +39,9 @@ from test_exports import Bench, Worker, bench, valid  # noqa: F401
 from test_projects import problem_type
 
 from ygg_api import jobs
+from ygg_api.data import assets
 from ygg_api.exports import sweep as export_sweep
-from ygg_api.exports.models import Export, ExportDownload
+from ygg_api.exports.models import Export, ExportDownload, ExportStatus
 from ygg_api.instance import purge
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
@@ -57,13 +65,26 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-@pytest.fixture(scope="module")
-def export_storage(settings: Settings) -> Storage:
-    return Storage.for_exports(settings)
+def prefix_of(bench: Bench, export_id: str) -> str:
+    """Where an export's archive lives: ``exports/{project}/{export}/`` in the one bucket."""
+    return f"exports/{bench.ring.setup.id}/{export_id}/"
 
 
-async def keys_of(storage: Storage, export_id: str) -> list[str]:
-    return await storage.list_keys(f"x/{export_id}/")
+async def keys_of(bench: Bench, storage: Storage, export_id: str) -> list[str]:
+    return await storage.list_keys(prefix_of(bench, export_id))
+
+
+@pytest.fixture(autouse=True)
+async def _drop_archives(request: pytest.FixtureRequest, storage: Storage) -> AsyncIterator[None]:
+    """The bucket is shared (other databases' exports included), and the tables are emptied after
+    each test: delete what the test's project left under ``exports/``."""
+    yield
+    bench = request.node.funcargs.get("bench")
+    if isinstance(bench, Bench):
+        prefix = f"exports/{bench.ring.setup.id}/"
+        for upload in await storage.list_multipart_uploads(prefix):
+            await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
+        await storage.delete_prefix(prefix)
 
 
 async def link(bench: Bench, export_id: str, token: str | None = None) -> str:
@@ -199,9 +220,7 @@ async def run_sweep(
 # --- Parts and completion ---------------------------------------------------------------------
 
 
-async def test_parts_store_exactly_the_declared_bytes(
-    bench: Bench, export_storage: Storage
-) -> None:
+async def test_parts_store_exactly_the_declared_bytes(bench: Bench, storage: Storage) -> None:
     worker = await bench.register()
     export_id, _ = await bench.queued(worker)
     lease = await worker.claim_export()
@@ -257,7 +276,7 @@ async def test_parts_store_exactly_the_declared_bytes(
     await upload_part(worker, lease, 2, [b"tail"])
     wrong = await complete(worker, lease, [first + second, b"tail"][:1])
     assert (wrong.status_code, problem_type(wrong)) == (409, "parts-incomplete")
-    assert len(await export_storage.list_multipart_uploads(f"x/{export_id}/")) == 0
+    assert len(await storage.list_multipart_uploads(prefix_of(bench, export_id))) == 0
 
     before = datetime.now(UTC)
     done_export = await complete(worker, lease, [first + second, b"tail"])
@@ -266,7 +285,7 @@ async def test_parts_store_exactly_the_declared_bytes(
     assert stored_row.status.value == "ready" and stored_row.ready_at is not None
     assert stored_row.ready_at >= before
     assert stored_row.expires_at == stored_row.ready_at + timedelta(days=stored_row.days)
-    assert len(await keys_of(export_storage, export_id)) == 2
+    assert len(await keys_of(bench, storage, export_id)) == 2
     detail = await bench.detail(export_id)
     assert [(p["number"], p["size"]) for p in detail["parts"]] == [
         (1, len(first + second)),
@@ -279,14 +298,25 @@ async def test_parts_store_exactly_the_declared_bytes(
     assert repeated.status_code == 200
 
 
-async def test_export_quota(bench: Bench, export_storage: Storage) -> None:
+async def test_export_archives_count_against_the_storage_quota(
+    bench: Bench, storage: Storage
+) -> None:
     worker = await bench.register()
     export_id, _ = await bench.queued(worker)
+
+    async def used() -> int:
+        async with bench.sessionmaker() as db:
+            project = await db.get(Project, bench.ring.setup.id)
+            assert project is not None
+            return await assets.storage_used(db, project, complete_only=False)
+
+    # One quota: the project's assets and its export archives share the storage quota.
+    assets_only = await used()
     async with bench.sessionmaker() as db:
         await db.execute(
             update(Project)
             .where(Project.id == bench.ring.setup.id)
-            .values(quota_export_bytes=6 * MIB)
+            .values(quota_storage_bytes=assets_only + 6 * MIB)
         )
         await db.commit()
     lease = await worker.claim_export()
@@ -296,15 +326,18 @@ async def test_export_quota(bench: Bench, export_storage: Storage) -> None:
     # Asking again for the same chunk replaces its reservation, not adds to it.
     granted = await slot(worker, lease, 1, 1, os.urandom(5 * MIB))
     assert granted.status_code == 200
+    # The reservation counts as storage, for asset uploads and the console alike.
+    assert await used() == assets_only + 5 * MIB
     over = await slot(worker, lease, 1, 2, os.urandom(2 * MIB))
     assert (over.status_code, problem_type(over)) == (409, "export-quota-exceeded")
     assert (await row(bench, export_id)).status.value == "failed"
     usage = (await bench.detail(export_id))["status"]
     assert usage == "failed"
-    # The deferred purge drops the open upload and marks the export purged.
+    # The deferred purge drops the open upload and marks the export purged; the bytes are free.
     await run_jobs()
-    assert await export_storage.list_multipart_uploads(f"x/{export_id}/") == []
+    assert await storage.list_multipart_uploads(prefix_of(bench, export_id)) == []
     assert (await row(bench, export_id)).purged_at is not None
+    assert await used() == assets_only
 
 
 # --- Links ------------------------------------------------------------------------------------
@@ -351,9 +384,25 @@ async def test_link_downloads_signed_out(
         ]
         assert (await anyone.get(f"/x/{token}/1")).status_code == 303
         assert (await anyone.get(f"/x/{token}/2")).status_code == 404
+        as_json = await anyone.get(f"/x/{token}", params={"format": "json"})
+        assert as_json.status_code == 200 and as_json.json() == index.json()
 
-    # Every redirect counted; the index is not a download.
-    assert (await row(bench, export_id)).downloads == 3
+        # The URL list, for curl: absolute URLs on the app's origin that end in a file name.
+        listed = await anyone.get(f"/x/{token}", params={"format": "txt"})
+        assert listed.status_code == 200, listed.text
+        assert listed.headers["content-type"].startswith("text/plain")
+        assert listed.headers["cache-control"] == "no-store"
+        name = f"export-{export_id}-part-0001.zip"
+        assert listed.text == f"{settings.web_origins[0]}/x/{token}/1/{name}\n"
+        named = await anyone.get(f"/x/{token}/1/{name}")
+        assert named.status_code == 303
+        assert (await http.get(named.headers["location"])).content == content
+        assert (await anyone.get(f"/x/{token}/2/{name}")).status_code == 404
+        assert (await anyone.get(f"/x/{token}/1/bad%20name")).status_code == 422
+        assert (await anyone.get(f"/x/{new_token()}?format=txt")).status_code == 404
+
+    # Every redirect counted; the indexes are not downloads.
+    assert (await row(bench, export_id)).downloads == 4
     assert settings.export_download_url_ttl_seconds == 86400
 
 
@@ -375,10 +424,83 @@ async def test_multi_part_link_lists_its_parts(bench: Bench, make_client: Client
             assert (await http.get(followed.headers["location"])).content == part
 
 
+@asynccontextmanager
+async def served(app: FastAPI) -> AsyncIterator[str]:
+    """The test app on a real port, its origin the app's (as Caddy serves `/x/*` on it), for
+    clients that are not Python: curl."""
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="warning")
+    )
+    task = asyncio.create_task(server.serve())
+    while not server.started:  # noqa: ASYNC110 - uvicorn offers no event to wait on
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    settings = app.state.settings
+    app.state.settings = settings.model_copy(update={"web_origins": [origin]})
+    try:
+        yield origin
+    finally:
+        app.state.settings = settings
+        server.should_exit = True
+        await task
+
+
+async def shell(command: str, cwd: Path) -> None:
+    """Run ``command`` with sh in ``cwd``; fail the test on a non-zero exit."""
+    process = await asyncio.create_subprocess_exec(
+        "sh", "-c", command, cwd=cwd, stdout=PIPE, stderr=PIPE
+    )
+    out, err = await process.communicate()
+    assert process.returncode == 0, (command, out, err)
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl")
+async def test_curl_downloads(bench: Bench, app: FastAPI, tmp_path: Path) -> None:
+    """The owner's decision on WP-54c: plain curl downloads a link, without a browser or JSON
+    tools: `curl -L -O` (and `-o`, and `-C -` to resume) for one part, `--remote-name-all` over
+    the URL list (or `xargs`) for several."""
+    worker = await bench.register()
+    single = os.urandom(5 * MIB) + os.urandom(77)
+    single_id, single_token, _ = await ready(
+        bench, worker, [[single[: 5 * MIB], single[5 * MIB :]]]
+    )
+    parts = [os.urandom(4000), os.urandom(1500), os.urandom(9)]
+    multi_id, multi_token, _ = await ready(bench, worker, [[part] for part in parts])
+
+    async with served(app) as origin:
+        link = f"{origin}/x/{single_token}"
+        # -L -O: the file is named after the link's last segment.
+        await shell(f"curl -fsS -L -O '{link}'", tmp_path)
+        assert (tmp_path / single_token).read_bytes() == single
+        # -L -o: a name of one's own; then a resumed download from half the file.
+        await shell(f"curl -fsS -L -o export.zip '{link}'", tmp_path)
+        assert (tmp_path / "export.zip").read_bytes() == single
+        (tmp_path / "resumed.zip").write_bytes(single[: len(single) // 2])
+        await shell(f"curl -fsS -L -C - -o resumed.zip '{link}'", tmp_path)
+        assert sha((tmp_path / "resumed.zip").read_bytes()) == sha(single)
+
+        # Several parts: the URL list, then every part under its file name.
+        everything = tmp_path / "all"
+        everything.mkdir()
+        listing = f"{origin}/x/{multi_token}?format=txt"
+        await shell(f"curl -fsS -L --remote-name-all $(curl -fsS '{listing}')", everything)
+        names = [f"export-{multi_id}-part-{n:04d}.zip" for n in range(1, len(parts) + 1)]
+        assert sorted(p.name for p in everything.iterdir()) == names
+        for name, part in zip(names, parts, strict=True):
+            assert (everything / name).read_bytes() == part
+        piped = tmp_path / "xargs"
+        piped.mkdir()
+        await shell(f"curl -fsS '{listing}' | xargs -n 1 curl -fsS -L -O", piped)
+        assert sorted(p.name for p in piped.iterdir()) == names
+    assert (await row(bench, single_id)).downloads == 3
+    assert (await row(bench, multi_id)).downloads == 6
+
+
 async def test_expiry_stops_the_link_and_the_sweep_deletes_the_files(
     bench: Bench,
     make_client: ClientFactory,
-    export_storage: Storage,
+    storage: Storage,
     settings: Settings,
 ) -> None:
     worker = await bench.register()
@@ -407,23 +529,23 @@ async def test_expiry_stops_the_link_and_the_sweep_deletes_the_files(
         assert (gone.status_code, problem_type(gone)) == (410, "link-expired")
         assert (await anyone.get(f"/x/{token}/1")).status_code == 410
 
-    keys = await keys_of(export_storage, export_id)
+    keys = await keys_of(bench, storage, export_id)
     assert len(keys) == 1
-    counts = await run_sweep(bench.sessionmaker, export_storage, settings)
+    counts = await run_sweep(bench.sessionmaker, storage, settings)
     assert counts["expired"] == 1 and counts["purged"] == 1
-    assert await export_storage.head(keys[0]) is None
-    assert await keys_of(export_storage, export_id) == []
+    assert await storage.head(keys[0]) is None
+    assert await keys_of(bench, storage, export_id) == []
     stored = await row(bench, export_id)
     assert stored.status.value == "expired" and stored.purged_at is not None
     events = [e["action"] for e in await bench.events() if e["objectId"] == export_id]
     assert events[-2:] == ["export.expire", "export.purge"]
     # Sweeping again changes nothing.
-    again = await run_sweep(bench.sessionmaker, export_storage, settings)
+    again = await run_sweep(bench.sessionmaker, storage, settings)
     assert (again["expired"], again["purged"]) == (0, 0)
 
 
 async def test_revoke_and_replace(
-    bench: Bench, make_client: ClientFactory, export_storage: Storage
+    bench: Bench, make_client: ClientFactory, storage: Storage
 ) -> None:
     worker = await bench.register()
     export_id, token, _ = await ready(bench, worker, [[os.urandom(700)]])
@@ -443,9 +565,9 @@ async def test_revoke_and_replace(
         assert revoked.json()["status"] == "revoked"
         stopped = await anyone.get(f"/x/{replaced}")
         assert (stopped.status_code, problem_type(stopped)) == (410, "link-revoked")
-    assert len(await keys_of(export_storage, export_id)) == 1
+    assert len(await keys_of(bench, storage, export_id)) == 1
     await run_jobs()
-    assert await keys_of(export_storage, export_id) == []
+    assert await keys_of(bench, storage, export_id) == []
     assert (await row(bench, export_id)).purged_at is not None
     events = [e["action"] for e in await bench.events() if e["objectId"] == export_id]
     assert events.count("export.link") == 2
@@ -609,9 +731,7 @@ async def test_worker_destination_and_purge_confirmation(bench: Bench) -> None:
     assert events[-3:] == ["export.ready", "export.revoke", "export.purge"]
 
 
-async def test_cancel_and_failure_delete_stored_parts(
-    bench: Bench, export_storage: Storage
-) -> None:
+async def test_cancel_and_failure_delete_stored_parts(bench: Bench, storage: Storage) -> None:
     worker = await bench.register()
     export_id, _ = await bench.queued(worker)
     lease = await worker.claim_export()
@@ -620,13 +740,13 @@ async def test_cancel_and_failure_delete_stored_parts(
     async with httpx2.AsyncClient() as http:
         granted = await slot(worker, lease, 2, 1, b"open")
         assert await put(http, granted.json(), b"open") == 200
-    assert len(await keys_of(export_storage, export_id)) == 1
+    assert len(await keys_of(bench, storage, export_id)) == 1
     assert (await bench.admin.post(f"{bench.url}/exports/{export_id}:cancel")).status_code == 200
     beat = await worker.beat_export(lease)
     assert beat.json()["status"] == "cancelled"
     await run_jobs()
-    assert await keys_of(export_storage, export_id) == []
-    assert await export_storage.list_multipart_uploads(f"x/{export_id}/") == []
+    assert await keys_of(bench, storage, export_id) == []
+    assert await storage.list_multipart_uploads(prefix_of(bench, export_id)) == []
     assert (await row(bench, export_id)).purged_at is not None
 
     second, _ = await bench.queued(worker)
@@ -636,54 +756,87 @@ async def test_cancel_and_failure_delete_stored_parts(
     failed = await worker.fail_export(lease, {"lease": lease["lease"]})
     assert failed.status_code == 200
     await run_jobs()
-    assert await keys_of(export_storage, second) == []
+    assert await keys_of(bench, storage, second) == []
 
 
 async def test_reconciliation_and_the_asset_sweeps(
     bench: Bench,
-    export_storage: Storage,
     storage: Storage,
     settings: Settings,
 ) -> None:
     worker = await bench.register()
     export_id, token, _ = await ready(bench, worker, [[os.urandom(200)]])
-    # Objects with no live export: one under an unknown export, one under no export at all.
-    orphan = f"x/{uuid.uuid7()}/{secrets.token_hex(16)}/part-0001.zip"
-    stray = "planted/notes.txt"
-    for key in (orphan, stray):
-        await asyncio.to_thread(
-            export_storage.client.put_object, Bucket=export_storage.bucket, Key=key, Body=b"x"
-        )
-    upload = await export_storage.create_multipart_upload(f"x/{uuid.uuid7()}/a/part-0001.zip")
-
-    # The asset sweeps, run as if days had passed, leave the export bucket alone.
-    later = datetime.now(UTC) + timedelta(days=40)
+    # Under a purged export of this database: garbage at once.
+    purged_id, _ = await bench.queued(worker)
     async with bench.sessionmaker() as db:
-        await purge.abort_stale_uploads(db, storage, now=later)
-        await purge.reconcile_prefixes(db, storage, now=later, grace=timedelta(0))
-        await purge.purge_assets(db, storage, timedelta(0), now=later)
-    kept = await export_storage.list_keys()
-    assert {orphan, stray} <= set(kept)
-    assert any(u["UploadId"] == upload for u in await export_storage.list_multipart_uploads(""))
+        await db.execute(
+            update(Export)
+            .where(Export.id == uuid.UUID(purged_id))
+            .values(status=ExportStatus.CANCELLED, purged_at=datetime.now(UTC))
+        )
+        await db.commit()
+    leftover = f"{prefix_of(bench, purged_id)}{secrets.token_hex(16)}/part-0001.zip"
+    # Under an export this database does not know (another database's, sharing the bucket):
+    # kept until it is older than any export can live.
+    elsewhere = f"exports/{uuid.uuid7()}/"
+    foreign = f"{elsewhere}{uuid.uuid7()}/{secrets.token_hex(16)}/part-0001.zip"
+    # Outside exports/: never the export sweep's.
+    outside = f"test/{uuid.uuid7()}/notes.txt"
+    for key in (leftover, foreign, outside):
+        await asyncio.to_thread(
+            storage.client.put_object, Bucket=storage.bucket, Key=key, Body=b"x"
+        )
+    open_upload = await storage.create_multipart_upload(f"{prefix_of(bench, purged_id)}a/p.zip")
+    foreign_upload = await storage.create_multipart_upload(f"{elsewhere}{uuid.uuid7()}/a/p.zip")
+    try:
+        # The asset sweeps, run as if days had passed, leave exports/ alone.
+        later = datetime.now(UTC) + timedelta(days=40)
+        async with bench.sessionmaker() as db:
+            await purge.abort_stale_uploads(db, storage, now=later)
+            await purge.reconcile_prefixes(db, storage, now=later, grace=timedelta(0))
+            await purge.purge_assets(db, storage, timedelta(0), now=later)
+        assert {leftover, foreign} <= set(await storage.list_keys("exports/"))
+        uploads = {u["UploadId"] for u in await storage.list_multipart_uploads("exports/")}
+        assert {open_upload, foreign_upload} <= uploads
 
-    counts = await run_sweep(bench.sessionmaker, export_storage, settings)
-    assert counts["reconciled"] >= 3
-    left = await export_storage.list_keys()
-    assert orphan not in left and stray not in left
-    assert all(u["UploadId"] != upload for u in await export_storage.list_multipart_uploads(""))
-    # The live export keeps its archive.
-    assert len(await keys_of(export_storage, export_id)) == 1
-    async with bench.make_client(origin=None) as anyone:
-        assert (await anyone.get(f"/x/{token}")).status_code == 303
+        counts = await run_sweep(bench.sessionmaker, storage, settings)
+        assert counts["reconciled"] >= 2
+        left = set(await storage.list_keys("exports/"))
+        assert leftover not in left and foreign in left
+        uploads = {u["UploadId"] for u in await storage.list_multipart_uploads("exports/")}
+        assert open_upload not in uploads and foreign_upload in uploads
+        assert await storage.head(outside) is not None
+        # The live export keeps its archive.
+        assert len(await keys_of(bench, storage, export_id)) == 1
+        async with bench.make_client(origin=None) as anyone:
+            assert (await anyone.get(f"/x/{token}")).status_code == 303
+
+        # Once older than any export can live, unknown keys go too (here only under the
+        # planted prefix, so other databases' objects in the shared bucket are not judged by a
+        # moved clock).
+        aged = datetime.now(UTC) + export_sweep.orphan_age(settings) + timedelta(minutes=1)
+        async with bench.sessionmaker() as db:
+            removed = await export_sweep.reconcile(db, storage, settings, aged, prefix=elsewhere)
+        assert removed == 2
+        assert await storage.list_keys(elsewhere) == []
+        assert await storage.list_multipart_uploads(elsewhere) == []
+        with pytest.raises(ValueError):
+            async with bench.sessionmaker() as db:
+                await export_sweep.reconcile(db, storage, settings, prefix="test/")
+    finally:
+        await storage.delete(outside)
+        await storage.delete_prefix(elsewhere)
+        for upload in await storage.list_multipart_uploads(elsewhere):
+            await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
 
 
 async def test_unfinished_exports_fail_after_the_build_timeout(
-    bench: Bench, export_storage: Storage, settings: Settings
+    bench: Bench, storage: Storage, settings: Settings
 ) -> None:
     worker = await bench.register()
     export_id, _ = await bench.queued(worker)
     later = datetime.now(UTC) + timedelta(hours=settings.export_build_timeout_hours, minutes=1)
-    counts = await run_sweep(bench.sessionmaker, export_storage, settings, now=later)
+    counts = await run_sweep(bench.sessionmaker, storage, settings, now=later)
     assert counts["failed"] == 1
     stored = await row(bench, export_id)
     assert stored.status.value == "failed" and stored.purged_at is not None

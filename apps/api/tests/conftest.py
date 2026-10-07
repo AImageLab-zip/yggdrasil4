@@ -13,7 +13,6 @@
 - ``s3_prefix``: a key prefix unique to the test; objects under it are deleted afterwards.
 """
 
-import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
@@ -61,28 +60,9 @@ FIXED_SETTINGS = {
 }
 
 
-def _drop_bucket(storage: Storage) -> None:
-    client = storage.client
-    for upload in client.list_multipart_uploads(Bucket=storage.bucket).get("Uploads", []):
-        client.abort_multipart_upload(
-            Bucket=storage.bucket, Key=upload["Key"], UploadId=upload["UploadId"]
-        )
-    for page in client.get_paginator("list_objects_v2").paginate(Bucket=storage.bucket):
-        for item in page.get("Contents", []):
-            client.delete_object(Bucket=storage.bucket, Key=item["Key"])
-    client.delete_bucket(Bucket=storage.bucket)
-
-
 @pytest.fixture(scope="session")
 def settings() -> Iterator[Settings]:
-    # Export archives go to a bucket of this session's own: the export sweep deletes every
-    # object of its bucket that no export of its database owns (WP-54c). Background tasks read
-    # get_settings(), so the variable is set before it is first read.
-    os.environ["YGG_S3_EXPORT_BUCKET"] = f"ygg-exports-test-{uuid.uuid4().hex[:12]}"
-    get_settings.cache_clear()
     base = get_settings()
-    exports = Storage.for_exports(base)
-    exports.client.create_bucket(Bucket=exports.bucket)
     name = f"ygg_test_{uuid.uuid4().hex[:12]}"
     url = make_url(base.database_url).set(database=name).render_as_string(hide_password=False)
     with psycopg.connect(base.database_url, autocommit=True) as conn:
@@ -93,7 +73,6 @@ def settings() -> Iterator[Settings]:
     finally:
         with psycopg.connect(base.database_url, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
-        _drop_bucket(exports)
 
 
 @pytest.fixture(autouse=True)

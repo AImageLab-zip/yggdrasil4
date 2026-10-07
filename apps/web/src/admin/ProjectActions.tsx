@@ -40,7 +40,6 @@ const messages = defineMessages({
   storage: { id: "admin.actions.storage", defaultMessage: "Storage" },
   members: { id: "admin.actions.members", defaultMessage: "Members" },
   processors: { id: "admin.actions.processors", defaultMessage: "Processors" },
-  exports: { id: "admin.actions.exports", defaultMessage: "Export archives" },
   save: { id: "admin.actions.save", defaultMessage: "Save quotas" },
   saved: { id: "admin.actions.saved", defaultMessage: "Quotas saved." },
   delete: { id: "admin.actions.delete", defaultMessage: "Delete" },
@@ -244,16 +243,12 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
   const [storage, setStorage] = useState(project.quotas.storageBytes / GIB);
   const [members, setMembers] = useState(project.quotas.members);
   const [processors, setProcessors] = useState(project.quotas.processors);
-  const [exports, setExports] = useState(
-    (project.quotas.exportBytes ?? project.quotas.storageBytes) / GIB,
-  );
   const save = useMutation({
     mutationFn: () =>
       updateQuotas(queryClient, project.id, {
         storageBytes: Math.round(storage * GIB),
         members,
         processors,
-        exportBytes: Math.round(exports * GIB),
       }),
     onSuccess: () => {
       toasts.add({ title: intl.formatMessage(messages.saved), tone: "ok" }, { timeout: 5000 });
@@ -299,16 +294,6 @@ function QuotasDialog({ project, close }: { project: AdminProject; close: () => 
           onChange={setProcessors}
           minValue={0}
           step={1}
-          isRequired
-        />
-        <NumberField
-          label={intl.formatMessage(messages.exports)}
-          unit="GiB"
-          value={exports}
-          onChange={setExports}
-          minValue={0}
-          step={0.1}
-          formatOptions={{ maximumFractionDigits: 3 }}
           isRequired
         />
         <Failure error={save.error} />

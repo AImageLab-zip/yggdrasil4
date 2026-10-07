@@ -68,6 +68,7 @@ from ygg_api.data.rows import (
 )
 from ygg_api.db import Session, locked_now
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.exports import quota as export_quota
 from ygg_api.projects.authz import Permission, ProjectAccess, require
 from ygg_api.projects.epochs import check_current
 from ygg_api.projects.models import Project
@@ -218,13 +219,16 @@ class Downloads(ApiModel):
 
 
 async def storage_used(db: AsyncSession, project: Project, *, complete_only: bool) -> int:
-    """Ciphertext bytes of the project's live assets (or of its complete ones)."""
-    query = select(func.coalesce(func.sum(Asset.size), 0)).where(
+    """What the storage quota counts: ciphertext bytes of the project's live assets (or of its
+    complete ones), plus its live export archives on the host, reservations included (one
+    quota for both; architecture §18)."""
+    assets = select(func.coalesce(func.sum(Asset.size), 0)).where(
         Asset.project_id == project.id, Asset.deleted_at.is_(None)
     )
     if complete_only:
-        query = query.where(Asset.state == AssetState.COMPLETE)
-    return int(await db.scalar(query) or 0)
+        assets = assets.where(Asset.state == AssetState.COMPLETE)
+    total = assets.scalar_subquery() + export_quota.used_bytes(project.id)
+    return int(await db.scalar(select(total)) or 0)
 
 
 def over_quota(project: Project, used: int, adding: int) -> ProblemError:

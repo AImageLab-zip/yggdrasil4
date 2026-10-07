@@ -46,9 +46,6 @@ class Quotas(ApiModel):
     storage_bytes: Annotated[int, Field(ge=0)] = 100 * GIB
     members: Annotated[int, Field(ge=1)] = 50
     processors: Annotated[int, Field(ge=0)] = 5
-    export_bytes: Annotated[int | None, Field(ge=0)] = None
-    """Bytes of live export archives on the host (WP-54c); when creating, the storage quota
-    if absent. Always present in answers."""
 
     @classmethod
     def of(cls, project: Project) -> Quotas:
@@ -56,7 +53,6 @@ class Quotas(ApiModel):
             storage_bytes=project.quota_storage_bytes,
             members=project.quota_members,
             processors=project.quota_processors,
-            export_bytes=project.quota_export_bytes,
         )
 
 
@@ -170,11 +166,6 @@ async def create_shell(
         quota_storage_bytes=body.quotas.storage_bytes,
         quota_members=body.quotas.members,
         quota_processors=body.quotas.processors,
-        quota_export_bytes=(
-            body.quotas.export_bytes
-            if body.quotas.export_bytes is not None
-            else body.quotas.storage_bytes
-        ),
         creator_id=admin.id,
     )
     db.add(project)

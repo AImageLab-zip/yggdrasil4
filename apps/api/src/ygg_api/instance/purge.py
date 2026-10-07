@@ -1,9 +1,10 @@
 """Purges: what is deleted from object storage, and when (spec §13, architecture §8, §9).
 
 **After crypto-shredding** a project (`actions.delete_project`), its rows and keys are gone and
-`purge_project` deletes every object under its prefix `p/{project_id}/` and aborts its multipart
-uploads. It runs once right away and once more after a presigned upload URL issued before the
-deletion has expired, so a PUT that was still in flight leaves nothing behind.
+`purge_project` deletes every object under its prefixes `p/{project_id}/` and
+`exports/{project_id}/` (its export archives, architecture §18) and aborts its multipart uploads.
+It runs once right away and once more after a presigned upload URL issued before the deletion
+has expired, so a PUT that was still in flight leaves nothing behind.
 
 **The reconciler** (`reconcile_storage`, daily; WP-40) catches what those two runs missed: a
 purge job that gave up after its attempts, or one lost with a restored queue. It lists the
@@ -23,10 +24,13 @@ the project existed) are only reported in the log: nothing here proves they are 
 - the objects of tombstoned assets are deleted (their multipart uploads aborted) once any upload
   URL issued for them has expired, and the rows get `purged_at`; the rows stay as tombstones for
   clients that sync with `updatedSince`;
-- multipart uploads started more than a day ago are aborted, as the bucket's lifecycle rule does
-  on storage that honours it, and their assets forget them, so asking for the slot again starts
-  a new upload;
+- multipart uploads under `p/` started more than a day ago are aborted, as the bucket's
+  lifecycle rule does on storage that honours it, and their assets forget them, so asking for
+  the slot again starts a new upload;
 - Procrastinate's finished job rows older than three days are deleted.
+
+Nothing here lists or deletes under `exports/` except `purge_project`: export archives have their
+own sweep (`exports.sweep`).
 """
 
 import logging
@@ -45,6 +49,7 @@ from ygg_api.annotations.service import referenced
 from ygg_api.audit import AuditEvent
 from ygg_api.data.models import Asset, AssetRole, AssetState
 from ygg_api.db import locked_now
+from ygg_api.exports.sweep import project_exports_prefix
 from ygg_api.processors.models import FINAL, Job, JobOutput, OutputKind
 from ygg_api.projects.models import Project
 from ygg_api.settings import Settings, get_settings
@@ -89,18 +94,21 @@ class ProjectPurge:
 
 
 async def purge_project(db: AsyncSession, storage: Storage, project_id: uuid.UUID) -> ProjectPurge:
-    """Delete the objects and multipart uploads of a deleted project.
+    """Delete the objects and multipart uploads of a deleted project: its assets (``p/{id}/``)
+    and its export archives (``exports/{id}/``, whose rows went with the project).
 
     Refuses (and changes nothing) while a project with this ID still exists.
     """
     if await db.get(Project, project_id) is not None:
         raise RuntimeError(f"Project {project_id} still exists; only deleted projects are purged")
-    prefix = project_prefix(project_id)
-    uploads = await storage.list_multipart_uploads(prefix)
-    for upload in uploads:
-        await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
-    objects = await storage.delete_prefix(prefix)
-    return ProjectPurge(objects=objects, uploads=len(uploads))
+    objects = aborted = 0
+    for prefix in (project_prefix(project_id), project_exports_prefix(project_id)):
+        uploads = await storage.list_multipart_uploads(prefix)
+        for upload in uploads:
+            await storage.abort_multipart_upload(upload["Key"], upload["UploadId"])
+        aborted += len(uploads)
+        objects += await storage.delete_prefix(prefix)
+    return ProjectPurge(objects=objects, uploads=aborted)
 
 
 @jobs.app.task(

@@ -14,6 +14,7 @@ import asyncio
 import base64
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
 import boto3
@@ -41,9 +42,11 @@ CORS_ALLOWED_HEADERS = ["range", "content-type", "x-amz-checksum-sha256"]
 CORS_EXPOSED_HEADERS = ["Content-Range", "Content-Length", "ETag"]
 CORS_MAX_AGE_SECONDS = 3600
 ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS = 1
-EXPORT_CORS_METHODS = ["GET", "HEAD"]
-"""The export bucket serves downloads only; workers upload from outside browsers."""
-EXPORT_CORS_ALLOWED_HEADERS = ["range"]
+ASSET_PREFIX = "p/"
+"""Every asset's key starts here (`p/{project}/a/{asset}`)."""
+EXPORT_PREFIX = "exports/"
+"""Export archives, the one plaintext exception (architecture §18), live under this prefix of
+the same bucket, with lifecycle rules of their own; backups must exclude it."""
 EXPORT_MAX_DAYS = 30
 """The longest an export is kept once ready (spec §14)."""
 OBJECT_CONTENT_TYPE = "application/octet-stream"
@@ -117,17 +120,6 @@ class Storage:
     def from_settings(cls, settings: Settings) -> Storage:
         return cls(
             bucket=settings.s3_bucket,
-            client=_client(settings, settings.s3_endpoint_url),
-            presigner=_client(settings, settings.presign_endpoint_url),
-            presign_expiry_seconds=settings.s3_presign_expiry_seconds,
-        )
-
-    @classmethod
-    def for_exports(cls, settings: Settings) -> Storage:
-        """The export bucket (architecture §18): plaintext archives, on the same S3 service
-        and host as the assets, in a bucket of their own."""
-        return cls(
-            bucket=settings.s3_export_bucket,
             client=_client(settings, settings.s3_endpoint_url),
             presigner=_client(settings, settings.presign_endpoint_url),
             presign_expiry_seconds=settings.s3_presign_expiry_seconds,
@@ -338,6 +330,20 @@ class Storage:
 
         return await asyncio.to_thread(run)
 
+    async def list_objects(self, prefix: str) -> list[tuple[str, datetime]]:
+        """Every object under ``prefix``, with the time it was last written."""
+
+        def run() -> list[tuple[str, datetime]]:
+            found: list[tuple[str, datetime]] = []
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                found.extend(
+                    (item["Key"], item["LastModified"]) for item in page.get("Contents", [])
+                )
+            return found
+
+        return await asyncio.to_thread(run)
+
     async def delete_prefix(self, prefix: str) -> int:
         """Delete every object whose key starts with ``prefix``; returns how many there were."""
         if not prefix.endswith("/"):
@@ -388,13 +394,19 @@ class Storage:
         """Raise unless the bucket is reachable with the configured credentials."""
         await asyncio.to_thread(self.client.head_bucket, Bucket=self.bucket)
 
-    async def bootstrap(self, web_origins: list[str]) -> None:
-        """Configure the bucket for browser transfers. Idempotent.
+    async def bootstrap(self, web_origins: list[str], export_build_timeout_hours: int) -> None:
+        """Configure the bucket for browser transfers and its lifecycle. Idempotent.
 
         - CORS lets the web origins GET, PUT and HEAD with ``Range``, ``Content-Type`` and
-          ``x-amz-checksum-sha256`` and read ``Content-Range``, ``Content-Length`` and ``ETag``.
-        - A lifecycle rule aborts multipart uploads left incomplete for a day.
+          ``x-amz-checksum-sha256`` and read ``Content-Range``, ``Content-Length`` and ``ETag``
+          (export downloads use GET and HEAD with ``Range`` of it; CORS is per bucket).
+        - Assets (``p/``): multipart uploads left incomplete for a day are aborted.
+        - Export archives (``exports/``, architecture §18): multipart uploads left incomplete
+          longer than the build timeout are aborted, and objects older than the longest an
+          export can live (build timeout plus 30 days, plus a day) expire, a backstop behind the
+          export sweep. No rule covers both prefixes, so each keeps its own ages.
         """
+        build_days = -(-export_build_timeout_hours // 24)
 
         def apply() -> None:
             self.client.put_bucket_cors(
@@ -418,58 +430,23 @@ class Storage:
                         {
                             "ID": "abort-incomplete-multipart-uploads",
                             "Status": "Enabled",
-                            "Filter": {"Prefix": ""},
+                            "Filter": {"Prefix": ASSET_PREFIX},
                             "AbortIncompleteMultipartUpload": {
                                 "DaysAfterInitiation": ABORT_INCOMPLETE_UPLOADS_AFTER_DAYS
                             },
-                        }
-                    ]
-                },
-            )
-
-        await asyncio.to_thread(apply)
-
-    async def bootstrap_exports(self, web_origins: list[str], build_timeout_hours: int) -> None:
-        """Configure the export bucket. Idempotent.
-
-        - CORS lets the web origins GET and HEAD with ``Range`` (downloads only).
-        - Lifecycle: multipart uploads left incomplete longer than the build timeout are
-          aborted, and objects older than the longest an export can live (build timeout plus 30
-          days, plus a day) expire, a backstop behind the export sweep.
-        """
-        build_days = -(-build_timeout_hours // 24)
-
-        def apply() -> None:
-            self.client.put_bucket_cors(
-                Bucket=self.bucket,
-                CORSConfiguration={
-                    "CORSRules": [
+                        },
                         {
-                            "AllowedOrigins": web_origins,
-                            "AllowedMethods": EXPORT_CORS_METHODS,
-                            "AllowedHeaders": EXPORT_CORS_ALLOWED_HEADERS,
-                            "ExposeHeaders": CORS_EXPOSED_HEADERS,
-                            "MaxAgeSeconds": CORS_MAX_AGE_SECONDS,
-                        }
-                    ]
-                },
-            )
-            self.client.put_bucket_lifecycle_configuration(
-                Bucket=self.bucket,
-                LifecycleConfiguration={
-                    "Rules": [
-                        {
-                            "ID": "abort-incomplete-multipart-uploads",
+                            "ID": "abort-incomplete-export-uploads",
                             "Status": "Enabled",
-                            "Filter": {"Prefix": ""},
+                            "Filter": {"Prefix": EXPORT_PREFIX},
                             "AbortIncompleteMultipartUpload": {
                                 "DaysAfterInitiation": build_days + 1
                             },
                         },
                         {
-                            "ID": "expire-archives",
+                            "ID": "expire-export-archives",
                             "Status": "Enabled",
-                            "Filter": {"Prefix": ""},
+                            "Filter": {"Prefix": EXPORT_PREFIX},
                             "Expiration": {"Days": build_days + EXPORT_MAX_DAYS + 1},
                         },
                     ]
@@ -491,12 +468,3 @@ def get_storage(request: Request) -> Storage:
 
 AppStorage = Annotated[Storage, Depends(get_storage)]
 """The application's storage, as a route dependency."""
-
-
-def get_export_storage(request: Request) -> Storage:
-    storage: Storage = request.app.state.export_storage
-    return storage
-
-
-ExportStorage = Annotated[Storage, Depends(get_export_storage)]
-"""The export bucket, as a route dependency."""

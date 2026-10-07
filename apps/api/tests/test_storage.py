@@ -15,7 +15,7 @@ ORIGIN = "http://localhost:5173"
 @pytest.fixture(scope="session", autouse=True)
 async def _bucket_configured(storage: Storage, settings: Settings) -> None:
     assert ORIGIN in settings.web_origins
-    await storage.bootstrap(settings.web_origins)
+    await storage.bootstrap(settings.web_origins, settings.export_build_timeout_hours)
 
 
 async def test_presigned_put_then_ranged_get_from_a_web_origin(
@@ -123,11 +123,27 @@ async def test_list_parts_of_a_multipart_upload(storage: Storage, s3_prefix: str
         storage.client.abort_multipart_upload(Bucket=storage.bucket, Key=key, UploadId=upload_id)
 
 
-async def test_bootstrap_sets_cors_and_the_abort_rule(storage: Storage, settings: Settings) -> None:
+async def test_bootstrap_sets_cors_and_the_lifecycle_rules(
+    storage: Storage, settings: Settings
+) -> None:
     cors = storage.client.get_bucket_cors(Bucket=storage.bucket)["CORSRules"]
     assert len(cors) == 1
     assert cors[0]["AllowedOrigins"] == settings.web_origins
     assert sorted(cors[0]["AllowedMethods"]) == ["GET", "HEAD", "PUT"]
 
+    # Assets abort their uploads after a day; export archives (the exports/ prefix) after the
+    # build timeout, and expire after the longest an export can live (Garage accepts both).
+    build_days = -(-settings.export_build_timeout_hours // 24)
     rules = storage.client.get_bucket_lifecycle_configuration(Bucket=storage.bucket)["Rules"]
-    assert [r.get("AbortIncompleteMultipartUpload") for r in rules] == [{"DaysAfterInitiation": 1}]
+    assert [
+        (
+            r["Filter"].get("Prefix"),
+            r.get("AbortIncompleteMultipartUpload"),
+            r.get("Expiration"),
+        )
+        for r in rules
+    ] == [
+        ("p/", {"DaysAfterInitiation": 1}, None),
+        ("exports/", {"DaysAfterInitiation": build_days + 1}, None),
+        ("exports/", None, {"Days": build_days + 31}),
+    ]

@@ -57,7 +57,8 @@ def _now() -> datetime:
 
 class ProjectUsage(ApiModel):
     storage_bytes: int
-    """Ciphertext bytes of the live assets, pending ones included: what the storage quota
+    """Ciphertext bytes of the live assets, pending ones included, plus the bytes of live
+    export archives on the host (complete parts and reserved chunks): what the storage quota
     counts."""
     patients: int
     studies: int
@@ -70,9 +71,6 @@ class ProjectUsage(ApiModel):
     """Invited, or waiting for a key."""
     processors: int
     """Active processors."""
-    export_bytes: int
-    """Bytes of live export archives on the host (complete parts and reserved chunks): what
-    the export quota counts."""
     jobs_failed_7d: Annotated[int, Field(alias="jobsFailed7d")]
     """Jobs that failed or expired in the last 7 days."""
     last_activity_at: datetime | None
@@ -124,7 +122,8 @@ def _usage_columns(now: datetime) -> list[Any]:
         select(func.coalesce(func.sum(Asset.size), 0))
         .where(Asset.project_id == Project.id, Asset.deleted_at.is_(None))
         .correlate(Project)
-        .scalar_subquery(),
+        .scalar_subquery()
+        + export_quota.used_bytes(Project.id),
         _count(Patient, Patient.deleted_at.is_(None)),
         _count(Study, Study.deleted_at.is_(None)),
         _count(Series, Series.deleted_at.is_(None)),
@@ -160,7 +159,6 @@ def _usage_columns(now: datetime) -> list[Any]:
         )
         .correlate(Project)
         .scalar_subquery(),
-        export_quota.used_bytes(Project.id),
     ]
 
 
@@ -177,7 +175,6 @@ def _project_out(project: Project, values: tuple[Any, ...]) -> AdminProject:
         failed,
         last_activity,
         admins_with_key,
-        export_bytes,
     ) = values
     return AdminProject(
         id=project.id,
@@ -201,7 +198,6 @@ def _project_out(project: Project, values: tuple[Any, ...]) -> AdminProject:
             members=members,
             pending_members=pending,
             processors=processors,
-            export_bytes=int(export_bytes),
             jobs_failed_7d=failed,
             last_activity_at=last_activity,
         ),

@@ -110,7 +110,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
    - only project admins start one, on a chosen subset (patients, studies, series and assets; tasks and labels; optionally statuses);
    - the admin's browser grants the exact objects' keys to an **export worker** the project registered like a processor (the same signed record, bound grants and trust as WP-46 to WP-49), and the job runs without the browser;
    - the worker is the hosting server's (the operator can see the data while packaging: stated before confirming, and audited) or run by the institution (the host never holds its keys);
-   - the archive is a **plain zip** streamed (ZIP64, multipart, numbered parts) into a separate export bucket, excluded from backups, behind a bearer link `/x/<token>` (token stored as a hash; expiry and revocation checked on every request; redirect to a presigned GET with WP-38's isolation; Range and resume);
+   - the archive is a **plain zip** streamed (ZIP64, multipart, numbered parts) into the `exports/` prefix of the bucket (owner decision on WP-54c), excluded from backups, behind a bearer link `/x/<token>` (token stored as a hash; expiry and revocation checked on every request; redirect to a presigned GET with WP-38's isolation; Range and resume);
    - a fixed expiry (1–30 days, default 7), after which, or on revocation, the files are deleted; every step audited;
    - contents: Yggdrasil Native Export, CSV (optionally Parquet and JSON), NIfTI labelmaps, the dataset card with the AImageLab attribution; the standard formats stay Phase 2 as exporter plugins of the worker.
 
@@ -203,7 +203,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
 - **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).
-- **The hosted service's export worker:** whether the hosted service runs the bundled export worker (WP-54e; the operator can then see exports while they are packaged) or offers only institution-run workers, and what the terms of use say about it; check that the off-site backups exclude the export bucket.
+- **The hosted service's export worker:** whether the hosted service runs the bundled export worker (WP-54e; the operator can then see exports while they are packaged) or offers only institution-run workers, and what the terms of use say about it; check that the off-site backups exclude the bucket's `exports/` prefix.
 
 ## Session protocol
 

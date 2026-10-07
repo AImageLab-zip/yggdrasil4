@@ -140,7 +140,7 @@ async def upload(slot: dict[str, Any], content: bytes) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 async def _bucket_configured(storage: Storage, settings: Settings) -> None:
-    await storage.bootstrap(settings.web_origins)
+    await storage.bootstrap(settings.web_origins, settings.export_build_timeout_hours)
 
 
 @pytest.fixture

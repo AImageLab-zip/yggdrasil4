@@ -60,7 +60,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine = db.create_engine(pool)
             app.state.sessionmaker = db.create_sessionmaker(engine)
             app.state.storage = Storage.from_settings(settings)
-            app.state.export_storage = Storage.for_exports(settings)
             try:
                 yield
             finally:

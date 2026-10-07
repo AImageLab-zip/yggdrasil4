@@ -39,12 +39,7 @@ async def test_superadmin_creates_a_shell_for_its_first_admin(
     body = setup.body
     assert body["status"] == "shell"
     assert body["summary"] == "Public summary"
-    assert body["quotas"] == {
-        "storageBytes": 100 * 2**30,
-        "members": 10,
-        "processors": 5,
-        "exportBytes": 100 * 2**30,
-    }
+    assert body["quotas"] == {"storageBytes": 100 * 2**30, "members": 10, "processors": 5}
     assert body["manifestVersion"] is None and body["epoch"] == 0
     assert body["membership"] is None  # The superadmin is not a member.
 
