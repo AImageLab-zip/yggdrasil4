@@ -22,7 +22,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
 import type { EncryptedPayload } from "./data.ts";
 import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
-import { member, ProjectLog, person, rejection, reload, sync, worker } from "./testing.ts";
+import {
+  member,
+  ProjectLog,
+  person,
+  rejection,
+  reload,
+  sync,
+  TestProcessor,
+  worker,
+} from "./testing.ts";
 
 // Rows and asset chunks decrypted in the worker, the index cache, and the index's speed.
 
@@ -35,6 +44,7 @@ interface Keyed {
   readonly projectId: string;
   readonly epoch: EpochKey;
   readonly secret: Uint8Array;
+  readonly log: ProjectLog;
 }
 
 /** A member's worker holding epoch 1 of a new project. */
@@ -49,7 +59,15 @@ async function keyedProject(trustDevice = true): Promise<Keyed> {
   await sync(keys, log);
   const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
   await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
-  return { keys, projectId: log.projectId, epoch, secret: await epochSecret(log.projectId, epoch) };
+  const secret = await epochSecret(log.projectId, epoch);
+  return { keys, projectId: log.projectId, epoch, secret, log };
+}
+
+/** A processor the project's admin registered, which the worker has read from the log. */
+async function processorOf(project: Keyed, entryId = "threshold"): Promise<TestProcessor> {
+  const processor = await TestProcessor.register(project.log, { entryId });
+  await sync(project.keys, project.log);
+  return processor;
 }
 
 const encoder = new TextEncoder();
@@ -296,34 +314,10 @@ describe("annotation payloads", () => {
     const project = await keyedProject();
     const good = derived(project, uuidv7(), { revision: 3 });
 
-    // A processor's payload: a random key sealed to the epoch public key, still version 1
-    // until processors move to YGG1 1.1 (WP-49).
-    const sealedId = uuidv7();
-    const key = randomObjectKey();
-    const sealedKey = await sealKey(project.epoch.publicKey, key, {
-      purpose: "object-key",
-      subjectId: sealedId,
-      epoch: 1,
-    });
-    const sealed: EncryptedPayload = {
-      id: sealedId,
-      revision: 1,
-      target: { kind: "series", id: uuidv7() },
-      task: "finding@3",
-      writer: "processor",
-      payload: {
-        enc: toBase64(
-          sealSmallObject(key, encoder.encode(JSON.stringify(PAYLOAD)), {
-            type: "annotation-payload",
-            objectId: sealedId,
-            revision: 1,
-          }),
-        ),
-        epoch: 1,
-        keyMode: "sealed",
-        sealedKey: toBase64(sealedKey),
-      },
-    };
+    // A processor's payload: a random key sealed to the epoch public key, signed (§6.2).
+    const signed = await processorPayload(project, await processorOf(project));
+    const sealedId = signed.id;
+    const sealed = signed;
     // The server serves an older revision's payload as the current one.
     const replayed = { ...good, revision: 4 };
     const invalid = derived(project, uuidv7(), {}, { body: "lesion" });
@@ -335,6 +329,97 @@ describe("annotation payloads", () => {
       { id: sealedId, revision: 1, payload: PAYLOAD },
       { id: good.id, revision: 4, error: "authentication-failed" },
       { id: invalid.id, revision: 1, error: "invalid-payload" },
+    ]);
+  });
+
+  /** A payload as a processor writes it (YGG1 1.1): version 2, sealed to `pk_e`, signed. */
+  async function processorPayload(
+    project: Keyed,
+    processor: TestProcessor,
+    { entryId = "threshold", document = PAYLOAD as unknown } = {},
+  ): Promise<EncryptedPayload> {
+    const id = uuidv7();
+    const target = { kind: "series" as const, id: uuidv7() };
+    const task = "finding@3";
+    const context = {
+      type: "annotation-payload",
+      projectId: project.projectId,
+      targetKind: target.kind,
+      targetId: target.id,
+      task,
+    } as BoundContext;
+    const plaintext = encoder.encode(JSON.stringify(document));
+    const out = await processor.seal(project.epoch, id, plaintext, context, 1);
+    return {
+      id,
+      revision: 1,
+      target,
+      task,
+      writer: "processor",
+      processor: entryId,
+      payload: {
+        enc: toBase64(out.ciphertext),
+        epoch: 1,
+        keyMode: "sealed",
+        sealedKey: toBase64(out.sealedKey),
+        signature: toBase64(out.signature),
+      },
+    };
+  }
+
+  it("refuses a processor's payload the processor did not sign (M2)", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const processor = await processorOf(project);
+    const good = await processorPayload(project, processor);
+    expect(await keys.openAnnotations(projectId, [good])).toEqual([
+      { id: good.id, revision: 1, payload: PAYLOAD },
+    ]);
+
+    // The server makes a "proposal" itself: anyone can seal a key to the epoch public key.
+    // Before WP-49 this opened as a valid processor proposal.
+    const injected = await processorPayload(project, processor);
+    const { signature: _, ...unsigned } = injected.payload;
+    // Signed by a key the log never registered (the server's own "processor").
+    const outsider = await processorPayload(project, processor);
+    const forger = await TestProcessor.register(new ProjectLog(projectId, person()));
+    const forged = await processorPayload(project, forger);
+    // The real processor's signature over another payload's key and ciphertext.
+    const swapped = {
+      ...outsider,
+      payload: { ...outsider.payload, signature: good.payload.signature },
+    };
+    // Signed by the real processor, but presented as another manifest entry's output.
+    const relabelled = { ...good, processor: "totalsegmentator" };
+    // Version 1, as processors wrote before YGG1 1.1.
+    const key = randomObjectKey();
+    const v1: EncryptedPayload = {
+      ...good,
+      payload: {
+        ...good.payload,
+        enc: toBase64(
+          sealSmallObject(key, encoder.encode(JSON.stringify(PAYLOAD)), {
+            type: "annotation-payload",
+            objectId: good.id,
+            revision: 1,
+          }),
+        ),
+      },
+    };
+    const results = await keys.openAnnotations(projectId, [
+      { ...injected, payload: unsigned },
+      forged,
+      swapped,
+      relabelled,
+      v1,
+    ]);
+    expect(results.map((r) => ("error" in r ? r.error : "opened"))).toEqual([
+      "authentication-failed",
+      "authentication-failed",
+      "authentication-failed",
+      // No processor of that entry in the log.
+      "rejected",
+      "authentication-failed",
     ]);
   });
 
@@ -559,6 +644,50 @@ describe("asset chunks", () => {
         ),
       ),
     ).toBe("authentication-failed");
+  });
+});
+
+describe("processor assets", () => {
+  it("decrypts a processor's asset only with its signature over the key and header (M2)", async () => {
+    const project = await keyedProject();
+    const processor = await processorOf(project);
+    const plaintext = new Uint8Array(70_000).map((_, i) => i % 251);
+    const id = uuidv7();
+    const key = randomObjectKey();
+    const params = { key, assetId: id, epoch: 1, keyMode: "sealed" as const };
+    const parts: Uint8Array[] = [];
+    for await (const part of encryptAsset({ ...params, plaintextLength: plaintext.length }, [
+      plaintext,
+    ]))
+      parts.push(part);
+    const bytes = new Uint8Array(Buffer.concat(parts));
+    const header = bytes.slice(0, 37);
+    const sealedKey = await sealKey(project.epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: id,
+      epoch: 1,
+    });
+    const signature = await processor.sign("asset", id, 1, sealedKey, header);
+    const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "sealed", sealedKey, signature };
+    const { keys, projectId } = project;
+    const chunk = bytes.slice(37, 37 + 65536 + 16);
+    const opened = await keys.decryptChunks(projectId, ref, header, 0, chunk);
+    expect(Buffer.from(opened).equals(Buffer.from(plaintext.subarray(0, 65536)))).toBe(true);
+
+    // Sealed by the server to the epoch key, unsigned or signed by a key the log does not hold.
+    const code = async (r: ObjectKeyRef) =>
+      (await rejection(keys.decryptChunks(projectId, r, header, 0, chunk))).code;
+    expect(await code({ ...ref, signature: null })).toBe("authentication-failed");
+    const forger = await TestProcessor.register(new ProjectLog(projectId, person()));
+    const forged = await forger.sign("asset", id, 1, sealedKey, header);
+    expect(await code({ ...ref, signature: forged })).toBe("authentication-failed");
+    // The real signature, but another key sealed in its place.
+    const other = await sealKey(project.epoch.publicKey, randomObjectKey(), {
+      purpose: "object-key",
+      subjectId: id,
+      epoch: 1,
+    });
+    expect(await code({ ...ref, sealedKey: other })).toBe("authentication-failed");
   });
 });
 

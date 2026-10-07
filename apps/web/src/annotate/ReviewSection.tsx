@@ -33,7 +33,10 @@ const messages = defineMessages({
     defaultMessage: "Encrypted with the project key. The author sees it with the verdict.",
   },
   cancel: { id: "review.cancel", defaultMessage: "Cancel" },
-  unreadable: { id: "review.unreadable", defaultMessage: "This annotation cannot be decrypted." },
+  unreadable: {
+    id: "review.unreadable",
+    defaultMessage: "This annotation cannot be decrypted or verified, so it cannot be accepted.",
+  },
   reviewedReason: { id: "review.reviewedReason", defaultMessage: "Reason" },
   unreadableReason: {
     id: "review.unreadableReason",
@@ -235,7 +238,7 @@ export function ReviewSection({
             </Badge>
           </div>
           {item.body === undefined ? (
-            <p className="text-sm text-error-fg">
+            <p className="text-sm text-error-fg" data-guide="review-unverifiable">
               <FormattedMessage {...messages.unreadable} />
             </p>
           ) : (
@@ -264,7 +267,7 @@ export function ReviewSection({
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="primary"
-                isDisabled={item.row.status === "accepted"}
+                isDisabled={item.row.status === "accepted" || item.body === undefined}
                 onPress={() => setPending({ item, task, verdict: "accepted" })}
                 data-guide="review-accept"
               >

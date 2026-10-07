@@ -893,6 +893,7 @@ async def test_cancel_and_fail(bench: Bench, sign_in: SignIn) -> None:
             "epoch": 2,
             "sealedKey": b64(os.urandom(80)),
             "ciphertext": b64(os.urandom(64)),
+            "signature": b64(os.urandom(64)),
         },
     }
     body = {"lease": lease["lease"], "error": error}

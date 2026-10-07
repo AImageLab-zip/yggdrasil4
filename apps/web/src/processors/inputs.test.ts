@@ -1,0 +1,206 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import {
+  type BoundContext,
+  createProjectEpoch,
+  deriveObjectKey,
+  epochSecret,
+  ready,
+  sealBoundObject,
+  uuidv7,
+  wrapEpochKeyFor,
+} from "@yggdrasil/crypto";
+import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { ProjectLog, person, sync, worker } from "../crypto/testing.ts";
+
+// Review finding M3 (WP-49): a per-job processor receives only what verifiably lies inside its
+// target, whatever the server's listings say.
+
+const routes = new Map<string, unknown>();
+vi.mock("../api/client.ts", async (original) => {
+  const actual = await original<typeof import("../api/client.ts")>();
+  const GET = async (path: string, init: { params: { path: object; query?: object } }) => {
+    const ids = Object.entries(init.params.path)
+      .filter(([name]) => name !== "project_id")
+      .map(([, value]) => value);
+    const query = Object.entries(init.params.query ?? {})
+      .filter(([name]) => name.endsWith("Id"))
+      .map(([name, value]) => `${name}=${value}`);
+    const key = [path, ...ids, ...query].join(" ");
+    const data = routes.get(key);
+    if (data === undefined) throw new Error(`unexpected request: ${key}`);
+    return { data, response: new Response(null, { status: 200 }) };
+  };
+  return { ...actual, api: { GET } };
+});
+
+const { jobInputs } = await import("./inputs.ts");
+
+beforeAll(ready);
+
+const encoder = new TextEncoder();
+const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+
+const DESCRIPTOR = {
+  id: "ygg.threshold",
+  version: "1.0.0",
+  name: "Threshold",
+  inputs: {
+    level: "patient",
+    modalities: ["ygg.volume@1"],
+    annotations: [{ type: "ygg.classification.single@1", status: ["submitted"] }],
+  },
+  outputs: [],
+  triggers: ["manual"],
+  access: "per-job",
+} as unknown as ProcessorDescriptor;
+
+async function project() {
+  const keys = worker();
+  await keys.startSetup(uuidv7());
+  const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+  const log = await ProjectLog.create(person());
+  await log.admit(bundle);
+  const epoch = createProjectEpoch();
+  await log.publishEpoch(epoch);
+  await sync(keys, log);
+  const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
+  await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
+  const secret = await epochSecret(log.projectId, epoch);
+  const projectId = log.projectId;
+
+  /** A row as a member's upload writes it, bound to its true parent. */
+  const row = (kind: string, parentId: string | null, extra: object = {}) => {
+    const id = uuidv7();
+    const context = { type: "entity-meta", projectId, kind, parentId } as BoundContext;
+    const plaintext = encoder.encode(JSON.stringify({ kind, ...META[kind] }));
+    const enc = sealBoundObject(deriveObjectKey(secret, id), plaintext, {
+      context,
+      objectId: id,
+      revision: 0,
+    });
+    const encMeta = { enc: toBase64(enc), epoch: 1, keyMode: "derived", revision: 0 };
+    return { id, encMeta, deletedAt: null, ...extra };
+  };
+  /** A member's annotation on a series, bound to it. */
+  const annotation = (series: { id: string }, ids: object) => {
+    const id = uuidv7();
+    const target = { kind: "series", id: series.id };
+    const context = {
+      type: "annotation-payload",
+      projectId,
+      targetKind: "series",
+      targetId: series.id,
+      task: "finding@1",
+    } as BoundContext;
+    const enc = sealBoundObject(
+      deriveObjectKey(secret, id),
+      encoder.encode('{"body":{"choice":"lesion"}}'),
+      { context, objectId: id, revision: 1 },
+    );
+    return {
+      id,
+      revision: 1,
+      task: "finding@1",
+      type: "ygg.classification.single@1",
+      status: "submitted",
+      target,
+      provenance: { actor: { kind: "user", id: uuidv7() }, method: "manual" },
+      payload: { enc: toBase64(enc), epoch: 1, keyMode: "derived", sealedKey: null },
+      assets: [],
+      deletedAt: null,
+      ...ids,
+    };
+  };
+  return { keys, projectId, row, annotation };
+}
+
+const P = "/v1/projects/{project_id}";
+const META: Record<string, object> = {
+  patient: { pseudonym: "P-001" },
+  asset: { format: "dicom", mediaType: "application/dicom" },
+};
+
+describe("job inputs", () => {
+  it("grants only what lies inside the target, whatever the listings say (M3)", async () => {
+    const { keys, projectId, row, annotation } = await project();
+    // Two patients of the project, each with a study, a CT series and its image.
+    const mine = row("patient", null);
+    const study = row("study", mine.id, { patientId: mine.id });
+    const series = row("series", study.id, { studyId: study.id, plugin: "ygg.volume@1" });
+    const image = row("asset", series.id, {
+      seriesId: series.id,
+      state: "complete",
+      role: "source",
+    });
+    const other = row("patient", null);
+    const otherStudy = row("study", other.id, { patientId: other.id });
+    const otherSeries = row("series", otherStudy.id, {
+      studyId: otherStudy.id,
+      plugin: "ygg.volume@1",
+    });
+    const otherImage = row("asset", otherSeries.id, {
+      seriesId: otherSeries.id,
+      state: "complete",
+      role: "source",
+    });
+    const finding = annotation(series, { patientId: mine.id, seriesId: series.id });
+    const otherFinding = annotation(otherSeries, { patientId: other.id, seriesId: otherSeries.id });
+
+    // The server lists the other patient's study, series, image and annotation as this
+    // patient's, with their parent columns rewritten to match.
+    const page = (items: unknown[]) => ({ items, next: null });
+    routes.clear();
+    routes.set(`${P}/patients/{patient_id} ${mine.id}`, mine);
+    routes.set(
+      `${P}/studies patientId=${mine.id}`,
+      page([study, { ...otherStudy, patientId: mine.id }]),
+    );
+    routes.set(`${P}/series studyId=${study.id}`, page([series]));
+    routes.set(
+      `${P}/series studyId=${otherStudy.id}`,
+      page([{ ...otherSeries, studyId: otherStudy.id }]),
+    );
+    routes.set(
+      `${P}/assets seriesId=${series.id}`,
+      page([image, { ...otherImage, seriesId: series.id }]),
+    );
+    routes.set(
+      `${P}/annotations patientId=${mine.id}`,
+      page([finding, { ...otherFinding, patientId: mine.id }]),
+    );
+    routes.set(`${P}/assets seriesId=${otherSeries.id}`, page([otherImage]));
+    // What a reader of the other annotation's target finds when it walks up.
+    routes.set(`${P}/series/{series_id} ${otherSeries.id}`, otherSeries);
+    routes.set(`${P}/studies/{study_id} ${otherStudy.id}`, otherStudy);
+
+    const scope = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], keys);
+    const granted = scope.inputs.map((ref) => ref.id).sort();
+    expect(granted).toEqual([mine.id, study.id, series.id, image.id, finding.id].sort());
+    expect(scope.counts).toEqual({ patient: 1, study: 1, series: 1, asset: 1, annotation: 1 });
+    for (const foreign of [otherStudy, otherSeries, otherImage, otherFinding]) {
+      expect(granted).not.toContain(foreign.id);
+    }
+    expect(scope.leftOut).toEqual(
+      expect.arrayContaining([
+        { kind: "study", id: otherStudy.id, reason: "authentication-failed" },
+        { kind: "asset", id: otherImage.id, reason: "authentication-failed" },
+        { kind: "annotation", id: otherFinding.id, reason: "outside-target" },
+      ]),
+    );
+
+    // The other patient's series listed under this patient's own study.
+    routes.set(
+      `${P}/series studyId=${study.id}`,
+      page([series, { ...otherSeries, studyId: study.id }]),
+    );
+    const again = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], keys);
+    expect(again.inputs.map((ref) => ref.id)).not.toContain(otherSeries.id);
+    expect(again.leftOut).toContainEqual({
+      kind: "series",
+      id: otherSeries.id,
+      reason: "authentication-failed",
+    });
+  });
+});

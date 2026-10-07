@@ -3,13 +3,19 @@
  * over a `MessageChannel`, and `ProjectLog`, which plays the server and an admin's client.
  */
 import {
+  type BoundContext,
   type EpochKey,
   generateIdentity,
   type Identity,
+  type OutputType,
   type RecordBody,
+  randomObjectKey,
   ready,
   recordHash,
   type SignedRecordBytes,
+  sealBoundObject,
+  sealKey,
+  signOutput,
   signRecord,
   uuidv7,
 } from "@yggdrasil/crypto";
@@ -144,4 +150,73 @@ export async function reload(bundle: StoredBundle): Promise<Remote<KeyService>> 
 export async function sync(keys: Remote<KeyService>, log: ProjectLog) {
   const after = await keys.logCursor(log.projectId);
   return keys.syncLog(log.projectId, after, log.after(after));
+}
+
+/**
+ * A processor registered in `log` by its admin, writing outputs as the SDK does (YGG1 1.1):
+ * small objects of version 2 under a random key sealed to the epoch key, each signed (§6.2).
+ */
+export class TestProcessor {
+  readonly processorId = uuidv7();
+  readonly identity = generateIdentity();
+  private constructor(private readonly log: ProjectLog) {}
+
+  static async register(
+    log: ProjectLog,
+    { entryId = "threshold", access = "per-job" as "per-job" | "full-project" } = {},
+  ): Promise<TestProcessor> {
+    const processor = new TestProcessor(log);
+    await log.append({
+      type: "processor",
+      processorId: processor.processorId,
+      entryId,
+      descriptorSha256: new Uint8Array(32).fill(7),
+      x25519: processor.identity.x25519.publicKey,
+      ed25519: processor.identity.ed25519.publicKey,
+      access,
+    });
+    return processor;
+  }
+
+  /** The output signature over `content` (an asset's header, a sealed small object). */
+  async sign(
+    type: OutputType,
+    objectId: string,
+    epoch: number,
+    sealedKey: Uint8Array,
+    content: Uint8Array,
+    revision = 0,
+  ): Promise<Uint8Array> {
+    const root = await recordHash(this.log.at(1).record);
+    return signOutput(this.identity.ed25519.privateKey, {
+      root,
+      processorId: this.processorId,
+      type,
+      objectId,
+      revision,
+      epoch,
+      sealedKey,
+      content,
+    });
+  }
+
+  /** A signed small object sealed to `epoch`, bound to `context` (without the project). */
+  async seal(
+    epoch: EpochKey,
+    objectId: string,
+    plaintext: Uint8Array,
+    context: BoundContext,
+    revision = 0,
+  ): Promise<{ sealedKey: Uint8Array; ciphertext: Uint8Array; signature: Uint8Array }> {
+    const key = randomObjectKey();
+    const sealedKey = await sealKey(epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: objectId,
+      epoch: epoch.epoch,
+    });
+    const ciphertext = sealBoundObject(key, plaintext, { context, objectId, revision });
+    const type = context.type as OutputType;
+    const signature = await this.sign(type, objectId, epoch.epoch, sealedKey, ciphertext, revision);
+    return { sealedKey, ciphertext, signature };
+  }
 }

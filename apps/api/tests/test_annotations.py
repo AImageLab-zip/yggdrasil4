@@ -305,7 +305,12 @@ async def test_create_read_list_and_envelope(lab: Lab) -> None:
         tree.series[0],
     )
     assert annotation["assetId"] is None and annotation["review"] is None
-    assert annotation["payload"] == {**body["payload"], "keyMode": "derived", "sealedKey": None}
+    assert annotation["payload"] == {
+        **body["payload"],
+        "keyMode": "derived",
+        "sealedKey": None,
+        "signature": None,
+    }
     assert annotation["siteId"] == lab.data.sites[0]
     assert list(contracts.validator(ENVELOPE).iter_errors(envelope(annotation))) == []
 

@@ -199,3 +199,6 @@ class Asset(EncryptedRow, Base):
         ForeignKey("processors.id", ondelete="CASCADE")
     )
     """The processor whose job reserved the asset, for processor outputs."""
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
+    processor outputs written since WP-49, which members' clients verify before trusting them."""

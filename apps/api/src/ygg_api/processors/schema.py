@@ -24,7 +24,7 @@ from ygg_api.processors.models import (
     ProcessorStatus,
 )
 from ygg_api.projects.epochs import SealedKey
-from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, OutputSignature, byte_length
 
 LocalId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 Epoch = Annotated[int, Field(ge=1, le=2**32 - 1)]
@@ -59,11 +59,20 @@ class GrantedPayload(ApiModel):
 
 
 class SealedPayload(ApiModel):
-    """An object a processor wrote: a small object under a random key sealed to `pk_e`."""
+    """An object a processor wrote: a small object under a random key sealed to `pk_e`, with the
+    processor's output signature (absent only on objects written before WP-49)."""
 
     epoch: Epoch
     sealed_key: SealedKey
     ciphertext: Annotated[Base64Bytes, byte_length(1, MAX_SMALL_OBJECT_BYTES)]
+    signature: Annotated[OutputSignature | None, Field(exclude_if=is_none)] = None
+
+
+class SignedPayload(SealedPayload):
+    """A `SealedPayload` a processor sends: the signature is required (YGG1 1.1 §6.2), although
+    the contract keeps it optional for 1.0 documents (422 `validation` without it)."""
+
+    signature: OutputSignature
 
 
 class JobError(ApiModel):
@@ -73,6 +82,12 @@ class JobError(ApiModel):
     """The object ID bound into the encryption."""
     content: SealedPayload
     """A job log entry with level `error`, as a sealed `job-log` small object."""
+
+
+class SignedJobError(JobError):
+    """A `JobError` a processor sends: signed."""
+
+    content: SignedPayload
 
 
 class DescriptorRef(ApiModel):

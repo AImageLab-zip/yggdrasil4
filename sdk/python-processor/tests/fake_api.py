@@ -17,22 +17,25 @@ from nacl.public import PrivateKey
 from nacl.signing import SigningKey
 
 from yggdrasil_processor.crypto import (
+    HEADER_BYTES,
     BoundContext,
     EpochKey,
+    Output,
     Record,
     decrypt_asset,
     derive_object_key,
     encode_record,
     encrypt_asset,
     epoch_secret,
+    open_bound_object,
     open_key,
-    open_small_object,
     random_object_key,
     record_hash,
     seal_bound_object,
     seal_key,
     seal_small_object,
     uuid7,
+    verify_output_signature,
 )
 from yggdrasil_processor.keys import ProcessorKeys
 
@@ -111,6 +114,8 @@ class FakeApi:
         default_factory=dict
     )
     """Per route (``uploads``, ``results``, ``heartbeat``…): may answer instead of the fake."""
+    jobs_of: dict[str, str] = field(default_factory=dict)
+    """The job of each log line and failure details the processor wrote, by object ID."""
 
     def __post_init__(self) -> None:
         self.sign(
@@ -334,10 +339,41 @@ class FakeApi:
 
     # --- Reading what the processor wrote -----------------------------------------------------
 
+    def verify(
+        self,
+        object_type: str,
+        object_id: str,
+        sealed: dict[str, Any],
+        content: bytes,
+        revision: int = 0,
+    ) -> None:
+        """Checks the output signature (YGG1 1.1 §6.2) as a member's client does: under the
+        processor's registered Ed25519 key, for this project's root."""
+        signature = sealed.get("signature")
+        assert signature is not None, f"the {object_type} {object_id} is not signed"
+        verify_output_signature(
+            self.keys.ed25519,
+            self.root,
+            Output(
+                processor_id=self.processor_id,
+                type=object_type,
+                object_id=object_id,
+                epoch=int(sealed["epoch"]),
+                sealed_key=base64.b64decode(sealed["sealedKey"]),
+                content=content,
+                revision=revision,
+            ),
+            base64.b64decode(signature),
+        )
+
     def opened(
         self, object_id: str, sealed: dict[str, Any], object_type: str, revision: int = 0
     ) -> Any:
+        """A processor-written small object read as a member reads it: signed, version 2 and
+        bound to its job (log lines, failure details) or its target and task (payloads)."""
         epoch = int(sealed["epoch"])
+        ciphertext = base64.b64decode(sealed["ciphertext"])
+        self.verify(object_type, object_id, sealed, ciphertext, revision)
         key = open_key(
             bytes(self.epochs[epoch]),
             base64.b64decode(sealed["sealedKey"]),
@@ -345,19 +381,23 @@ class FakeApi:
             subject_id=object_id,
             epoch=epoch,
         )
-        return json.loads(
-            open_small_object(
-                key,
-                base64.b64decode(sealed["ciphertext"]),
-                object_type=object_type,
-                object_id=object_id,
-                revision=revision,
+        if object_type == "job-log":
+            context = BoundContext.job_log(self.project, self.jobs_of[object_id])
+        else:
+            result = next(r for r in self.results if r["id"] == object_id)
+            target = result["target"]
+            context = BoundContext.annotation_payload(
+                self.project, target["kind"], target["id"], result["task"]
             )
+        return json.loads(
+            open_bound_object(key, ciphertext, context, object_id=object_id, revision=revision)
         )
 
     def asset_plaintext(self, asset_id: str) -> bytes:
         entry = self.uploaded[asset_id]
         epoch = int(entry["epoch"])
+        container = self.objects[f"{STORAGE}/upload/{asset_id}"]
+        self.verify("asset", asset_id, entry, container[:HEADER_BYTES])
         key = open_key(
             bytes(self.epochs[epoch]),
             base64.b64decode(entry["sealedKey"]),
@@ -365,7 +405,7 @@ class FakeApi:
             subject_id=asset_id,
             epoch=epoch,
         )
-        return decrypt_asset(key, asset_id, self.objects[f"{STORAGE}/upload/{asset_id}"])
+        return decrypt_asset(key, asset_id, container)
 
     def messages(self) -> list[str]:
         return [
@@ -428,7 +468,10 @@ class FakeApi:
                 if entry["content"]["epoch"] != self.epoch:
                     return problem(409, "epoch-mismatch")
             known = {line["seq"] for line in self.lines}
-            self.lines.extend(e for e in body["entries"] if e["seq"] not in known)
+            for e in body["entries"]:
+                if e["seq"] not in known:
+                    self.lines.append(e)
+                    self.jobs_of[e["id"]] = job
             return httpx2.Response(204)
         if name == "uploads":
             slots = []
@@ -490,6 +533,7 @@ class FakeApi:
             self.status[job] = "failed"
             if "error" in body:
                 self.errors[job] = body["error"]
+                self.jobs_of[body["error"]["id"]] = job
             return httpx2.Response(200, json={"id": job, "status": "failed"})
         return problem(404, "not-found")
 

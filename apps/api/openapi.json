@@ -1416,6 +1416,19 @@
             "title": "Sha256",
             "type": "string"
           },
+          "signature": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The processor's output signature over the sealed key and the container's header\n(specs/ygg1 \u00a76.2) for a processor's output; null for members' assets (and for processor\noutputs from before WP-49, which clients show as unverifiable).",
+            "title": "Signature"
+          },
           "siteId": {
             "format": "uuid",
             "title": "Siteid",
@@ -1446,7 +1459,8 @@
           "sha256",
           "chunkSize",
           "state",
-          "role"
+          "role",
+          "signature"
         ],
         "title": "AssetOut",
         "type": "object"
@@ -2402,7 +2416,7 @@
           "error": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/JobError"
+                "$ref": "#/components/schemas/SignedJobError"
               },
               {
                 "type": "null"
@@ -2960,8 +2974,8 @@
         "additionalProperties": false,
         "properties": {
           "content": {
-            "$ref": "#/components/schemas/SealedPayload",
-            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`\nsmall object."
+            "$ref": "#/components/schemas/SignedPayload",
+            "description": "A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`\nsmall object, signed."
           },
           "id": {
             "description": "The object ID bound into the encryption.",
@@ -4417,6 +4431,19 @@
               }
             ],
             "title": "Sealedkey"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A processor's output signature (specs/ygg1 \u00a76.2) over the sealed key and `enc`: required\nof processors since WP-49 (their results route), absent on members' payloads.",
+            "title": "Signature"
           }
         },
         "required": [
@@ -5960,12 +5987,19 @@
             "contentEncoding": "base64",
             "title": "Sealedkey",
             "type": "string"
+          },
+          "signature": {
+            "contentEncoding": "base64",
+            "description": "The processor's output signature (specs/ygg1 \u00a76.2), required.",
+            "title": "Signature",
+            "type": "string"
           }
         },
         "required": [
           "epoch",
           "sealedKey",
-          "ciphertext"
+          "ciphertext",
+          "signature"
         ],
         "title": "ResultPayload",
         "type": "object"
@@ -6213,7 +6247,7 @@
       },
       "SealedPayload": {
         "additionalProperties": false,
-        "description": "An object a processor wrote: a small object under a random key sealed to `pk_e`.",
+        "description": "An object a processor wrote: a small object under a random key sealed to `pk_e`, with the\nprocessor's output signature (absent only on objects written before WP-49).",
         "properties": {
           "ciphertext": {
             "contentEncoding": "base64",
@@ -6230,6 +6264,18 @@
             "contentEncoding": "base64",
             "title": "Sealedkey",
             "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
           }
         },
         "required": [
@@ -6494,6 +6540,27 @@
         "title": "SignedInResult",
         "type": "object"
       },
+      "SignedJobError": {
+        "additionalProperties": false,
+        "description": "A `JobError` a processor sends: signed.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/SignedPayload"
+          },
+          "id": {
+            "description": "The object ID bound into the encryption.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content"
+        ],
+        "title": "SignedJobError",
+        "type": "object"
+      },
       "SignedLogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -6551,6 +6618,41 @@
           "entries"
         ],
         "title": "SignedLogPage",
+        "type": "object"
+      },
+      "SignedPayload": {
+        "additionalProperties": false,
+        "description": "A `SealedPayload` a processor sends: the signature is required (YGG1 1.1 \u00a76.2), although\nthe contract keeps it optional for 1.0 documents (422 `validation` without it).",
+        "properties": {
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "title": "Ciphertext",
+            "type": "string"
+          },
+          "epoch": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "sealedKey": {
+            "contentEncoding": "base64",
+            "title": "Sealedkey",
+            "type": "string"
+          },
+          "signature": {
+            "contentEncoding": "base64",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "sealedKey",
+          "ciphertext",
+          "signature"
+        ],
+        "title": "SignedPayload",
         "type": "object"
       },
       "SignedRecord": {
@@ -7342,6 +7444,12 @@
             "title": "Sha256",
             "type": "string"
           },
+          "signature": {
+            "contentEncoding": "base64",
+            "description": "The processor's output signature over the sealed key and the container's header\n(specs/ygg1 \u00a76.2); required, although the contract keeps it optional for 1.0 documents.",
+            "title": "Signature",
+            "type": "string"
+          },
           "size": {
             "description": "Ciphertext bytes.",
             "minimum": 0.0,
@@ -7360,7 +7468,8 @@
           "sha256",
           "chunkSize",
           "epoch",
-          "sealedKey"
+          "sealedKey",
+          "signature"
         ],
         "title": "UploadAsset",
         "type": "object"

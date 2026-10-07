@@ -20,7 +20,7 @@ import threading
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,18 +41,22 @@ from ygg_api.settings import Settings
 from yggdrasil_processor import Job, Runner, read_labelmap
 from yggdrasil_processor.client import ApiError
 from yggdrasil_processor.crypto import (
+    HEADER_BYTES,
     BoundContext,
     EpochKey,
+    Output,
+    Ygg1Error,
     decrypt_asset,
     derive_object_key,
     encrypt_asset,
     epoch_secret,
+    open_bound_object,
     open_key,
-    open_small_object,
     record_hash,
     seal_bound_object,
     seal_key,
     seal_small_object,
+    verify_output_signature,
 )
 from yggdrasil_processor.keys import ProcessorKeys
 from yggdrasil_processor.labelmap import Geometry
@@ -124,6 +128,9 @@ class Member:
 
     lab: Lab
     epoch_key: EpochKey
+    signers: dict[str, bytes] = field(default_factory=dict)
+    """The Ed25519 key of each processor it registered, by registration ID."""
+    project_root: bytes = b""
 
     @property
     def url(self) -> str:
@@ -259,6 +266,8 @@ class Member:
         valid("registration-request", body)
         response = await self.http.post(f"{self.url}/processors", json=body)
         assert response.status_code == 201, response.text
+        self.signers[processor_id] = keys.ed25519
+        self.project_root = await self.root()
         return processor_id, str(response.json()["token"])
 
     async def job(
@@ -331,34 +340,66 @@ class Member:
     def epoch_private(self, epoch: int) -> bytes:
         return bytes(self.lab.data.ring.epochs[epoch])
 
+    def verify(self, output: Output, signature: str | None) -> None:
+        """What a member's client checks before trusting a processor's output (YGG1 1.1 §6.2):
+        a signature by one of the processors the log registered."""
+        assert signature, f"{output.type} {output.object_id} is not signed"
+        for processor_id, ed25519 in self.signers.items():
+            try:
+                verify_output_signature(
+                    ed25519,
+                    self.project_root,
+                    replace(output, processor_id=processor_id),
+                    base64.b64decode(signature),
+                )
+                return
+            except Ygg1Error:
+                continue
+        raise AssertionError(f"{output.type} {output.object_id}: no registered processor signed it")
+
     def opened(
-        self, object_id: str, sealed: dict[str, Any], object_type: str, revision: int = 0
+        self,
+        object_id: str,
+        sealed: dict[str, Any],
+        context: BoundContext,
+        revision: int = 0,
     ) -> Any:
-        """A processor-written small object (``SealedPayload`` or the API's stored shape)."""
+        """A processor-written small object (``SealedPayload`` or the API's stored shape), signed
+        and bound to its job or its target and task."""
         epoch = int(sealed["epoch"])
+        sealed_key = base64.b64decode(sealed["sealedKey"])
+        ciphertext = base64.b64decode(str(sealed.get("ciphertext", sealed.get("enc"))))
+        self.verify(
+            Output("", context.type, object_id, epoch, sealed_key, ciphertext, revision),
+            sealed.get("signature"),
+        )
         key = open_key(
             self.epoch_private(epoch),
-            base64.b64decode(sealed["sealedKey"]),
+            sealed_key,
             purpose="object-key",
             subject_id=object_id,
             epoch=epoch,
         )
-        ciphertext = str(sealed.get("ciphertext", sealed.get("enc")))
         return json.loads(
-            open_small_object(
-                key,
-                base64.b64decode(ciphertext),
-                object_type=object_type,
-                object_id=object_id,
-                revision=revision,
-            )
+            open_bound_object(key, ciphertext, context, object_id=object_id, revision=revision)
         )
+
+    def payload(self, annotation: dict[str, Any]) -> Any:
+        """An annotation's payload, as the API lists it (a processor's, revision 1)."""
+        target = annotation["target"]
+        context = BoundContext.annotation_payload(
+            str(self.lab.data.ring.setup.id), target["kind"], target["id"], annotation["task"]
+        )
+        return self.opened(annotation["id"], annotation["payload"], context, revision=1)
+
+    def log_entry(self, job_id: str, entry: dict[str, Any]) -> Any:
+        """A log line or failure details (``{id, content}``) of job ``job_id``."""
+        context = BoundContext.job_log(str(self.lab.data.ring.setup.id), job_id)
+        return self.opened(entry["id"], entry["content"], context)
 
     async def log_messages(self, job_id: str) -> list[str]:
         page = (await self.http.get(f"{self.url}/jobs/{job_id}/logs")).json()
-        return [
-            self.opened(line["id"], line["content"], "job-log")["message"] for line in page["items"]
-        ]
+        return [self.log_entry(job_id, line)["message"] for line in page["items"]]
 
     async def read_asset(self, asset_id: str) -> bytes:
         row = (await self.http.get(f"{self.url}/assets/{asset_id}")).json()
@@ -374,6 +415,9 @@ class Member:
         downloads = await self.http.post(f"{self.url}/assets/downloads", json={"ids": [asset_id]})
         async with httpx2.AsyncClient() as storage:
             container = (await storage.get(downloads.json()["downloads"][0]["url"])).content
+        sealed_key = base64.b64decode(meta["sealedKey"])
+        output = Output("", "asset", asset_id, epoch, sealed_key, container[:HEADER_BYTES])
+        self.verify(output, row["signature"])
         return decrypt_asset(key, asset_id, container)
 
 
@@ -472,7 +516,7 @@ async def test_threshold_processor_end_to_end(setup: Setup) -> None:
         "method": "automatic",
         "parametersHash": hashlib.sha256(b'{"threshold":300}').hexdigest(),
     }
-    payload = member.opened(annotation_id, annotation["payload"], "annotation-payload", revision=1)
+    payload = member.payload(annotation)
     assert payload == {
         "body": {
             "mask": {"asset": mask_id, "encoding": "nifti+gzip"},
@@ -522,7 +566,7 @@ async def test_threshold_processor_end_to_end(setup: Setup) -> None:
         await member.http.get(f"{member.url}/annotations", params={"seriesId": series})
     ).json()["items"]
     (latest,) = [a for a in listed if a["task"] == f"mask@{VERSION}"]
-    body = member.opened(latest["id"], latest["payload"], "annotation-payload", revision=1)
+    body = member.payload(latest)
     second = read_labelmap(await member.read_asset(body["body"]["mask"]["asset"]), target)
     assert second.voxels.count(1) == int((volume > -1000).sum())
 
@@ -571,7 +615,7 @@ async def test_a_failing_function_fails_the_job_with_sealed_details(setup: Setup
     detail = await member.job_detail(job_id)
     assert detail["status"] == "failed"
     error = detail["error"]
-    entry = member.opened(error["id"], error["content"], "job-log")
+    entry = member.log_entry(job_id, error)
     assert entry == {"level": "error", "message": "RuntimeError: the model ran out of memory"}
     assert "about to fail" in await member.log_messages(job_id)
 
@@ -586,7 +630,7 @@ async def test_invalid_parameters_fail_the_job(setup: Setup) -> None:
     await (await setup.runner()).run(max_jobs=1)
     detail = await member.job_detail(job_id)
     assert detail["status"] == "failed"
-    message = member.opened(detail["error"]["id"], detail["error"]["content"], "job-log")["message"]
+    message = member.log_entry(job_id, detail["error"])["message"]
     assert message.startswith("ValidationError: 'high' is not of type 'number'")
 
 
@@ -610,7 +654,7 @@ async def test_an_epoch_rotation_mid_job_is_followed(setup: Setup) -> None:
     ).json()["items"]
     (result,) = [a for a in listed if a["task"] == f"mask@{VERSION}"]
     assert result["payload"]["epoch"] == 2
-    body = member.opened(result["id"], result["payload"], "annotation-payload", revision=1)
+    body = member.payload(result)
     row = (await member.http.get(f"{member.url}/assets/{body['body']['mask']['asset']}")).json()
     assert row["encMeta"]["epoch"] == 2
 

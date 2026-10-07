@@ -390,7 +390,10 @@ async def list_job_logs(
                 seq=row.seq,
                 time=utc(row.time),
                 content=SealedPayload(
-                    epoch=row.epoch, sealed_key=row.sealed_key, ciphertext=row.ciphertext
+                    epoch=row.epoch,
+                    sealed_key=row.sealed_key,
+                    ciphertext=row.ciphertext,
+                    signature=row.signature,
                 ),
             )
             for row in rows

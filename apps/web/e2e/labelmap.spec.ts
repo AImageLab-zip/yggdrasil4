@@ -6,8 +6,9 @@
  *   redo; the mask saves as an encrypted NIfTI asset whose voxels, read back from Node by the
  *   NIfTI rules any processor uses, are exactly the marker's voxels of the DICOM series;
  * - after a reload the mask is shown where it was painted;
- * - a processor proposal (written as the processor API will) can be shown, taken as the start of
- *   the reader's own mask (`derivedFrom`), and rejected or accepted in review mode.
+ * - a processor proposal (written and signed as the registered processor does) can be shown,
+ *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
+ *   review mode.
  */
 import { writeFileSync } from "node:fs";
 import { constants, createGzip } from "node:zlib";
@@ -72,7 +73,32 @@ const MANIFEST = JSON.stringify({
       config: { labels: [{ id: "lung", name: "Lung", color: "#30A46C" }] },
     },
   ],
+  // The processor whose proposals the test writes (`FreshProject.propose`, signed as it).
+  processors: [
+    {
+      id: "threshold",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [
+        { output: "organ", task: "organ" },
+        { output: "tumour", task: "tumour" },
+      ],
+    },
+  ],
 });
+
+const DESCRIPTOR = {
+  id: "ygg.threshold",
+  version: "1.0.0",
+  name: "Threshold",
+  inputs: { level: "series", modalities: ["ygg.volume@1"] },
+  outputs: [
+    { id: "organ", type: LABELMAP, labels: ["lung"] },
+    { id: "tumour", type: LABELMAP, labels: ["core"] },
+  ],
+  triggers: ["manual"],
+  access: "per-job",
+};
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
@@ -184,6 +210,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   await strictCsp(page, STORAGE_ORIGIN);
 
   const { project } = await FreshProject.createActive("labelmap", MANIFEST, ["Modena"]);
+  await project.registerProcessor("threshold", DESCRIPTOR);
   const files = orientationCt("Doe^Jane", "axial", {
     patientId: "MRN-91",
     // Clean Descriptors scrubs the patient's name from it; the review screen shows what stays.

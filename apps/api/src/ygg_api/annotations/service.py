@@ -37,7 +37,7 @@ from ygg_api.data.models import Asset, AssetRole, AssetState, KeyMode, Patient, 
 from ygg_api.errors import InvalidParam, ProblemError
 from ygg_api.projects.epochs import SealedKey, check_current
 from ygg_api.projects.models import Project
-from ygg_api.schema import ApiModel, Base64Bytes, byte_length
+from ygg_api.schema import ApiModel, Base64Bytes, OutputSignature, byte_length
 from yggdrasil_processor.crypto import SMALL_OVERHEAD
 
 MAX_PAYLOAD_BYTES = 2**20
@@ -67,17 +67,26 @@ class Payload(ApiModel):
     key_mode: KeyMode = KeyMode.DERIVED
     """`derived` for members; `sealed` for processors, with `sealedKey`."""
     sealed_key: SealedKey | None = None
+    signature: OutputSignature | None = None
+    """A processor's output signature (specs/ygg1 §6.2) over the sealed key and `enc`: required
+    of processors since WP-49 (their results route), absent on members' payloads."""
 
     @model_validator(mode="after")
     def _sealed_key_iff_sealed(self) -> Self:
         if (self.key_mode is KeyMode.SEALED) != (self.sealed_key is not None):
             raise ValueError("sealedKey is required for, and only for, the sealed key mode")
+        if self.signature is not None and self.key_mode is not KeyMode.SEALED:
+            raise ValueError("Only processors' sealed payloads carry a signature")
         return self
 
     @classmethod
     def of(cls, row: AnnotationRevision) -> Payload:
         return cls(
-            enc=row.payload, epoch=row.epoch, key_mode=row.key_mode, sealed_key=row.sealed_key
+            enc=row.payload,
+            epoch=row.epoch,
+            key_mode=row.key_mode,
+            sealed_key=row.sealed_key,
+            signature=row.signature,
         )
 
 
@@ -361,6 +370,7 @@ def revision_row(
         epoch=content.payload.epoch,
         key_mode=content.payload.key_mode,
         sealed_key=content.payload.sealed_key,
+        signature=content.payload.signature,
     )
 
 

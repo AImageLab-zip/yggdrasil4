@@ -32,13 +32,19 @@ from ygg_api.projects.models import Project
 from ygg_api.settings import Settings
 from ygg_api.storage import Storage
 from yggdrasil_processor.crypto import (
+    HEADER_BYTES,
+    BoundContext,
+    Output,
     decrypt_asset,
     encrypt_asset,
+    open_bound_object,
     open_key,
-    open_small_object,
     random_object_key,
+    record_hash,
+    seal_bound_object,
     seal_key,
-    seal_small_object,
+    sign_output,
+    verify_output_signature,
 )
 
 MIB = 1024 * 1024
@@ -55,6 +61,9 @@ class Run:
     lease: dict[str, Any]
     public_key: bytes
     epoch: int
+    project: str
+    root: bytes
+    """The log root the processor verified; its output signatures are made for it."""
     keys: dict[str, bytes] = field(default_factory=dict)
     """The random key of every object it sealed, by object ID."""
 
@@ -65,22 +74,58 @@ class Run:
     def path(self, suffix: str) -> str:
         return f"/jobs/{self.job}{suffix}"
 
+    def sign(
+        self, type_: str, object_id: str, sealed_key: bytes, content: bytes, revision: int = 0
+    ) -> str:
+        """The output signature (specs/ygg1 §6.2) under the processor's registered key."""
+        output = Output(self.proc.id, type_, object_id, self.epoch, sealed_key, content, revision)
+        return b64(sign_output(bytes(self.proc.keys.signing), self.root, output))
+
     def sealed(
-        self, object_id: str, plaintext: bytes, object_type: str, revision: int = 0
+        self, object_id: str, plaintext: bytes, context: BoundContext, revision: int = 0
     ) -> dict[str, Any]:
+        """A signed `SealedPayload`, as the SDK writes it (YGG1 1.1)."""
         key = random_object_key()
         self.keys[object_id] = key
+        sealed_key = seal_key(
+            self.public_key, key, purpose="object-key", subject_id=object_id, epoch=1
+        )
+        ciphertext = seal_bound_object(
+            key, plaintext, context, object_id=object_id, revision=revision
+        )
         return {
             "epoch": self.epoch,
-            "sealedKey": b64(
-                seal_key(self.public_key, key, purpose="object-key", subject_id=object_id, epoch=1)
-            ),
-            "ciphertext": b64(
-                seal_small_object(
-                    key, plaintext, object_type=object_type, object_id=object_id, revision=revision
-                )
-            ),
+            "sealedKey": b64(sealed_key),
+            "ciphertext": b64(ciphertext),
+            "signature": self.sign(context.type, object_id, sealed_key, ciphertext, revision),
         }
+
+    def verify(
+        self,
+        type_: str,
+        object_id: str,
+        stored: dict[str, Any],
+        content: bytes,
+        revision: int = 0,
+    ) -> None:
+        """What a member's client checks of an output it reads back: its signature (§6.2)."""
+        assert stored.get("signature"), f"{type_} {object_id} comes back without its signature"
+        output = Output(
+            self.proc.id,
+            type_,
+            object_id,
+            int(stored["epoch"]),
+            base64.b64decode(stored["sealedKey"]),
+            content,
+            revision,
+        )
+        verify_output_signature(
+            self.proc.keys.ed25519, self.root, output, base64.b64decode(stored["signature"])
+        )
+
+    @property
+    def log_context(self) -> BoundContext:
+        return BoundContext.job_log(self.project, self.job)
 
     async def log(self, *lines: tuple[int, str], lease: str | None = None) -> httpx2.Response:
         entries = []
@@ -93,7 +138,7 @@ class Run:
                     "id": line_id,
                     "seq": seq,
                     "time": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-                    "content": self.sealed(line_id, content.encode(), "job-log"),
+                    "content": self.sealed(line_id, content.encode(), self.log_context),
                 }
             )
         body = {"lease": lease or self.lease["lease"], "entries": entries}
@@ -113,15 +158,17 @@ class Run:
                 source=[plaintext],
             )
         )
+        sealed_key = seal_key(
+            self.public_key, key, purpose="object-key", subject_id=asset_id, epoch=1
+        )
         entry = {
             "id": asset_id,
             "size": len(container),
             "sha256": hashlib.sha256(container).hexdigest(),
             "chunkSize": 65536,
             "epoch": self.epoch,
-            "sealedKey": b64(
-                seal_key(self.public_key, key, purpose="object-key", subject_id=asset_id, epoch=1)
-            ),
+            "sealedKey": b64(sealed_key),
+            "signature": self.sign("asset", asset_id, sealed_key, container[:HEADER_BYTES]),
         }
         return container, entry
 
@@ -167,7 +214,10 @@ class Run:
             "target": target,
             "parametersHash": PARAMETERS_HASH,
             "payload": self.sealed(
-                annotation_id, json.dumps(payload).encode(), "annotation-payload", revision=1
+                annotation_id,
+                json.dumps(payload).encode(),
+                BoundContext.annotation_payload(self.project, target["kind"], target["id"], task),
+                revision=1,
             ),
         }
         if assets:
@@ -210,7 +260,15 @@ async def claimed(bench: Bench, proc: Proc, series: str, inputs: list[str]) -> R
     lease = await proc.claim()
     assert lease is not None
     context = (await proc.get("/context")).json()
-    run = Run(proc, lease, base64.b64decode(context["epoch"]["publicKey"]), lease["epoch"])
+    genesis = (await proc.get("/log")).json()["entries"][0]["signed"]["record"]
+    run = Run(
+        proc,
+        lease,
+        base64.b64decode(context["epoch"]["publicKey"]),
+        lease["epoch"],
+        str(context["processor"]["project"]),
+        record_hash(base64.b64decode(genesis)),
+    )
     assert (await proc.beat(lease, "running")).status_code == 200
     return run
 
@@ -255,6 +313,8 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     messages = []
     for line in [*first["items"], *rest["items"]]:
         content = line["content"]
+        ciphertext = base64.b64decode(content["ciphertext"])
+        run.verify("job-log", line["id"], content, ciphertext)
         key = open_key(
             epoch_key,
             base64.b64decode(content["sealedKey"]),
@@ -263,12 +323,7 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
             epoch=1,
         )
         entry = json.loads(
-            open_small_object(
-                key,
-                base64.b64decode(content["ciphertext"]),
-                object_type="job-log",
-                object_id=line["id"],
-            )
+            open_bound_object(key, ciphertext, run.log_context, object_id=line["id"])
         )
         valid("job-log-entry", entry)
         messages.append(entry["message"])
@@ -320,6 +375,13 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     assert (annotation["status"], annotation["assets"]) == ("proposal", [asset_id])
     sealed = annotation["payload"]
     assert (sealed["keyMode"], sealed["epoch"]) == ("sealed", 1)
+    run.verify(
+        "annotation-payload",
+        result["id"],
+        sealed,
+        base64.b64decode(sealed["enc"]),
+        revision=1,
+    )
     payload_key = open_key(
         epoch_key,
         base64.b64decode(sealed["sealedKey"]),
@@ -327,10 +389,10 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
         subject_id=result["id"],
         epoch=1,
     )
-    body = open_small_object(
+    body = open_bound_object(
         payload_key,
         base64.b64decode(sealed["enc"]),
-        object_type="annotation-payload",
+        BoundContext.annotation_payload(run.project, "series", series, MASK),
         object_id=result["id"],
         revision=1,
     )
@@ -350,6 +412,7 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     ).json()["downloads"][0]["url"]
     async with httpx2.AsyncClient() as http:
         downloaded = (await http.get(url)).content
+    run.verify("asset", asset_id, {**row["encMeta"], **row}, downloaded[:HEADER_BYTES])
     assert decrypt_asset(asset_key, asset_id, downloaded) == plaintext
 
     actions = await bench.actions()
@@ -364,7 +427,7 @@ async def test_failure_details_reach_members(bench: Bench) -> None:  # noqa: F81
     run = await claimed(bench, proc, series, [series, *assets])
     error_id = str(uuid.uuid7())
     content = json.dumps({"level": "error", "message": "out of memory"}).encode()
-    error = {"id": error_id, "content": run.sealed(error_id, content, "job-log")}
+    error = {"id": error_id, "content": run.sealed(error_id, content, run.log_context)}
     body = {"lease": run.lease["lease"], "error": error}
     failed = await proc.post(run.path(":fail"), body, payload="fail-request")
     assert failed.status_code == 200, failed.text
@@ -512,7 +575,7 @@ async def test_results_are_checked(bench: Bench) -> None:  # noqa: F811
     await bench.queued(proc, [other_series], [other_series, *other_assets])
     other_lease = await proc.claim()
     assert other_lease is not None
-    other_run = Run(proc, other_lease, run.public_key, 1)
+    other_run = Run(proc, other_lease, run.public_key, 1, run.project, run.root)
     foreign = await other_run.upload(series_target(other_series))
     assert await refused(run.result(target, [foreign])) == (422, "invalid-output")
     # An asset this job requested for another target.
@@ -611,7 +674,7 @@ async def test_reruns_supersede_unreviewed_results(bench: Bench) -> None:  # noq
     await bench.run_expiry()
     retry_lease = await proc.claim()
     assert retry_lease is not None and retry_lease["job"] == run.job
-    retry = Run(proc, retry_lease, run.public_key, 1)
+    retry = Run(proc, retry_lease, run.public_key, 1, run.project, run.root)
     retry_asset = await retry.upload(target)
     again = retry.result(target, [retry_asset])
     assert (await retry.results(again)).status_code == 200
@@ -638,3 +701,78 @@ async def test_auto_accept(bench: Bench) -> None:  # noqa: F811
     )
     assert posted.status_code == 200, posted.text
     assert posted.json()["annotations"][0]["status"] == "accepted"
+
+
+async def test_processor_writes_must_be_signed(bench: Bench) -> None:  # noqa: F811
+    """Review finding M2 (WP-49): a sealed key proves nothing about its writer, so the server
+    refuses a processor's log line, upload, result or failure details without its output
+    signature (specs/ygg1 §6.2), stores the signature with the object and returns it to members,
+    whose clients verify it."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    run = await claimed(bench, proc, series, [series, *assets])
+    target = series_target(series)
+
+    def unsigned(sealed: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in sealed.items() if key != "signature"}
+
+    async def refused(path: str, body: dict[str, Any]) -> tuple[int, str]:
+        # Valid against the contract (the field stays optional there for 1.0 documents).
+        response = await proc.post(run.path(path), body)
+        return response.status_code, problem_type(response)
+
+    line_id = str(uuid.uuid7())
+    line = {
+        "id": line_id,
+        "seq": 0,
+        "time": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "content": unsigned(
+            run.sealed(line_id, b'{"level":"info","message":"x"}', run.log_context)
+        ),
+    }
+    body = {"lease": run.lease["lease"], "entries": [line]}
+    valid("job-log-request", body)
+    assert await refused("/logs", body) == (422, "validation")
+
+    asset_id = str(uuid.uuid7())
+    _, entry = run.container(asset_id, b"mask voxels" * 100)
+    body = {"lease": run.lease["lease"], "assets": [{**unsigned(entry), "target": target}]}
+    valid("upload-request", body)
+    assert await refused("/uploads", body) == (422, "validation")
+
+    signed_asset = await run.upload(target)
+    result = run.result(target, [signed_asset])
+    body = {
+        "lease": run.lease["lease"],
+        "annotations": [{**result, "payload": unsigned(result["payload"])}],
+    }
+    valid("results-request", body)
+    assert await refused("/results", body) == (422, "validation")
+
+    error_id = str(uuid.uuid7())
+    error = run.sealed(error_id, b'{"level":"error","message":"x"}', run.log_context)
+    body = {"lease": run.lease["lease"], "error": {"id": error_id, "content": unsigned(error)}}
+    valid("fail-request", body)
+    assert await refused(":fail", body) == (422, "validation")
+
+    # Signed, everything goes through and comes back with its signature.
+    assert (await run.log((0, "signed"))).status_code == 204
+    assert (await run.results(result)).status_code == 200
+    stored = (await bench.admin.get(f"{bench.url}/jobs/{run.job}/logs")).json()["items"][0]
+    run.verify(
+        "job-log",
+        stored["id"],
+        stored["content"],
+        base64.b64decode(stored["content"]["ciphertext"]),
+    )
+    payload = (await bench.admin.get(f"{bench.url}/annotations/{result['id']}")).json()["payload"]
+    assert payload["signature"] == result["payload"]["signature"]
+    row = (await bench.admin.get(f"{bench.url}/assets/{signed_asset}")).json()
+    assert row["signature"]
+    body = {"lease": run.lease["lease"], "error": {"id": error_id, "content": error}}
+    assert (await proc.post(run.path(":fail"), body, payload="fail-request")).status_code == 200
+    detail = (await bench.admin.get(f"{bench.url}/jobs/{run.job}")).json()
+    assert detail["error"]["content"]["signature"] == error["signature"]
+    # Members' assets carry no signature: they derive their keys.
+    member_asset = (await bench.admin.get(f"{bench.url}/assets/{assets[0]}")).json()
+    assert member_asset["signature"] is None

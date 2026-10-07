@@ -218,4 +218,7 @@ class JobLog(Base):
     sealed_key: Mapped[bytes] = mapped_column(LargeBinary)
     """The line's random key sealed to the epoch public key."""
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
+    processor outputs written since WP-49, which members' clients verify before trusting them."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

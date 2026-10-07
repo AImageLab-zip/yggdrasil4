@@ -175,6 +175,10 @@ class AssetOut(RowOut):
     chunk_size: int
     state: AssetState
     role: AssetRole
+    signature: Base64Bytes | None
+    """The processor's output signature over the sealed key and the container's header
+    (specs/ygg1 §6.2) for a processor's output; null for members' assets (and for processor
+    outputs from before WP-49, which clients show as unverifiable)."""
 
     @classmethod
     def of(cls, row: Asset) -> AssetOut:
@@ -186,6 +190,7 @@ class AssetOut(RowOut):
             chunk_size=row.chunk_size,
             state=row.state,
             role=row.role,
+            signature=row.signature,
         )
 
 

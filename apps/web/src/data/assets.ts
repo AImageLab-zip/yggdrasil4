@@ -23,8 +23,13 @@ import { projectKeysQuery } from "../projects/data.ts";
 
 export type AssetRow = Schemas["AssetOut"];
 
-/** What reading an asset needs from its row. */
-export type AssetSource = Pick<AssetRow, "id" | "size" | "sha256" | "chunkSize" | "encMeta">;
+/**
+ * What reading an asset needs from its row; a processor's asset (`sealed`) also its output
+ * signature, which the worker verifies before decrypting (specs/ygg1 §6.2).
+ */
+export type AssetSource = Pick<AssetRow, "id" | "size" | "sha256" | "chunkSize" | "encMeta"> & {
+  readonly signature?: string | null;
+};
 
 /** A downloaded container whose SHA-256 is not the one its row records. */
 export class AssetIntegrityError extends Error {
@@ -73,7 +78,13 @@ export function chunkRange(geometry: AssetGeometry, index: number) {
 
 function keyRef(asset: AssetSource): ObjectKeyRef {
   const { epoch, keyMode, sealedKey } = asset.encMeta;
-  return { id: asset.id, epoch, keyMode, sealedKey: sealedKey ? base64Bytes(sealedKey) : null };
+  return {
+    id: asset.id,
+    epoch,
+    keyMode,
+    sealedKey: sealedKey ? base64Bytes(sealedKey) : null,
+    signature: asset.signature ? base64Bytes(asset.signature) : null,
+  };
 }
 
 function base64Bytes(text: string): Uint8Array<ArrayBuffer> {

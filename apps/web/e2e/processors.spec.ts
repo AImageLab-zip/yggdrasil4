@@ -6,9 +6,10 @@
  *   token once;
  * - uploading a CT series fires the on-upload trigger: a job with exactly the series' keys
  *   granted, which the admin cancels from the jobs list;
- * - a manual run from the workspace with a parameter from the descriptor's form, which the
- *   processor runs; its log decrypts in the jobs list and its proposal, accepted in the task
- *   panel, is the threshold's mask;
+ * - a manual run from the workspace with a parameter from the descriptor's form, after the
+ *   dialog shows what the job receives (each input verified inside the series, WP-49), which the
+ *   processor runs; its signed log decrypts in the jobs list and its signed proposal, accepted
+ *   in the task panel, is the threshold's mask;
  * - the setup wizard's Processors step adds an entry, and a task for its output, from a
  *   descriptor.
  */
@@ -230,6 +231,11 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     await page.locator('[data-guide="run-processor-open"]').click();
     const dialog = page.locator('[data-guide="run-dialog"]');
     await expect(dialog.locator('[data-guide="run-target"]')).toContainText("On the series");
+    // What the job will receive, each input verified inside the series (WP-49).
+    await expect(dialog.locator('[data-guide="run-scope"]')).toContainText(
+      /The job receives 0 patients, 0 studies, 1 series, \d+ assets? and 0 annotations\./,
+    );
+    await expect(dialog.locator('[data-guide="run-scope-left-out"]')).toHaveCount(0);
     const threshold = dialog.getByRole("textbox", { name: "threshold" });
     await expect(threshold).toHaveValue("300");
     await threshold.fill("340");

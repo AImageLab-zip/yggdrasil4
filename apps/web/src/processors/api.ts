@@ -32,7 +32,7 @@ import {
   registrationProblems,
   type TaskRef,
 } from "./descriptor.ts";
-import { type JobTarget, jobInputs } from "./inputs.ts";
+import { type JobScope, type JobTarget, jobInputs } from "./inputs.ts";
 
 export type Processor = Schemas["ProjectProcessor"];
 export type Job = Schemas["ProjectJob"];
@@ -119,6 +119,7 @@ function sealedEntry(id: string, content: Schemas["SealedPayload"]) {
     epoch: content.epoch,
     sealedKey: fromBase64(content.sealedKey),
     ciphertext: fromBase64(content.ciphertext),
+    signature: content.signature ? fromBase64(content.signature) : null,
   };
 }
 
@@ -145,7 +146,14 @@ export const jobLogQuery = (projectId: string, job: JobDetail) =>
       }
       const sealed = lines.map((line) => sealedEntry(line.id, line.content));
       if (job.error) sealed.push(sealedEntry(job.error.id, job.error.content));
-      const opened = sealed.length > 0 ? await keyWorker().openJobLogs(projectId, sealed) : [];
+      const opened =
+        sealed.length > 0
+          ? await keyWorker().openJobLogs(
+              projectId,
+              { id: job.id, processor: job.processor },
+              sealed,
+            )
+          : [];
       const entries = lines.map((line, i) => ({
         seq: line.seq,
         time: line.time,
@@ -391,8 +399,27 @@ export async function removeProcessor(
 }
 
 /**
+ * What a job of `processor` on `targets` will receive (WP-49): its inputs, each verified in the
+ * worker to lie inside its target, from the descriptor the admin signed; what did not verify is
+ * left out and listed. The run dialog shows it before the member confirms.
+ */
+export async function jobScope(
+  queryClient: QueryClient,
+  projectId: string,
+  processor: Processor,
+  targets: readonly JobTarget[],
+): Promise<JobScope> {
+  // The inputs come from the descriptor the admin signed, never from the server's copy alone:
+  // a server that widened it would otherwise be granted more keys.
+  const descriptor = await verifiedDescriptor(queryClient, projectId, processor);
+  await queryClient.ensureQueryData(projectKeysQuery(projectId));
+  return jobInputs(projectId, descriptor, targets);
+}
+
+/**
  * Creates a job of `processor` on `targets`: the inputs' keys granted (per-job access) and the
- * parameters sealed to it. Retries once on a lost race with an epoch rotation.
+ * parameters sealed to it. Retries once on a lost race with an epoch rotation. `scope` is what
+ * the member was shown (`jobScope`); without it the scope is worked out here.
  */
 export async function runJob(
   queryClient: QueryClient,
@@ -400,16 +427,16 @@ export async function runJob(
   processor: Processor,
   targets: readonly JobTarget[],
   parameters: Readonly<Record<string, unknown>>,
+  scope?: JobScope,
 ): Promise<Schemas["JobOut"]> {
-  // The inputs come from the descriptor the admin signed, never from the server's copy alone:
-  // a server that widened it would otherwise be granted more keys.
-  const descriptor = await verifiedDescriptor(queryClient, projectId, processor);
   const text = new TextEncoder().encode(JSON.stringify(parameters));
+  // Also checks the served descriptor: an unverified processor cannot run (WP-48).
+  const { inputs } = scope ?? (await jobScope(queryClient, projectId, processor, targets));
   const created = await onLatestLog(queryClient, projectId, async () => {
     const worker = keyWorker();
     let grants: Schemas["KeyGrant"][] | undefined;
     if (processor.access === "per-job") {
-      const inputs = await jobInputs(projectId, descriptor, targets);
+      // Only what verified to lie inside the targets (`jobInputs`): never a listed object alone.
       grants = (await worker.grantKeys(projectId, processor.id, inputs)).map((grant) => ({
         object: grant.object,
         epoch: grant.epoch,

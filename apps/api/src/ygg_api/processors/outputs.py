@@ -62,10 +62,10 @@ from ygg_api.processors.models import (
     Processor,
 )
 from ygg_api.processors.registration import manifest_entry
-from ygg_api.processors.schema import Epoch, JobTarget, SealedPayload
+from ygg_api.processors.schema import Epoch, JobTarget, SignedPayload
 from ygg_api.projects.epochs import SealedKey
 from ygg_api.projects.models import Project
-from ygg_api.schema import UUID7, ApiModel, Base64Bytes, byte_length
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, OutputSignature, byte_length
 from ygg_api.storage import AppStorage
 from yggdrasil_processor.crypto import CHUNK_SIZE, SMALL_OVERHEAD
 
@@ -95,9 +95,9 @@ class JobLogLine(ApiModel):
     seq: Seq
     """Increasing per job from 0; a repeated one is ignored."""
     time: AwareDatetime
-    content: SealedPayload
+    content: SignedPayload
     """A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`
-    small object."""
+    small object, signed."""
 
 
 class JobLogRequest(ApiModel):
@@ -121,6 +121,9 @@ class UploadAsset(ApiModel):
     epoch: Epoch
     sealed_key: SealedKey
     """The asset's random key sealed to the epoch public key."""
+    signature: OutputSignature
+    """The processor's output signature over the sealed key and the container's header
+    (specs/ygg1 §6.2); required, although the contract keeps it optional for 1.0 documents."""
 
 
 class UploadRequest(ApiModel):
@@ -175,6 +178,8 @@ class ResultPayload(ApiModel):
     epoch: Epoch
     sealed_key: SealedKey
     ciphertext: Annotated[Base64Bytes, byte_length(SMALL_OVERHEAD, service.MAX_PAYLOAD_BYTES)]
+    signature: OutputSignature
+    """The processor's output signature (specs/ygg1 §6.2), required."""
 
 
 class ResultAnnotation(ApiModel):
@@ -334,6 +339,7 @@ async def post_logs(
                     "epoch": line.content.epoch,
                     "sealed_key": line.content.sealed_key,
                     "ciphertext": line.content.ciphertext,
+                    "signature": line.content.signature,
                 }
                 for line in new
             ]
@@ -407,8 +413,22 @@ async def request_uploads(
                 or (output.target_kind, output.target_id) != (item.target.kind, item.target.id)
                 or found.deleted_at is not None
                 or not assets.mine(found, processor_id=caller.processor.id)
-                or (found.series_id, found.size, found.sha256, found.epoch, found.sealed_key)
-                != (placement.series_id, item.size, sha256, item.epoch, item.sealed_key)
+                or (
+                    found.series_id,
+                    found.size,
+                    found.sha256,
+                    found.epoch,
+                    found.sealed_key,
+                    found.signature,
+                )
+                != (
+                    placement.series_id,
+                    item.size,
+                    sha256,
+                    item.epoch,
+                    item.sealed_key,
+                    item.signature,
+                )
             ):
                 raise ProblemError(409, "id-taken", "Another object uses this ID.")
             if found.state is AssetState.COMPLETE:
@@ -431,6 +451,7 @@ async def request_uploads(
             epoch=item.epoch,
             key_mode=KeyMode.SEALED,
             sealed_key=item.sealed_key,
+            signature=item.signature,
             creator_processor_id=caller.processor.id,
         )
         db.add(row)
@@ -553,8 +574,13 @@ def _same(
         and revision.parameters_hash == bytes.fromhex(item.parameters_hash)
         and list(revision.derived_from) == (item.derived_from or [])
         and list(revision.assets) == (item.assets or [])
-        and (revision.payload, revision.epoch, revision.sealed_key)
-        == (item.payload.ciphertext, item.payload.epoch, item.payload.sealed_key)
+        and (revision.payload, revision.epoch, revision.sealed_key, revision.signature)
+        == (
+            item.payload.ciphertext,
+            item.payload.epoch,
+            item.payload.sealed_key,
+            item.payload.signature,
+        )
     )
 
 
@@ -693,6 +719,7 @@ async def post_results(
                     epoch=item.payload.epoch,
                     key_mode=KeyMode.SEALED,
                     sealed_key=item.payload.sealed_key,
+                    signature=item.payload.signature,
                 ),
                 assets=list(item.assets or []),
                 derived_from=list(item.derived_from or []),

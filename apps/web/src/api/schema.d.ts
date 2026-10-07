@@ -2632,6 +2632,13 @@ export interface components {
             /** Sha256 */
             sha256: string;
             /**
+             * Signature
+             * @description The processor's output signature over the sealed key and the container's header
+             *     (specs/ygg1 §6.2) for a processor's output; null for members' assets (and for processor
+             *     outputs from before WP-49, which clients show as unverifiable).
+             */
+            signature: string | null;
+            /**
              * Siteid
              * Format: uuid
              */
@@ -3118,7 +3125,7 @@ export interface components {
         EthicsStatus: "approved" | "pending" | "not-required";
         /** FailRequest */
         FailRequest: {
-            error?: components["schemas"]["JobError"] | null;
+            error?: components["schemas"]["SignedJobError"] | null;
             /**
              * Lease
              * Format: uuid
@@ -3407,9 +3414,9 @@ export interface components {
         JobLogLine: {
             /**
              * @description A job log entry (`urn:ygg:schema:processor:api:job-log-entry:1`), a sealed `job-log`
-             *     small object.
+             *     small object, signed.
              */
-            content: components["schemas"]["SealedPayload"];
+            content: components["schemas"]["SignedPayload"];
             /**
              * Id
              * Format: uuid
@@ -4133,6 +4140,12 @@ export interface components {
             keyMode: components["schemas"]["KeyMode"];
             /** Sealedkey */
             sealedKey?: string | null;
+            /**
+             * Signature
+             * @description A processor's output signature (specs/ygg1 §6.2) over the sealed key and `enc`: required
+             *     of processors since WP-49 (their results route), absent on members' payloads.
+             */
+            signature?: string | null;
         };
         /**
          * PendingMembership
@@ -4914,6 +4927,11 @@ export interface components {
             epoch: number;
             /** Sealedkey */
             sealedKey: string;
+            /**
+             * Signature
+             * @description The processor's output signature (specs/ygg1 §6.2), required.
+             */
+            signature: string;
         };
         /**
          * ResultsRequest
@@ -5035,7 +5053,8 @@ export interface components {
         };
         /**
          * SealedPayload
-         * @description An object a processor wrote: a small object under a random key sealed to `pk_e`.
+         * @description An object a processor wrote: a small object under a random key sealed to `pk_e`, with the
+         *     processor's output signature (absent only on objects written before WP-49).
          */
         SealedPayload: {
             /** Ciphertext */
@@ -5044,6 +5063,8 @@ export interface components {
             epoch: number;
             /** Sealedkey */
             sealedKey: string;
+            /** Signature */
+            signature?: string | null;
         };
         /** SecretOut */
         SecretOut: {
@@ -5166,6 +5187,19 @@ export interface components {
             purpose: "sign-in";
             user: components["schemas"]["Me"];
         };
+        /**
+         * SignedJobError
+         * @description A `JobError` a processor sends: signed.
+         */
+        SignedJobError: {
+            content: components["schemas"]["SignedPayload"];
+            /**
+             * Id
+             * Format: uuid
+             * @description The object ID bound into the encryption.
+             */
+            id: string;
+        };
         /** SignedLogEntry */
         SignedLogEntry: {
             /**
@@ -5191,6 +5225,21 @@ export interface components {
              * @description Pass as `after` for the next page; absent on the last.
              */
             next?: number | null;
+        };
+        /**
+         * SignedPayload
+         * @description A `SealedPayload` a processor sends: the signature is required (YGG1 1.1 §6.2), although
+         *     the contract keeps it optional for 1.0 documents (422 `validation` without it).
+         */
+        SignedPayload: {
+            /** Ciphertext */
+            ciphertext: string;
+            /** Epoch */
+            epoch: number;
+            /** Sealedkey */
+            sealedKey: string;
+            /** Signature */
+            signature: string;
         };
         /**
          * SignedRecord
@@ -5561,6 +5610,12 @@ export interface components {
              * @description SHA-256 of the ciphertext.
              */
             sha256: string;
+            /**
+             * Signature
+             * @description The processor's output signature over the sealed key and the container's header
+             *     (specs/ygg1 §6.2); required, although the contract keeps it optional for 1.0 documents.
+             */
+            signature: string;
             /**
              * Size
              * @description Ciphertext bytes.

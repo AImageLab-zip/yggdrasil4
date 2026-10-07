@@ -85,9 +85,11 @@ import {
   type OpenedRow,
   openPayloads,
   openRows,
+  outputVerifier,
   type RowKind,
   type SealedAsset,
   sealAsset,
+  verifyAsset,
 } from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
@@ -96,6 +98,7 @@ import {
   type Grant,
   type GrantedParameters,
   grantKeys,
+  type LogJob,
   type OpenedLogEntry,
   openLogEntries,
   type SealedLogEntry,
@@ -104,8 +107,21 @@ import {
 import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
 
 export type { OpenedDraft } from "./annotationDrafts.ts";
-export type { EncryptedRow, ObjectKeyRef, OpenedRow, RowKind, SealedAsset } from "./data.ts";
-export type { Grant, GrantedParameters, OpenedLogEntry, SealedLogEntry } from "./processors.ts";
+export type {
+  EncryptedPayload,
+  EncryptedRow,
+  ObjectKeyRef,
+  OpenedRow,
+  RowKind,
+  SealedAsset,
+} from "./data.ts";
+export type {
+  Grant,
+  GrantedParameters,
+  LogJob,
+  OpenedLogEntry,
+  SealedLogEntry,
+} from "./processors.ts";
 export type { LogAlert } from "./trust.ts";
 
 export interface BundleSlot {
@@ -355,6 +371,8 @@ interface ProjectKeys {
   readonly keys: Map<number, EpochKey>;
   /** Epoch secrets derived so far. */
   readonly secrets: Map<number, Uint8Array>;
+  /** Processors' assets whose signature was verified: ID, sealed key, signature and header. */
+  readonly verifiedAssets: Set<string>;
 }
 
 function wipeProject(project: ProjectKeys): void {
@@ -362,6 +380,13 @@ function wipeProject(project: ProjectKeys): void {
   for (const secret of project.secrets.values()) secret.fill(0);
   project.keys.clear();
   project.secrets.clear();
+  project.verifiedAssets.clear();
+}
+
+/** Checks processors' outputs against the project's verified log (specs/ygg1 §6.2). */
+function verifierOf(project: ProjectKeys) {
+  const { root, processors } = project.trust.state;
+  return outputVerifier(root, processors);
 }
 
 function hex(bytes: Uint8Array): string {
@@ -691,6 +716,7 @@ export function createKeyService() {
       trust: next,
       keys: project?.keys ?? new Map(),
       secrets: project?.secrets ?? new Map(),
+      verifiedAssets: project?.verifiedAssets ?? new Set(),
     });
     return statusOf(next);
   }
@@ -1004,14 +1030,20 @@ export function createKeyService() {
 
     /**
      * Decrypts annotation payloads of the project (`annotation/payload-v1`), with derived or
-     * sealed keys. One that fails to open or validate comes back with its error.
+     * sealed keys; processors' only with the signature of a processor the log registered. One
+     * that fails to open, verify or validate comes back with its error.
      */
     async openAnnotations(
       projectId: string,
       items: readonly EncryptedPayload[],
     ): Promise<OpenedPayload[]> {
       const project = requireProject(projectId);
-      return openPayloads(projectId, items, (ref) => objectKey(projectId, project, ref));
+      return openPayloads(
+        projectId,
+        items,
+        (ref) => objectKey(projectId, project, ref),
+        verifierOf(project),
+      );
     },
 
     /**
@@ -1055,6 +1087,16 @@ export function createKeyService() {
     ): Promise<Uint8Array<ArrayBuffer>> {
       const project = requireProject(projectId);
       const parsed = await assetHeader(asset, header);
+      if (asset.keyMode === "sealed") {
+        // A processor's output: its signature over the sealed key and this header (§6.2).
+        const seen = [asset.id, asset.sealedKey, asset.signature, header.subarray(0, 37)]
+          .map((part) => (typeof part === "string" ? part : hex(part ?? new Uint8Array())))
+          .join(":");
+        if (!project.verifiedAssets.has(seen)) {
+          verifyAsset(asset, header, verifierOf(project));
+          project.verifiedAssets.add(seen);
+        }
+      }
       const key = await objectKey(projectId, project, asset);
       try {
         const plaintext = decryptChunks(key, asset.id, parsed, first, sealed);
@@ -1360,13 +1402,23 @@ export function createKeyService() {
       return sealParameters(entry.x25519, state.root, state.epoch, plaintext);
     },
 
-    /** Opens job log lines and failure details, sealed by the processor to an epoch key. */
+    /**
+     * Opens log lines and failure details of `job`, sealed by its processor to an epoch key:
+     * each must carry that processor's signature and be bound to the job.
+     */
     async openJobLogs(
       projectId: string,
+      job: LogJob,
       items: readonly SealedLogEntry[],
     ): Promise<OpenedLogEntry[]> {
       const project = requireProject(projectId);
-      return openLogEntries(items, (ref) => objectKey(projectId, project, ref));
+      return openLogEntries(
+        projectId,
+        job,
+        items,
+        (ref) => objectKey(projectId, project, ref),
+        verifierOf(project),
+      );
     },
 
     /** Wipes every secret from memory. Device keys stay in IndexedDB. */

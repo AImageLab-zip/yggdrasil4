@@ -9,9 +9,10 @@
  * second admin (which makes the project active), add sites and publish a manifest, for uploads.
  * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
  * member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
- * `propose` writes a processor's result as the processor API will (a sealed derived asset and a
- * sealed payload, through `ygg-admin dev-processor-result`); `annotation` and `readAsset` open
- * what members wrote.
+ * `registerProcessor` registers a processor entry of the manifest with fresh keys, and
+ * `propose` writes its result as the processor API does (a payload sealed to the epoch key and
+ * signed by the processor, YGG1 1.1, through `ygg-admin dev-processor-result`; its mask a derived
+ * asset under a member's key); `annotation` and `readAsset` open what members wrote.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -31,14 +32,13 @@ import {
   type LogState,
   openBoundObject,
   openKey,
-  openSmallObject,
   type RecordBody,
   randomObjectKey,
   ready,
   replayLog,
   sealBoundObject,
   sealKey,
-  sealSmallObject,
+  signOutput,
   signRecord,
   uuidv7,
   wrapEpochKeyFor,
@@ -102,6 +102,8 @@ export class FreshProject {
   /** The key of epoch 1. */
   epoch: EpochKey | undefined;
   private state: LogState | undefined;
+  /** The processor `registerProcessor` registered: its entry, registration ID and keys. */
+  private processor: { entry: string; id: string; identity: Identity } | undefined;
 
   private constructor(id: string, title: string, admin: Account) {
     this.id = id;
@@ -182,6 +184,43 @@ export class FreshProject {
     }));
     this.state = await replayLog(this.id, signed);
     return this.state;
+  }
+
+  /**
+   * Registers manifest entry `entry` (per-job access) with `descriptor` and fresh keys, as the
+   * register dialog does: the signed record, the descriptor's exact bytes and the public keys.
+   * `propose` then writes as this processor.
+   */
+  async registerProcessor(entry: string, descriptor: object): Promise<void> {
+    await this.replay();
+    const bytes = Buffer.from(JSON.stringify(descriptor), "utf8");
+    const identity = generateIdentity();
+    const id = uuidv7();
+    const { x25519, ed25519 } = identity;
+    ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/processors", {
+        params: this.params,
+        body: {
+          processor: entry,
+          descriptor: descriptor as Schemas["RegistrationRequest"]["descriptor"],
+          descriptorBytes: toBase64(bytes),
+          publicKeys: { x25519: toBase64(x25519.publicKey), ed25519: toBase64(ed25519.publicKey) },
+          access: "per-job",
+          signed: this.sign({
+            type: "processor",
+            processorId: id,
+            entryId: entry,
+            descriptorSha256: createHash("sha256").update(bytes).digest(),
+            x25519: x25519.publicKey,
+            ed25519: ed25519.publicKey,
+            access: "per-job",
+          }),
+        },
+      }),
+      `registering processor ${entry}`,
+    );
+    await this.replay();
+    this.processor = { entry, id, identity };
   }
 
   /** The project's root (hex), the trust anchor a processor is configured with. */
@@ -447,26 +486,57 @@ export class FreshProject {
       }),
       "completing the proposal's asset",
     );
+    const processor = this.processor;
+    const state = this.state;
+    if (!processor || !state) throw new Error("register a processor first");
     const annotationId = uuidv7();
     const key = await sealed(annotationId);
-    const enc = sealSmallObject(
+    const target = { kind: "series" as const, id: seriesId };
+    const enc = sealBoundObject(
       key.key,
       new TextEncoder().encode(JSON.stringify(payload(assetId))),
-      { type: "annotation-payload", objectId: annotationId, revision: 1 },
+      {
+        context: {
+          type: "annotation-payload",
+          projectId: this.id,
+          targetKind: target.kind,
+          targetId: target.id,
+          task,
+        },
+        objectId: annotationId,
+        revision: 1,
+      },
     );
+    // The processor's output signature (YGG1 1.1 §6.2), which members' clients verify.
+    const signature = signOutput(processor.identity.ed25519.privateKey, {
+      root: state.root,
+      processorId: processor.id,
+      type: "annotation-payload",
+      objectId: annotationId,
+      revision: 1,
+      epoch: 1,
+      sealedKey: fromBase64(key.sealedKey),
+      content: enc,
+    });
     writeFileSync(
       file,
       JSON.stringify({
         projectId: this.id,
         annotationId,
-        processor: "threshold",
+        processor: processor.entry,
         processorVersion: "1.0.0",
         jobId: uuidv7(),
         parametersHash: createHash("sha256").update("{}").digest("hex"),
         task,
         type,
-        target: { kind: "series", id: seriesId },
-        payload: { enc: toBase64(enc), epoch: 1, keyMode: "sealed", sealedKey: key.sealedKey },
+        target,
+        payload: {
+          enc: toBase64(enc),
+          epoch: 1,
+          keyMode: "sealed",
+          sealedKey: key.sealedKey,
+          signature: toBase64(signature),
+        },
         assets: [assetId],
       }),
     );
@@ -501,24 +571,17 @@ export class FreshProject {
     return Promise.all(
       page.items.map(async (row) => {
         const key = await this.objectKey(row.id, row.payload.sealedKey);
-        // Processors' payloads are version 1 until they move to YGG1 1.1 (WP-49).
-        const plaintext = row.payload.sealedKey
-          ? openSmallObject(key, fromBase64(row.payload.enc), {
-              type: "annotation-payload",
-              objectId: row.id,
-              revision: row.revision,
-            })
-          : openBoundObject(key, fromBase64(row.payload.enc), {
-              context: {
-                type: "annotation-payload",
-                projectId: this.id,
-                targetKind: row.target.kind,
-                targetId: row.target.id,
-                task: row.task,
-              },
-              objectId: row.id,
-              revision: row.revision,
-            });
+        const plaintext = openBoundObject(key, fromBase64(row.payload.enc), {
+          context: {
+            type: "annotation-payload",
+            projectId: this.id,
+            targetKind: row.target.kind,
+            targetId: row.target.id,
+            task: row.task,
+          },
+          objectId: row.id,
+          revision: row.revision,
+        });
         return { row, payload: JSON.parse(new TextDecoder().decode(plaintext)) };
       }),
     );

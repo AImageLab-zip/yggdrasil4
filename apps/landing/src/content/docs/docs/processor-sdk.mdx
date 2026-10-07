@@ -94,7 +94,7 @@ ygg-processor run threshold:process
 
 The runner claims jobs until it is stopped; `--once` exits after one job. The first SIGINT or SIGTERM lets the current job finish; a second one stops at once and the job returns to the queue when its lease expires.
 
-Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
+Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Every output the SDK writes (masks, results, log lines, failure details) is signed with the processor's key; members' browsers check that signature against the registration before showing or accepting the output, and grant a job only inputs they verified to lie inside its target. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
 
 ## More
 

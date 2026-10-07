@@ -49,10 +49,10 @@ from ygg_api.processors.models import (
 from ygg_api.processors.registration import manifest_entry, token_hash
 from ygg_api.processors.schema import (
     GrantedPayload,
-    JobError,
     JobOut,
     JobTarget,
     ProcessorOut,
+    SignedJobError,
     is_none,
     utc,
 )
@@ -306,7 +306,7 @@ class CompleteRequest(ApiModel):
 
 class FailRequest(ApiModel):
     lease: UUID7
-    error: JobError | None = None
+    error: SignedJobError | None = None
 
 
 # --- Context and log --------------------------------------------------------------------------

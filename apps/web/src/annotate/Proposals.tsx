@@ -4,6 +4,9 @@
  * this answer", which makes the proposal the start of the reader's own annotation (its
  * provenance names the proposal in `derivedFrom`). Labelmap proposals are shown and edited by the
  * labelmap field; this list gives them their verdicts.
+ *
+ * A proposal opens only with its processor's output signature (YGG1 1.1 §6.2): one that does not
+ * decrypt or verify (written by the server, say) is shown as such and cannot be accepted.
  */
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
@@ -26,7 +29,11 @@ const messages = defineMessages({
   adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
   accept: { id: "proposals.accept", defaultMessage: "Accept" },
   reject: { id: "proposals.reject", defaultMessage: "Reject" },
-  unreadable: { id: "proposals.unreadable", defaultMessage: "This proposal cannot be decrypted." },
+  unreadable: {
+    id: "proposals.unreadable",
+    defaultMessage:
+      "This proposal cannot be decrypted or verified as its processor's, so it cannot be accepted.",
+  },
 });
 
 export interface ProposalsProps {
@@ -97,12 +104,12 @@ export function Proposals({
                   {intl.formatMessage(statusMessages[item.row.status])}
                 </Badge>
               </div>
-              {withBodies &&
-                (item.body === undefined ? (
-                  <p className="text-sm text-error-fg">
-                    <FormattedMessage {...messages.unreadable} />
-                  </p>
-                ) : (
+              {item.body === undefined ? (
+                <p className="text-sm text-error-fg" data-guide="proposal-unverifiable">
+                  <FormattedMessage {...messages.unreadable} />
+                </p>
+              ) : (
+                withBodies && (
                   <FieldRenderer
                     fields={[{ ...task, showIf: undefined, required: false }]}
                     values={{ [task.id]: item.body }}
@@ -111,7 +118,8 @@ export function Proposals({
                     disabled
                     density="compact"
                   />
-                ))}
+                )
+              )}
               <div className="flex flex-wrap gap-2">
                 {withBodies && canWrite && (
                   <Button
@@ -126,7 +134,7 @@ export function Proposals({
                   <>
                     <Button
                       variant="primary"
-                      isDisabled={item.row.status === "accepted"}
+                      isDisabled={item.row.status === "accepted" || item.body === undefined}
                       onPress={() => setPending({ item, task, verdict: "accepted" })}
                       data-guide="proposal-accept"
                     >

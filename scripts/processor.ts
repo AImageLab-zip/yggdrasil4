@@ -20,16 +20,17 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
+  type BoundContext,
   deriveObjectKey,
   type EpochKey,
   epochSecret,
   openBoundObject,
   openKey,
-  openSmallObject,
   ready,
   sealKey,
   sealSmallObject,
   uuidv7,
+  verifyOutput,
   wrapEpochKeyForProcessor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
@@ -342,36 +343,53 @@ async function status(values: Record<string, string | string[] | boolean | undef
   const project = await seedProject();
   const { api } = project.admin.session;
   const keys = await project.epochKeys();
+  const state = await project.replay();
+  if (!state) throw new Error("the project log is empty");
+  const params = { path: { project_id: project.id, job_id: jobId } };
+  const detail = ok(await api.GET("/v1/projects/{project_id}/jobs/{job_id}", { params }), "job");
+  /** A processor's output, as members' clients read it: signed (YGG1 1.1 §6.2) and bound. */
   const opened = async (
     objectId: string,
-    sealed: { epoch: number; sealedKey?: string | null },
+    sealed: { epoch: number; sealedKey?: string | null; signature?: string | null },
     ciphertext: string,
-    type: string,
+    context: BoundContext,
     revision = 0,
   ) => {
     const key = keys.get(sealed.epoch);
     if (!key || !sealed.sealedKey) throw new Error(`cannot open ${objectId}`);
-    const objectKey = await openKey(key.privateKey, fromBase64(sealed.sealedKey), {
+    if (!sealed.signature) throw new Error(`${objectId} is not signed by its processor`);
+    const sealedKey = fromBase64(sealed.sealedKey);
+    const content = fromBase64(ciphertext);
+    const type = context.type as "annotation-payload" | "job-log";
+    verifyOutput(
+      state,
+      {
+        processorId: detail.processor,
+        type,
+        objectId,
+        revision,
+        epoch: sealed.epoch,
+        sealedKey,
+        content,
+      },
+      fromBase64(sealed.signature),
+    );
+    const objectKey = await openKey(key.privateKey, sealedKey, {
       purpose: "object-key",
       subjectId: objectId,
       epoch: sealed.epoch,
     });
-    const plaintext = openSmallObject(objectKey, fromBase64(ciphertext), {
-      type,
-      objectId,
-      revision,
-    });
+    const plaintext = openBoundObject(objectKey, content, { context, objectId, revision });
     return JSON.parse(decoder.decode(plaintext)) as Record<string, unknown>;
   };
-  const params = { path: { project_id: project.id, job_id: jobId } };
-  const detail = ok(await api.GET("/v1/projects/{project_id}/jobs/{job_id}", { params }), "job");
+  const log: BoundContext = { type: "job-log", projectId: project.id, jobId };
   console.log(`job ${jobId}: ${detail.status}`);
   const logs = ok(
     await api.GET("/v1/projects/{project_id}/jobs/{job_id}/logs", { params }),
     "job logs",
   );
   for (const line of logs.items) {
-    const entry = await opened(line.id, line.content, line.content.ciphertext, "job-log");
+    const entry = await opened(line.id, line.content, line.content.ciphertext, log);
     console.log(`  ${line.time} ${entry.level}: ${entry.message}`);
   }
   if (detail.error) {
@@ -379,7 +397,7 @@ async function status(values: Record<string, string | string[] | boolean | undef
       detail.error.id,
       detail.error.content,
       detail.error.content.ciphertext,
-      "job-log",
+      log,
     );
     console.log(`  failed: ${entry.message}`);
   }
@@ -393,7 +411,13 @@ async function status(values: Record<string, string | string[] | boolean | undef
       annotation.id,
       annotation.payload,
       annotation.payload.enc,
-      "annotation-payload",
+      {
+        type: "annotation-payload",
+        projectId: project.id,
+        targetKind: annotation.target.kind,
+        targetId: annotation.target.id,
+        task: annotation.task,
+      },
       annotation.revision,
     );
     console.log(

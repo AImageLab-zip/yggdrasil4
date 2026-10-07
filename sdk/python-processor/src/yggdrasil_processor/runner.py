@@ -31,8 +31,8 @@ import jsonschema
 
 from .client import ApiError, Backoff, ProcessorApi, Storage, retrying
 from .crypto import (
-    BOUND_OBJECT_VERSION,
     CHUNK_SIZE,
+    HEADER_BYTES,
     AssetDecryptor,
     AssetHeader,
     BoundContext,
@@ -40,6 +40,7 @@ from .crypto import (
     EpochKey,
     EpochWrap,
     LogState,
+    Output,
     Ygg1Error,
     check_key_mode,
     derive_object_key,
@@ -50,8 +51,9 @@ from .crypto import (
     open_key,
     open_small_object,
     random_object_key,
+    seal_bound_object,
     seal_key,
-    seal_small_object,
+    sign_output,
     uuid7,
 )
 from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
@@ -99,10 +101,17 @@ class Context:
     verified: Verified
     state: LogState
     epoch_keys: dict[int, EpochKey]
+    processor_id: str
+    signing_seed: bytes
+    """The processor's Ed25519 seed: every output is signed (YGG1 1.1 §6.2)."""
 
     @property
     def epoch(self) -> int:
         return self.verified.epoch
+
+    @property
+    def project(self) -> str:
+        return self.verified.project
 
     @property
     def manifest_version(self) -> int:
@@ -114,18 +123,22 @@ class Context:
         return document
 
     def seal(
-        self, object_id: str, plaintext: bytes, object_type: str, revision: int = 0
+        self, object_id: str, plaintext: bytes, context: BoundContext, revision: int = 0
     ) -> dict[str, Any]:
-        """A ``SealedPayload``: a small object under a fresh key sealed to the epoch key."""
+        """A signed ``SealedPayload``: a context-bound small object (YGG1 1.1 §4.1, version 2)
+        under a fresh key sealed to the epoch key, with the processor's output signature over
+        the sealed key and the ciphertext (§6.2). ``context`` is a ``job-log`` (log lines,
+        failure details) or ``annotation-payload`` context."""
         key = random_object_key()
+        sealed_key = self.seal_key(object_id, key)
+        ciphertext = seal_bound_object(
+            key, plaintext, context, object_id=object_id, revision=revision
+        )
         return {
             "epoch": self.epoch,
-            "sealedKey": _b64(self.seal_key(object_id, key)),
-            "ciphertext": _b64(
-                seal_small_object(
-                    key, plaintext, object_type=object_type, object_id=object_id, revision=revision
-                )
-            ),
+            "sealedKey": _b64(sealed_key),
+            "ciphertext": _b64(ciphertext),
+            "signature": _b64(self.sign(context.type, object_id, sealed_key, ciphertext, revision)),
         }
 
     def seal_key(self, object_id: str, key: bytes) -> bytes:
@@ -135,6 +148,25 @@ class Context:
             purpose="object-key",
             subject_id=object_id,
             epoch=self.epoch,
+        )
+
+    def sign(
+        self, output_type: str, object_id: str, sealed_key: bytes, content: bytes, revision: int = 0
+    ) -> bytes:
+        """The output signature (§6.2) under the verified root: ``content`` is an asset's
+        37-byte container header or a sealed small object."""
+        return sign_output(
+            self.signing_seed,
+            self.state.root,
+            Output(
+                processor_id=self.processor_id,
+                type=output_type,
+                object_id=object_id,
+                epoch=self.epoch,
+                sealed_key=sealed_key,
+                content=content,
+                revision=revision,
+            ),
         )
 
 
@@ -158,6 +190,7 @@ class _Sealed:
     sha256: str
     sealed_key: str
     epoch: int
+    signature: str
 
 
 @dataclass
@@ -226,7 +259,9 @@ class _Run:
                             "id": line_id,
                             "seq": seq,
                             "time": _now(),
-                            "content": context.seal(line_id, content, "job-log"),
+                            "content": context.seal(
+                                line_id, content, BoundContext.job_log(context.project, self.job_id)
+                            ),
                         }
                     )
                 try:
@@ -357,20 +392,10 @@ class _Run:
             ) from None
 
     def open_payload(self, key: bytes, envelope: dict[str, Any], sealed: bytes) -> bytes:
-        """An input annotation's payload. Members' payloads (YGG1 1.1, version 2) are bound to
-        the target and task ref the envelope names; processors' are version 1 until they move
-        to YGG1 1.1 (WP-49)."""
+        """An input annotation's payload (YGG1 1.1, version 2), bound to the target and task ref
+        the envelope names: members' and processors' alike."""
         annotation_id, revision = envelope["id"], int(envelope["revision"])
-        by_member = envelope["provenance"]["actor"]["kind"] == "user"
         try:
-            if not by_member and sealed[:1] != bytes([BOUND_OBJECT_VERSION]):
-                return open_small_object(
-                    key,
-                    sealed,
-                    object_type="annotation-payload",
-                    object_id=annotation_id,
-                    revision=revision,
-                )
             target = envelope["target"]
             context = BoundContext.annotation_payload(
                 self.runner.project, target["kind"], target["id"], envelope["task"]
@@ -503,6 +528,7 @@ class _Run:
             blocks = iter([asset.source])
         digest = hashlib.sha256()
         size = 0
+        header = b""
         with path.open("wb") as out:
             for part in encrypt_asset(
                 key,
@@ -512,16 +538,21 @@ class _Run:
                 plaintext_length=length,
                 source=blocks,
             ):
+                if len(header) < HEADER_BYTES:
+                    header += part[: HEADER_BYTES - len(header)]
                 digest.update(part)
                 size += len(part)
                 out.write(part)
+        sealed_key = context.seal_key(asset.id, key)
         return _Sealed(
             asset,
             path,
             size,
             digest.hexdigest(),
-            _b64(context.seal_key(asset.id, key)),
+            _b64(sealed_key),
             context.epoch,
+            # The header's hash is bound into every chunk under this key (§3.2, §6.2).
+            _b64(context.sign("asset", asset.id, sealed_key, header)),
         )
 
     async def upload(self, assets: list[OutputAsset]) -> None:
@@ -539,6 +570,7 @@ class _Run:
                         "chunkSize": CHUNK_SIZE,
                         "epoch": s.epoch,
                         "sealedKey": s.sealed_key,
+                        "signature": s.signature,
                     }
                     for s in sealed
                 ]
@@ -599,7 +631,12 @@ class _Run:
                         "payload": context.seal(
                             a.id,
                             json.dumps(a.payload, separators=(",", ":")).encode(),
-                            "annotation-payload",
+                            BoundContext.annotation_payload(
+                                context.project,
+                                a.target["kind"],
+                                a.target["id"],
+                                job.output_tasks[a.output],
+                            ),
                             revision=1,
                         ),
                     }
@@ -623,9 +660,12 @@ class _Run:
         for attempt in range(_EPOCH_RETRIES):
             error_id = uuid7()
             content = json.dumps(entry, separators=(",", ":")).encode()
+            context = self.runner.context
             details = {
                 "id": error_id,
-                "content": self.runner.context.seal(error_id, content, "job-log"),
+                "content": context.seal(
+                    error_id, content, BoundContext.job_log(context.project, self.job_id)
+                ),
             }
             try:
                 await self.api.fail(self.job_id, self.lease_id, details)
@@ -742,7 +782,9 @@ class Runner:
                         f"the project key shared with this processor does not open under this "
                         f"project's root ({error.code})"
                     ) from None
-        self._context = Context(raw, verified, state, epoch_keys)
+        self._context = Context(
+            raw, verified, state, epoch_keys, self.processor_id, self.keys.ed25519_seed
+        )
         log.info(
             "processor %s verified: project %s, epoch %d, manifest version %d",
             self.processor_id,

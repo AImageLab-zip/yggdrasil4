@@ -4,9 +4,13 @@
  * sealed to the epoch key. Keys always come from the verified log, never from the page, so a
  * server cannot slip another processor's key under a grant. Grants are bound to the log's root
  * (`bound-object-key-grant`, YGG1 1.1): a processor shown a forged log cannot open them.
+ *
+ * Job log lines and failure details are version 2 small objects bound to their job, signed by
+ * the job's processor (§6.2, WP-49): a line the server sealed to the epoch key itself, or one of
+ * another job, does not open.
  */
 import {
-  openSmallObject,
+  openBoundObject,
   randomObjectKey,
   sealKey,
   sealSmallObject,
@@ -14,7 +18,7 @@ import {
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { type JobLogEntry, validate } from "@yggdrasil/specs";
-import type { ObjectKeyOf, ObjectKeyRef } from "./data.ts";
+import type { ObjectKeyOf, ObjectKeyRef, VerifyOutput } from "./data.ts";
 
 const LOG_ENTRY = "urn:ygg:schema:processor:api:job-log-entry:1";
 
@@ -40,6 +44,14 @@ export interface SealedLogEntry {
   readonly epoch: number;
   readonly sealedKey: Uint8Array;
   readonly ciphertext: Uint8Array;
+  /** The processor's output signature (§6.2); absent on lines written before YGG1 1.1. */
+  readonly signature?: Uint8Array | null;
+}
+
+/** The job whose log is read, and the processor that runs it (its registration ID). */
+export interface LogJob {
+  readonly id: string;
+  readonly processor: string;
 }
 
 export type OpenedLogEntry =
@@ -97,18 +109,30 @@ export async function sealParameters(
   }
 }
 
-/** Opens and validates job log entries; one that fails comes back with its error code. */
+/**
+ * Opens and validates job log entries of `job` in project `projectId`: each signed by the job's
+ * processor and bound to the job. One that fails comes back with its error code.
+ */
 export async function openLogEntries(
+  projectId: string,
+  job: LogJob,
   items: readonly SealedLogEntry[],
   keyOf: ObjectKeyOf,
+  verify: VerifyOutput,
 ): Promise<OpenedLogEntry[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedLogEntry[] = [];
-  for (const { id, epoch, sealedKey, ciphertext } of items) {
+  for (const { id, epoch, sealedKey, ciphertext, signature } of items) {
     let key: Uint8Array | undefined;
     try {
+      verify(
+        { type: "job-log", objectId: id, epoch, sealedKey, content: ciphertext },
+        signature,
+        (processorId) => processorId === job.processor,
+      );
       key = await keyOf({ id, epoch, keyMode: "sealed", sealedKey });
-      const plaintext = openSmallObject(key, ciphertext, { type: "job-log", objectId: id });
+      const context = { type: "job-log" as const, projectId, jobId: job.id };
+      const plaintext = openBoundObject(key, ciphertext, { context, objectId: id });
       let document: unknown;
       try {
         document = JSON.parse(decoder.decode(plaintext));

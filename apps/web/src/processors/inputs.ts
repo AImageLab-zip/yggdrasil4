@@ -5,13 +5,22 @@
  * level: the target, its live studies and series (series of the descriptor's modalities only),
  * those series' complete source assets, and the annotations the descriptor requires (its
  * statuses, `accepted` by default) at their current revision with the derived assets they
- * reference. Rows come from the API, which lists only what the member may see; each listed row
- * must also name the parent it was listed under, so a listing cannot widen what is granted.
+ * reference.
+ *
+ * Verified scope (WP-49, review finding M3): the listings come from the server, whose parent
+ * columns are plaintext it could rewrite, so nothing is granted on its word. Each candidate is
+ * opened in the worker against the parent it was found under (`enc_meta` is bound to its parent,
+ * YGG1 1.1 §4.1), so the chain from every granted object up to the job's target is the one its
+ * writers sealed; an annotation's payload is opened against its target (and, for a processor's,
+ * its signature checked) and the target's chain verified the same way; a derived asset is granted
+ * only when the verified payload that references it names it. Candidates that fail are left out
+ * and reported (`JobScope.leftOut`); the server then refuses the job if it wanted them.
  */
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import { encryptedPayload } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
-import { fromBase64 } from "../crypto/keys.ts";
-import type { ObjectKeyRef } from "../crypto/service.ts";
+import { fromBase64, keyWorker } from "../crypto/keys.ts";
+import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
 
 export type TargetKind = "patient" | "study" | "series";
 
@@ -19,6 +28,26 @@ export interface JobTarget {
   readonly kind: TargetKind;
   readonly id: string;
 }
+
+/** The kinds of objects a job reads. */
+export type InputKind = RowKind | "annotation";
+
+/** A candidate that was not granted, and why: a YGG1 or worker error code, or `outside-target`. */
+export interface LeftOut {
+  readonly kind: InputKind;
+  readonly id: string;
+  readonly reason: string;
+}
+
+/** What a job will receive: the keys to grant, counted by kind, and what was left out. */
+export interface JobScope {
+  readonly inputs: readonly ObjectKeyRef[];
+  readonly counts: Readonly<Record<InputKind, number>>;
+  readonly leftOut: readonly LeftOut[];
+}
+
+/** The worker operations the scope needs (the crypto worker, or a test's). */
+export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations">;
 
 type Stored = { epoch: number; keyMode: "derived" | "sealed"; sealedKey?: string | null };
 
@@ -58,27 +87,44 @@ async function pages<T>(
 const live = <T extends { deletedAt?: string | null }>(rows: T[]) =>
   rows.filter((row) => !row.deletedAt);
 
-async function target(projectId: string, { kind, id }: JobTarget) {
+type Row = {
+  id: string;
+  encMeta: Stored & { enc: string; revision: number };
+  deletedAt?: string | null;
+};
+
+async function rowOf(projectId: string, kind: RowKind, id: string) {
   const project_id = projectId;
   if (kind === "patient") {
-    return unwrap(
+    const row = unwrap(
       await api.GET("/v1/projects/{project_id}/patients/{patient_id}", {
         params: { path: { project_id, patient_id: id } },
       }),
     );
+    return { row, parentId: null };
   }
   if (kind === "study") {
-    return unwrap(
+    const row = unwrap(
       await api.GET("/v1/projects/{project_id}/studies/{study_id}", {
         params: { path: { project_id, study_id: id } },
       }),
     );
+    return { row, parentId: row.patientId };
   }
-  return unwrap(
-    await api.GET("/v1/projects/{project_id}/series/{series_id}", {
-      params: { path: { project_id, series_id: id } },
+  if (kind === "series") {
+    const row = unwrap(
+      await api.GET("/v1/projects/{project_id}/series/{series_id}", {
+        params: { path: { project_id, series_id: id } },
+      }),
+    );
+    return { row, parentId: row.studyId };
+  }
+  const row = unwrap(
+    await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
+      params: { path: { project_id, asset_id: id } },
     }),
   );
+  return { row, parentId: row.seriesId };
 }
 
 async function studiesOf(projectId: string, patientId: string) {
@@ -90,7 +136,7 @@ async function studiesOf(projectId: string, patientId: string) {
         })
         .then(unwrap),
     ),
-  ).filter((study) => study.patientId === patientId);
+  );
 }
 
 async function seriesOf(projectId: string, studyId: string) {
@@ -102,7 +148,7 @@ async function seriesOf(projectId: string, studyId: string) {
         })
         .then(unwrap),
     ),
-  ).filter((series) => series.studyId === studyId);
+  );
 }
 
 async function assetsOf(projectId: string, seriesId: string) {
@@ -114,9 +160,7 @@ async function assetsOf(projectId: string, seriesId: string) {
         })
         .then(unwrap),
     ),
-  ).filter(
-    (asset) => asset.seriesId === seriesId && asset.state === "complete" && asset.role === "source",
-  );
+  ).filter((asset) => asset.state === "complete" && asset.role === "source");
 }
 
 async function annotationsIn(projectId: string, target: JobTarget, patientId: string) {
@@ -124,7 +168,7 @@ async function annotationsIn(projectId: string, target: JobTarget, patientId: st
     target.kind === "series"
       ? { seriesId: target.id }
       : { patientId: target.kind === "patient" ? target.id : patientId };
-  const rows = live(
+  return live(
     await pages((cursor) =>
       api
         .GET("/v1/projects/{project_id}/annotations", {
@@ -133,68 +177,170 @@ async function annotationsIn(projectId: string, target: JobTarget, patientId: st
         .then(unwrap),
     ),
   );
-  // Only what lies in the target, whatever the listing returned.
-  const inside = {
-    patient: (row: (typeof rows)[number]) => row.patientId === target.id,
-    study: (row: (typeof rows)[number]) => row.studyId === target.id,
-    series: (row: (typeof rows)[number]) => row.seriesId === target.id,
-  }[target.kind];
-  return rows.filter(inside);
 }
 
-/** The key of every object a job of `descriptor` reads on `targets`. */
+/** Whether `value` holds the string `id` anywhere (a payload naming an asset it references). */
+function names(value: unknown, id: string): boolean {
+  if (value === id) return true;
+  if (Array.isArray(value)) return value.some((item) => names(item, id));
+  if (value && typeof value === "object") return Object.values(value).some((v) => names(v, id));
+  return false;
+}
+
+const PARENT: Readonly<Record<RowKind, RowKind | null>> = {
+  patient: null,
+  study: "patient",
+  series: "study",
+  asset: "series",
+};
+
+/**
+ * The scope of a job of `descriptor` on `targets`: every object it reads, each verified to lie
+ * inside its target, with what was left out.
+ */
 export async function jobInputs(
   projectId: string,
   descriptor: ProcessorDescriptor,
   targets: readonly JobTarget[],
-): Promise<ObjectKeyRef[]> {
+  worker: ScopeWorker = keyWorker(),
+): Promise<JobScope> {
   const modalities = new Set(descriptor.inputs.modalities);
   const required = descriptor.inputs.annotations ?? [];
-  const refs = new Map<string, ObjectKeyRef>();
-  const add = (id: string, stored: Stored) => refs.set(id, refOf(id, stored));
+  const refs = new Map<string, { kind: InputKind; ref: ObjectKeyRef }>();
+  const leftOut: LeftOut[] = [];
+  const add = (kind: InputKind, id: string, stored: Stored) =>
+    refs.set(id, { kind, ref: refOf(id, stored) });
+
+  /** Opens `rows` of `kind` bound to `parentId`; returns those that verify. */
+  async function verified<T extends Row>(
+    kind: RowKind,
+    parentId: string | null,
+    rows: readonly T[],
+  ): Promise<T[]> {
+    if (rows.length === 0) return [];
+    const opened = await worker.openRows(
+      projectId,
+      kind,
+      rows.map((row) => ({ id: row.id, parentId, encMeta: row.encMeta })),
+    );
+    return rows.filter((row, i) => {
+      const result = opened[i];
+      if (result && "meta" in result) return true;
+      leftOut.push({ kind, id: row.id, reason: result && "error" in result ? result.error : "?" });
+      return false;
+    });
+  }
+
   for (const job of targets) {
-    const row = await target(projectId, job);
-    add(row.id, row.encMeta);
-    let series: Schemas["SeriesOut"][] = [];
-    let patientId = row.id;
-    if (job.kind === "series") series = [row as Schemas["SeriesOut"]];
+    const { row, parentId } = await rowOf(projectId, job.kind, job.id);
+    const [target] = await verified(job.kind, parentId, [row as Row]);
+    if (!target) continue;
+    add(job.kind, target.id, target.encMeta);
+    /** The verified objects of this target, and the chain each verified one walks up. */
+    const inside = new Map<string, boolean>([[job.id, true]]);
+    let series: Row[] = [];
+    if (job.kind === "series") series = [target];
     else {
       const studies =
-        job.kind === "study" ? [row as Schemas["StudyOut"]] : await studiesOf(projectId, row.id);
-      if (job.kind === "study") patientId = (row as Schemas["StudyOut"]).patientId;
+        job.kind === "study"
+          ? [target]
+          : await verified("study", job.id, await studiesOf(projectId, job.id));
       for (const study of studies) {
-        if (job.kind === "patient") add(study.id, study.encMeta);
-        series.push(
-          ...(await seriesOf(projectId, study.id)).filter((s) => modalities.has(s.plugin)),
+        inside.set(study.id, true);
+        if (job.kind === "patient") add("study", study.id, study.encMeta);
+        const listed = (await seriesOf(projectId, study.id)).filter((s) =>
+          modalities.has(s.plugin),
         );
+        series.push(...(await verified("series", study.id, listed)));
       }
     }
     for (const one of series) {
-      if (job.kind !== "series") add(one.id, one.encMeta);
-      for (const asset of await assetsOf(projectId, one.id)) add(asset.id, asset.encMeta);
+      inside.set(one.id, true);
+      if (job.kind !== "series") add("series", one.id, one.encMeta);
+      for (const asset of await verified("asset", one.id, await assetsOf(projectId, one.id))) {
+        inside.set(asset.id, true);
+        add("asset", asset.id, asset.encMeta);
+      }
     }
     if (required.length === 0) continue;
-    const annotations = await annotationsIn(projectId, job, patientId);
+
+    /** Whether an annotation's target lies in this job's target: its chain up, verified. */
+    const within = async (kind: RowKind, id: string): Promise<boolean> => {
+      const known = inside.get(id);
+      if (known !== undefined) return known;
+      let result = false;
+      const parentKind = PARENT[kind];
+      if (parentKind) {
+        try {
+          const { row: listed, parentId: parent } = await rowOf(projectId, kind, id);
+          const [ok] = parent ? await verified(kind, parent, [listed as Row]) : [];
+          result = ok !== undefined && parent !== null && (await within(parentKind, parent));
+        } catch {
+          result = false;
+        }
+      }
+      inside.set(id, result);
+      return result;
+    };
+
+    const patientId =
+      job.kind === "study" ? (parentId ?? job.id) : job.kind === "patient" ? job.id : job.id;
+    const listed = await annotationsIn(projectId, job, patientId);
+    const candidates = listed.filter((a) =>
+      required.some(
+        (r) => a.type === r.type && (r.status ?? ["accepted"]).includes(a.status as never),
+      ),
+    );
+    const opened =
+      candidates.length > 0
+        ? await worker.openAnnotations(projectId, candidates.map(encryptedPayload))
+        : [];
+    const accepted: { row: Schemas["AnnotationOut"]; payload: unknown }[] = [];
+    for (const [i, annotation] of candidates.entries()) {
+      const result = opened[i];
+      if (!result || "error" in result) {
+        const reason = result && "error" in result ? result.error : "?";
+        leftOut.push({ kind: "annotation", id: annotation.id, reason });
+      } else if (
+        annotation.target.kind !== "annotation" &&
+        (await within(annotation.target.kind, annotation.target.id))
+      ) {
+        accepted.push({ row: annotation, payload: result.payload });
+      } else {
+        leftOut.push({ kind: "annotation", id: annotation.id, reason: "outside-target" });
+      }
+    }
     for (const requirement of required) {
       const statuses: readonly string[] = requirement.status ?? ["accepted"];
-      const found = annotations.filter(
-        (a) => a.type === requirement.type && statuses.includes(a.status),
+      const found = accepted.filter(
+        ({ row }) => row.type === requirement.type && statuses.includes(row.status),
       );
       if (found.length === 0) throw new MissingAnnotation(requirement.type);
-      for (const annotation of found) {
-        add(annotation.id, annotation.payload);
+      for (const { row: annotation, payload } of found) {
+        add("annotation", annotation.id, annotation.payload);
         for (const assetId of annotation.assets) {
+          // Only an asset the verified payload itself names: the list is a plaintext column.
+          if (!names(payload, assetId)) {
+            leftOut.push({ kind: "asset", id: assetId, reason: "outside-target" });
+            continue;
+          }
           const asset = unwrap(
             await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
               params: { path: { project_id: projectId, asset_id: assetId } },
             }),
           );
-          // Derived assets are filed under the series of the annotation's target.
-          const filed = asset.seriesId === annotation.seriesId;
-          if (filed && asset.state === "complete" && !asset.deletedAt) add(asset.id, asset.encMeta);
+          if (asset.state === "complete" && !asset.deletedAt) add("asset", asset.id, asset.encMeta);
         }
       }
     }
   }
-  return [...refs.values()];
+  const counts: Record<InputKind, number> = {
+    patient: 0,
+    study: 0,
+    series: 0,
+    asset: 0,
+    annotation: 0,
+  };
+  for (const { kind } of refs.values()) counts[kind]++;
+  return { inputs: [...refs.values()].map(({ ref }) => ref), counts, leftOut };
 }

@@ -435,6 +435,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await openSeries(requester, projectId);
     await requester.locator('[data-guide="run-processor-open"]').click();
     const run = requester.locator('[data-guide="run-dialog"]');
+    await expect(run.locator('[data-guide="run-scope"]')).toContainText("1 series");
     await run.locator('[data-guide="run-submit"]').click();
     await expect(run).toBeHidden();
 

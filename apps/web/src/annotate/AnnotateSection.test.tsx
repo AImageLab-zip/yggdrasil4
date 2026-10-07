@@ -294,4 +294,34 @@ describe("AnnotateSection", () => {
     await waitFor(() => expect(onVerdict).toHaveBeenCalledWith(proposal, "accepted", ""));
     session.dispose();
   });
+
+  it("shows a proposal that does not verify as such, and it cannot be accepted (M2)", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    session.load(slotsOf(manifest, [section]), new Map(), []);
+    // What the worker returns for a payload the server sealed to the epoch key itself.
+    const injected = {
+      row: {
+        id: uuidv7(),
+        task: "finding@1",
+        target: section.target,
+        status: "proposal",
+        deletedAt: null,
+        provenance: { actor: { kind: "processor", id: "classifier", version: "2.0.0" } },
+      },
+      error: "authentication-failed",
+    } as unknown as OpenedAnnotation;
+    renderSection(session, { annotations: [injected], canReview: true, onVerdict: vi.fn() });
+    const item = screen.getByText("Processor classifier 2.0.0").closest("li") as HTMLElement;
+    expect(within(item).getByText(/cannot be decrypted or verified/)).toBeTruthy();
+    expect(within(item).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(within(item).getByRole("button", { name: "Use this answer" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await expectNoAxeViolations();
+    session.dispose();
+  });
 });

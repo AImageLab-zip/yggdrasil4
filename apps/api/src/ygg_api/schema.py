@@ -69,6 +69,11 @@ def byte_length(low: int, high: int) -> AfterValidator:
     return AfterValidator(check)
 
 
+OutputSignature = Annotated[Base64Bytes, byte_length(64, 64)]
+"""A processor's Ed25519 output signature (`Ed25519Signature` in specs/common; specs/ygg1 §6.2).
+The server checks only its length: members' clients verify it against the signed log."""
+
+
 class EncryptedText(ApiModel):
     """Text a member encrypted (`EncryptedText` in specs/common): a YGG1 small object under the
     key derived from the epoch secret and `id`. The server stores it and never opens it."""

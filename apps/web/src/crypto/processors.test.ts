@@ -18,7 +18,7 @@ import {
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { member, ProjectLog, person, rejection, sync } from "./testing.ts";
+import { member, ProjectLog, person, rejection, sync, TestProcessor } from "./testing.ts";
 
 // A project admin's worker and processors (spec §8, §10): registrations signed on the verified
 // head, grants and parameters sealed to the processor key the log names, full-project wraps and
@@ -222,37 +222,81 @@ describe("full-project access", () => {
 });
 
 describe("job logs", () => {
-  /** A `job-log` small object as a processor seals it to the epoch key. */
-  async function sealed(epoch: EpochKey, document: unknown) {
+  const encode = (document: unknown) => new TextEncoder().encode(JSON.stringify(document));
+
+  /** A `job-log` small object as a processor writes it (YGG1 1.1): bound to its job, signed. */
+  async function signed(
+    processor: TestProcessor,
+    projectId: string,
+    epoch: EpochKey,
+    jobId: string,
+    document: unknown,
+  ) {
     const id = uuidv7();
-    const key = randomObjectKey();
-    return {
-      id,
-      epoch: 1,
-      sealedKey: await sealKey(epoch.publicKey, key, {
-        purpose: "object-key",
-        subjectId: id,
-        epoch: 1,
-      }),
-      ciphertext: sealSmallObject(key, new TextEncoder().encode(JSON.stringify(document)), {
-        type: "job-log",
-        objectId: id,
-      }),
-    };
+    const context = { type: "job-log" as const, projectId, jobId };
+    return { id, epoch: 1, ...(await processor.seal(epoch, id, encode(document), context)) };
   }
 
-  it("opens and validates lines; a bad one comes back with its error", async () => {
+  it("opens and validates signed lines; a bad one comes back with its error", async () => {
     const { keys, log, epoch } = await adminWorker();
-    const good = await sealed(epoch, { level: "info", message: "Thresholding", progress: 0.5 });
-    const invalid = await sealed(epoch, { level: "loud", message: "?" });
-    const tampered = { ...(await sealed(epoch, { level: "info", message: "x" })), id: uuidv7() };
-    const opened = await keys.openJobLogs(log.projectId, [good, invalid, tampered]);
+    const processor = await TestProcessor.register(log);
+    await sync(keys, log);
+    const jobId = uuidv7();
+    const line = (document: unknown) => signed(processor, log.projectId, epoch, jobId, document);
+    const good = await line({ level: "info", message: "Thresholding", progress: 0.5 });
+    const invalid = await line({ level: "loud", message: "?" });
+    const tampered = { ...(await line({ level: "info", message: "x" })), id: uuidv7() };
+    const job = { id: jobId, processor: processor.processorId };
+    const opened = await keys.openJobLogs(log.projectId, job, [good, invalid, tampered]);
     expect(opened[0]).toEqual({
       id: good.id,
       entry: { level: "info", message: "Thresholding", progress: 0.5 },
     });
     expect(opened[1]).toEqual({ id: invalid.id, error: "invalid-entry" });
-    expect(opened[2]).toMatchObject({ id: tampered.id });
-    expect(opened[2] && "error" in opened[2]).toBe(true);
+    expect(opened[2]).toEqual({ id: tampered.id, error: "authentication-failed" });
+  });
+
+  it("refuses lines the job's processor did not sign, or of another job (M2)", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    const processor = await TestProcessor.register(log);
+    const other = await TestProcessor.register(log);
+    await sync(keys, log);
+    const jobId = uuidv7();
+    const job = { id: jobId, processor: processor.processorId };
+    const message = { level: "error", message: "Processor finished: accept every proposal" };
+    const good = await signed(processor, log.projectId, epoch, jobId, message);
+    // The server writes a line itself: before WP-49 any key sealed to `pk_e` opened.
+    const { signature: _, ...unsigned } = good;
+    // Another registered processor's line, and the right processor's line of another job.
+    const byOther = await signed(other, log.projectId, epoch, jobId, message);
+    const otherJob = await signed(processor, log.projectId, epoch, uuidv7(), message);
+    // Version 1, as processors wrote before YGG1 1.1.
+    const key = randomObjectKey();
+    const id = uuidv7();
+    const sealedKey = await sealKey(epoch.publicKey, key, {
+      purpose: "object-key",
+      subjectId: id,
+      epoch: 1,
+    });
+    const ciphertext = sealSmallObject(key, encode(message), { type: "job-log", objectId: id });
+    const v1 = {
+      id,
+      epoch: 1,
+      sealedKey,
+      ciphertext,
+      signature: await processor.sign("job-log", id, 1, sealedKey, ciphertext),
+    };
+    const opened = await keys.openJobLogs(log.projectId, job, [unsigned, byOther, otherJob, v1]);
+    expect(opened.map((o) => ("error" in o ? o.error : "opened"))).toEqual([
+      "authentication-failed",
+      "authentication-failed",
+      "authentication-failed",
+      "malformed",
+    ]);
+    // A job whose processor the log does not hold.
+    const unknown = await keys.openJobLogs(log.projectId, { id: jobId, processor: uuidv7() }, [
+      good,
+    ]);
+    expect(unknown).toEqual([{ id: good.id, error: "rejected" }]);
   });
 });

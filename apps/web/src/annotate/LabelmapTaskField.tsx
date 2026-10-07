@@ -81,6 +81,10 @@ const unreadable = defineMessage<{ code: string }>({
   id: "labelmap.unreadable",
   defaultMessage: "The saved mask cannot be read ({code}).",
 });
+const unverifiable = defineMessage({
+  id: "labelmap.proposalUnverifiable",
+  defaultMessage: "This proposal cannot be decrypted or verified as its processor's.",
+});
 const processorName = defineMessage<{ id: string; version: string }>({
   id: "labelmap.processor",
   defaultMessage: "Processor {id} {version}",
@@ -349,13 +353,22 @@ export function LabelmapTaskField({
                   <ToggleButton
                     isSelected={isShown}
                     onChange={() => labelmaps.toggle(proposal.row.id)}
-                    isDisabled={geometry === null}
+                    isDisabled={geometry === null || proposal.body === undefined}
                     aria-label={intl.formatMessage(showProposal, { name })}
                     className="px-2 text-xs"
                     data-guide="labelmap-proposal-show"
                   >
                     {intl.formatMessage(messages.show)}
                   </ToggleButton>
+                  {proposal.body === undefined && (
+                    <p
+                      role="alert"
+                      className="basis-full text-error-fg"
+                      data-guide="labelmap-proposal-unverifiable"
+                    >
+                      {intl.formatMessage(unverifiable)}
+                    </p>
+                  )}
                   {labelmaps.unreadable(proposal.row.id) && (
                     <p
                       role="alert"

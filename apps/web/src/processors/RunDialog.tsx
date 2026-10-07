@@ -3,6 +3,10 @@
  * input level (the series, its study or its patient), with parameters from the descriptor's
  * schema. The page grants the inputs' keys and seals the parameters in the crypto worker
  * (`runJob`); the processor's proposals appear in the task panel once it finishes.
+ *
+ * Before the member confirms, the dialog shows what the job will receive (`jobScope`): the
+ * inputs counted by kind, each verified in the worker to lie inside the target, and how many
+ * listed objects did not verify and are left out (WP-49).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
@@ -10,11 +14,12 @@ import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { Cpu, Play } from "lucide-react";
 import { useMemo, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { KEYED } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import { toasts } from "../toasts.ts";
 import type { Located } from "../workspace/worklist.ts";
-import { descriptorOf, type Processor, processorsQuery, runJob } from "./api.ts";
+import { descriptorOf, jobScope, type Processor, processorsQuery, runJob } from "./api.ts";
 import type { JobTarget } from "./inputs.ts";
 import { MissingAnnotation } from "./inputs.ts";
 import { ParametersForm } from "./ParametersForm.tsx";
@@ -52,6 +57,26 @@ const messages = defineMessages({
 const targetMessage = defineMessage<{ kind: string; name: string }>({
   id: "processors.run.target",
   defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
+});
+const scopeMessage = defineMessage<{
+  patients: number;
+  studies: number;
+  series: number;
+  assets: number;
+  annotations: number;
+}>({
+  id: "processors.run.scope",
+  defaultMessage:
+    "The job receives {patients, plural, one {# patient} other {# patients}}, {studies, plural, one {# study} other {# studies}}, {series} series, {assets, plural, one {# asset} other {# assets}} and {annotations, plural, one {# annotation} other {# annotations}}.",
+});
+const scopeLoading = defineMessage({
+  id: "processors.run.scopeLoading",
+  defaultMessage: "Checking what the job receives…",
+});
+const leftOutMessage = defineMessage<{ count: number }>({
+  id: "processors.run.leftOut",
+  defaultMessage:
+    "{count, plural, one {# listed object does} other {# listed objects do}} not verify as inside this item and {count, plural, one {is} other {are}} left out. The server may refuse the job.",
 });
 const missingAnnotationMessage = defineMessage<{ type: string }>({
   id: "processors.run.missingAnnotation",
@@ -115,10 +140,22 @@ function RunDialog({
       ? (located.series?.meta.description ?? located.series?.modality ?? "")
       : (located.patient?.meta.pseudonym ?? "");
 
+  const scope = useQuery({
+    queryKey: [...KEYED, project.id, "jobs", "scope", processor?.id, target?.kind, target?.id],
+    queryFn: () => {
+      if (!processor || !target) throw new Error("nothing to run");
+      return jobScope(queryClient, project.id, processor, [target]);
+    },
+    enabled: Boolean(processor && target),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+
   const run = useMutation({
     mutationFn: () => {
-      if (!processor || !target) throw new Error("nothing to run");
-      return runJob(queryClient, project.id, processor, [target], values);
+      if (!processor || !target || !scope.data) throw new Error("nothing to run");
+      return runJob(queryClient, project.id, processor, [target], values, scope.data);
     },
     onSuccess: () => {
       toasts.add(
@@ -176,6 +213,42 @@ function RunDialog({
               />
             </p>
           )}
+          {target && (
+            <div className="flex flex-col gap-1 text-sm" data-guide="run-scope">
+              {scope.data ? (
+                <p>
+                  <FormattedMessage
+                    {...scopeMessage}
+                    values={{
+                      patients: scope.data.counts.patient,
+                      studies: scope.data.counts.study,
+                      series: scope.data.counts.series,
+                      assets: scope.data.counts.asset,
+                      annotations: scope.data.counts.annotation,
+                    }}
+                  />
+                </p>
+              ) : scope.error ? (
+                <p role="alert" className="text-error-fg" data-guide="run-scope-error">
+                  {scope.error instanceof MissingAnnotation
+                    ? intl.formatMessage(missingAnnotationMessage, { type: scope.error.type })
+                    : errorMessage(intl, scope.error)}
+                </p>
+              ) : (
+                <p className="text-fg-muted">
+                  <FormattedMessage {...scopeLoading} />
+                </p>
+              )}
+              {scope.data && scope.data.leftOut.length > 0 && (
+                <p role="alert" className="text-error-fg" data-guide="run-scope-left-out">
+                  <FormattedMessage
+                    {...leftOutMessage}
+                    values={{ count: scope.data.leftOut.length }}
+                  />
+                </p>
+              )}
+            </div>
+          )}
           <ParametersForm
             key={processor?.id}
             form={form}
@@ -203,7 +276,7 @@ function RunDialog({
             </Button>
             <Button
               variant="primary"
-              isDisabled={!target}
+              isDisabled={!target || !scope.data}
               isPending={run.isPending}
               onPress={submit}
               data-guide="run-submit"

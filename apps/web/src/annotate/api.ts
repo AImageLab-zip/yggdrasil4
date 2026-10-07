@@ -10,6 +10,7 @@ import { uuidv7 } from "@yggdrasil/crypto";
 import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { EncryptedPayload } from "../crypto/service.ts";
 import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
 
 export type Annotation = Schemas["AnnotationOut"];
@@ -56,23 +57,37 @@ export function writerOf(provenance: Annotation["provenance"]): "member" | "proc
   return provenance.actor.kind === "user" ? "member" : "processor";
 }
 
+/**
+ * What the worker needs to open a row's current payload: what it is bound to, who wrote it and,
+ * for a processor, the manifest entry whose registered processors may have signed it.
+ */
+export function encryptedPayload({
+  id,
+  revision,
+  target,
+  task,
+  provenance,
+  payload,
+}: Annotation): EncryptedPayload {
+  const { actor } = provenance;
+  return {
+    id,
+    revision,
+    target,
+    task,
+    writer: writerOf(provenance),
+    ...(actor.kind === "processor" && { processor: actor.id }),
+    payload,
+  };
+}
+
 /** Decrypts the current payloads of `rows` in the worker; a bad one keeps its error. */
 export async function openAnnotations(
   projectId: string,
   rows: readonly Annotation[],
 ): Promise<OpenedAnnotation[]> {
   if (rows.length === 0) return [];
-  const opened = await keyWorker().openAnnotations(
-    projectId,
-    rows.map(({ id, revision, target, task, provenance, payload }) => ({
-      id,
-      revision,
-      target,
-      task,
-      writer: writerOf(provenance),
-      payload,
-    })),
-  );
+  const opened = await keyWorker().openAnnotations(projectId, rows.map(encryptedPayload));
   return rows.map((row, i) => {
     const result = opened[i];
     if (!result || "error" in result) return { row, error: result?.error ?? "missing" };

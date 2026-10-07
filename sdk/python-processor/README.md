@@ -69,6 +69,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
   - `job.add_annotation(output, target, body, selector=…, assets=[…])` adds a result.
   - `job.add_labelmap(output, series, nifti, segments)` adds both for a `ygg.segmentation.labelmap@1` output. `yggdrasil_processor.labelmap.write_labelmap` writes the §6 NIfTI from raw voxels, and `volumes.labelmap_bytes` writes it from an array.
   - The SDK encrypts each output under a fresh key sealed to the epoch, uploads it, posts the results (status `proposal` unless the task auto-accepts) and completes the job.
+  - Every output is signed with the processor's Ed25519 key (YGG1 1.1 §6.2): assets over their sealed key and container header, result payloads, log lines and failure details over their sealed key and ciphertext, all for the verified project root. Payloads are bound to their target and task, log lines and failure details to their job. Members' clients show an output that does not verify as unverifiable, and it cannot be accepted.
 - **Progress and cancellation.** `job.log(message, level, progress)` sends encrypted log lines. `job.cancelled` (or `job.check()`, which raises) tells a long function to stop: the job was cancelled or its lease lost, and outputs are discarded.
 - **Failures.** An exception fails the job with its type and message, sealed for the project's members.
 

@@ -20,8 +20,14 @@ import pytest
 from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 
 from yggdrasil_processor import Job, Runner
-from yggdrasil_processor.crypto import uuid7
-from yggdrasil_processor.trust import TrustError
+from yggdrasil_processor.crypto import (
+    HEADER_BYTES,
+    Output,
+    Ygg1Error,
+    uuid7,
+    verify_output,
+)
+from yggdrasil_processor.trust import TrustError, sync_log
 
 
 @pytest.fixture(autouse=True)
@@ -102,6 +108,68 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
     assert json.loads((tmp_path / "trust.json").read_text())["project"] == fake.project
     # The working directory is gone with the job.
     assert [p.name for p in tmp_path.iterdir()] == ["trust.json"]
+
+
+def test_every_output_is_signed(tmp_path: Path) -> None:
+    """Review finding M2 (WP-49): a sealed key proves nothing about its writer, so every output
+    (asset, result payload, log line, failure details) carries the processor's signature
+    (specs/ygg1 §6.2), which verifies under the key its `processor` record registered."""
+    fake = FakeApi()
+    fake.add_job(b"abc")
+    failing = fake.add_job(b"abc")
+    fake.queue[-1]["parameters"] = None  # gain 2: the second job fails below.
+
+    def function(job: Job) -> None:
+        if job.parameters["gain"] == 2:
+            raise ValueError("refused")
+        copy(job)
+
+    run(runner(fake, function, tmp_path).run(max_jobs=2))
+    state, _ = sync_log(fake.project, fake.log, None, root=fake.root)
+
+    def check(
+        type_: str, object_id: str, sealed: dict[str, Any], content: bytes, revision: int
+    ) -> None:
+        output = Output(
+            processor_id=fake.processor_id,
+            type=type_,
+            object_id=object_id,
+            epoch=int(sealed["epoch"]),
+            sealed_key=base64.b64decode(sealed["sealedKey"]),
+            content=content,
+            revision=revision,
+        )
+        verify_output(state, output, base64.b64decode(sealed["signature"]))
+        # Another key, or the same signature over other content, does not verify.
+        with pytest.raises(Ygg1Error):
+            verify_output(
+                state,
+                Output(**{**output.__dict__, "content": content + b"x"}),
+                base64.b64decode(sealed["signature"]),
+            )
+
+    (asset_id,) = fake.uploaded
+    container = fake.objects[f"{STORAGE}/upload/{asset_id}"]
+    check("asset", asset_id, fake.uploaded[asset_id], container[:HEADER_BYTES], 0)
+    assert len(fake.results) == 2
+    for result in fake.results:
+        payload = result["payload"]
+        check(
+            "annotation-payload", result["id"], payload, base64.b64decode(payload["ciphertext"]), 1
+        )
+    assert fake.lines
+    for line in fake.lines:
+        content = line["content"]
+        check("job-log", line["id"], content, base64.b64decode(content["ciphertext"]), 0)
+    error = fake.errors[failing]
+    check(
+        "job-log",
+        error["id"],
+        error["content"],
+        base64.b64decode(error["content"]["ciphertext"]),
+        0,
+    )
+    assert fake.opened(error["id"], error["content"], "job-log")["message"] == "ValueError: refused"
 
 
 def test_uploads_send_the_bound_headers(tmp_path: Path) -> None:

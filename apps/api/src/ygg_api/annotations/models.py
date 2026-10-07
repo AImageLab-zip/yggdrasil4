@@ -180,5 +180,8 @@ class AnnotationRevision(Base):
     epoch: Mapped[int]
     key_mode: Mapped[KeyMode] = mapped_column(enum_column(KeyMode))
     sealed_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
+    processor outputs written since WP-49, which members' clients verify before trusting them."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

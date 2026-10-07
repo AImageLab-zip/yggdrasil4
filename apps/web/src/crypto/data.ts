@@ -9,23 +9,29 @@
  * names and its metadata revision; a payload to its target and task ref. A row the server moved
  * to another parent, a payload re-targeted, a revision older than one already verified, or a
  * `sealed` key on a member-written kind never opens.
+ *
+ * Processors' outputs (`sealed` keys: payloads, assets, job logs) are trusted only with their
+ * output signature (§6.2, WP-49): by a processor the verified log registered, over the sealed
+ * key and the content. Anyone can seal a key to the epoch public key, the server included.
  */
 import {
   type AssetHeader,
-  BOUND_OBJECT_VERSION,
   type BoundContext,
   checkKeyMode,
   chunkSpan,
   containerDigest,
   decryptChunk,
   encryptChunk,
+  HEADER_BYTES,
   type KeyMode,
   newAssetHeader,
+  type Output,
   openBoundObject,
-  openSmallObject,
+  type ProcessorEntry,
   parseAssetHeader,
   TAG_BYTES,
   type TargetKind,
+  verifyOutputSignature,
   type Writer,
   Ygg1Error,
 } from "@yggdrasil/crypto";
@@ -40,6 +46,46 @@ export interface ObjectKeyRef {
   readonly keyMode: KeyMode;
   /** The object key sealed to the epoch public key; exactly for `sealed` objects. */
   readonly sealedKey?: Uint8Array | null;
+  /** A processor's output signature (§6.2), which a `sealed` asset needs before it is read. */
+  readonly signature?: Uint8Array | null;
+}
+
+/** What a processor's output signature covers, but the root and the processor (§6.2). */
+export type OutputClaim = Omit<Output, "root" | "processorId">;
+
+/**
+ * Checks a processor's output against the verified log; `which` narrows the processors that may
+ * have written it. Returns the registration ID that signed it. An unsigned output, or one no
+ * candidate signed, is `authentication-failed`; one no registered processor could have written
+ * is `rejected`.
+ */
+export type VerifyOutput = (
+  output: OutputClaim,
+  signature: Uint8Array | null | undefined,
+  which?: (processorId: string, processor: ProcessorEntry) => boolean,
+) => string;
+
+/** `VerifyOutput` over the processors of a replayed log with root `root` (removed ones too). */
+export function outputVerifier(
+  root: Uint8Array,
+  processors: ReadonlyMap<string, ProcessorEntry>,
+): VerifyOutput {
+  return (output, signature, which = () => true) => {
+    if (!signature) throw new Ygg1Error("authentication-failed", "an unsigned processor output");
+    const candidates = [...processors].filter(([id, processor]) => which(id, processor));
+    if (candidates.length === 0) {
+      throw new Ygg1Error("rejected", "no registered processor could have written this output");
+    }
+    for (const [processorId, processor] of candidates) {
+      try {
+        verifyOutputSignature(processor.ed25519, { ...output, root, processorId }, signature);
+        return processorId;
+      } catch (error) {
+        if (!(error instanceof Ygg1Error)) throw error;
+      }
+    }
+    throw new Ygg1Error("authentication-failed", "no registered processor signed this output");
+  };
 }
 
 /** The object key of `ref`; the caller wipes it. */
@@ -151,11 +197,15 @@ export interface EncryptedPayload {
   readonly task: string;
   /** Who wrote the revision, as its provenance says: members derive keys, processors seal. */
   readonly writer: Writer;
+  /** For a processor's revision, the manifest entry its provenance names. */
+  readonly processor?: string;
   readonly payload: {
     readonly enc: string;
     readonly epoch: number;
     readonly keyMode: KeyMode;
     readonly sealedKey?: string | null;
+    /** A processor's output signature (§6.2). */
+    readonly signature?: string | null;
   };
 }
 
@@ -176,42 +226,52 @@ const PAYLOAD = "urn:ygg:schema:annotation:payload:1";
  * a bad one never fails the others.
  *
  * Members write version 2 with `derived` keys; a member's payload with a `sealed` key is
- * `rejected` (§2.3). Processors' payloads (`sealed` keys) are opened as version 2 when they are,
- * and as version 1 until processors move to YGG1 1.1 (WP-49).
+ * `rejected` (§2.3). Processors' payloads (`sealed` keys) are version 2 too and must carry the
+ * signature of a processor the log registered for the manifest entry their provenance names
+ * (§6.2): a payload the server sealed to the epoch key itself never opens.
  */
 export async function openPayloads(
   projectId: string,
   items: readonly EncryptedPayload[],
   keyOf: ObjectKeyOf,
+  verify: VerifyOutput,
 ): Promise<OpenedPayload[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedPayload[] = [];
-  for (const { id, revision, target, task, writer, payload } of items) {
+  for (const { id, revision, target, task, writer, processor, payload } of items) {
     let key: Uint8Array | undefined;
     try {
       const { epoch, keyMode, sealedKey } = payload;
       checkKeyMode("annotation", writer, keyMode);
-      key = await keyOf({
-        id,
-        epoch,
-        keyMode,
-        sealedKey: sealedKey ? fromBase64(sealedKey) : null,
-      });
       const sealed = fromBase64(payload.enc);
-      const plaintext =
-        writer === "processor" && sealed[0] !== BOUND_OBJECT_VERSION
-          ? openSmallObject(key, sealed, { type: "annotation-payload", objectId: id, revision })
-          : openBoundObject(key, sealed, {
-              context: {
-                type: "annotation-payload",
-                projectId,
-                targetKind: target.kind,
-                targetId: target.id,
-                task,
-              },
-              objectId: id,
-              revision,
-            });
+      const sealedBytes = sealedKey ? fromBase64(sealedKey) : null;
+      if (writer === "processor") {
+        if (!sealedBytes) throw new Ygg1Error("malformed", "a sealed payload without its key");
+        verify(
+          {
+            type: "annotation-payload",
+            objectId: id,
+            revision,
+            epoch,
+            sealedKey: sealedBytes,
+            content: sealed,
+          },
+          payload.signature ? fromBase64(payload.signature) : null,
+          (_, entry) => processor === undefined || entry.entryId === processor,
+        );
+      }
+      key = await keyOf({ id, epoch, keyMode, sealedKey: sealedBytes });
+      const plaintext = openBoundObject(key, sealed, {
+        context: {
+          type: "annotation-payload",
+          projectId,
+          targetKind: target.kind,
+          targetId: target.id,
+          task,
+        },
+        objectId: id,
+        revision,
+      });
       let document: unknown;
       try {
         document = JSON.parse(decoder.decode(plaintext));
@@ -241,6 +301,26 @@ export async function assetHeader(asset: ObjectKeyRef, bytes: Uint8Array): Promi
     throw new Ygg1Error("malformed", "the container's header does not match its row");
   }
   return header;
+}
+
+/**
+ * Checks a `sealed` asset (a processor's output) before it is read: the signature of a processor
+ * the log registered over its sealed key and the container's 37-byte header (§6.2), whose hash
+ * every chunk binds. Members' assets (`derived`) need none.
+ */
+export function verifyAsset(asset: ObjectKeyRef, header: Uint8Array, verify: VerifyOutput): void {
+  if (asset.keyMode !== "sealed") return;
+  if (!asset.sealedKey) throw new Ygg1Error("malformed", "a sealed asset without its key");
+  verify(
+    {
+      type: "asset",
+      objectId: asset.id,
+      epoch: asset.epoch,
+      sealedKey: asset.sealedKey,
+      content: header.subarray(0, HEADER_BYTES),
+    },
+    asset.signature,
+  );
 }
 
 /**
