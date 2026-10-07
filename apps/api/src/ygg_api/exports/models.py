@@ -229,3 +229,29 @@ class ExportInput(Base):
     """The epoch of the object's key, which the grant binds."""
     grant: Mapped[bytes] = mapped_column(LargeBinary)
     """The object key HPKE-sealed to the worker (`bound-object-key-grant`)."""
+
+
+class BundledWorker(Base):
+    """The hosting server's export worker (WP-54e), as it last announced itself with the
+    instance token: its public keys and descriptor, plaintext (spec §4). One row at most.
+
+    Registrations whose keys are these are `bundled`: the worker acts for them with the instance
+    token. A worker that announces other keys (it lost its volume) leaves those registrations
+    `stale`: admins register it again."""
+
+    __tablename__ = "bundled_export_worker"
+    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    x25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    ed25519_public: Mapped[bytes] = mapped_column(LargeBinary)
+    descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    """The export-worker descriptor it runs with (`urn:ygg:schema:export:worker-descriptor:1`)."""
+    descriptor_bytes: Mapped[bytes] = mapped_column(LargeBinary)
+    """The descriptor file's exact bytes, which admins register."""
+    version: Mapped[str] = mapped_column(String(64))
+    """The worker program's version, as it reported it."""
+    keys_since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """When it first announced these keys."""
+    announced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """Its latest announcement (each start)."""

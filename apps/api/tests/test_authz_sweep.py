@@ -69,6 +69,9 @@ class Gate(Enum):
     """A superadmin with a passkey session (`Superadmin`)."""
     PROCESSOR = "processor"
     """A processor's bearer token for the processor named in the path; cookies never count."""
+    INSTANCE_WORKER = "instance-worker"
+    """The hosting server's export worker's instance token (`YGG_EXPORT_WORKER_TOKEN`);
+    cookies never count."""
 
 
 ASSET_WRITERS = frozenset({P.DATA_UPLOAD, P.ANNOTATIONS_WRITE})
@@ -145,6 +148,10 @@ GATES: dict[str, GateSpec] = {
     "processor_complete_export": Gate.PROCESSOR,
     "processor_list_purges": Gate.PROCESSOR,
     "processor_confirm_purge": Gate.PROCESSOR,
+    # The hosting server's export worker (WP-54e): its instance token; members read its keys.
+    "processor_announce_export_worker": Gate.INSTANCE_WORKER,
+    "processor_claim_bundled_export": Gate.INSTANCE_WORKER,
+    "exports_get_bundled_worker": Gate.USER,
     # Export links (`/x/<token>`): anyone holding one, no session (the token is the credential).
     "links_open_link": Gate.PUBLIC,
     "links_open_part": Gate.PUBLIC,
@@ -341,7 +348,7 @@ def refusal(
     project's status does not allow it (architecture §7)."""
     if gate is Gate.PUBLIC:
         return None
-    if gate is Gate.PROCESSOR:
+    if gate in (Gate.PROCESSOR, Gate.INSTANCE_WORKER):
         return 401  # Cookies never authenticate a processor; no actor holds this one's token.
     if not actor.session:
         return 401
@@ -785,7 +792,7 @@ async def test_unsafe_operations_need_the_web_origin(
             for client in (foreign, bare):
                 response = await call(client, op, url_of(op, bench))
                 expected: tuple[int, str | None]
-                if op.path.startswith("/v1/processors/"):
+                if op.path.startswith(("/v1/processors/", "/v1/export-worker/")):
                     expected = (401, None)
                 else:
                     expected = (403, "urn:ygg:problem:origin-not-allowed")

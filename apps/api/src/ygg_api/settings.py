@@ -39,6 +39,7 @@ SECRET_FILE_SETTINGS = (
     "smtp_password",
     "metrics_token",
     "garage_admin_token",
+    "export_worker_token",
 )
 
 
@@ -269,6 +270,13 @@ class Settings(BaseSettings):
         ge=1,
         description="Requests for unknown link tokens one client may make per minute; the next "
         "answers 429.",
+    )
+    export_worker_token: SecretStr | None = Field(
+        None,
+        min_length=32,
+        description="The hosting server's export worker's token (WP-54e): with it the bundled "
+        "worker announces its keys and acts for the registrations that name them. Unset, no "
+        "bundled worker can announce itself; projects use institution-run workers only.",
     )
 
     # --- HTTP -----------------------------------------------------------------------------

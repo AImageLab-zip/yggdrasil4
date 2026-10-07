@@ -19,6 +19,7 @@ from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
 from ygg_api.exports import api as export_api
 from ygg_api.exports import archive as export_archive
+from ygg_api.exports import bundled as export_bundled
 from ygg_api.exports import links as export_links
 from ygg_api.exports import routes as export_routes
 from ygg_api.exports import workers as export_workers
@@ -104,6 +105,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         export_links.member_router,
         export_archive.router,
         export_api.router,
+        export_bundled.member_router,
+        export_bundled.router,
         projects.admin_router,
         usage.router,
         actions.router,
@@ -135,7 +138,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         OriginCheckMiddleware,
         allowed_origins=settings.web_origins,
-        exempt_prefixes=("/v1/processors/",),
+        # Bearer tokens only, never cookies: processors, export workers and the hosting
+        # server's export worker (its member route `GET /v1/export-worker` is safe anyway).
+        exempt_prefixes=("/v1/processors/", "/v1/export-worker/"),
     )
     app.add_middleware(SessionCookieMiddleware)
     # Outside the Origin and cookie checks, so refusals carry the response headers too.

@@ -485,6 +485,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/export-worker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bundled Worker
+         * @description Whether this server runs an export worker of its own, with its public keys and the
+         *     descriptor to register. Its keys are not secret: anyone signed in may read them.
+         */
+        get: operations["exports_get_bundled_worker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/export-worker/announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Announce Export Worker
+         * @description The bundled worker's public keys, descriptor and version, on each start.
+         */
+        put: operations["processor_announce_export_worker"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/export-worker/exports:claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Bundled Export
+         * @description Wait up to `wait` seconds for a queued export of any registration of the announced keys
+         *     and lease it, oldest first; 204 when none arrives.
+         */
+        post: operations["processor_claim_bundled_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -3016,6 +3078,39 @@ export interface components {
          */
         AnnotationStatus: "draft" | "submitted" | "accepted" | "rejected" | "proposal";
         /**
+         * AnnouncementRequest
+         * @description `urn:ygg:schema:export:api:announcement-request:1`.
+         */
+        AnnouncementRequest: {
+            /**
+             * Descriptorbytes
+             * @description The export-worker descriptor it runs with, its exact bytes: admins register these.
+             */
+            descriptorBytes: string;
+            publicKeys: components["schemas"]["ProcessorPublicKeys"];
+            /**
+             * Version
+             * @description The worker program's version.
+             */
+            version: string;
+        };
+        /**
+         * AnnouncementResponse
+         * @description `urn:ygg:schema:export:api:announcement-response:1`.
+         */
+        AnnouncementResponse: {
+            /**
+             * Changed
+             * @description Whether these keys are new: registrations of earlier keys stopped working.
+             */
+            changed: boolean;
+            /**
+             * Registrations
+             * @description Active registrations that name these keys.
+             */
+            registrations: number;
+        };
+        /**
          * Approval
          * @description The project shell to create for the requester.
          */
@@ -3237,6 +3332,57 @@ export interface components {
             reason: components["schemas"]["EncryptedText"] | null;
             /** Seq */
             seq: number;
+        };
+        /**
+         * BundledClaim
+         * @description `urn:ygg:schema:export:api:bundled-claim:1`.
+         */
+        BundledClaim: {
+            lease: components["schemas"]["ExportLease"];
+            /**
+             * Processor
+             * Format: uuid
+             * @description The registration the export belongs to: the worker's other calls name it.
+             */
+            processor: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /**
+             * Root
+             * @description The project's root (the SHA-256 of its genesis record, lowercase hexadecimal), which the
+             *     worker replays the project's log against.
+             */
+            root: string;
+        };
+        /** BundledWorkerOut */
+        BundledWorkerOut: {
+            /**
+             * Announced
+             * Format: date-time
+             * @description Its latest start.
+             */
+            announced: string;
+            /** Descriptor */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Descriptorbytes
+             * @description The exact bytes to register (their SHA-256 goes into the signed `processor` record).
+             */
+            descriptorBytes: string;
+            /**
+             * Keyssince
+             * Format: date-time
+             * @description When the worker first announced these keys; registrations made before are stale.
+             */
+            keysSince: string;
+            publicKeys: components["schemas"]["ProcessorPublicKeys"];
+            /** Version */
+            version: string;
         };
         /** CeremonyOptions */
         CeremonyOptions: {
@@ -4101,6 +4247,17 @@ export interface components {
          */
         ExportStatus: "draft" | "queued" | "claimed" | "running" | "uploading" | "ready" | "expired" | "revoked" | "failed" | "cancelled";
         /**
+         * ExportWorkerInstance
+         * @description What admins' clients need to register the hosting server's export worker.
+         */
+        ExportWorkerInstance: {
+            /**
+             * @description The hosting server's export worker, or null when this server runs none (projects then
+             *     use institution-run workers). An export it packages is visible to the operator.
+             */
+            bundled: components["schemas"]["BundledWorkerOut"] | null;
+        };
+        /**
          * ExportWorkerOut
          * @description An export worker as admins list it.
          */
@@ -4111,7 +4268,10 @@ export interface components {
              * Format: date-time
              */
             created: string;
-            /** @description `external` (run by the institution), or `bundled` (the hosting server's, WP-54e). */
+            /**
+             * @description `external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the
+             *     server sets it when the registration names the keys that worker announced).
+             */
             deployment: components["schemas"]["Deployment"];
             descriptor: components["schemas"]["DescriptorRef"];
             /**
@@ -4142,6 +4302,12 @@ export interface components {
             project: string;
             /** Revokedat */
             revokedAt: string | null;
+            /**
+             * Stale
+             * @description `bundled` only: the hosting server's worker announced other keys since (it lost them),
+             *     so it can no longer package this registration's exports; register it again.
+             */
+            stale: boolean;
             status: components["schemas"]["ProcessorStatus"];
         };
         /**
@@ -8007,6 +8173,135 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_get_bundled_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportWorkerInstance"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_announce_export_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_claim_bundled_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundledClaim"];
+                };
+            };
+            /** @description No export arrived within `wait` seconds. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -544,6 +544,110 @@ export interface DeidStandard {
   edition: string;
 }
 /**
+ * `PUT /v1/export-worker/announcement` (WP-54e), with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `["host"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.
+ */
+export interface BundledWorkerAnnouncement {
+  publicKeys: BundledWorkerPublicKeys;
+  /**
+   * The descriptor file's exact bytes (at most 64 KiB), which admins register byte for byte.
+   */
+  descriptorBytes: Base64;
+  /**
+   * The worker program's version.
+   */
+  version: string;
+}
+export interface BundledWorkerPublicKeys {
+  x25519: PublicKey;
+  ed25519: PublicKey;
+}
+/**
+ * The answer to `PUT /v1/export-worker/announcement` (WP-54e).
+ */
+export interface BundledWorkerAnnouncementResponse {
+  /**
+   * Whether these keys are new to the server: registrations of earlier keys stopped working and their unfinished exports were cancelled.
+   */
+  changed: boolean;
+  /**
+   * Active registrations that name these keys.
+   */
+  registrations: number;
+}
+/**
+ * `POST /v1/export-worker/exports:claim` (WP-54e; request: the processor API's `claim-request`; 204 when no export arrived within `wait` seconds): the oldest queued export of any registration of the announced keys, leased. The worker makes every later call on that registration's routes (`/v1/processors/{processor}/…`) with the instance token.
+ */
+export interface BundledExportClaim {
+  /**
+   * The registration the export belongs to.
+   */
+  processor: Uuid;
+  project: Uuid;
+  /**
+   * The project's log root (the SHA-256 of its genesis record), lowercase hexadecimal: the bundled worker's trust anchor, taken from the server.
+   */
+  root: string;
+  lease: ExportLease;
+}
+/**
+ * A claimed export (`POST /v1/processors/{processorId}/exports:claim`): its parameters, destination and totals. The inputs come in pages (`inputs-page`).
+ */
+export interface ExportLease {
+  export: Uuid;
+  lease: Uuid;
+  /**
+   * The lease expires unless renewed by a heartbeat; the export then returns to the queue, and the third expiry fails it.
+   */
+  expires: Timestamp;
+  heartbeatSeconds: number;
+  /**
+   * The project's current epoch; failure details are sealed to its public key.
+   */
+  epoch: Epoch;
+  destination: "host" | "worker";
+  /**
+   * How long the archive is kept once ready.
+   */
+  days: number;
+  /**
+   * The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.
+   */
+  parameters: GrantedPayload;
+  /**
+   * Input objects and their ciphertext bytes, fixed when the export started.
+   */
+  totals: ExportCounters;
+  /**
+   * The progress the last heartbeat reported (zero at the first claim).
+   */
+  progress: ExportCounters;
+  /**
+   * Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.
+   */
+  parts?: ExportArchivePart[];
+  limits?: ExportPartLimits;
+  project?: ExportProject;
+}
+export interface ExportArchivePart {
+  number: number;
+  size: number;
+  sha256: Sha256;
+}
+/**
+ * Where the worker cuts archive parts (WP-54d): a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.
+ */
+export interface ExportPartLimits {
+  partMaxBytes: number;
+  partMaxEntries: number;
+}
+/**
+ * The project's slug and title (plaintext, spec §4) for the export manifest and the dataset card (WP-54d).
+ */
+export interface ExportProject {
+  slug: string;
+  title: string;
+}
+/**
  * `POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.
  */
 export interface ExportCompleteRequest {
@@ -559,11 +663,6 @@ export interface ExportCompleteRequest {
    */
   parts: [ExportArchivePart, ...ExportArchivePart[]];
   location?: ExportLocation;
-}
-export interface ExportArchivePart {
-  number: number;
-  size: number;
-  sha256: Sha256;
 }
 /**
  * `worker` destination: where the worker stored the archive, as a `job-log` small object bound to the project and the export, sealed and signed like failure details. Absent for `host`.
@@ -752,59 +851,6 @@ export interface AnnotationObject {
    */
   payload: Base64;
   key: KeyAccess;
-}
-/**
- * A claimed export (`POST /v1/processors/{processorId}/exports:claim`): its parameters, destination and totals. The inputs come in pages (`inputs-page`).
- */
-export interface ExportLease {
-  export: Uuid;
-  lease: Uuid;
-  /**
-   * The lease expires unless renewed by a heartbeat; the export then returns to the queue, and the third expiry fails it.
-   */
-  expires: Timestamp;
-  heartbeatSeconds: number;
-  /**
-   * The project's current epoch; failure details are sealed to its public key.
-   */
-  epoch: Epoch;
-  destination: "host" | "worker";
-  /**
-   * How long the archive is kept once ready.
-   */
-  days: number;
-  /**
-   * The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.
-   */
-  parameters: GrantedPayload;
-  /**
-   * Input objects and their ciphertext bytes, fixed when the export started.
-   */
-  totals: ExportCounters;
-  /**
-   * The progress the last heartbeat reported (zero at the first claim).
-   */
-  progress: ExportCounters;
-  /**
-   * Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.
-   */
-  parts?: ExportArchivePart[];
-  limits?: ExportPartLimits;
-  project?: ExportProject;
-}
-/**
- * Where the worker cuts archive parts (WP-54d): a part ends before the input that would take it past `partMaxBytes` of asset ciphertext or `partMaxEntries` zip entries. The reference server always sends them (`YGG_EXPORT_PART_MAX_BYTES`, `YGG_EXPORT_PART_MAX_ENTRIES`); every lease of an export carries the same values.
- */
-export interface ExportPartLimits {
-  partMaxBytes: number;
-  partMaxEntries: number;
-}
-/**
- * The project's slug and title (plaintext, spec §4) for the export manifest and the dataset card (WP-54d).
- */
-export interface ExportProject {
-  slug: string;
-  title: string;
 }
 export interface ExportCounters {
   /**

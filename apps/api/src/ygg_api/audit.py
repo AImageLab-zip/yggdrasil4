@@ -121,6 +121,8 @@ class AuditAction(StrEnum):
     EXPORT_REVOKE = "export.revoke"
     EXPORT_EXPIRE = "export.expire"
     EXPORT_PURGE = "export.purge"
+    EXPORT_WORKER_KEYS = "export-worker.keys"
+    """The hosting server's export worker announced new keys (instance chain, WP-54e)."""
     USER_IDENTITY_RESET = "user.identity-reset"
     USER_KEYS_RESTORE = "user.keys-restore"
     USER_SUSPEND = "user.suspend"

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:announcement-response:1",
+  "title": "BundledWorkerAnnouncementResponse",
+  "description": "The answer to `PUT /v1/export-worker/announcement` (WP-54e).",
+  "type": "object",
+  "required": [
+    "changed",
+    "registrations"
+  ],
+  "properties": {
+    "changed": {
+      "type": "boolean",
+      "description": "Whether these keys are new to the server: registrations of earlier keys stopped working and their unfinished exports were cancelled."
+    },
+    "registrations": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Active registrations that name these keys."
+    }
+  },
+  "additionalProperties": false
+}
