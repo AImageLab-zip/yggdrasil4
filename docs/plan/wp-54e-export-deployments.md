@@ -1,6 +1,6 @@
 # WP-54e · Export IV: the hosting server's export worker and institution-run workers
 
-- **Status:** todo
+- **Status:** in-progress
 - **Phase:** 1b — pre-G2 hardening and completion (3b. Export)
 - **Depends on:** WP-54d
 - **Spec:** §14 (which worker), §16 (self-hosting, backups); `docs/architecture.md` §17, §18; the install guide (`apps/landing/src/content/docs/docs/install.mdx`)
