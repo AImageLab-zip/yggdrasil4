@@ -140,7 +140,7 @@ Planned on 6 October 2026, after Phase 1, from two surveys of `main` at `a308485
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [51](wp-51-autosave-labelmaps-lock.md) | Autosave I: labelmaps, Lock, sign-out and session expiry | 43; after 50 | M | todo |
+| [51](wp-51-autosave-labelmaps-lock.md) | Autosave I: labelmaps, Lock, sign-out and session expiry | 43; after 50 | M | done-with-followups |
 | [52](wp-52-autosave-everything.md) | Autosave II: shapes, numbers, reviews, background sync; no Save buttons | 51 | M | todo |
 | [53](wp-53-known-bugs.md) | Known bugs: passkey slots, create-only secrets, E2E flake and database | after 50 | S | todo |
 

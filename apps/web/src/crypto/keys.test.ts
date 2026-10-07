@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
-import { KEYED, lockKeys } from "./keys.ts";
+import { describe, expect, it, vi } from "vitest";
+import { BEFORE_LOCK_MS, beforeLock, KEYED, lockKeys, onLock } from "./keys.ts";
 
 const CODE = "abandon ability able about above absent absorb abstract absurd abuse access accident";
 
@@ -34,5 +34,31 @@ describe("locking", () => {
     expect(cached(queryClient)).not.toContain(CODE);
     expect(cached(queryClient)).not.toContain("decrypted");
     expect(queryClient.getMutationCache().getAll()).toEqual([]);
+  });
+
+  it("waits for work kept before the lock, then locks; a stuck listener does not hold it", async () => {
+    const queryClient = new QueryClient();
+    const order: string[] = [];
+    const stopBefore = beforeLock(async (reason) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push(`kept ${reason}`);
+    });
+    const stopLock = onLock((reason) => order.push(`locked ${reason}`));
+    await lockKeys(queryClient, "sign-out");
+    expect(order).toEqual(["kept sign-out", "locked sign-out"]);
+
+    vi.useFakeTimers();
+    try {
+      const stuck = beforeLock(() => new Promise(() => {}));
+      const locked = lockKeys(queryClient, "manual");
+      await vi.advanceTimersByTimeAsync(BEFORE_LOCK_MS);
+      await locked;
+      expect(order.at(-1)).toBe("locked manual");
+      stuck();
+    } finally {
+      vi.useRealTimers();
+      stopBefore();
+      stopLock();
+    }
   });
 });

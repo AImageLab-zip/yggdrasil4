@@ -10,7 +10,13 @@
  * revision listing the asset. Others' masks (review, processor proposals) are shown read-only
  * when the reader asks for them. Strokes and interpolations go on the undo stack.
  *
- * Masks are plaintext only in memory: they are dropped when the keys lock.
+ * Strokes reach the device first (WP-51, CLAUDE.md's autosave invariant): a moment after a
+ * stroke the copy is sealed into a labelmap draft (specs/ygg1 §10.5) for the asset ID its next
+ * upload will take, so a closed or crashed tab, a lost connection, a Lock, a sign-out or an ended
+ * session loses nothing. When the item opens again the draft becomes the working copy; once the
+ * server holds a revision naming its upload, the draft is deleted.
+ *
+ * Masks are plaintext only in memory: they are dropped when the keys lock, after the drafts.
  */
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,12 +25,14 @@ import {
   sameGeometry,
   writeLabelmap,
 } from "@yggdrasil/cornerstone/labelmap";
+import { uuidv7 } from "@yggdrasil/crypto";
 import type {
   AnnotationTypePlugin,
   LabelmapSegmentRef,
   PluginRegistry,
   ShapeLabel,
 } from "@yggdrasil/plugin-api";
+import { transfer } from "@yggdrasil/plugin-api/rpc";
 import type { Manifest, Name, Selector, Task, VolumeGeometry } from "@yggdrasil/specs";
 import {
   applyDiff,
@@ -41,13 +49,18 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { ApiError, api, unwrap } from "../api/client.ts";
-import { onLock } from "../crypto/keys.ts";
+import { keyWorker } from "../crypto/keys.ts";
 import { assetLoader } from "../data/assets.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { isTransient } from "../upload/retry.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, type OpenedAnnotation } from "./api.ts";
+import {
+  decodeLabelmapDraft,
+  encodeLabelmapDraft,
+  type LabelmapDraftHeader,
+} from "./labelmapDraft.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 
 const messages = defineMessages({
@@ -70,7 +83,11 @@ export const BRUSH_SIZES = { min: 1, max: 100, initial: 10 } as const;
 
 /** Delay from the last stroke to saving the mask. */
 const SAVE_DELAY_MS = 1500;
+/** Delay from the last stroke to keeping the mask on the device ("within about a second"). */
+const DRAFT_DELAY_MS = 300;
+/** First retry delay after a failed save; it doubles up to `MAX_RETRY_MS`. */
 const RETRY_MS = 5000;
+const MAX_RETRY_MS = 60_000;
 
 /** A labelmap task's type, resolved: its labelmap tool and checked config. */
 export interface LabelmapTask {
@@ -104,19 +121,42 @@ export function labelmapTasks(
 export const valueOfLabel = (entry: LabelmapTask, labelId: string) =>
   entry.labels.findIndex(({ id }) => id === labelId) + 1;
 
-/** How the store reads and writes mask assets (the API and the crypto worker, or a test's). */
+/** A labelmap draft kept on this device, opened (specs/ygg1 §10.5). */
+export interface KeptDraft {
+  /** The annotation ID it is kept under. */
+  readonly annotationId: string;
+  /** The asset ID it is sealed for. */
+  readonly assetId: string;
+  readonly plaintext: Uint8Array;
+}
+
+/** How the store reads and writes masks and their drafts (the API and the worker, or a test's). */
 export interface LabelmapIo {
   /** The plaintext of mask asset `assetId`. */
   read(assetId: string): Promise<Uint8Array>;
   /** Reads a mask's plaintext on `geometry` (in a worker: one hostile file fails only it). */
   parse(bytes: Uint8Array, geometry: VolumeGeometry): Promise<LabelmapData>;
-  /** Encrypts and uploads a mask of series `seriesId` as a derived asset; returns its ID. */
-  write(seriesId: string, plaintext: Uint8Array<ArrayBuffer>): Promise<string>;
+  /**
+   * Encrypts and uploads a mask of series `seriesId` as derived asset `assetId`; returns the ID
+   * it was stored under (another one when the key epoch changed meanwhile).
+   */
+  write(seriesId: string, assetId: string, plaintext: Uint8Array<ArrayBuffer>): Promise<string>;
+  /** Keeps `plaintext` on the device as annotation `annotationId`'s draft, sealed for `assetId`. */
+  saveDraft(
+    annotationId: string,
+    assetId: string,
+    plaintext: Uint8Array<ArrayBuffer>,
+  ): Promise<void>;
+  /** The drafts kept on the device for the project (those that open). */
+  loadDrafts(): Promise<readonly KeptDraft[]>;
+  /** Deletes annotation `annotationId`'s draft; with `assetId`, only while it is that asset's. */
+  deleteDraft(annotationId: string, assetId?: string): Promise<void>;
 }
 
 /** Mask assets through the API: rows by ID, chunks through the asset loader, derived uploads. */
 export function apiIo(queryClient: QueryClient, projectId: string): LabelmapIo {
   const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" } as const;
+  const worker = keyWorker();
   return {
     parse: readLabelmapInWorker,
     async read(assetId) {
@@ -127,21 +167,37 @@ export function apiIo(queryClient: QueryClient, projectId: string): LabelmapIo {
       );
       return assetLoader(projectId).read(row);
     },
-    async write(seriesId, plaintext) {
-      const attempt = async () => {
+    async write(seriesId, assetId, plaintext) {
+      const attempt = async (id: string) => {
         // The worker takes the buffer it seals: keep this one for a second attempt.
-        const source = await sealAssetSource(projectId, seriesId, plaintext.slice(), meta);
+        const source = await sealAssetSource(projectId, seriesId, plaintext.slice(), meta, id);
         await uploadAssets(projectId, [{ ...source, slot: { ...source.slot, role: "derived" } }]);
         return source.slot.id;
       };
       try {
-        return await attempt();
+        return await attempt(assetId);
       } catch (error) {
         if (!isProblem(error, "stale-epoch")) throw error;
         await queryClient.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
-        return attempt();
+        // A slot may be left under the first ID: the second attempt takes a new one.
+        return attempt(uuidv7());
       }
     },
+    saveDraft: (annotationId, assetId, plaintext) =>
+      worker.saveLabelmapDraft(
+        projectId,
+        annotationId,
+        assetId,
+        transfer(plaintext, [plaintext.buffer]),
+      ),
+    async loadDrafts() {
+      // The worker opens them once it holds the project's keys.
+      await queryClient.ensureQueryData(projectKeysQuery(projectId));
+      const opened = await worker.loadLabelmapDrafts(projectId);
+      return opened.flatMap((entry) => ("plaintext" in entry ? [entry] : []));
+    },
+    deleteDraft: (annotationId, assetId) =>
+      worker.deleteLabelmapDraft(projectId, annotationId, assetId),
   };
 }
 
@@ -150,7 +206,9 @@ export interface WorkingState {
   /** Strokes not saved yet. */
   readonly dirty: boolean;
   readonly saving: boolean;
-  /** Why the last save failed (a problem slug, `offline`); offline saves are retried. */
+  /** The strokes not saved yet are kept on this device (a labelmap draft). */
+  readonly local: boolean;
+  /** Why the last save failed (a problem slug, `offline`, `not-editable`); retried. */
   readonly error?: string;
 }
 
@@ -159,13 +217,37 @@ interface Working {
   readonly seriesId: string;
   /** The mask asset the copy was loaded from or saved as; undefined before its first save. */
   saved?: string;
+  /** The asset an upload in flight is writing. */
+  uploading?: string;
   dirty: boolean;
   saving: boolean;
   error?: string;
+  /** Failed saves in a row, for the back-off. */
+  retries: number;
   derivedFrom?: readonly string[];
+  /** Changes made to the copy, and how many of them the device draft holds. */
+  edits: number;
+  drafted: number;
+  /** The annotation ID the device draft is kept under, once one was written. */
+  draftId?: string;
+  /** The asset ID the device draft is sealed for, while one is kept. */
+  draftAsset?: string;
+  /** The asset ID the next draft and upload take. */
+  pending: string;
+  /** A draft being written. */
+  drafting?: Promise<boolean>;
 }
 
 type Loaded = { readonly labelmap: Labelmap } | { readonly error: string };
+
+/** A kept draft, decoded. */
+interface Draft extends KeptDraft {
+  readonly header: LabelmapDraftHeader;
+  readonly mask: Uint8Array<ArrayBuffer>;
+}
+
+/** Problems a save waits out until the session's slot changes, rather than retrying. */
+const BLOCKED = new Set(["no-slot", "not-editable"]);
 
 function errorCode(error: unknown): string {
   if (isTransient(error)) return "offline";
@@ -174,28 +256,67 @@ function errorCode(error: unknown): string {
   return "error";
 }
 
+export interface LabelmapTiming {
+  /** Delay from the last stroke to the upload. */
+  readonly saveMs: number;
+  /** Delay from the last stroke to the device draft. */
+  readonly draftMs: number;
+}
+
 /**
  * The masks of the workspace: read-only masks by asset, the reader's working copies by slot,
- * and their saving. React reads it through `subscribe` and `version`.
+ * their device drafts and their saving. React reads it through `subscribe` and `version`.
  */
 export class LabelmapStore {
   private readonly masks = new Map<string, { seriesId: string; loaded?: Loaded }>();
   private readonly working = new Map<string, Working>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly inflight = new Map<string, Promise<void>>();
   /** Slots whose saved mask could not be read, with the reason. */
   private readonly failed = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
+  /** Drafts found on the device and not restored yet; undefined while they load. */
+  private drafts: Map<string, Draft> | undefined;
+  /** Slots whose draft is being restored. */
+  private readonly restoring = new Set<string>();
   private generation = 0;
+  /** The keys locked: nothing is scheduled any more. */
+  private closed = false;
   version = 0;
   /** The labelmap tasks of the manifest on screen; the page keeps it current. */
   tasks: ReadonlyMap<string, LabelmapTask> = new Map();
+  private readonly timing: LabelmapTiming;
+  /** Settles once the device drafts are read: until then no copy starts empty. */
+  readonly ready: Promise<void>;
 
   constructor(
     private readonly io: LabelmapIo,
     private readonly session: AnnotationSession,
-    private readonly delayMs = SAVE_DELAY_MS,
-  ) {}
+    timing: number | Partial<LabelmapTiming> = {},
+  ) {
+    this.timing =
+      typeof timing === "number"
+        ? { saveMs: timing, draftMs: timing }
+        : { saveMs: SAVE_DELAY_MS, draftMs: DRAFT_DELAY_MS, ...timing };
+    session.subscribe(() => this.followSession());
+    this.ready = io.loadDrafts().then(
+      (kept) => {
+        const drafts = new Map<string, Draft>();
+        for (const entry of kept) {
+          const decoded = decodeLabelmapDraft(entry.plaintext);
+          if (decoded) drafts.set(entry.annotationId, { ...entry, ...decoded });
+        }
+        this.drafts = drafts;
+        this.notify();
+      },
+      () => {
+        // No device store: nothing to restore.
+        this.drafts = new Map();
+        this.notify();
+      },
+    );
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -231,10 +352,27 @@ export class LabelmapStore {
     return undefined;
   }
 
+  /** The mask asset a slot's body names, if any. */
+  private maskOf(state: SlotState | undefined, body: unknown): string | undefined {
+    const entry = state && this.tasks.get(state.info.taskId);
+    return entry && body !== undefined ? entry.type.labelmap.mask(body as never) : undefined;
+  }
+
+  /** The draft kept for slot `state`, undefined if none, null while the drafts load. */
+  private draftFor(state: SlotState): Draft | null | undefined {
+    if (!this.drafts) return null;
+    for (const draft of this.drafts.values()) {
+      const { task, target } = draft.header;
+      if (task === state.info.taskId && target.id === state.info.target.id) return draft;
+    }
+    return undefined;
+  }
+
   /**
    * The reader's working copy of slot `key` (its value `state.value`) on `geometry`: the copy
-   * held, or one made from the saved mask once it loads. Null while loading or when the slot
-   * has no mask yet; an error code when the mask cannot be read.
+   * held, one restored from a draft kept on this device, or one made from the saved mask once
+   * it loads. Null while loading or when the slot has no mask yet; an error code when the mask
+   * cannot be read.
    */
   workingFor(
     key: string,
@@ -248,6 +386,14 @@ export class LabelmapStore {
     // A copy with unsaved strokes, or holding what the slot names, stays.
     if (held && (held.dirty || held.saving || held.saved === mask || mask === undefined)) {
       return held.labelmap;
+    }
+    if (!held) {
+      const draft = this.draftFor(state);
+      if (draft === null || this.restoring.has(key)) return null;
+      if (draft) {
+        void this.restore(key, state, draft, geometry);
+        return null;
+      }
     }
     if (mask === undefined) return null;
     const loaded = this.mask(mask, state.info.target.id, geometry);
@@ -264,26 +410,93 @@ export class LabelmapStore {
         .filter(([, value]) => value > 0),
     );
     const copy = loaded.labelmap.mapped(values, entry.labels.length);
-    this.working.set(key, {
-      labelmap: copy,
-      seriesId: state.info.target.id,
-      saved: mask,
+    this.working.set(key, this.fresh(copy, state.info.target.id, mask, state.derivedFrom));
+    return copy;
+  }
+
+  private fresh(
+    labelmap: Labelmap,
+    seriesId: string,
+    saved: string | undefined,
+    derivedFrom?: readonly string[],
+  ): Working {
+    return {
+      labelmap,
+      seriesId,
+      saved,
       dirty: false,
       saving: false,
-      derivedFrom: state.derivedFrom,
-    });
-    return copy;
+      retries: 0,
+      edits: 0,
+      drafted: 0,
+      pending: uuidv7(),
+      ...(derivedFrom && { derivedFrom }),
+    };
+  }
+
+  /**
+   * Makes a draft kept on this device the slot's working copy. A draft whose upload the server
+   * already names is done with. One painted on another mask than the slot's now (another tab or
+   * device saved meanwhile), or on a slot that can no longer change, puts the slot in conflict:
+   * the reader keeps it or takes the saved mask.
+   */
+  private async restore(
+    key: string,
+    state: SlotState,
+    draft: Draft,
+    geometry: VolumeGeometry,
+  ): Promise<void> {
+    this.restoring.add(key);
+    const generation = this.generation;
+    this.drafts?.delete(draft.annotationId);
+    try {
+      const mask = this.maskOf(state, state.value) ?? null;
+      if (mask !== null && mask === draft.assetId) {
+        await this.io.deleteDraft(draft.annotationId, draft.assetId).catch(() => {});
+        return;
+      }
+      const { voxels } = await this.io.parse(draft.mask, geometry);
+      if (generation !== this.generation || this.working.has(key)) return;
+      const held: Working = {
+        ...this.fresh(
+          new Labelmap(geometry, voxels),
+          state.info.target.id,
+          mask ?? undefined,
+          draft.header.derivedFrom,
+        ),
+        dirty: true,
+        edits: 1,
+        drafted: 1,
+        draftId: draft.annotationId,
+        draftAsset: draft.assetId,
+      };
+      this.working.set(key, held);
+      const now = this.session.get(key) ?? state;
+      if (!draft.header.bases.includes(mask) || !editable(now)) {
+        held.error = "not-editable";
+        this.session.conflict(key);
+      } else {
+        this.schedule(key, this.timing.saveMs);
+      }
+    } catch (error) {
+      // A draft that cannot be read on this geometry is not used.
+      console.error(error);
+    } finally {
+      this.restoring.delete(key);
+      if (generation === this.generation) this.notify();
+    }
   }
 
   /** An empty working copy for slot `key`, so the reader can paint a first stroke. */
   create(key: string, seriesId: string, entry: LabelmapTask, geometry: VolumeGeometry): void {
-    if (this.working.has(key)) return;
-    this.working.set(key, {
-      labelmap: Labelmap.empty(geometry, entry.labels.length),
-      seriesId,
-      dirty: false,
-      saving: false,
-    });
+    if (this.working.has(key) || this.restoring.has(key)) return;
+    // A draft kept on the device comes first.
+    const state = this.session.get(key);
+    if (state && this.draftFor(state) !== undefined) return;
+    this.working.set(
+      key,
+      this.fresh(Labelmap.empty(geometry, entry.labels.length), seriesId, undefined),
+    );
     this.notify();
   }
 
@@ -299,17 +512,37 @@ export class LabelmapStore {
 
   state(key: string): WorkingState | undefined {
     const held = this.working.get(key);
-    return held && { dirty: held.dirty, saving: held.saving, error: held.error };
+    return (
+      held && {
+        dirty: held.dirty,
+        saving: held.saving,
+        local: held.dirty && held.draftAsset !== undefined && held.drafted === held.edits,
+        error: held.error,
+      }
+    );
   }
 
-  /** The reader changed slot `key`'s mask (a stroke, an undo): save it a moment later. */
+  /** Whether some strokes are neither on the device nor on the server (the tab must not go). */
+  unkept(): boolean {
+    const device = !this.session.device.getSnapshot();
+    for (const held of this.working.values()) {
+      if (!held.dirty && !held.saving) continue;
+      if (!device || held.drafted < held.edits || held.drafting) return true;
+    }
+    return false;
+  }
+
+  /** The reader changed slot `key`'s mask (a stroke, an undo): keep it, then save it. */
   edited(key: string): void {
     const held = this.working.get(key);
     if (!held) return;
     held.dirty = true;
-    held.error = undefined;
+    held.edits++;
+    if (!BLOCKED.has(held.error ?? "")) held.error = undefined;
+    held.retries = 0;
     this.notify();
-    this.schedule(key, this.delayMs);
+    this.scheduleDraft(key);
+    this.schedule(key, this.timing.saveMs);
   }
 
   /**
@@ -347,18 +580,118 @@ export class LabelmapStore {
     const held = this.working.get(key);
     const copy = loaded.labelmap.mapped(values, entry.labels.length);
     this.working.set(key, {
-      labelmap: copy,
-      seriesId,
-      saved: held?.saved,
+      ...this.fresh(copy, seriesId, held?.saved, [from.row.id]),
       dirty: true,
-      saving: false,
-      derivedFrom: [from.row.id],
+      edits: 1,
+      draftId: held?.draftId,
+      draftAsset: held?.draftAsset,
     });
     this.notify();
+    this.scheduleDraft(key);
     await this.save(key);
   }
 
+  /**
+   * Drops slot `key`'s working copy and its device draft: the reader took the saved mask over
+   * the strokes (a conflict settled with "Use the saved one").
+   */
+  discard(key: string): void {
+    const held = this.working.get(key);
+    if (!held) return;
+    clearTimeout(this.timers.get(key));
+    this.timers.delete(key);
+    clearTimeout(this.draftTimers.get(key));
+    this.draftTimers.delete(key);
+    this.working.delete(key);
+    if (held.draftId) void this.io.deleteDraft(held.draftId).catch(() => {});
+    this.notify();
+  }
+
+  private scheduleDraft(key: string): void {
+    if (this.closed) return;
+    clearTimeout(this.draftTimers.get(key));
+    this.draftTimers.set(
+      key,
+      setTimeout(() => {
+        this.draftTimers.delete(key);
+        void this.draft(key);
+      }, this.timing.draftMs),
+    );
+  }
+
+  /**
+   * Seals slot `key`'s copy into its device draft, under the asset ID its next upload takes.
+   * Resolves false when the device store failed.
+   */
+  private draft(key: string): Promise<boolean> {
+    const held = this.working.get(key);
+    if (!held || this.closed) return Promise.resolve(true);
+    if (held.drafting) return held.drafting.then(() => this.draft(key));
+    if (held.drafted >= held.edits || (!held.dirty && !held.saving)) return Promise.resolve(true);
+    const state = this.session.get(key);
+    if (!state) return Promise.resolve(true);
+    const generation = this.generation;
+    const run = async (): Promise<boolean> => {
+      // The copy is taken now, with the asset ID it is kept for.
+      const edits = held.edits;
+      const assetId = held.pending;
+      const written = writeLabelmap(held.labelmap);
+      held.draftId ??= state.id;
+      const header: LabelmapDraftHeader = {
+        task: state.info.taskId,
+        target: state.info.target,
+        bases: [held.saved ?? null, ...(held.uploading ? [held.uploading] : [])],
+        savedAt: new Date().toISOString(),
+        ...(held.derivedFrom && { derivedFrom: held.derivedFrom }),
+      };
+      try {
+        await this.io.saveDraft(held.draftId, assetId, encodeLabelmapDraft(header, await written));
+        this.session.device.report(true);
+      } catch (error) {
+        console.error(error);
+        this.session.device.report(false);
+        return false;
+      }
+      if (generation !== this.generation) return true;
+      held.drafted = Math.max(held.drafted, edits);
+      held.draftAsset = assetId;
+      this.notify();
+      return true;
+    };
+    const promise = run();
+    held.drafting = promise;
+    void promise.then((ok) => {
+      held.drafting = undefined;
+      if (generation !== this.generation) return;
+      if (ok && held.drafted < held.edits) this.scheduleDraft(key);
+      this.cleanUp(key, held);
+    });
+    return promise;
+  }
+
+  /**
+   * Keeps every copy with strokes not saved yet on the device now (the keys are about to lock,
+   * or the tab to go). Resolves false when the device store failed.
+   */
+  async keepLocal(): Promise<boolean> {
+    let ok = true;
+    await Promise.all(
+      [...this.working].map(async ([key, held]) => {
+        clearTimeout(this.draftTimers.get(key));
+        this.draftTimers.delete(key);
+        while ((held.dirty || held.saving) && held.drafted < held.edits && !this.closed) {
+          if (!(await this.draft(key))) {
+            ok = false;
+            return;
+          }
+        }
+      }),
+    );
+    return ok;
+  }
+
   private schedule(key: string, delay: number): void {
+    if (this.closed) return;
     clearTimeout(this.timers.get(key));
     this.timers.set(
       key,
@@ -374,7 +707,7 @@ export class LabelmapStore {
     const running = this.inflight.get(key);
     if (running) return running.then(() => this.save(key));
     const held = this.working.get(key);
-    if (!held?.dirty) return Promise.resolve();
+    if (!held?.dirty || this.closed) return Promise.resolve();
     const promise = this.write(key, held).finally(() => this.inflight.delete(key));
     this.inflight.set(key, promise);
     return promise;
@@ -386,11 +719,17 @@ export class LabelmapStore {
     const state = this.session.get(key);
     const entry = state && this.tasks.get(state.info.taskId);
     if (!state || !entry || !editable(state)) {
+      // Waits for the slot to appear or to become editable again (`followSession`).
       held.error = state && !editable(state) ? "not-editable" : "no-slot";
       this.notify();
       return;
     }
     const generation = this.generation;
+    const edits = held.edits;
+    const assetId = held.pending;
+    // Strokes from now on are kept and saved under another asset: this one is being written.
+    held.pending = uuidv7();
+    held.uploading = assetId;
     held.dirty = false;
     held.saving = true;
     held.error = undefined;
@@ -402,23 +741,78 @@ export class LabelmapStore {
         return label ? [{ value, label: label.id }] : [];
       });
       const plaintext = await writeLabelmap(labelmap);
-      const assetId = await this.io.write(held.seriesId, plaintext);
+      const stored = await this.io.write(held.seriesId, assetId, plaintext);
       if (generation !== this.generation) return;
-      held.saved = assetId;
-      this.session.change(key, entry.type.labelmap.body(assetId, segments), {
+      held.retries = 0;
+      const now = this.session.get(key);
+      if (!now || !editable(now)) {
+        // The slot went into conflict during the upload: the strokes stay unsaved, so settling
+        // it with "Keep mine" saves this newer mask, not the one the slot names.
+        held.dirty = true;
+        held.error = now ? "not-editable" : "no-slot";
+        return;
+      }
+      held.saved = stored;
+      if (held.edits !== edits) held.dirty = true;
+      this.session.change(key, entry.type.labelmap.body(stored, segments), {
         derivedFrom: held.derivedFrom,
       });
     } catch (error) {
       held.dirty = true;
       held.error = errorCode(error);
+      held.retries++;
       console.error(error);
     } finally {
       held.saving = false;
+      held.uploading = undefined;
       if (generation === this.generation) {
         this.notify();
-        if (held.dirty) this.schedule(key, held.error ? RETRY_MS : this.delayMs);
+        if (held.dirty && !BLOCKED.has(held.error ?? "")) {
+          const delay = held.error
+            ? Math.min(RETRY_MS * 2 ** (held.retries - 1), MAX_RETRY_MS)
+            : this.timing.saveMs;
+          this.schedule(key, delay);
+        }
+        this.cleanUp(key, held);
       }
     }
+  }
+
+  /**
+   * Follows the session: a save that waited for its slot (`no-slot`, `not-editable`) is
+   * scheduled again once the slot is there and editable, and a draft whose upload the server now
+   * holds is deleted.
+   */
+  private followSession(): void {
+    if (this.closed) return;
+    for (const [key, held] of this.working) {
+      const state = this.session.get(key);
+      if (
+        held.dirty &&
+        !held.saving &&
+        BLOCKED.has(held.error ?? "") &&
+        state &&
+        editable(state) &&
+        this.tasks.has(state.info.taskId) &&
+        !this.timers.has(key)
+      ) {
+        held.error = undefined;
+        this.schedule(key, this.timing.saveMs);
+        this.notify();
+      }
+      this.cleanUp(key, held);
+    }
+  }
+
+  /** Deletes slot `key`'s device draft once the server holds a revision naming its upload. */
+  private cleanUp(key: string, held: Working): void {
+    if (!held.draftId || held.draftAsset === undefined) return;
+    if (held.dirty || held.saving || held.drafting) return;
+    const state = this.session.get(key);
+    if (!state?.server || this.maskOf(state, state.server.body) !== held.saved) return;
+    const assetId = held.draftAsset;
+    held.draftAsset = undefined;
+    void this.io.deleteDraft(held.draftId, assetId).catch(() => {});
   }
 
   /** Saves every working copy with strokes (of `keys`, when given) now. */
@@ -440,14 +834,21 @@ export class LabelmapStore {
     }
   }
 
-  /** Forgets every mask (the keys locked). */
+  /**
+   * Forgets every mask (the keys locked): the strokes not saved yet were kept on the device
+   * first (`keepLocal`). Nothing is scheduled afterwards.
+   */
   clear(): void {
     this.generation++;
+    this.closed = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    for (const timer of this.draftTimers.values()) clearTimeout(timer);
+    this.draftTimers.clear();
     this.working.clear();
     this.masks.clear();
     this.failed.clear();
+    this.drafts?.clear();
     this.notify();
   }
 }
@@ -535,8 +936,7 @@ export function useWorkspaceLabelmaps({
   });
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
 
-  useEffect(() => onLock(() => store.clear()), [store]);
-  // Leaving the workspace saves what is pending.
+  // Leaving the workspace saves what is pending (after a Lock there is nothing left to save).
   useEffect(() => () => void store.flush(), [store]);
   // Another series: masks of the others go, once saved.
   useEffect(() => {
@@ -619,7 +1019,8 @@ export function useWorkspaceLabelmaps({
     if (armedState.value === undefined && editable(armedState)) {
       store.create(armedKey, seriesId, armed, geometry);
     }
-  }, [armed, armedKey, armedState, geometry, seriesId, store]);
+    // `version`: once the device drafts are read, a slot without one gets its empty copy.
+  }, [armed, armedKey, armedState, geometry, seriesId, store, version]);
 
   const segmentationTool = useMemo((): SegmentationTool | null => {
     if (!tool || !armed || !armedKey || !painting) return null;

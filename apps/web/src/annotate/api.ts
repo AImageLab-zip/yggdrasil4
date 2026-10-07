@@ -235,6 +235,8 @@ export interface WriteInput {
   readonly assets?: readonly string[];
   /** Annotations it was made from (an edited processor proposal). */
   readonly derivedFrom?: readonly string[];
+  /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
+  readonly keepalive?: boolean;
 }
 
 export async function createAnnotation(
@@ -246,6 +248,7 @@ export async function createAnnotation(
     unwrap(
       await api.POST("/v1/projects/{project_id}/annotations", {
         params: { path: { project_id: projectId } },
+        ...(input.keepalive && { keepalive: true }),
         body: {
           id: input.id,
           task: input.task,
@@ -271,6 +274,7 @@ export async function reviseAnnotation(
     unwrap(
       await api.POST("/v1/projects/{project_id}/annotations/{annotation_id}/revisions", {
         params: { path: { project_id: projectId, annotation_id: input.id } },
+        ...(input.keepalive && { keepalive: true }),
         body: {
           revision: input.revision,
           task: input.task,

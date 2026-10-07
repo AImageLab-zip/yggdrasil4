@@ -86,7 +86,7 @@ export function containerReader(
 }
 
 /**
- * Seals a new asset of series `seriesId` (a fresh UUIDv7) under the current epoch, for
+ * Seals a new asset of series `seriesId` (`id`: a fresh UUIDv7 unless given) under the current epoch, for
  * `uploadAssets`. `plaintext` is moved to the worker and back; the source keeps it to produce
  * the container's ranges until the upload is done.
  */
@@ -95,8 +95,8 @@ export async function sealAssetSource(
   seriesId: string,
   plaintext: Uint8Array<ArrayBuffer>,
   meta: AssetMeta,
+  id: string = uuidv7(),
 ): Promise<UploadSource> {
-  const id = uuidv7();
   const worker = keyWorker();
   const sealed = await worker.sealAsset(projectId, id, transfer(plaintext, [plaintext.buffer]));
   const encMeta = await sealMeta(projectId, id, meta, seriesId);

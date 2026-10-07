@@ -41,6 +41,7 @@ YGG1 1.1 (WP-46 to WP-50) answers findings M2, H2, M3 and L20 of the internal re
 - **Bundle updates** (§11.5, WP-43, domain `"YGG1-BUNDLE"`): a change to an account's stored keys is signed by its identity.
 - **Vectors:** `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json`, `output-signatures.json`, `log-anchors.json`, `parameters-hash.json` and `keys-bundle-updates.json`, checked in both languages. `small-objects.json` now uses version 1 types only (its 1.0 entries were context-bound types, which a 1.1 reader must refuse at version 1).
 - Earlier minor additions: the small-object types `project-text`, `trust-store`, `draft-store`, `index-cache` and `annotation-draft`, the client-side stores of §10.1–§10.4, and the `audit-reason` binding clarified.
+- After 1.1.0 (unreleased, WP-51): labelmap drafts (§10.5), local small objects of the type `labelmap-draft` under the derived key of the asset a mask will be uploaded as, so that one key seals a local small object before it seals that asset's container (the two AADs never coincide).
 
 The contracts stay additive: new fields are optional in JSON Schema and required by YGG1 1.1's rules, so the release is `specs-v1.1.0` (`specs/README.md`, changelog).
 

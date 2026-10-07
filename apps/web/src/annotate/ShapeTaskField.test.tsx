@@ -62,6 +62,9 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
         throw new Error("no masks");
       },
       write: async () => uuidv7(),
+      saveDraft: async () => {},
+      loadDrafts: async () => [],
+      deleteDraft: async () => {},
     },
     session,
   ),

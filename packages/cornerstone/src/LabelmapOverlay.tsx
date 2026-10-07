@@ -282,8 +282,10 @@ function Overlay({
       stroke.last = world;
       stroke.edit.labelmap.changed();
     };
+    // A cancelled pointer (a touch taken over by the browser, a pen leaving) ends the stroke too:
+    // what it painted is kept, marked unsaved and undoable. Its `button` is -1.
     const up = (event: PointerEvent) => {
-      if (!stroke || event.button !== 0) return;
+      if (!stroke || (event.type === "pointerup" && event.button !== 0)) return;
       event.stopPropagation();
       const { edit, key } = stroke;
       stroke = null;

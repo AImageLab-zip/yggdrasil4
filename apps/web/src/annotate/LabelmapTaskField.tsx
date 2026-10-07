@@ -54,6 +54,7 @@ const messages = defineMessages({
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
   saving: { id: "labelmap.saving", defaultMessage: "Saving the mask…" },
   unsaved: { id: "labelmap.unsaved", defaultMessage: "Mask not saved yet." },
+  kept: { id: "labelmap.kept", defaultMessage: "Mask kept on this device, not saved yet." },
   saved: { id: "labelmap.saved", defaultMessage: "Mask saved." },
   proposals: { id: "labelmap.proposals", defaultMessage: "Proposals" },
   show: { id: "labelmap.show", defaultMessage: "Show" },
@@ -148,9 +149,13 @@ export function LabelmapTaskField({
   else if (geometry === null) place = intl.formatMessage(messages.notVolume);
 
   let saveState: string | null = null;
-  if (working?.error) saveState = intl.formatMessage(saveFailed, { code: working.error });
+  // A save waiting for its slot (a conflict to settle) is not a failure.
+  const waiting = working?.error === "not-editable" || working?.error === "no-slot";
+  if (working?.error && !waiting)
+    saveState = intl.formatMessage(saveFailed, { code: working.error });
   else if (working?.saving) saveState = intl.formatMessage(messages.saving);
-  else if (working?.dirty) saveState = intl.formatMessage(messages.unsaved);
+  else if (working?.dirty)
+    saveState = intl.formatMessage(working.local ? messages.kept : messages.unsaved);
   else if (state?.value !== undefined && state.server)
     saveState = intl.formatMessage(messages.saved);
 
@@ -323,7 +328,14 @@ export function LabelmapTaskField({
                 {intl.formatMessage(messages.keepMine)}
               </Button>
             )}
-            <Button onPress={() => session.resolve(slotKey, "theirs")} data-guide="use-saved">
+            <Button
+              onPress={() => {
+                // The strokes go too, with their device draft.
+                store.discard(slotKey);
+                session.resolve(slotKey, "theirs");
+              }}
+              data-guide="use-saved"
+            >
               {intl.formatMessage(messages.useSaved)}
             </Button>
           </div>

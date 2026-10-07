@@ -10,21 +10,23 @@
  *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
  *   review mode.
  */
-import { writeFileSync } from "node:fs";
 import { constants, createGzip } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { labelmapNifti, writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
-import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
-import {
-  newUid,
-  ORIENTATION_PHANTOM,
-  orientationCt,
-  orientationPhantomValue,
-} from "../../../scripts/seed/synthetic.ts";
+import { ORIENTATION_PHANTOM, orientationPhantomValue } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
 import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  axialThroughCentre,
+  maskAt,
+  maskVoxels,
+  openSeries,
+  type Point3,
+  uploadPhantom,
+  volumeLoaded,
+} from "./phantom.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -105,25 +107,10 @@ test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 /** Where the dev Garage serves the presigned URLs (deploy/dev.env). */
 const STORAGE_ORIGIN = "http://127.0.0.1:3900";
 
-type Point3 = [number, number, number];
-
 /** The right marker's centre and a body point beside it, on the axial slice z = 0. */
 const RIGHT: Point3 = [-35, 0, 0];
 const BESIDE: Point3 = [-35, 14, 0];
 const ANTERIOR: Point3 = [0, -35, 0];
-
-/** A NIfTI labelmap's voxels with their LPS positions (§4 rules, as a processor reads it). */
-async function maskVoxels(file: Uint8Array) {
-  const { geometry, scalars } = await readVolumeFile(file, "nifti");
-  const [I, J] = geometry.dimensions;
-  const voxels: { value: number; world: Point3; index: Point3 }[] = [];
-  scalars.forEach((value, n) => {
-    if (value === 0) return;
-    const index: Point3 = [n % I, Math.floor(n / I) % J, Math.floor(n / (I * J))];
-    voxels.push({ value, index, world: indexToWorld(geometry, index) as Point3 });
-  });
-  return { geometry, scalars, voxels };
-}
 
 /**
  * A gzip bomb shaped as a mask of `geometry`: its NIfTI header, then 1 GiB of zeros, about 1 MiB
@@ -151,50 +138,7 @@ async function unlockAgain(page: Page, project: FreshProject): Promise<void> {
   await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
   await page.getByRole("button", { name: "Unlock with recovery code" }).click();
   await page.getByRole("button", { name: "Not now" }).click();
-  await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
-    "data-loaded",
-    "true",
-    { timeout: 30_000 },
-  );
-}
-
-/** Opens the workspace's only series and waits for every slice. */
-async function openSeries(page: Page, project: FreshProject): Promise<string> {
-  await page.getByRole("link", { name: project.title }).click();
-  await page.locator('[data-guide="project-workspace"]').click();
-  await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
-  for (const kind of ["patient", "study"]) {
-    const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
-    while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
-  }
-  await page.locator('[data-guide="worklist-series"]').first().click();
-  await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
-    "data-loaded",
-    "true",
-    {
-      timeout: 30_000,
-    },
-  );
-  return new URL(page.url()).searchParams.get("item") ?? "";
-}
-
-/** Moves the axial plane to z = 0 with a crosshair click in the coronal view. */
-async function axialThroughCentre(page: Page, id: string) {
-  const hook = volumeHook(page, id);
-  const target: Point3 = [10, (await hook.focalPoint("coronal"))[1], 0];
-  const [x, y] = await hook.clientPoint("coronal", target);
-  await page.mouse.move(x - 5, y - 5);
-  await page.mouse.click(x, y);
-  await expect.poll(async () => (await hook.focalPoint("axial"))[2]).toBeCloseTo(0, 1);
-}
-
-/** The labelmap layer's colour and opacity at a point of the axial view, once drawn. */
-async function maskAt(page: Page, id: string, world: Point3) {
-  const hook = volumeHook(page, id);
-  await hook.render();
-  // The layer draws on the next animation frame.
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
-  return hook.labelmapSample("axial", world);
+  await volumeLoaded(page);
 }
 
 test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }, testInfo) => {
@@ -211,49 +155,10 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
 
   const { project } = await FreshProject.createActive("labelmap", MANIFEST, ["Modena"]);
   await project.registerProcessor("threshold", DESCRIPTOR);
-  const files = orientationCt("Doe^Jane", "axial", {
-    patientId: "MRN-91",
-    // Clean Descriptors scrubs the patient's name from it; the review screen shows what stays.
-    description: "PHANTOM Doe",
-    studyUid: newUid(),
-  }).files;
-  const paths = files.map((bytes, i) => {
-    const path = testInfo.outputPath(`phantom-${i}.dcm`);
-    writeFileSync(path, bytes);
-    return path;
-  });
-
   await test.step("upload the phantom through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
     await unlockWithRecoveryCode(page, project.admin.recoveryCode);
-    await page.getByRole("link", { name: project.title }).click();
-    await page.locator('[data-guide="project-upload"]').click();
-    const chooser = page.waitForEvent("filechooser");
-    await page.locator('[data-guide="upload-choose-files"]').click();
-    await (await chooser).setFiles(paths);
-    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
-    await page
-      .locator('[data-guide="upload-patient"]')
-      .getByRole("textbox", { name: "Pseudonym" })
-      .fill("SEG-001");
-    const status = page.locator('[data-guide="upload-status"]');
-    await page.locator('[data-guide="upload-review"]').click();
-    await expect(status).toHaveAttribute("data-phase", "review");
-    const reviewed = page.locator('[data-guide="upload-review-series"]');
-    await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
-      timeout: 60_000,
-    });
-    await expect(reviewed.first().locator('[data-guide="upload-review-cleaned"]')).toContainText(
-      "SeriesDescription: PHANTOM X",
-    );
-    const unconfirmed = page.locator(
-      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
-    );
-    while ((await unconfirmed.count()) > 0) {
-      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
-    }
-    await page.locator('[data-guide="upload-start"]').click();
-    await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
+    await uploadPhantom(page, project, testInfo, "SEG-001");
   });
 
   await page.goto("/");

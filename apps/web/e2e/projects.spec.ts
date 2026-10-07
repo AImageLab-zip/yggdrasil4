@@ -609,7 +609,8 @@ test("Ada annotates from her queue: autosave, reload, a closed tab's draft, subm
     "Hyperdense lesion, 12 mm",
     { timeout: 20_000 },
   );
-  await expect(again.locator('[data-guide="draft-recovered"]')).toBeVisible();
+  // The device draft brings it back, unless the closing tab's last save (sent `keepalive` when
+  // it was hidden, past the page's routes) reached the server first (WP-51).
   const againState = again.locator('[data-guide="task-section-series"] [data-guide="save-state"]');
   await expect(againState).toHaveText("All changes saved.", { timeout: 15_000 });
 

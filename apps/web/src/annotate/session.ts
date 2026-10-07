@@ -11,10 +11,16 @@
  * Shapes (geometry tasks) are slots too, one per annotation: a reader draws several on a target.
  * Their value is the whole payload (body and selector); clearing one deletes the annotation and
  * the slot.
+ *
+ * Before the keys lock (Lock, sign-out, an ended session, a Lock in another tab) the page calls
+ * `keepLocal`, so every unsaved value is on the device while the worker can still seal it, then
+ * `close`: server saves resume from the device drafts once the reader is back (WP-51). A device
+ * write that fails is reported (`device`), and the server saves then carry everything.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { Selector } from "@yggdrasil/specs";
 import type { AnnotationStatus, Target } from "./api.ts";
+import { DeviceDrafts } from "./deviceDrafts.ts";
 
 /** The reader's annotation of a slot on the server, at its current revision. */
 export interface ServerAnnotation {
@@ -82,6 +88,11 @@ export interface SlotState {
 }
 
 /** What the session needs from the API and the crypto worker. */
+/** How a write is sent: `keepalive` lets it outlive the page (the tab is being hidden). */
+export interface WriteOptions {
+  readonly keepalive?: boolean;
+}
+
 export interface Backend {
   create(
     info: SlotInfo,
@@ -89,6 +100,7 @@ export interface Backend {
     body: object,
     status: "draft" | "submitted",
     derivedFrom?: readonly string[],
+    options?: WriteOptions,
   ): Promise<ServerAnnotation>;
   revise(
     info: SlotInfo,
@@ -96,6 +108,7 @@ export interface Backend {
     body: object,
     status: "draft" | "submitted",
     derivedFrom?: readonly string[],
+    options?: WriteOptions,
   ): Promise<ServerAnnotation>;
   submit(server: ServerAnnotation): Promise<ServerAnnotation>;
   remove(server: ServerAnnotation): Promise<void>;
@@ -233,6 +246,12 @@ export class AnnotationSession {
   private readonly retries = new Map<string, number>();
   /** Saves in flight, so a flush can wait for them. */
   private readonly inflight = new Map<string, Promise<void>>();
+  /** Device writes in flight, so `keepLocal` can wait for them. */
+  private readonly keeping = new Map<string, Promise<void>>();
+  /** The keys locked: nothing is written or scheduled any more. */
+  private closed = false;
+  /** Whether this browser keeps drafts; the labelmap store reports to it too. */
+  readonly device = new DeviceDrafts();
 
   constructor(
     private readonly backend: Backend,
@@ -411,6 +430,7 @@ export class AnnotationSession {
   }
 
   private scheduleLocal(key: string): void {
+    if (this.closed) return;
     clearTimeout(this.localTimers.get(key));
     this.localTimers.set(
       key,
@@ -419,10 +439,22 @@ export class AnnotationSession {
   }
 
   /** Keeps the slot's value on the device, or drops the device draft once nothing is unsaved. */
-  private async saveLocal(key: string): Promise<void> {
+  private saveLocal(key: string): Promise<void> {
     this.localTimers.delete(key);
+    const running = this.keeping.get(key);
+    // One device write per slot at a time; the next one reads the value then.
+    const promise = (running ?? Promise.resolve())
+      .then(() => this.writeLocal(key))
+      .finally(() => {
+        if (this.keeping.get(key) === promise) this.keeping.delete(key);
+      });
+    this.keeping.set(key, promise);
+    return promise;
+  }
+
+  private async writeLocal(key: string): Promise<void> {
     const state = this.slots.get(key);
-    if (!state) return;
+    if (!state || this.closed) return;
     try {
       if (!state.dirty) {
         if (state.local) {
@@ -441,18 +473,24 @@ export class AnnotationSession {
         ...(state.derivedFrom && { derivedFrom: state.derivedFrom }),
       };
       await this.backend.saveLocal(state.id, encodeDraft(draft));
+      this.device.report(true);
       const now = this.slots.get(key);
       // Saved to the server meanwhile: the draft is no longer needed.
       if (now && !now.dirty) await this.backend.deleteLocal(state.id);
       else this.update(key, { local: true });
     } catch {
-      // The device store failed (private mode, quota): the server save still runs.
+      // The device store failed (private mode, quota): say so; the server save carries it.
+      if (state.dirty) {
+        this.device.report(false);
+        this.update(key, { local: false });
+        if (!this.inflight.has(key)) this.scheduleServer(key);
+      }
     }
   }
 
   private scheduleServer(key: string, delay = this.timing.serverMs): void {
     // Throttled, not debounced: continuous typing still saves every few seconds.
-    if (this.serverTimers.has(key)) return;
+    if (this.serverTimers.has(key) || this.closed) return;
     this.serverTimers.set(
       key,
       setTimeout(() => {
@@ -463,19 +501,27 @@ export class AnnotationSession {
   }
 
   /** Saves a slot's unsaved value to the server now (a draft revision unless `status`). */
-  saveServer(key: string, status: "draft" | "submitted" = "draft"): Promise<void> {
+  saveServer(
+    key: string,
+    status: "draft" | "submitted" = "draft",
+    options: WriteOptions = {},
+  ): Promise<void> {
     const running = this.inflight.get(key);
-    if (running) return running.then(() => this.saveServer(key, status));
-    const promise = this.write(key, status).finally(() => this.inflight.delete(key));
+    if (running) return running.then(() => this.saveServer(key, status, options));
+    const promise = this.write(key, status, options).finally(() => this.inflight.delete(key));
     this.inflight.set(key, promise);
     return promise;
   }
 
-  private async write(key: string, status: "draft" | "submitted"): Promise<void> {
+  private async write(
+    key: string,
+    status: "draft" | "submitted",
+    options: WriteOptions,
+  ): Promise<void> {
     clearTimeout(this.serverTimers.get(key));
     this.serverTimers.delete(key);
     const state = this.slots.get(key);
-    if (!state || state.conflict) return;
+    if (!state || state.conflict || this.closed) return;
     const resubmit = status === "submitted" && state.server?.status === "rejected";
     if (!state.dirty && !resubmit) return;
     const { value, info } = state;
@@ -498,9 +544,23 @@ export class AnnotationSession {
         // The deleted annotation's ID stays taken: a new answer is a new annotation.
         id = state.server ? uuidv7() : state.id;
       } else if (state.server) {
-        server = await this.backend.revise(info, state.server, value, status, state.derivedFrom);
+        server = await this.backend.revise(
+          info,
+          state.server,
+          value,
+          status,
+          state.derivedFrom,
+          options,
+        );
       } else {
-        server = await this.backend.create(info, state.id, value, status, state.derivedFrom);
+        server = await this.backend.create(
+          info,
+          state.id,
+          value,
+          status,
+          state.derivedFrom,
+          options,
+        );
       }
       this.retries.delete(key);
       const now = this.slots.get(key) ?? state;
@@ -530,16 +590,14 @@ export class AnnotationSession {
 
   private async failed(key: string, error: unknown): Promise<void> {
     const kind = error instanceof SaveError ? error.kind : "error";
-    if (kind === "offline") {
+    if (kind !== "conflict") {
+      // Retried with back-off, whatever failed: the value stays in its device draft meanwhile
+      // (an ended session or a Lock closes the session first; the next one resumes from there).
       const attempt = (this.retries.get(key) ?? 0) + 1;
       this.retries.set(key, attempt);
       const delay = Math.min(this.timing.retryMs * 2 ** (attempt - 1), this.timing.maxRetryMs);
-      this.update(key, { saving: false, error: "offline" });
-      this.scheduleServer(key, delay);
-      return;
-    }
-    if (kind !== "conflict") {
       this.update(key, { saving: false, error: kind });
+      this.scheduleServer(key, delay);
       return;
     }
     // Someone else's version: read it, and ask the reader unless it holds this very value.
@@ -634,11 +692,58 @@ export class AnnotationSession {
     }
   }
 
-  /** Saves everything unsaved now: device drafts, then the server. */
-  async flush(): Promise<void> {
+  /**
+   * Keeps every unsaved value on the device now and waits for it (the keys are about to lock).
+   * Resolves false when the device store failed.
+   */
+  async keepLocal(): Promise<boolean> {
+    for (const timer of this.localTimers.values()) clearTimeout(timer);
+    this.localTimers.clear();
+    const keys = [...this.slots].filter(([, s]) => s.dirty).map(([key]) => key);
+    await Promise.all(keys.map((key) => this.saveLocal(key)));
+    return !this.device.getSnapshot();
+  }
+
+  /** Whether some value is neither on the device nor on the server (the tab must not go). */
+  unkept(): boolean {
+    if (this.keeping.size > 0 || this.localTimers.size > 0) return true;
+    const device = !this.device.getSnapshot();
+    return [...this.slots.values()].some((s) => s.dirty && (!device || !s.local));
+  }
+
+  /**
+   * Saves everything unsaved now: device drafts, then the server (`keepalive` when the tab is
+   * being hidden and may not come back).
+   */
+  async flush(options: WriteOptions = {}): Promise<void> {
     this.flushLocal();
     const keys = [...this.slots].filter(([, s]) => s.dirty && !s.conflict).map(([key]) => key);
-    await Promise.all(keys.map((key) => this.saveServer(key)));
+    await Promise.all(keys.map((key) => this.saveServer(key, "draft", options)));
+  }
+
+  /**
+   * Puts a slot in conflict with the server's version: work kept elsewhere for it (a labelmap
+   * draft) was made on another version than the one the session holds. The reader settles it.
+   */
+  conflict(key: string): void {
+    const state = this.slots.get(key);
+    if (!state || state.conflict) return;
+    const { server } = state;
+    const reason: ConflictReason =
+      server === null ? "deleted" : FINAL.has(server.status) ? "accepted" : "changed";
+    this.set(key, { ...state, conflict: { reason, server } });
+  }
+
+  /**
+   * The keys locked: stops every timer and write. What was not saved is in the device drafts
+   * (`keepLocal` ran first), which the next session recovers.
+   */
+  close(): void {
+    this.closed = true;
+    for (const timer of this.localTimers.values()) clearTimeout(timer);
+    this.localTimers.clear();
+    for (const timer of this.serverTimers.values()) clearTimeout(timer);
+    this.serverTimers.clear();
   }
 
   /**

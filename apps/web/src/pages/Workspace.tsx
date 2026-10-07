@@ -25,6 +25,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { type NextItem, patientAnnotationsQuery } from "../annotate/api.ts";
 import { apiBackend } from "../annotate/backend.ts";
 import { useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
+import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
@@ -103,16 +104,9 @@ function useAnnotationSession(projectId: string, userId: string): AnnotationSess
   const [session] = useState(
     () => new AnnotationSession(apiBackend(queryClient, projectId, userId)),
   );
-  useEffect(() => {
-    // The tab is going away: keep what is not saved yet on the device.
-    const keep = () => session.flushLocal();
-    window.addEventListener("pagehide", keep);
-    return () => {
-      window.removeEventListener("pagehide", keep);
-      // Leaving the workspace: save what is pending now rather than on a timer.
-      void session.flush();
-    };
-  }, [session]);
+  // Leaving the workspace: save what is pending now rather than on a timer. The tab going away
+  // and the keys locking are `useAutosaveLifecycle`'s.
+  useEffect(() => () => void session.flush(), [session]);
   return session;
 }
 
@@ -495,6 +489,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     seriesId: series?.id,
     undo,
   });
+  useAutosaveLifecycle(session, labelmaps.store);
   // One tool at a time: arming the brush puts the drawing tool down, and the other way round.
   const brushArmed = labelmaps.tool !== null;
   const shapeArmed = shapes.tool !== null;

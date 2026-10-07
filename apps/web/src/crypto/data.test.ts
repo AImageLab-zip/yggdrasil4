@@ -561,6 +561,72 @@ describe("annotation drafts", () => {
     await again.openWrap(second.projectId, { epoch: 1, key: key2, chain: [] });
     expect(await again.loadAnnotationDrafts(second.projectId)).toEqual([]);
   });
+
+  it("keeps labelmap drafts under the key of the asset they will be uploaded as", async () => {
+    const keys = worker();
+    await keys.startSetup(uuidv7());
+    const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle);
+    const epoch = createProjectEpoch();
+    await log.publishEpoch(epoch);
+    await sync(keys, log);
+    const wrap = { epoch: 1, key: await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519) };
+    await keys.openWrap(log.projectId, { ...wrap, chain: [] });
+
+    const annotationId = uuidv7();
+    const [first, second] = [uuidv7(), uuidv7()];
+    const mask = new Uint8Array([1, 2, 3, 4, 5]);
+    await keys.saveLabelmapDraft(log.projectId, annotationId, first, mask.slice());
+    // A newer draft of the annotation replaces the older one, under its own asset ID.
+    await keys.saveLabelmapDraft(
+      log.projectId,
+      annotationId,
+      second,
+      mask.map((v) => v * 2),
+    );
+    const [stored, ...more] = await new Promise<
+      { annotationId: string; assetId: string; epoch: number; enc: Uint8Array }[]
+    >((resolve, reject) => {
+      const req = indexedDB.open("ygg-labelmap-drafts", 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const all = req.result.transaction("entries").objectStore("entries").getAll();
+        all.onsuccess = () => {
+          req.result.close();
+          resolve(all.result);
+        };
+      };
+    });
+    expect(more).toEqual([]);
+    expect(stored).toMatchObject({ annotationId, assetId: second, epoch: 1 });
+    const secret = await epochSecret(log.projectId, epoch);
+    const opened = openSmallObject(
+      deriveObjectKey(secret, second),
+      stored?.enc ?? new Uint8Array(),
+      {
+        type: "labelmap-draft",
+        objectId: second,
+      },
+    );
+    expect([...opened]).toEqual([2, 4, 6, 8, 10]);
+
+    // A new worker reads it back once the project's keys are there.
+    const again = await reload(bundle);
+    await sync(again, log);
+    await again.openWrap(log.projectId, { ...wrap, chain: [] });
+    const drafts = await again.loadLabelmapDrafts(log.projectId);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ annotationId, assetId: second });
+    expect([...((drafts[0] as { plaintext: Uint8Array }).plaintext ?? [])]).toEqual([
+      2, 4, 6, 8, 10,
+    ]);
+    // Deleting the older asset's draft leaves the newer one; then it goes.
+    await again.deleteLabelmapDraft(log.projectId, annotationId, first);
+    expect(await again.loadLabelmapDrafts(log.projectId)).toHaveLength(1);
+    await again.deleteLabelmapDraft(log.projectId, annotationId, second);
+    expect(await again.loadLabelmapDrafts(log.projectId)).toEqual([]);
+  });
 });
 
 describe("asset chunks", () => {

@@ -167,6 +167,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `draft-store` | a client's local draft, under the draft-store key (§10.2) | the ID of what the draft is for (a project's manifest draft: the project ID) |
 | `index-cache` | the AAD of a client's cached project index, which uses AES-GCM under the device key (§10.3) | the project ID |
 | `annotation-draft` | a client's local draft of an annotation, under the annotation's object key (§10.4) | the annotation ID |
+| `labelmap-draft` | a client's local draft of a labelmap mask, under the object key of the mask asset it will be uploaded as (§10.5) | that asset ID |
 
 Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1); the others stay at version 1.
 
@@ -372,6 +373,23 @@ entry = (epoch e, smallObject(key = K, plaintext = draft, type = "annotation-dra
 ```
 
 The annotation ID is the one the client generated for the annotation (§7), before or after the server stores it. The plaintext format is the client's own and never leaves the device; what reaches the server is a new `annotation-payload` revision, sealed separately. A reader that holds no key of the entry's epoch keeps the entry and reports it; one that fails to open MUST NOT be used.
+
+### 10.5 Labelmap drafts
+
+A client MAY keep a labelmap mask that is not uploaded yet on the device too (spec §12), so strokes painted since the last upload survive a closed tab, a crash, a lost connection, or the keys locking. The mask is sealed under the **object key of the mask asset it will be uploaded as**: the client draws that asset's ID (a UUIDv7, §7) before the upload, derives its key for the epoch current when the draft is written (§2.1), and stores the draft with that epoch:
+
+```
+K = KDF(S_e, asset ID)
+entry = (annotation ID, asset ID, epoch e,
+         smallObject(key = K, plaintext = draft, type = "labelmap-draft", objectId = asset ID, revision = 0))
+```
+
+- The annotation ID is the one the client uses for the annotation the mask belongs to (§10.4); a client keeps at most one labelmap draft per annotation, so a newer draft replaces an older one.
+- Once an upload starts under the asset ID, later strokes go to a draft under a new asset ID: an uploaded asset is never written again. If a draft's asset was uploaded but no annotation revision names it yet, a client re-uploads the restored mask under a new ID rather than reuse it.
+- The same key `K` later seals the asset container (§3). The small object's AAD (25 to 57 bytes) never equals a chunk AAD (61 bytes), and the type keeps it apart from any other small object under `K`.
+- A client deletes the draft once the server holds an annotation revision naming the draft's asset (or the reader discarded the strokes).
+
+The plaintext format is the client's own and never leaves the device. The reference client writes `u32be(n) ‖ header ‖ mask`, where `header` is `n` bytes of UTF-8 JSON (the task and target, the asset IDs of the server masks the strokes were painted on, when it was written, and the annotations the mask was made from) and `mask` the gzipped NIfTI-1 file the upload would send (`specs/geometry/volume-v1.md` §6). A reader that holds no key of the entry's epoch keeps the entry; one that fails to open MUST NOT be used.
 
 ## 11. Key bundles
 

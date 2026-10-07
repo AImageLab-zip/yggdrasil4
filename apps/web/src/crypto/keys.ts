@@ -161,6 +161,22 @@ const channel =
   typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("ygg-keys");
 
 const lockListeners = new Set<(reason: LockReason) => void>();
+const beforeLockListeners = new Set<(reason: LockReason) => Promise<unknown>>();
+
+/** How long a lock waits for `beforeLock` work (drafts kept on the device) before it locks anyway. */
+export const BEFORE_LOCK_MS = 5000;
+
+/**
+ * Runs `listener` before this tab locks, while the worker still holds the keys, and waits for
+ * it (at most `BEFORE_LOCK_MS` for all of them): annotation work goes to its encrypted device
+ * drafts there, since nothing can be sealed after the lock. Every path waits for it: Lock,
+ * sign-out, an ended session and a lock broadcast by another tab. Returns the unsubscribe
+ * function.
+ */
+export function beforeLock(listener: (reason: LockReason) => Promise<unknown>): () => void {
+  beforeLockListeners.add(listener);
+  return () => beforeLockListeners.delete(listener);
+}
 
 /**
  * Runs `listener` whenever this tab locks, for plaintext kept outside TanStack Query (the asset
@@ -171,9 +187,27 @@ export function onLock(listener: (reason: LockReason) => void): () => void {
   return () => lockListeners.delete(listener);
 }
 
-async function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
+/** Locks in progress, one after the other (an ended session can report itself many times). */
+let locking: Promise<void> = Promise.resolve();
+
+function lockHere(queryClient: QueryClient, reason: LockReason): Promise<void> {
+  locking = locking.catch(() => {}).then(() => lockNow(queryClient, reason));
+  return locking;
+}
+
+async function lockNow(queryClient: QueryClient, reason: LockReason): Promise<void> {
   if (reason === "manual") autoUnlock = false;
-  // First what works with the keys (a running upload stops) and plaintext kept outside TanStack
+  // Work kept on the device first, while the keys can still seal it; a listener that fails or
+  // takes too long does not keep the keys unlocked.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.allSettled([...beforeLockListeners].map(async (listener) => listener(reason))),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, BEFORE_LOCK_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  // Then what works with the keys (a running upload stops) and plaintext kept outside TanStack
   // Query, then the keys themselves.
   for (const listener of lockListeners) listener(reason);
   // A worker that was never started holds nothing.

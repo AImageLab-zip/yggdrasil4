@@ -94,6 +94,7 @@ import {
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
 import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
+import { labelmapDrafts, type OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 import {
   type Grant,
   type GrantedParameters,
@@ -124,6 +125,7 @@ export type {
   RowKind,
   SealedAsset,
 } from "./data.ts";
+export type { OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 export type {
   Grant,
   GrantedParameters,
@@ -602,6 +604,13 @@ export function createKeyService() {
   function draftsOf(userId: string, projectId: string, project: ProjectKeys) {
     return annotationDrafts(userId, projectId, (annotationId, epoch) =>
       objectKey(projectId, project, { id: annotationId, epoch, keyMode: "derived" }),
+    );
+  }
+
+  /** The labelmap drafts of the identity in a project, under their assets' derived keys. */
+  function maskDraftsOf(userId: string, projectId: string, project: ProjectKeys) {
+    return labelmapDrafts(userId, projectId, (assetId, epoch) =>
+      objectKey(projectId, project, { id: assetId, epoch, keyMode: "derived" }),
     );
   }
 
@@ -1099,6 +1108,57 @@ export function createKeyService() {
       const { userId } = requireUnlocked();
       const project = requireProject(projectId);
       await draftsOf(userId, projectId, project).remove(annotationId);
+    },
+
+    /**
+     * Keeps `plaintext` on this device as annotation `annotationId`'s labelmap draft, sealed
+     * under the key of asset `assetId` (the asset its upload will take) derived for the current
+     * epoch (specs/ygg1 §10.5). Replaces the annotation's previous draft.
+     */
+    async saveLabelmapDraft(
+      projectId: string,
+      annotationId: string,
+      assetId: string,
+      plaintext: Uint8Array,
+    ): Promise<void> {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      const { epoch } = project.trust.state;
+      try {
+        await maskDraftsOf(userId, projectId, project).write(
+          annotationId,
+          assetId,
+          epoch,
+          plaintext,
+        );
+      } finally {
+        plaintext.fill(0);
+      }
+    },
+
+    /**
+     * The labelmap drafts kept on this device for the project, with their plaintext (buffers
+     * transferred). A draft that does not open comes back with its error.
+     */
+    async loadLabelmapDrafts(projectId: string): Promise<OpenedLabelmapDraft[]> {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      const opened = await maskDraftsOf(userId, projectId, project).readAll();
+      return transfer(
+        opened,
+        opened.flatMap((entry) => ("plaintext" in entry ? [entry.plaintext.buffer] : [])),
+      );
+    },
+
+    /** Deletes annotation `annotationId`'s labelmap draft (only `assetId`'s, when given). */
+    async deleteLabelmapDraft(
+      projectId: string,
+      annotationId: string,
+      assetId?: string,
+    ): Promise<void> {
+      const { userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      await maskDraftsOf(userId, projectId, project).remove(annotationId, assetId);
     },
 
     /**

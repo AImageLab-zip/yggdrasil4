@@ -562,9 +562,18 @@ export class FreshProject {
   async annotations(
     seriesId: string,
   ): Promise<{ row: Schemas["AnnotationOut"]; payload: { body: unknown } }[]> {
+    return this.annotationsOf({ seriesId });
+  }
+
+  /** The live annotations a list query (`seriesId`, `patientId`, `task`, …) returns, opened. */
+  async annotationsOf(query: {
+    seriesId?: string;
+    patientId?: string;
+    task?: string;
+  }): Promise<{ row: Schemas["AnnotationOut"]; payload: { body: unknown } }[]> {
     const page = ok(
       await this.admin.session.api.GET("/v1/projects/{project_id}/annotations", {
-        params: { ...this.params, query: { seriesId, limit: 500 } },
+        params: { ...this.params, query: { ...query, limit: 500 } },
       }),
       "listing annotations",
     );

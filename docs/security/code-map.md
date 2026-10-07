@@ -43,7 +43,7 @@ Pinned versions: `pnpm-workspace.yaml` (`catalog:`) with `pnpm-lock.yaml`, and `
 | `keys.ts` | The page's side: starts the worker, reads and saves the key bundle (`PUT /v1/me/keys` with `previous`, compare-and-swap), locks across tabs. |
 | `passkeys.ts`, `deviceKeys.ts` | WebAuthn PRF evaluation on the page (the output crosses into the worker once); device keys in IndexedDB `ygg-keys`, opened only by the worker. |
 | `trust.ts` | The trust store (YGG1 §10.1): pinned roots and heads, log alerts, member keys seen. Entries name the identity that sealed them; one of this identity that does not open raises the `unreadable` alert (WP-50, L18). |
-| `drafts.ts`, `annotationDrafts.ts`, `indexCache.ts` | Encrypted local stores (§10.2–§10.4). |
+| `drafts.ts`, `annotationDrafts.ts`, `indexCache.ts`, `labelmapDrafts.ts` | Encrypted local stores (§10.2–§10.5). |
 | `data.ts` | Opening rows (version 2, bound to the parent column and the highest revision seen; `checkKeyMode`) and annotations (bound to target and task), verifying processors' outputs against the log (`outputVerifier`), opening asset chunks, sealing uploads and metadata. |
 | `processors.ts` | Processor registrations, full-project wraps (`bound-epoch-key`), per-job key grants (`bound-object-key-grant`), job parameters under derived keys and their HMAC (`sealParameters`, `openParameters`), signed job logs bound to their job. |
 | `../processors/descriptor.ts`, `../processors/inputs.ts` | The registration checks before signing and the served-descriptor check (WP-48); the verified grant scope of a job (`jobInputs`, WP-49). |

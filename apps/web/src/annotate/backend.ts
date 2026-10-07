@@ -80,7 +80,7 @@ async function mapped<T>(write: () => Promise<T>): Promise<T> {
 export function apiBackend(queryClient: QueryClient, projectId: string, userId: string): Backend {
   const worker = keyWorker();
   return {
-    create: (info, id, value, status, derivedFrom) =>
+    create: (info, id, value, status, derivedFrom, options) =>
       mapped(async () => {
         const payload = payloadOf(info, value);
         return serverAnnotation(
@@ -93,11 +93,12 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             status,
             assets: assetsOf(info, payload),
             derivedFrom,
+            keepalive: options?.keepalive,
           }),
           info.shape !== undefined,
         );
       }),
-    revise: (info, server, value, status, derivedFrom) =>
+    revise: (info, server, value, status, derivedFrom, options) =>
       mapped(async () => {
         const payload = payloadOf(info, value);
         return serverAnnotation(
@@ -110,6 +111,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
             status,
             assets: assetsOf(info, payload),
             derivedFrom,
+            keepalive: options?.keepalive,
           }),
           info.shape !== undefined,
         );

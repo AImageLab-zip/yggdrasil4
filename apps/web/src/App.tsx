@@ -26,18 +26,20 @@ export function App() {
   useEffect(() => {
     // The session ended under a signed-in page: drop everything and let the route guard send
     // the user to sign-in. On a cold start nobody is signed in yet and the guard handles it.
-    const onEnded = () => {
-      void lockKeys(queryClient, "sign-out");
+    // Locking first keeps the work on screen in its device drafts (WP-51).
+    const onEnded = async () => {
+      await lockKeys(queryClient, "sign-out").catch(() => {});
       if (!queryClient.getQueryData(meQuery.queryKey)) return;
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
       void router.invalidate();
     };
-    sessionEvents.addEventListener("ended", onEnded);
+    const ended = () => void onEnded();
+    sessionEvents.addEventListener("ended", ended);
     // Another tab locked the keys or signed out: wipe them here too.
     const unfollow = followLocks(queryClient);
     return () => {
-      sessionEvents.removeEventListener("ended", onEnded);
+      sessionEvents.removeEventListener("ended", ended);
       unfollow();
     };
   }, [queryClient, router]);

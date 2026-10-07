@@ -38,6 +38,7 @@ import {
   type TaskProgress,
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
+import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection, type Verdict } from "./ReviewSection.tsx";
@@ -796,6 +797,7 @@ export function TaskPanel({
         />
       ))}
       {summary}
+      {canWrite && <DeviceDraftsNotice device={session.device} />}
       <div className="flex flex-wrap items-end justify-between gap-2">
         {canReview && (
           <ToggleButtonGroup

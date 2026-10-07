@@ -183,6 +183,65 @@ describe("autosave", () => {
     expect(backend.local.size).toBe(0);
   });
 
+  it("says when the device keeps no drafts, and the server save still runs", async () => {
+    session.load([info], new Map(), []);
+    backend.saveLocal = async () => {
+      throw new DOMException("quota", "QuotaExceededError");
+    };
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(session.device.getSnapshot()).toBe(true);
+    expect(state()).toMatchObject({ dirty: true, local: false });
+    // The value is on neither: the tab asks before it goes.
+    expect(session.unkept()).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(backend.mine()?.body).toEqual({ choice: "lesion" });
+    expect(session.unkept()).toBe(false);
+    // A device write that works again clears it.
+    backend.saveLocal = async (id, text) => {
+      backend.local.set(id, text);
+    };
+    session.change(KEY, { choice: "normal" });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(session.device.getSnapshot()).toBe(false);
+  });
+
+  it("retries a save the server refused with back-off, and shows why", async () => {
+    session.load([info], new Map(), []);
+    let refusals = 2;
+    const create = backend.create.bind(backend);
+    backend.create = async (...args) => {
+      if (refusals-- > 0) throw new SaveError("http-500", "server error");
+      return create(...args);
+    };
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(150);
+    expect(state()).toMatchObject({ error: "http-500", dirty: true, local: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state().error).toBe("http-500");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state()).toMatchObject({ error: undefined, dirty: false });
+  });
+
+  it("keeps everything on the device before the keys lock, then stops", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    // At once, before the device timer: the keys are about to lock.
+    expect(await session.keepLocal()).toBe(true);
+    expect(draftOf(backend)).toMatchObject({ body: { choice: "lesion" } });
+    session.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(backend.calls).toEqual([]);
+    await session.flush();
+    expect(backend.calls).toEqual([]);
+    // The next session (after unlocking) recovers it and saves it.
+    const next = new AnnotationSession(backend, TIMING);
+    next.load([info], new Map(), [draftOf(backend) as LocalDraft]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(backend.mine()?.body).toEqual({ choice: "lesion" });
+    next.dispose();
+  });
+
   it("deletes the annotation when the answer is cleared, and starts a new one after", async () => {
     session.load([info], new Map(), []);
     session.change(KEY, { choice: "lesion" });

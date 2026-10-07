@@ -474,7 +474,14 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
               image: () => null,
               patient: true,
               half: () => {
-                const data = viewport.getImageData();
+                // A volume dropped from the cache (the keys locked) leaves the viewport no data
+                // while React still renders the overlays once more.
+                let data: ReturnType<typeof viewport.getImageData> | undefined;
+                try {
+                  data = viewport.getImageData();
+                } catch {
+                  return 0.5;
+                }
                 const normal = viewport.getCamera().viewPlaneNormal;
                 if (!data || !normal) return 0.5;
                 return utilities.getSpacingInNormalDirection(data, normal) / 2;
