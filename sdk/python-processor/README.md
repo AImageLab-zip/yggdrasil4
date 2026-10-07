@@ -20,10 +20,10 @@ Python ≥ 3.10. Install with `pip install ./sdk/python-processor`, plus the `vo
 ## Running a processor
 
 1. **Keys.** `ygg-processor keygen --keys processor-keys.json` writes the private keys (mode 0600) and prints the public keys.
-2. **Registration.** A project admin registers the processor with its `descriptor.json` and the public keys. The admin's client signs the registration; the server returns the registration ID and a token once.
+2. **Registration.** A project admin registers the processor with its `descriptor.json` and the public keys. The admin's client signs the registration; the server returns the registration ID and a token once, and the dialog shows the **project root**, the processor's trust anchor.
    - The web UI for this is WP-31.
    - On the development seed, `node scripts/processor.ts register` does it as the seed's admin.
-3. **Check.** `ygg-processor check` verifies the registration and the log without claiming a job.
+3. **Check.** `ygg-processor check --root <project root>` verifies the registration and the log without claiming a job.
 4. **Run.** `ygg-processor run module:function` claims jobs until stopped. `--once` exits after one job.
    - The first SIGINT or SIGTERM stops claiming and lets the current job finish.
    - A second one stops at once; the job's lease expires and the job returns to the queue.
@@ -35,20 +35,24 @@ Python ≥ 3.10. Install with `pip install ./sdk/python-processor`, plus the `vo
 | Token | `--token-file` | `YGG_PROCESSOR_TOKEN` | required |
 | Keys file | `--keys` | `YGG_PROCESSOR_KEYS` | `processor-keys.json` |
 | Descriptor | `--descriptor` | `YGG_PROCESSOR_DESCRIPTOR` | `descriptor.json` |
+| Project root (trust anchor) | `--root` | `YGG_PROCESSOR_ROOT` | required unless `--tofu` |
+| Trust on first use | `--tofu` | `YGG_PROCESSOR_TOFU=1` | off |
 | Trust state | `--state` | `YGG_PROCESSOR_STATE` | `<keys>.trust.json` |
 | Working directory | `--work-dir` | `YGG_PROCESSOR_WORK_DIR` | the system's temporary directory |
 | Claim wait (0–60 s) | `--wait` | `YGG_PROCESSOR_WAIT` | 30 |
 | Function | positional | `YGG_PROCESSOR_FUNCTION` | required for `run` |
 
-Exit codes: 2 for configuration errors, 3 when the log, the registration or the epoch does not verify, and 4 for an API error.
+Exit codes: 2 for configuration errors (a missing root among them), 3 when the log, the registration or the epoch does not verify, and 4 for an API error.
 
 ## What the SDK checks
 
 Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 - **The signed log.** It is replayed from `seq` 1 on start and whenever a lease names another epoch or manifest version.
-  - The first contact pins the project's root (trust on first use). The trust state file keeps the root and the furthest head seen.
-  - A changed root, a log shorter than the pinned head, or a different record at the pinned head is refused.
+  - **The trust anchor** (specs/ygg1 §14.2). The log's root, the hash of its genesis record, must be the configured `--root`, which the admin hands over out of band. Otherwise a server could show a newly registered processor a forged log: its own genesis, admin and epoch key, with a copy of the processor's registration. Without `--root` the runner does not start, unless the operator opts in to trust on first use with `--tofu`, which logs a warning.
+  - The trust state file keeps the root and the furthest head seen. A pinned root that differs from `--root` is an error, never re-pinned. A log shorter than the pinned head, or a different record at the pinned head, is refused.
+  - The trust state's directory must be writable unless `--root` is given: without an anchor, losing the pin on a restart would trust whatever log comes next. With `--root`, losing it is harmless.
+- **Grants and wraps.** Keys granted for a job (and its parameters) and full-project wraps use the bound purposes of YGG1 1.1 (`bound-object-key-grant`, `bound-epoch-key`): they open only under the root of the log the processor verified. Inputs that only members write (patients, studies, series) must use `derived` keys.
 - **The registration.** The processor's own `processor` record must be active and name these public keys, the context's manifest entry and access, and the SHA-256 of the exact `descriptor.json` bytes the processor runs with.
 - **The epoch.** Outputs are sealed only to the current epoch's key, after its record is checked against the log. When the server answers `epoch-mismatch`, the runner reloads and verifies the context, then seals again.
 
@@ -70,7 +74,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 ## Docker
 
-`docker/Dockerfile` is the template: the SDK, one processor directory (module, `descriptor.json`, optional `requirements.txt`) and `ygg-processor run` as the entry point. Build it from the repository root; its header shows the build and run commands. Keep the trust state on a volume (`/state`), so the pinned log survives restarts.
+`docker/Dockerfile` is the template: the SDK, one processor directory (module, `descriptor.json`, optional `requirements.txt`) and `ygg-processor run` as the entry point. Build it from the repository root; its header shows the build and run commands, with `YGG_PROCESSOR_ROOT` and a named volume for the trust state (`/state`), so the pinned head survives restarts.
 
 ## Examples
 

@@ -4,8 +4,9 @@ An admin's client signs a `processor` record (specs/ygg1 §13.3) committing to t
 ID it chose, the manifest entry, the SHA-256 of the descriptor's exact bytes, the processor's
 two public keys and its access mode. The server appends it to the log, checks it against the
 request and the current manifest, and returns a bearer token once. The request carries the
-descriptor as parsed JSON, so the server cannot recompute the hash of its exact bytes: the
-processor checks its own descriptor against the record, and clients check what they display.
+descriptor as parsed JSON and, since WP-48, its exact bytes: the server checks them against the
+record's hash and the parsed descriptor and serves them, so members' clients can check what they
+display against the signed record. The processor checks its own descriptor file the same way.
 
 A processor with full-project access is a recipient of epoch keys like a member. Its admin's
 client wraps the current epoch key to it (``POST …/processors/{id}/wrap``) right after
@@ -17,6 +18,7 @@ cancels its open jobs; the signed removal is what takes it out of the log.
 """
 
 import hashlib
+import json
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -52,6 +54,8 @@ TOKEN_PREFIX = "yggp_"  # noqa: S105 (not a secret: makes leaked tokens easy to 
 MAX_ERRORS = 100
 
 PublicKey = Annotated[Base64Bytes, byte_length(32, 32)]
+MAX_DESCRIPTOR_BYTES = 65536
+DescriptorBytes = Annotated[Base64Bytes, byte_length(1, MAX_DESCRIPTOR_BYTES)]
 
 
 def new_token() -> str:
@@ -75,6 +79,9 @@ class RegistrationRequest(ApiModel):
     """The processor entry of the manifest."""
     descriptor: dict[str, Any]
     """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`)."""
+    descriptor_bytes: DescriptorBytes | None = None
+    """The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to
+    `descriptor`. Members hash them before showing the descriptor (WP-48)."""
     public_keys: ProcessorPublicKeys
     access: ProcessorAccess
     signed: log.SignedRecord
@@ -104,6 +111,9 @@ class ProjectProcessor(ProcessorOut):
 
     descriptor_document: dict[str, Any]
     """The registered descriptor."""
+    descriptor_bytes: Base64Bytes | None
+    """The descriptor file's exact bytes, when the registration carried them: members check
+    their SHA-256 against the signed record before showing the descriptor."""
     holds_key: bool
     """For full-project access, whether it holds the current epoch's key; always false for
     per-job access."""
@@ -117,6 +127,7 @@ async def project_processor(db: AsyncSession, row: Processor, project: Project) 
     return ProjectProcessor(
         **ProcessorOut.fields_of(row),
         descriptor_document=row.descriptor,
+        descriptor_bytes=row.descriptor_bytes,
         holds_key=holds,
         revoked_at=row.revoked_at,
     )
@@ -187,6 +198,30 @@ def _check_record(record: Record, body: RegistrationRequest) -> uuid.UUID:
             "record-rejected",
             "The record must name the request's entry, public keys and access.",
         )
+    if body.descriptor_bytes is not None:
+        if hashlib.sha256(body.descriptor_bytes).digest() != record.bytes_field("descriptorSha256"):
+            raise ProblemError(
+                422,
+                "record-rejected",
+                "The record must state the SHA-256 of the descriptor bytes.",
+            )
+        try:
+            parsed = json.loads(body.descriptor_bytes)
+        except ValueError:
+            parsed = None
+        if parsed != body.descriptor:
+            raise ProblemError(
+                422,
+                "descriptor-invalid",
+                "The descriptor bytes must parse to the descriptor.",
+                errors=[
+                    InvalidParam(
+                        pointer="/body/descriptorBytes",
+                        detail="The bytes parse to another descriptor.",
+                        code="descriptor-mismatch",
+                    )
+                ],
+            )
     # Record decoding already refuses IDs that are not UUIDv7.
     return uuid.UUID(record.str_field("processorId"))
 
@@ -305,6 +340,7 @@ async def register(
         project_id=project.id,
         entry_id=body.processor,
         descriptor=body.descriptor,
+        descriptor_bytes=body.descriptor_bytes,
         descriptor_sha256=record.bytes_field("descriptorSha256"),
         x25519_public=body.public_keys.x25519,
         ed25519_public=body.public_keys.ed25519,

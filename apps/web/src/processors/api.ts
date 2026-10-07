@@ -8,16 +8,30 @@
  * job's inputs (`inputs.ts`), grants a per-job processor exactly their keys, seals the parameters
  * to it, and creates the job. Log lines and failure details come back sealed to the epoch key and
  * are opened in the worker.
+ *
+ * Trust (WP-48): a registration is signed from the descriptor file the admin chose, after the
+ * server's copy of the manifest entry is checked against it (and full-project access confirmed);
+ * the server's copy of the registration must then match before any key is wrapped. Members check
+ * the served descriptor against the signed record (`descriptorCheckQuery`), and jobs read their
+ * inputs from the checked descriptor only.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
-import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import type { ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { OpenedLogEntry } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { onLatestLog, signed } from "../projects/members.ts";
-import type { ParsedDescriptor, PublicKeys } from "./descriptor.ts";
+import {
+  checkServedDescriptor,
+  type DescriptorCheck,
+  type ParsedDescriptor,
+  ProcessorTrustError,
+  type PublicKeys,
+  registrationProblems,
+  type TaskRef,
+} from "./descriptor.ts";
 import { type JobTarget, jobInputs } from "./inputs.ts";
 
 export type Processor = Schemas["ProjectProcessor"];
@@ -146,6 +160,52 @@ export const jobLogQuery = (projectId: string, job: JobDetail) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+/**
+ * A processor's served descriptor checked against its signed `processor` record in the verified
+ * log (`checkServedDescriptor`). A registration the log does not hold yet re-reads the log once.
+ */
+export const descriptorCheckQuery = (projectId: string, processor: Processor) =>
+  queryOptions({
+    queryKey: [
+      ...KEYED,
+      projectId,
+      "processors",
+      processor.id,
+      "check",
+      processor.descriptorBytes ?? null,
+    ],
+    queryFn: async ({ client }): Promise<DescriptorCheck> => {
+      const signedIn = async (fresh: boolean) => {
+        const { log } = await client.fetchQuery({
+          ...projectKeysQuery(projectId),
+          ...(fresh && { staleTime: 0 }),
+        });
+        return log && log.alert === null
+          ? log.processors.find((p) => p.id === processor.id)
+          : undefined;
+      };
+      const signed = (await signedIn(false)) ?? (await signedIn(true));
+      return checkServedDescriptor(processor, signed);
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The processor's descriptor as its signed record allows: refuses one that does not check. */
+export async function verifiedDescriptor(
+  queryClient: QueryClient,
+  projectId: string,
+  processor: Processor,
+): Promise<ProcessorDescriptor> {
+  const check = await queryClient.fetchQuery(descriptorCheckQuery(projectId, processor));
+  if (check.status !== "verified") {
+    throw new ProcessorTrustError(
+      "descriptor-unverified",
+      `the processor's descriptor is ${check.status === "mismatch" ? "not the one signed" : "unverified"}`,
+    );
+  }
+  return check.descriptor;
+}
+
 async function refresh(queryClient: QueryClient, projectId: string): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: processorsQuery(projectId).queryKey }),
@@ -155,9 +215,15 @@ async function refresh(queryClient: QueryClient, projectId: string): Promise<voi
 }
 
 export interface Registration {
-  readonly entryId: string;
+  /** The manifest entry (the server's copy) the processor is registered for. */
+  readonly entry: ManifestProcessor;
+  /** The manifest's tasks, which the entry's bindings must fit. */
+  readonly tasks: readonly TaskRef[];
+  /** The descriptor file the admin chose: its access, hash and document are what is signed. */
   readonly descriptor: ParsedDescriptor;
   readonly keys: PublicKeys;
+  /** The admin confirmed that a full-project processor receives the project key. */
+  readonly confirmedFullProject: boolean;
 }
 
 export interface Registered {
@@ -166,15 +232,33 @@ export interface Registered {
 }
 
 /**
- * Registers a processor for the manifest entry `entryId` with its signed `processor` record (a
+ * Registers a processor for the manifest entry `entry` with its signed `processor` record (a
  * registration ID chosen here); a processor with full-project access then receives the current
  * epoch key. The token is in the result only.
+ *
+ * Nothing is signed unless the entry fits the local descriptor file (a server that flips the
+ * entry's access is refused here) and full-project access was confirmed; nothing is wrapped
+ * unless the server's copy of the registration is the one signed.
  */
 export async function register(
   queryClient: QueryClient,
   projectId: string,
-  { entryId, descriptor, keys }: Registration,
+  { entry, tasks, descriptor, keys, confirmedFullProject }: Registration,
 ): Promise<Registered> {
+  const problems = registrationProblems(descriptor.descriptor, entry, tasks, confirmedFullProject);
+  if (problems.some((problem) => problem.code === "confirm-full-project")) {
+    throw new ProcessorTrustError(
+      "confirmation-required",
+      "full-project access needs the admin's confirmation",
+    );
+  }
+  if (problems.length > 0) {
+    throw new ProcessorTrustError(
+      "registration-refused",
+      `the manifest entry does not fit the descriptor file: ${problems.map((p) => p.code).join(", ")}`,
+    );
+  }
+  const entryId = entry.id;
   const { access } = descriptor.descriptor;
   const registered = await onLatestLog(queryClient, projectId, async () => {
     const record = await keyWorker().signLogRecord(projectId, {
@@ -193,6 +277,7 @@ export async function register(
           processor: entryId,
           descriptor:
             descriptor.descriptor as unknown as Schemas["RegistrationRequest"]["descriptor"],
+          descriptorBytes: toBase64(descriptor.bytes),
           publicKeys: keys,
           access,
           signed: signed(record),
@@ -200,8 +285,6 @@ export async function register(
       }),
     );
   });
-  if (access === "full-project") await shareKey(queryClient, projectId, registered.processor.id);
-  await refresh(queryClient, projectId);
   const processor = await queryClient.fetchQuery({
     queryKey: [...processorsQuery(projectId).queryKey, registered.processor.id],
     queryFn: async () =>
@@ -211,6 +294,20 @@ export async function register(
         }),
       ),
   });
+  const served = await checkServedDescriptor(processor, {
+    entryId,
+    access,
+    descriptorSha256: descriptor.sha256,
+  });
+  if (served.status !== "verified") {
+    await refresh(queryClient, projectId);
+    throw new ProcessorTrustError(
+      "served-mismatch",
+      "the server's copy of the registration is not the one signed",
+    );
+  }
+  if (access === "full-project") await shareKey(queryClient, projectId, registered.processor.id);
+  await refresh(queryClient, projectId);
   return { processor, token: registered.token };
 }
 
@@ -304,7 +401,9 @@ export async function runJob(
   targets: readonly JobTarget[],
   parameters: Readonly<Record<string, unknown>>,
 ): Promise<Schemas["JobOut"]> {
-  const descriptor = descriptorOf(processor);
+  // The inputs come from the descriptor the admin signed, never from the server's copy alone:
+  // a server that widened it would otherwise be granted more keys.
+  const descriptor = await verifiedDescriptor(queryClient, projectId, processor);
   const text = new TextEncoder().encode(JSON.stringify(parameters));
   const created = await onLatestLog(queryClient, projectId, async () => {
     const worker = keyWorker();

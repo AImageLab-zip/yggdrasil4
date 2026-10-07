@@ -1,8 +1,28 @@
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { defineMessage, defineMessages, type IntlShape } from "react-intl";
 import { ApiError } from "./api/client.ts";
+import { ProcessorTrustError } from "./processors/descriptor.ts";
 
 const messages = defineMessages({
+  registrationRefused: {
+    id: "errors.processorRegistrationRefused",
+    defaultMessage:
+      "The manifest entry does not fit the descriptor file (access, trigger or outputs). Nothing was signed.",
+  },
+  confirmationRequired: {
+    id: "errors.processorConfirmationRequired",
+    defaultMessage: "Confirm that this processor receives the project key first.",
+  },
+  servedMismatch: {
+    id: "errors.processorServedMismatch",
+    defaultMessage:
+      "The server's copy of the registration is not the one signed. No key was shared; remove the processor.",
+  },
+  descriptorUnverified: {
+    id: "errors.processorDescriptorUnverified",
+    defaultMessage:
+      "This processor's descriptor does not match the one an admin signed, or cannot be checked. It cannot run.",
+  },
   otpInvalid: {
     id: "errors.otpInvalid",
     defaultMessage:
@@ -148,6 +168,16 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }
+  }
+  if (error instanceof ProcessorTrustError) {
+    return intl.formatMessage(
+      {
+        "registration-refused": messages.registrationRefused,
+        "confirmation-required": messages.confirmationRequired,
+        "served-mismatch": messages.servedMismatch,
+        "descriptor-unverified": messages.descriptorUnverified,
+      }[error.code],
+    );
   }
   if (error instanceof RpcError) {
     if (error.code === "locked") return intl.formatMessage(messages.keysLocked);

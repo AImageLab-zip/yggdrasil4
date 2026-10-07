@@ -84,11 +84,13 @@ describe("registration and grants", () => {
       [derived, 1],
       [sealedId, 1],
     ]);
-    const open = (grant: (typeof grants)[number]) =>
+    // Bound to the log's root (YGG1 1.1 §6.1, H2): a processor shown another log opens nothing.
+    const open = (grant: (typeof grants)[number], root = state.root) =>
       openKey(identity.x25519.privateKey, grant.key, {
-        purpose: "object-key-grant",
+        purpose: "bound-object-key-grant",
         subjectId: grant.object,
         epoch: grant.epoch,
+        root,
       });
     const [first, second] = grants;
     if (!first || !second) throw new Error("two grants");
@@ -96,14 +98,25 @@ describe("registration and grants", () => {
       deriveObjectKey(await epochSecret(log.projectId, epoch), derived),
     );
     expect(await open(second)).toEqual(sealedObjectKey);
+    await expect(open(first, new Uint8Array(32).fill(1))).rejects.toMatchObject({
+      code: "authentication-failed",
+    });
+    await expect(
+      openKey(identity.x25519.privateKey, first.key, {
+        purpose: "object-key-grant",
+        subjectId: first.object,
+        epoch: 1,
+      }),
+    ).rejects.toMatchObject({ code: "authentication-failed" });
 
     const text = new TextEncoder().encode('{"threshold":250}');
     const parameters = await keys.sealJobParameters(log.projectId, processorId, text);
     expect(parameters.epoch).toBe(1);
     const parametersKey = await openKey(identity.x25519.privateKey, parameters.key, {
-      purpose: "object-key-grant",
+      purpose: "bound-object-key-grant",
       subjectId: parameters.id,
       epoch: 1,
+      root: state.root,
     });
     expect(
       openSmallObject(parametersKey, parameters.ciphertext, {
@@ -141,13 +154,23 @@ describe("full-project access", () => {
     const { processorId, identity } = await registered(admin, "full-project");
     const wrap = await keys.wrapForProcessor(log.projectId, processorId);
     const state = await replayLog(log.projectId, log.entries);
+    // `bound-epoch-key`: bound to the root, so it opens only under the real log's.
     const opened = await openEpochChain(
       log.projectId,
       identity.x25519.privateKey,
       { epoch: wrap.epoch, key: wrap.key, chain: [] },
       state.epochs,
+      { root: state.root },
     );
     expect([...opened.keys()]).toEqual([1]);
+    await expect(
+      openEpochChain(
+        log.projectId,
+        identity.x25519.privateKey,
+        { epoch: wrap.epoch, key: wrap.key, chain: [] },
+        state.epochs,
+      ),
+    ).rejects.toMatchObject({ code: "authentication-failed" });
 
     const { removal, rotation } = await keys.removeProcessor(log.projectId, processorId);
     if (!rotation) throw new Error("removing full-project access rotates the epoch");
@@ -159,6 +182,28 @@ describe("full-project access", () => {
     expect(rotation.wraps.map((w) => w.recipientId).sort()).toEqual(
       [log.admin.userId, bundle.userId].sort(),
     );
+  });
+
+  it("wraps a rotation to the remaining full-project processors bound to the root", async () => {
+    const admin = await adminWorker();
+    const { keys, log } = admin;
+    const gone = await registered(admin, "full-project");
+    const stays = await registered(admin, "full-project");
+    const { removal, rotation } = await keys.removeProcessor(log.projectId, gone.processorId);
+    if (!rotation) throw new Error("a rotation");
+    await log.push(removal);
+    await log.push(rotation.record);
+    const state = await replayLog(log.projectId, log.entries);
+    const wrap = rotation.wraps.find((w) => w.recipientId === stays.processorId);
+    if (!wrap) throw new Error("the remaining processor gets the new epoch");
+    const opened = await openEpochChain(
+      log.projectId,
+      stays.identity.x25519.privateKey,
+      { epoch: 2, key: wrap.key, chain: [] },
+      state.epochs,
+      { root: state.root },
+    );
+    expect([...opened.keys()]).toEqual([2]);
   });
 
   it("removes a per-job processor without a rotation", async () => {

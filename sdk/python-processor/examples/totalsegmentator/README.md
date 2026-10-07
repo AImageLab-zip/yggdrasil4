@@ -60,6 +60,7 @@ On the development stack (`make dev-up`, `make seed`, and the API on :8000 with 
      -e YGG_PROCESSOR_URL=http://127.0.0.1:8000 \
      -e YGG_PROCESSOR_ID=<registration ID> \
      -e YGG_PROCESSOR_TOKEN="$(cat /tmp/totalseg.token)" \
+     -e YGG_PROCESSOR_ROOT=<root printed by register> \
      -v /tmp/totalseg-keys.json:/secrets/processor-keys.json:ro \
      -v ygg-totalseg-state:/state \
      ygg-totalseg --once

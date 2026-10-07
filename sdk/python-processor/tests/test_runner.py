@@ -31,7 +31,10 @@ def _no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def runner(fake: FakeApi, function: Any, tmp_path: Path, **kwargs: Any) -> Runner:
+    """A runner anchored on ``fake``'s root, unless the test passes ``root`` or ``tofu``."""
     http = httpx2.AsyncClient(transport=fake.transport(), base_url="https://api.test")
+    if "root" not in kwargs and not kwargs.get("tofu"):
+        kwargs["root"] = fake.root
     return Runner(
         function,
         processor_id=fake.processor_id,
@@ -295,3 +298,98 @@ def test_unverifiable_contexts_are_refused(tmp_path: Path) -> None:
     swapped.epoch_record = swapped.log[1]["signed"]
     with pytest.raises(TrustError, match="epoch record"):
         run(runner(swapped, copy, tmp_path, state="swapped.json").refresh())
+
+
+def forged(real: FakeApi) -> FakeApi:
+    """Review finding H2: the operator's own log for the real project and registration, served at
+    the processor's first contact. Its genesis, admin and epoch key are the operator's; the
+    `processor` record repeats what the server knows (ID, keys, entry, descriptor hash, access).
+    The jobs are the real ones, with the grants real members made."""
+    operator = FakeApi(
+        keys=real.keys, project=real.project, processor_id=real.processor_id, access=real.access
+    )
+    operator.objects = real.objects
+    operator.queue, operator.status = real.queue, real.status
+    return operator
+
+
+def test_a_forged_log_at_first_contact(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The review's PoC (H2). Before WP-48 the runner pinned the forged root on first contact,
+    opened the real member's grants and sealed the outputs to the operator's epoch key."""
+    real = FakeApi()
+    job = real.add_job(b"abc")
+    operator = forged(real)
+    assert operator.root != real.root
+
+    # Anchored on the real root (the registration dialog's value): refused before any claim.
+    with pytest.raises(TrustError, match="not the configured root"):
+        run(runner(operator, copy, tmp_path, root=real.root).run(max_jobs=1))
+    assert "claim" not in operator.calls
+    assert not (tmp_path / "trust.json").exists()
+
+    # Neither an anchor nor --tofu: the runner refuses to start.
+    operator.calls.clear()
+    with pytest.raises(TrustError, match="no trust anchor"):
+        run(runner(operator, copy, tmp_path, root=None).run(max_jobs=1))
+    assert "context" not in operator.calls
+
+    # --tofu: it runs and warns, but the real member's grants are bound to the real root, so
+    # nothing of the real project opens under the forged log.
+    with caplog.at_level("WARNING", logger="yggdrasil_processor"):
+        run(runner(operator, copy, tmp_path, state="tofu.json", tofu=True).run(max_jobs=1))
+    assert "trust on first use" in caplog.text
+    assert operator.status[job] == "failed"
+    assert operator.results == [] and operator.uploaded == {}
+    error = operator.errors[job]
+    message = operator.opened(error["id"], error["content"], "job-log")["message"]
+    assert "does not open under this project's root" in message
+
+
+def test_a_full_project_wrap_opens_only_under_its_root(tmp_path: Path) -> None:
+    """A full-project wrap is bound to the root too (`bound-epoch-key`): an operator who forges
+    the log cannot hand the processor the real project's key under it, nor its own key under
+    the real log."""
+    real = FakeApi(access="full-project")
+    operator = forged(real)
+    operator.wrap = real.wrap  # type: ignore[method-assign]
+    with pytest.raises(TrustError, match=r"project key .* does not open"):
+        run(runner(operator, copy, tmp_path, tofu=True).refresh())
+
+
+def test_the_pinned_root_must_be_the_configured_one(tmp_path: Path) -> None:
+    fake = FakeApi()
+    run(runner(fake, copy, tmp_path, tofu=True).refresh())
+    # The same state file, now anchored on another root: a hard error, never a re-pin.
+    other = bytes(32)
+    with pytest.raises(TrustError, match="pins root"):
+        run(runner(fake, copy, tmp_path, root=other).refresh())
+    assert bytes.fromhex(json.loads((tmp_path / "trust.json").read_text())["root"]) == fake.root
+    # Anchored on the right root, the pin from --tofu stands.
+    run(runner(fake, copy, tmp_path).refresh())
+
+
+def test_the_state_directory(tmp_path: Path) -> None:
+    """Without an anchor the pin is everything: no writable state directory, no start. With the
+    root, a lost pin is harmless and the runner works without one."""
+    fake = FakeApi()
+    job = fake.add_job(b"abc")
+    with pytest.raises(TrustError, match="not writable"):
+        run(runner(fake, copy, tmp_path, state="missing/trust.json", tofu=True).refresh())
+    run(runner(fake, copy, tmp_path, state="missing/trust.json").run(max_jobs=1))
+    assert fake.status[job] == "succeeded"
+    assert not (tmp_path / "missing").exists()
+
+
+def test_member_rows_with_a_sealed_key_are_refused(tmp_path: Path) -> None:
+    """Members write patients, studies and series with derived keys (specs/ygg1 §2.3): a lease
+    that hands a full-project processor a `sealed` key for one is refused (WP-47 follow-up)."""
+    fake = FakeApi(access="full-project")
+    job = fake.add_job(b"abc")
+    series = next(o for o in fake.queue[-1]["objects"] if o["kind"] == "series")
+    _, series["key"] = fake.object_key(series["id"], "sealed")
+    ran: list[Job] = []
+    run(runner(fake, ran.append, tmp_path).run(max_jobs=1))
+    assert ran == []
+    assert fake.status[job] == "failed"
+    error = fake.errors[job]
+    assert "key mode" in fake.opened(error["id"], error["content"], "job-log")["message"]

@@ -69,6 +69,7 @@ import {
   trustStoreKey,
   unlockBundle,
   wrapEpochKeyFor,
+  wrapEpochKeyForProcessor,
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
@@ -158,7 +159,19 @@ export type LogStatus =
       readonly members: readonly string[];
       /** IDs of the log's pending invitations. */
       readonly pendingInvitations: readonly string[];
+      /** The log's processor registrations, as admins signed them. */
+      readonly processors: readonly SignedProcessor[];
     };
+
+/** A processor registration of the verified log: what an admin signed for it. */
+export interface SignedProcessor {
+  readonly id: string;
+  readonly entryId: string;
+  readonly access: ProcessorAccess;
+  /** SHA-256 of the exact descriptor bytes the admin registered. */
+  readonly descriptorSha256: Uint8Array;
+  readonly active: boolean;
+}
 
 /**
  * Records an admin's page has the worker sign as they are; the others have their own operation.
@@ -372,6 +385,13 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
     pendingInvitations: [...state.invitations]
       .filter(([, invitation]) => invitation.status === "pending")
       .map(([id]) => id),
+    processors: [...state.processors].map(([id, p]) => ({
+      id,
+      entryId: p.entryId,
+      access: p.access,
+      descriptorSha256: p.descriptorSha256,
+      active: p.active,
+    })),
   };
 }
 
@@ -380,15 +400,36 @@ function keysHex(keys: IdentityPublicKeys): string {
 }
 
 /** Who receives a new epoch's key: the members and active full-project processors of `state`. */
-function recipientsOf(state: LogState): Map<string, Uint8Array> {
-  const recipients = new Map<string, Uint8Array>();
-  for (const [userId, member] of state.members) recipients.set(userId, member.x25519);
+function recipientsOf(state: LogState): Map<string, { x25519: Uint8Array; processor: boolean }> {
+  const recipients = new Map<string, { x25519: Uint8Array; processor: boolean }>();
+  for (const [userId, member] of state.members) {
+    recipients.set(userId, { x25519: member.x25519, processor: false });
+  }
   for (const [processorId, processor] of state.processors) {
     if (processor.active && processor.access === "full-project") {
-      recipients.set(processorId, processor.x25519);
+      recipients.set(processorId, { x25519: processor.x25519, processor: true });
     }
   }
   return recipients;
+}
+
+/**
+ * An epoch key wrapped to every recipient of `state`: members with `epoch-key`, full-project
+ * processors with `bound-epoch-key`, bound to the log's root (YGG1 1.1 §6.1, §12.3).
+ */
+function wrapsFor(
+  projectId: string,
+  state: LogState,
+  key: EpochKey,
+): Promise<{ recipientId: string; key: Uint8Array }[]> {
+  return Promise.all(
+    [...recipientsOf(state)].map(async ([recipientId, { x25519, processor }]) => ({
+      recipientId,
+      key: processor
+        ? await wrapEpochKeyForProcessor(projectId, key, x25519, state.root)
+        : await wrapEpochKeyFor(projectId, key, x25519),
+    })),
+  );
 }
 
 /**
@@ -1143,12 +1184,7 @@ export function createKeyService() {
           epoch: key.epoch,
           publicKey: key.publicKey,
         });
-        const wraps = await Promise.all(
-          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
-            recipientId,
-            key: await wrapEpochKeyFor(projectId, key, x25519),
-          })),
-        );
+        const wraps = await wrapsFor(projectId, epoch.state, key);
         return { record: epoch.signed, wraps };
       } finally {
         key.privateKey.fill(0);
@@ -1235,12 +1271,7 @@ export function createKeyService() {
           epoch: next.epoch,
           publicKey: next.publicKey,
         });
-        const wraps = await Promise.all(
-          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
-            recipientId,
-            key: await wrapEpochKeyFor(projectId, next, x25519),
-          })),
-        );
+        const wraps = await wrapsFor(projectId, epoch.state, next);
         return {
           removal: removal.signed,
           rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
@@ -1271,12 +1302,7 @@ export function createKeyService() {
           epoch: next.epoch,
           publicKey: next.publicKey,
         });
-        const wraps = await Promise.all(
-          [...recipientsOf(epoch.state)].map(async ([recipientId, x25519]) => ({
-            recipientId,
-            key: await wrapEpochKeyFor(projectId, next, x25519),
-          })),
-        );
+        const wraps = await wrapsFor(projectId, epoch.state, next);
         return {
           removal: removal.signed,
           rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
@@ -1295,9 +1321,13 @@ export function createKeyService() {
       processorId: string,
     ): Promise<{ epoch: number; key: Uint8Array }> {
       const project = requireProject(projectId);
-      const entry = processorOf(project.trust.state, processorId, "full-project");
+      const { state } = project.trust;
+      const entry = processorOf(state, processorId, "full-project");
       const key = currentKey(project);
-      return { epoch: key.epoch, key: await wrapEpochKeyFor(projectId, key, entry.x25519) };
+      return {
+        epoch: key.epoch,
+        key: await wrapEpochKeyForProcessor(projectId, key, entry.x25519, state.root),
+      };
     },
 
     /**
@@ -1311,8 +1341,11 @@ export function createKeyService() {
       objects: readonly ObjectKeyRef[],
     ): Promise<Grant[]> {
       const project = requireProject(projectId);
-      const entry = processorOf(project.trust.state, processorId, "per-job");
-      return grantKeys(entry.x25519, objects, (ref) => objectKey(projectId, project, ref));
+      const { state } = project.trust;
+      const entry = processorOf(state, processorId, "per-job");
+      return grantKeys(entry.x25519, state.root, objects, (ref) =>
+        objectKey(projectId, project, ref),
+      );
     },
 
     /** A job's parameters (JSON text bytes) under a fresh key granted to the processor. */
@@ -1322,8 +1355,9 @@ export function createKeyService() {
       plaintext: Uint8Array,
     ): Promise<GrantedParameters> {
       const project = requireProject(projectId);
-      const entry = processorOf(project.trust.state, processorId);
-      return sealParameters(entry.x25519, project.trust.state.epoch, plaintext);
+      const { state } = project.trust;
+      const entry = processorOf(state, processorId);
+      return sealParameters(entry.x25519, state.root, state.epoch, plaintext);
     },
 
     /** Opens job log lines and failure details, sealed by the processor to an epoch key. */

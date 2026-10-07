@@ -16,6 +16,7 @@ import hashlib
 import inspect
 import json
 import logging
+import os
 import tempfile
 import threading
 import time
@@ -40,6 +41,7 @@ from .crypto import (
     EpochWrap,
     LogState,
     Ygg1Error,
+    check_key_mode,
     derive_object_key,
     encrypt_asset,
     epoch_secret,
@@ -63,6 +65,8 @@ log = logging.getLogger("yggdrasil_processor")
 ProcessorFunction = Callable[[Job], None] | Callable[[Job], Awaitable[None]]
 
 _PARENT_KIND = {"study": "patient", "series": "study"}
+_MEMBER_KINDS = frozenset({"patient", "study", "series"})
+"""Kinds only members write (specs/ygg1 §2.3): their keys are ``derived``, never ``sealed``."""
 
 _BATCH = 50
 """Assets per upload request and annotations per results request."""
@@ -272,19 +276,37 @@ class _Run:
 
     # --- Inputs -------------------------------------------------------------------------------
 
-    def object_key(self, object_id: str, access: dict[str, Any]) -> bytes:
-        epoch = int(access["epoch"])
-        if "grant" in access:
+    def open_grant(self, object_id: str, sealed: bytes, epoch: int) -> bytes:
+        """A key a member granted for this job (YGG1 1.1 §6.1): bound to the root of the log
+        this processor replayed against its anchor, so a grant made for the real project does
+        not open under a forged log, nor one made under a forged log under the real one."""
+        try:
             return open_key(
                 self.runner.keys.x25519_private,
-                _unb64(access["grant"]),
-                purpose="object-key-grant",
+                sealed,
+                purpose="bound-object-key-grant",
                 subject_id=object_id,
                 epoch=epoch,
+                root=self.runner.context.state.root,
             )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the key granted for {object_id} does not open under this project's root "
+                f"({error.code})"
+            ) from None
+
+    def object_key(self, object_id: str, access: dict[str, Any], kind: str) -> bytes:
+        epoch = int(access["epoch"])
+        if "grant" in access:
+            return self.open_grant(object_id, _unb64(access["grant"]), epoch)
         epoch_key = self.runner.context.epoch_keys.get(epoch)
         if epoch_key is None:
             raise TrustError(f"no key of epoch {epoch}: this processor holds no project key")
+        if kind in _MEMBER_KINDS:
+            try:
+                check_key_mode(kind, "member", str(access.get("mode")))
+            except Ygg1Error as error:
+                raise TrustError(f"{kind} {object_id}: {error}") from None
         if access.get("mode") == "derived":
             return derive_object_key(epoch_secret(self.runner.project, epoch_key), object_id)
         return open_key(
@@ -299,13 +321,7 @@ class _Run:
         granted = self.lease.get("parameters")
         plaintext = b""
         if granted is not None:
-            key = open_key(
-                self.runner.keys.x25519_private,
-                _unb64(granted["key"]),
-                purpose="object-key-grant",
-                subject_id=granted["id"],
-                epoch=int(granted["epoch"]),
-            )
+            key = self.open_grant(granted["id"], _unb64(granted["key"]), int(granted["epoch"]))
             plaintext = open_small_object(
                 key,
                 _unb64(granted["ciphertext"]),
@@ -408,11 +424,11 @@ class _Run:
             kind = obj["kind"]
             if kind == "annotation":
                 envelope = obj["envelope"]
-                key = self.object_key(envelope["id"], obj["key"])
+                key = self.object_key(envelope["id"], obj["key"], kind)
                 payload = self.open_payload(key, envelope, _unb64(obj["payload"]))
                 annotations.append(Annotation(envelope, json.loads(payload)))
                 continue
-            key = self.object_key(obj["id"], obj["key"])
+            key = self.object_key(obj["id"], obj["key"], kind)
             meta = None
             if obj.get("meta"):
                 meta = json.loads(self.open_meta(key, obj))
@@ -635,6 +651,8 @@ class Runner:
         descriptor: bytes,
         state_path: Path,
         api: httpx2.AsyncClient,
+        root: bytes | None = None,
+        tofu: bool = False,
         storage: httpx2.AsyncClient | None = None,
         work_dir: Path | None = None,
         wait: int = 30,
@@ -645,6 +663,10 @@ class Runner:
         self.descriptor_bytes = descriptor
         self.descriptor: dict[str, Any] = json.loads(descriptor)
         self.state_path = state_path
+        self.root = root
+        """The trust anchor: the project's root, from the registration dialog."""
+        self.tofu = tofu
+        """Trust the log on first use without an anchor: the operator's explicit opt-in."""
         self.api = ProcessorApi(api, processor_id, token)
         self.storage = Storage(storage or api)
         self.work_dir = work_dir
@@ -667,30 +689,59 @@ class Runner:
         """Stop claiming; the current job, if any, finishes first."""
         self._stopping.set()
 
+    def _state_writable(self) -> bool:
+        directory = self.state_path.parent
+        return directory.is_dir() and os.access(directory, os.W_OK)
+
     async def refresh(self) -> Context:
         """Reads the context and the signed log, and verifies them (see :mod:`.trust`)."""
+        if self.root is None and not self.tofu:
+            raise TrustError(
+                "no trust anchor: configure the project's root (--root or YGG_PROCESSOR_ROOT, "
+                "shown in the registration dialog), or opt in to trust on first use with --tofu"
+            )
+        writable = self._state_writable()
+        if self.root is None and not writable:
+            # Without an anchor the pin is all the processor trusts: losing it on a restart
+            # would trust whatever log the server shows next.
+            raise TrustError(
+                f"the trust state's directory {self.state_path.parent} is not writable: mount "
+                "a volume there (the Docker template's /state), or configure --root"
+            )
         raw = await self.api.context()
         project = str(raw["processor"]["project"])
         entries = await self.api.log()
-        state, pin = sync_log(project, entries, Pin.load(self.state_path))
+        pin = Pin.load(self.state_path)
+        state, pin = sync_log(project, entries, pin, root=self.root, tofu=self.tofu)
         verified = check_context(raw, state, self.keys, self.processor_id, self.descriptor_bytes)
-        pin.save(self.state_path)
+        if writable:
+            pin.save(self.state_path)
+        else:
+            log.info("the trust state is not kept (%s is not writable)", self.state_path.parent)
         epoch_keys: dict[int, EpochKey] = {}
         wrap = raw.get("wrap")
         if verified.registration.access == "full-project":
             if wrap is None:
                 log.warning("full-project access, but no epoch key was shared with this processor")
             else:
-                epoch_keys = open_epoch_chain(
-                    project,
-                    self.keys.x25519_private,
-                    EpochWrap(
-                        int(wrap["epoch"]),
-                        _unb64(wrap["key"]),
-                        [ChainEntry(int(c["epoch"]), _unb64(c["key"])) for c in wrap["chain"]],
-                    ),
-                    state.epochs,
-                )
+                # Bound to the root (YGG1 1.1 §6.1): a wrap made for another history does not open.
+                try:
+                    epoch_keys = open_epoch_chain(
+                        project,
+                        self.keys.x25519_private,
+                        EpochWrap(
+                            int(wrap["epoch"]),
+                            _unb64(wrap["key"]),
+                            [ChainEntry(int(c["epoch"]), _unb64(c["key"])) for c in wrap["chain"]],
+                        ),
+                        state.epochs,
+                        root=state.root,
+                    )
+                except Ygg1Error as error:
+                    raise TrustError(
+                        f"the project key shared with this processor does not open under this "
+                        f"project's root ({error.code})"
+                    ) from None
         self._context = Context(raw, verified, state, epoch_keys)
         log.info(
             "processor %s verified: project %s, epoch %d, manifest version %d",

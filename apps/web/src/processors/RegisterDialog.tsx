@@ -2,12 +2,23 @@
  * Registering a processor (spec §10, §11 step 6): the admin chooses the descriptor file and pastes
  * the operator's public keys; the app checks the descriptor against the manifest entry that
  * enables it, as the server does, and the crypto worker signs the registration. The token is
- * shown once, with the registration ID the operator configures.
+ * shown once, with the registration ID the operator configures and the project's root, the trust
+ * anchor the processor checks the log against (specs/ygg1 §14.2). Full-project access needs an
+ * explicit confirmation before anything is signed.
  */
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Manifest, ManifestProcessor } from "@yggdrasil/specs";
-import { Button, Dialog, Modal, Select, SelectItem, TextArea, TextField } from "@yggdrasil/ui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Modal,
+  Select,
+  SelectItem,
+  TextArea,
+  TextField,
+} from "@yggdrasil/ui";
 import { FileUp, KeyRound } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { FileTrigger } from "react-aria-components";
@@ -19,6 +30,7 @@ import {
   useIntl,
 } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { projectKeysQuery } from "../projects/data.ts";
 import { type Processor, register } from "./api.ts";
 import {
   type EntryProblem,
@@ -29,6 +41,7 @@ import {
   type PublicKeys,
   parseDescriptor,
   parsePublicKeys,
+  registrationProblems,
 } from "./descriptor.ts";
 
 const messages = defineMessages({
@@ -83,14 +96,25 @@ const messages = defineMessages({
     id: "processors.problem.unsupportedTrigger",
     defaultMessage: "The descriptor does not support the entry's trigger.",
   },
+  confirmFull: {
+    id: "processors.register.confirmFull",
+    defaultMessage:
+      "I give this processor the project key: it can decrypt all of the project's data, and every member sees a badge for it.",
+  },
   tokenTitle: { id: "processors.token.title", defaultMessage: "Processor token" },
   tokenOnce: {
     id: "processors.token.once",
     defaultMessage:
-      "Shown once: the server keeps only its hash. Give the registration ID and the token to the processor's operator, through a channel you trust.",
+      "Shown once: the server keeps only its hash. Give the registration ID, the token and the project root to the processor's operator, through a channel you trust.",
   },
   registrationId: { id: "processors.token.registrationId", defaultMessage: "Registration ID" },
   token: { id: "processors.token.token", defaultMessage: "Token" },
+  root: { id: "processors.token.root", defaultMessage: "Project root" },
+  rootHelp: {
+    id: "processors.token.rootHelp",
+    defaultMessage:
+      "The processor's trust anchor (YGG_PROCESSOR_ROOT): it refuses a project history with another root, so the server cannot show it a forged one.",
+  },
   copy: { id: "processors.token.copy", defaultMessage: "Copy the settings" },
   copied: { id: "processors.token.copied", defaultMessage: "Copied." },
   done: { id: "processors.token.done", defaultMessage: "Done" },
@@ -134,17 +158,33 @@ export function entryProblemText(intl: ReturnType<typeof useIntl>, problem: Entr
     : intl.formatMessage(plain[problem.code]);
 }
 
+/** The project's root, hex: the trust anchor a processor is configured with. */
+export function useProjectRoot(projectId: string): string | undefined {
+  const keys = useQuery(projectKeysQuery(projectId));
+  const log = keys.data?.log;
+  return log && log.alert === null ? hex(log.root) : undefined;
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** The settings a processor's operator needs, shown once after registering or a new token. */
 export function TokenNotice({
   processorId,
   token,
+  root,
 }: {
   processorId: string;
   token: string;
+  /** The project's root (hex), the processor's trust anchor. */
+  root: string | undefined;
 }): ReactNode {
   const intl = useIntl();
   const [copied, setCopied] = useState(false);
-  const settings = `YGG_PROCESSOR_ID=${processorId}\nYGG_PROCESSOR_TOKEN=${token}\n`;
+  const settings =
+    `YGG_PROCESSOR_ID=${processorId}\nYGG_PROCESSOR_TOKEN=${token}\n` +
+    (root ? `YGG_PROCESSOR_ROOT=${root}\n` : "");
   return (
     <div className="flex flex-col gap-3" data-guide="processor-token">
       <p className="text-sm">
@@ -162,6 +202,7 @@ export function TokenNotice({
         isReadOnly
         data-guide="processor-token-value"
       />
+      {root && <RootField root={root} />}
       <div className="flex items-center gap-2">
         <Button
           onPress={() =>
@@ -180,6 +221,20 @@ export function TokenNotice({
         )}
       </div>
     </div>
+  );
+}
+
+/** The project's root as a read-only field, with what it is for. */
+export function RootField({ root }: { root: string }): ReactNode {
+  const intl = useIntl();
+  return (
+    <TextField
+      label={intl.formatMessage(messages.root)}
+      description={intl.formatMessage(messages.rootHelp)}
+      value={root}
+      isReadOnly
+      data-guide="processor-root"
+    />
   );
 }
 
@@ -212,6 +267,9 @@ export function RegisterDialog({
   const [parsed, setParsed] = useState<ParsedDescriptor | InputProblem | null>(null);
   const [keysText, setKeysText] = useState("");
   const [chosen, setChosen] = useState<string | undefined>(entryId ?? entries[0]?.id);
+  const [confirmedFull, setConfirmedFull] = useState(false);
+  const root = useProjectRoot(projectId);
+  const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -230,20 +288,25 @@ export function RegisterDialog({
   const descriptor = parsed && !isProblem(parsed) ? parsed : null;
   const keys: PublicKeys | InputProblem | null = keysText.trim() ? parsePublicKeys(keysText) : null;
   const entry = entries.find((e) => e.id === chosen);
-  const problems =
-    descriptor && entry
-      ? entryProblems(
-          descriptor.descriptor,
-          entry,
-          (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type })),
-        )
-      : [];
-  const ready = descriptor && keys && !isProblem(keys) && entry && problems.length === 0;
+  const problems = descriptor && entry ? entryProblems(descriptor.descriptor, entry, tasks) : [];
+  const full = descriptor?.descriptor.access === "full-project";
+  const ready =
+    descriptor &&
+    keys &&
+    !isProblem(keys) &&
+    entry &&
+    registrationProblems(descriptor.descriptor, entry, tasks, confirmedFull).length === 0;
 
   const submit = useMutation({
     mutationFn: () => {
-      if (!ready) throw new Error("not ready");
-      return register(queryClient, projectId, { entryId: entry.id, descriptor, keys });
+      if (!descriptor || !keys || isProblem(keys) || !entry) throw new Error("not ready");
+      return register(queryClient, projectId, {
+        entry,
+        tasks,
+        descriptor,
+        keys,
+        confirmedFullProject: confirmedFull,
+      });
     },
   });
 
@@ -263,7 +326,11 @@ export function RegisterDialog({
       >
         {submit.data ? (
           <>
-            <TokenNotice processorId={submit.data.processor.id} token={submit.data.token} />
+            <TokenNotice
+              processorId={submit.data.processor.id}
+              token={submit.data.token}
+              root={root}
+            />
             <div className="flex justify-end">
               <Button variant="primary" onPress={onClose} data-guide="processor-token-done">
                 <FormattedMessage {...messages.done} />
@@ -360,6 +427,16 @@ export function RegisterDialog({
                 </SelectItem>
               ))}
             </Select>
+            {full && (
+              <Checkbox
+                isSelected={confirmedFull}
+                onChange={setConfirmedFull}
+                data-guide="register-confirm-full"
+              >
+                <FormattedMessage {...messages.confirmFull} />
+              </Checkbox>
+            )}
+            {root && <RootField root={root} />}
             {problems.length > 0 && (
               <ul
                 className="flex flex-col gap-1 text-sm text-error-fg"

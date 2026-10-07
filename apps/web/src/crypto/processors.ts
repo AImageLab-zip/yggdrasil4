@@ -2,7 +2,8 @@
  * Processor key operations of the crypto worker (spec §8, §10; specs/ygg1 §6.1): the grants a
  * triggering client makes for a job, its sealed parameters, and the job log lines a processor
  * sealed to the epoch key. Keys always come from the verified log, never from the page, so a
- * server cannot slip another processor's key under a grant.
+ * server cannot slip another processor's key under a grant. Grants are bound to the log's root
+ * (`bound-object-key-grant`, YGG1 1.1): a processor shown a forged log cannot open them.
  */
 import {
   openSmallObject,
@@ -45,9 +46,10 @@ export type OpenedLogEntry =
   | { readonly id: string; readonly entry: JobLogEntry }
   | { readonly id: string; readonly error: string };
 
-/** Each object's key sealed to `x25519` for the epoch of the object's key (§6.1). */
+/** Each object's key sealed to `x25519` for the epoch of the object's key, bound to `root` (§6.1). */
 export async function grantKeys(
   x25519: Uint8Array,
+  root: Uint8Array,
   objects: readonly ObjectKeyRef[],
   keyOf: ObjectKeyOf,
 ): Promise<Grant[]> {
@@ -56,9 +58,10 @@ export async function grantKeys(
     const key = await keyOf(ref);
     try {
       const sealed = await sealKey(x25519, key, {
-        purpose: "object-key-grant",
+        purpose: "bound-object-key-grant",
         subjectId: ref.id,
         epoch: ref.epoch,
+        root,
       });
       grants.push({ object: ref.id, epoch: ref.epoch, key: sealed });
     } finally {
@@ -71,6 +74,7 @@ export async function grantKeys(
 /** `plaintext` (the parameters' JSON) under a fresh key granted to `x25519` for `epoch`. */
 export async function sealParameters(
   x25519: Uint8Array,
+  root: Uint8Array,
   epoch: number,
   plaintext: Uint8Array,
 ): Promise<GrantedParameters> {
@@ -80,7 +84,12 @@ export async function sealParameters(
     return {
       id,
       epoch,
-      key: await sealKey(x25519, key, { purpose: "object-key-grant", subjectId: id, epoch }),
+      key: await sealKey(x25519, key, {
+        purpose: "bound-object-key-grant",
+        subjectId: id,
+        epoch,
+        root,
+      }),
       ciphertext: sealSmallObject(key, plaintext, { type: "job-parameters", objectId: id }),
     };
   } finally {

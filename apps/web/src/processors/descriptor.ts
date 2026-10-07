@@ -148,3 +148,114 @@ export function newEntry(
   const [first, ...rest] = outputs;
   return { id, trigger, access: descriptor.access, ...(first && { outputs: [first, ...rest] }) };
 }
+
+/**
+ * Why the app refuses a processor step (WP-48): a registration that does not fit the local
+ * descriptor file, full-project access not confirmed, a server copy that differs from what was
+ * signed, or a processor whose descriptor cannot be checked against its signed record.
+ */
+export class ProcessorTrustError extends Error {
+  constructor(
+    readonly code:
+      | "registration-refused"
+      | "confirmation-required"
+      | "served-mismatch"
+      | "descriptor-unverified",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ProcessorTrustError";
+  }
+}
+
+/** JSON text with sorted keys: equal for equal JSON values, whatever their key order. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : item,
+  );
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+function fromBase64(text: string): Uint8Array<ArrayBuffer> | null {
+  try {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/** A processor as the server serves it to members. */
+export interface ServedProcessor {
+  /** The manifest entry. */
+  readonly processor: string;
+  readonly access: ProcessorDescriptor["access"];
+  readonly descriptorDocument: unknown;
+  /** The descriptor file's exact bytes (base64), when the registration carried them. */
+  readonly descriptorBytes?: string | null;
+}
+
+/** What an admin signed for a processor: its `processor` record in the verified log. */
+export interface SignedRegistration {
+  readonly entryId: string;
+  readonly access: ProcessorDescriptor["access"];
+  readonly descriptorSha256: Uint8Array;
+}
+
+/**
+ * The served descriptor checked against the signed record (threat-model limit 11): the exact
+ * bytes must hash to the record's `descriptorSha256` and parse to the served document, and the
+ * entry and access must be the record's. `unverified`: the server holds no bytes to check.
+ */
+export type DescriptorCheck =
+  | { readonly status: "verified"; readonly descriptor: ProcessorDescriptor }
+  | { readonly status: "unverified" }
+  | { readonly status: "mismatch" };
+
+export async function checkServedDescriptor(
+  served: ServedProcessor,
+  signed: SignedRegistration | undefined,
+): Promise<DescriptorCheck> {
+  if (!signed || signed.entryId !== served.processor || signed.access !== served.access) {
+    return { status: "mismatch" };
+  }
+  if (!served.descriptorBytes) return { status: "unverified" };
+  const bytes = fromBase64(served.descriptorBytes);
+  if (!bytes || !sameBytes(await sha256(bytes), signed.descriptorSha256)) {
+    return { status: "mismatch" };
+  }
+  const parsed = await parseDescriptor(bytes);
+  if (isProblem(parsed)) return { status: "mismatch" };
+  if (parsed.descriptor.access !== signed.access) return { status: "mismatch" };
+  if (canonicalJson(parsed.descriptor) !== canonicalJson(served.descriptorDocument)) {
+    return { status: "mismatch" };
+  }
+  return { status: "verified", descriptor: parsed.descriptor };
+}
+
+/** Why a registration cannot be signed: the entry's problems, or full access not confirmed. */
+export type RegistrationProblem = EntryProblem | { readonly code: "confirm-full-project" };
+
+/**
+ * Checks a registration before anything is signed. The access, entry and hash come from the
+ * descriptor file the admin chose; the manifest entry (the server's copy) must name the same
+ * access, and full-project access needs the admin's explicit confirmation.
+ */
+export function registrationProblems(
+  descriptor: ProcessorDescriptor,
+  entry: ManifestProcessor | undefined,
+  tasks: readonly TaskRef[],
+  confirmedFullProject: boolean,
+): RegistrationProblem[] {
+  const problems: RegistrationProblem[] = entryProblems(descriptor, entry, tasks);
+  if (descriptor.access === "full-project" && !confirmedFullProject) {
+    problems.push({ code: "confirm-full-project" });
+  }
+  return problems;
+}

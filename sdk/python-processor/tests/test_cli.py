@@ -26,7 +26,18 @@ def test_keygen_and_public_keys(tmp_path: Path, capsys: pytest.CaptureFixture[st
 
 
 def args(**values: object) -> argparse.Namespace:
-    names = ("url", "processor", "token_file", "keys", "descriptor", "state", "work_dir", "wait")
+    names = (
+        "url",
+        "processor",
+        "token_file",
+        "keys",
+        "descriptor",
+        "state",
+        "work_dir",
+        "wait",
+        "root",
+        "tofu",
+    )
     return argparse.Namespace(**{name: values.get(name) for name in names})
 
 
@@ -36,9 +47,11 @@ def test_configuration(tmp_path: Path) -> None:
         "YGG_PROCESSOR_ID": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
         "YGG_PROCESSOR_TOKEN": "yggp_x\n",
         "YGG_PROCESSOR_KEYS": str(tmp_path / "k.json"),
+        "YGG_PROCESSOR_ROOT": "ab" * 32,
     }
     config = cli.Config.from_args(args(), env)
     assert (config.url, config.token, config.wait) == ("https://ygg.example.org", "yggp_x", 30)
+    assert (config.root, config.tofu) == (bytes([0xAB]) * 32, False)
     assert config.state == tmp_path / "k.trust.json"
     assert config.descriptor == Path("descriptor.json")
     token = tmp_path / "token"
@@ -55,6 +68,24 @@ def test_configuration(tmp_path: Path) -> None:
             cli.Config.from_args(args(), partial)
     with pytest.raises(cli.ConfigError, match="0 to 60"):
         cli.Config.from_args(args(wait=61), env)
+
+
+def test_the_trust_anchor_is_required(tmp_path: Path) -> None:
+    """H2: without the project's root, and without an explicit --tofu, nothing starts."""
+    env = {
+        "YGG_PROCESSOR_URL": "https://ygg.example.org",
+        "YGG_PROCESSOR_ID": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
+        "YGG_PROCESSOR_TOKEN": "yggp_x",
+    }
+    with pytest.raises(cli.ConfigError, match="root is missing"):
+        cli.Config.from_args(args(), env)
+    with pytest.raises(cli.ConfigError, match="64 hexadecimal digits"):
+        cli.Config.from_args(args(root="abcd"), env)
+    with pytest.raises(cli.ConfigError, match="not both"):
+        cli.Config.from_args(args(root="00" * 32, tofu=True), env)
+    assert cli.Config.from_args(args(tofu=True), env).tofu
+    assert cli.Config.from_args(args(), {**env, "YGG_PROCESSOR_TOFU": "1"}).tofu
+    assert cli.Config.from_args(args(root="0A" * 32), env).root == bytes([10]) * 32
 
 
 def test_load_function() -> None:
@@ -99,6 +130,8 @@ def test_run_once_against_the_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             str(keys),
             "--descriptor",
             str(descriptor),
+            "--root",
+            fake.root.hex(),
             "--work-dir",
             str(tmp_path),
             "--wait",
@@ -126,6 +159,8 @@ def test_run_once_against_the_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                 str(keys),
                 "--descriptor",
                 str(descriptor),
+                "--root",
+                fake.root.hex(),
             ]
         )
         == 0
@@ -144,6 +179,8 @@ def test_run_once_against_the_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                 str(keys),
                 "--descriptor",
                 str(descriptor),
+                "--root",
+                fake.root.hex(),
             ]
         )
         == 3

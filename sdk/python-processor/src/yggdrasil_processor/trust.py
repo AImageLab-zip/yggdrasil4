@@ -1,10 +1,16 @@
 """What a processor checks before it decrypts or seals anything (processor API §2.2, specs/ygg1
 §14): the project's signed log, its own registration in it, and the current epoch record.
 
-The log is replayed from ``seq`` 1 on every sync. The first contact pins the project's root (the
-genesis record's hash) and every sync pins the head it reached, in a small state file next to the
-keys. A later sync must keep the root, and must pass through the pinned head: a server that
-rewrites or rolls back the log is refused, as is one that changes the processor's registration.
+The log is replayed from ``seq`` 1 on every sync, against a **trust anchor** an admin handed
+over out of band (specs/ygg1 §14.2): the project's root, the genesis record's hash, which the
+registration dialog shows. A log with another root is refused, so a server cannot show a newly
+registered processor a forged log at first contact (review finding H2). Trust on first use
+without an anchor is only the operator's explicit opt-in (``tofu``).
+
+Every sync pins the root and the head it reached, in a small state file next to the keys. A later
+sync must keep the root, and must pass through the pinned head: a server that rewrites or rolls
+back the log is refused, as is one that changes the processor's registration. A pinned root that
+differs from the configured one is an error, never a reason to re-pin.
 """
 
 from __future__ import annotations
@@ -19,16 +25,18 @@ from pathlib import Path
 from typing import Any
 
 from .crypto import (
+    ROOT_BYTES,
     EpochEntry,
     LogState,
     ProcessorEntry,
     Ygg1Error,
+    record_hash,
     replay_log,
     verify_epoch_record,
 )
 from .keys import ProcessorKeys
 
-__all__ = ["Pin", "TrustError", "Verified", "check_context", "sync_log"]
+__all__ = ["Pin", "TrustError", "Verified", "check_context", "parse_root", "sync_log"]
 
 log = logging.getLogger("yggdrasil_processor")
 
@@ -101,19 +109,59 @@ def _pairs(entries: list[dict[str, Any]]) -> list[tuple[bytes, bytes]]:
     return pairs
 
 
-def sync_log(project: str, entries: list[dict[str, Any]], pin: Pin | None) -> tuple[LogState, Pin]:
-    """Replays the whole log against the pin (TOFU on first contact). Returns the state and the
-    pin to store."""
+def parse_root(text: str) -> bytes:
+    """A root anchor as the registration dialog shows it: 64 hexadecimal digits."""
+    try:
+        root = bytes.fromhex(text.strip())
+    except ValueError:
+        root = b""
+    if len(root) != ROOT_BYTES:
+        raise ValueError("the root is 64 hexadecimal digits (the registration dialog shows it)")
+    return root
+
+
+def sync_log(
+    project: str,
+    entries: list[dict[str, Any]],
+    pin: Pin | None,
+    *,
+    root: bytes | None = None,
+    tofu: bool = False,
+) -> tuple[LogState, Pin]:
+    """Replays the whole log against the anchor ``root`` and the pin. Returns the state and the
+    pin to store.
+
+    Without ``root`` the log is trusted on first use only when ``tofu`` says the operator opted
+    in; a pin from an earlier sync then stands in for the anchor."""
+    if root is None and not tofu:
+        raise TrustError(
+            "no trust anchor: configure the project's root (--root or YGG_PROCESSOR_ROOT, shown "
+            "in the registration dialog), or opt in to trust on first use with --tofu"
+        )
+    if pin is not None and pin.project != project:
+        raise TrustError(f"the trust state belongs to project {pin.project}, not {project}")
+    if root is not None and pin is not None and pin.root != root:
+        raise TrustError(
+            f"the trust state pins root {pin.root.hex()}, not the configured root {root.hex()}"
+        )
     pairs = _pairs(entries)
+    if root is not None and pairs and record_hash(pairs[0][0]) != root:
+        raise TrustError(
+            f"the log's root {record_hash(pairs[0][0]).hex()} is not the configured root "
+            f"{root.hex()}: this is not the history of the project the processor was registered in"
+        )
     try:
         if pin is None:
-            state = replay_log(project, pairs)
-            log.warning(
-                "first contact with project %s: pinned its root %s", project, state.root.hex()
-            )
+            state = replay_log(project, pairs, root=root)
+            if root is None:
+                log.warning(
+                    "trust on first use (--tofu): pinned the root %s of project %s without an "
+                    "anchor; a server could have shown a forged log. Compare it with the root "
+                    "the registration dialog shows",
+                    state.root.hex(),
+                    project,
+                )
         else:
-            if pin.project != project:
-                raise TrustError(f"the trust state belongs to project {pin.project}, not {project}")
             if len(pairs) < pin.head_seq:
                 raise TrustError(
                     f"the log was rolled back: {len(pairs)} records, {pin.head_seq} seen before"

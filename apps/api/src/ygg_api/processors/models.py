@@ -102,6 +102,8 @@ class Processor(TimestampMixin, Base):
     """The processor entry of the manifest."""
     descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
     """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`), plaintext."""
+    descriptor_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    """The descriptor file's exact bytes, plaintext, when the registration carried them."""
     descriptor_sha256: Mapped[bytes] = mapped_column(LargeBinary)
     """The hash of the exact descriptor bytes, as the signed record states it."""
     x25519_public: Mapped[bytes] = mapped_column(LargeBinary)

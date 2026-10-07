@@ -164,6 +164,11 @@ class FakeApi:
         self.epochs[self.epoch + 1] = key
         self.epoch_record = self.sign("epoch", epoch=self.epoch, publicKey=bytes(key.public_key))
 
+    @property
+    def root(self) -> bytes:
+        """The project's root: the genesis record's hash, the anchor an admin hands out."""
+        return record_hash(base64.b64decode(self.log[0]["signed"]["record"]))
+
     def context(self) -> dict[str, Any]:
         descriptor = json.loads(self.descriptor)
         context: dict[str, Any] = {
@@ -208,17 +213,24 @@ class FakeApi:
         key = seal_key(
             self.keys.x25519,
             bytes(self.epochs[e]),
-            purpose="epoch-key",
+            purpose="bound-epoch-key",
             subject_id=self.project,
             epoch=e,
+            root=self.root,
         )
         return {"epoch": e, "key": b64(key), "chain": chain}
 
     # --- Jobs ---------------------------------------------------------------------------------
 
     def grant(self, object_id: str, key: bytes) -> dict[str, Any]:
+        """A member's grant (YGG1 1.1): bound to this project's root."""
         sealed = seal_key(
-            self.keys.x25519, key, purpose="object-key-grant", subject_id=object_id, epoch=1
+            self.keys.x25519,
+            key,
+            purpose="bound-object-key-grant",
+            subject_id=object_id,
+            epoch=1,
+            root=self.root,
         )
         return {"epoch": 1, "grant": b64(sealed)}
 

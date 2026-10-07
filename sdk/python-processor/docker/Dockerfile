@@ -8,12 +8,13 @@
 #     --build-arg PROCESSOR=sdk/python-processor/examples/threshold \
 #     --build-arg FUNCTION=threshold:process -t ygg-threshold .
 #
-# Run it with the settings as environment variables, the keys file mounted read-only and a volume
+# Run it with the settings as environment variables (YGG_PROCESSOR_ROOT is the project root the
+# registration dialog shows: the trust anchor), the keys file mounted read-only and a named volume
 # for the trust state (the log root and head the processor pinned):
 #
 #   docker run --rm --user "$(id -u):$(id -g)" \
 #     -e YGG_PROCESSOR_URL=https://ygg.example.org -e YGG_PROCESSOR_ID=<registration ID> \
-#     -e YGG_PROCESSOR_TOKEN=<token> \
+#     -e YGG_PROCESSOR_TOKEN=<token> -e YGG_PROCESSOR_ROOT=<project root> \
 #     -v "$PWD/processor-keys.json:/secrets/processor-keys.json:ro" \
 #     -v ygg-threshold-state:/state ygg-threshold
 

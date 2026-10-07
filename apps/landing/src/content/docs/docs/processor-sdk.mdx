@@ -72,7 +72,7 @@ A `descriptor.json` declares the processor's inputs, outputs, parameters, trigge
    ygg-processor keygen --keys processor-keys.json
    ```
 
-2. A project admin adds the processor to the project's manifest (setup, Processors step) with the descriptor file, publishes, then registers it under **Processors** with the descriptor and the public keys. The admin's browser signs the registration; the registration ID and a token are shown once.
+2. A project admin adds the processor to the project's manifest (setup, Processors step) with the descriptor file, publishes, then registers it under **Processors** with the descriptor and the public keys. The admin's browser signs the registration; the registration ID, a token and the **project root** are shown. The token is shown once. A processor with full-project access receives the project key, so the admin confirms that before signing.
 
 3. Check the registration and the project's signed log without claiming a job:
 
@@ -80,8 +80,11 @@ A `descriptor.json` declares the processor's inputs, outputs, parameters, trigge
    export YGG_PROCESSOR_URL=https://yggdrasil.example.org   # the instance's API
    export YGG_PROCESSOR_ID=<registration ID>
    export YGG_PROCESSOR_TOKEN=<token>
+   export YGG_PROCESSOR_ROOT=<project root>                 # the trust anchor
    ygg-processor check
    ```
+
+   The project root is the processor's trust anchor: the processor refuses a project history with another root, so the server cannot show it a forged history. Get it from the admin through a channel you trust. Without a root the processor does not start. `--tofu` (`YGG_PROCESSOR_TOFU=1`) instead trusts the history it sees first, which a server could exploit; use it only for tests.
 
 ## 5. Run it
 
@@ -91,7 +94,7 @@ ygg-processor run threshold:process
 
 The runner claims jobs until it is stopped; `--once` exits after one job. The first SIGINT or SIGTERM lets the current job finish; a second one stops at once and the job returns to the queue when its lease expires.
 
-Before decrypting or sealing anything, the SDK replays the project's signed log, pins its root on first contact, and checks that the registration names these keys and the exact descriptor. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
+Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
 
 ## More
 

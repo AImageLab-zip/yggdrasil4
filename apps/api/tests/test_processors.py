@@ -443,6 +443,36 @@ async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     assert annotator.status_code == 403
 
 
+async def test_descriptor_bytes(bench: Bench) -> None:
+    """WP-48: the exact descriptor bytes are checked against the signed hash and the parsed
+    descriptor, stored, and served to members, who check what they display."""
+    exact = json.dumps(THRESHOLD).encode()
+    body, _, _ = bench.registration()
+    body["descriptorBytes"] = b64(json.dumps(THRESHOLD, indent=2).encode())
+    response = await bench.refused(body)
+    assert (response.status_code, problem_type(response)) == (422, "record-rejected")
+
+    other = json.dumps({**THRESHOLD, "name": "Other"}).encode()
+    body, _, _ = bench.registration(descriptorSha256=hashlib.sha256(other).digest())
+    body["descriptorBytes"] = b64(other)
+    response = await bench.refused(body)
+    assert (response.status_code, problem_type(response)) == (422, "descriptor-invalid")
+    assert response.json()["errors"][0]["pointer"] == "/body/descriptorBytes"
+
+    body, _, processor_id = bench.registration()
+    body["descriptorBytes"] = b64(exact)
+    valid("registration-request", body)
+    response = await bench.admin.post(f"{bench.url}/processors", json=body)
+    assert response.status_code == 201, response.text
+    listed = (await bench.lab.annotator.http.get(f"{bench.url}/processors")).json()
+    served = {p["id"]: p["descriptorBytes"] for p in listed}
+    assert served[str(processor_id)] == b64(exact)
+    # Registrations without the bytes serve null: members' clients cannot check them.
+    await bench.register("full", FULL, access="full-project")
+    listed = (await bench.admin.get(f"{bench.url}/processors")).json()
+    assert [p["descriptorBytes"] for p in listed if p["processor"] == "full"] == [None]
+
+
 # --- Context and log --------------------------------------------------------------------------
 
 

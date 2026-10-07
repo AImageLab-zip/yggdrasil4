@@ -6,8 +6,11 @@ listings.
 
     ygg-processor keygen --keys processor-keys.json
     ygg-processor public-keys --keys processor-keys.json
-    ygg-processor check --url https://ygg.example.org --processor <id> --descriptor descriptor.json
-    ygg-processor run threshold:process --url … --processor <id> --descriptor descriptor.json
+    ygg-processor check --url https://ygg.example.org --processor <id> --root <root> …
+    ygg-processor run threshold:process --url … --processor <id> --root <root> …
+
+``--root`` is the project's root (``YGG_PROCESSOR_ROOT``), the trust anchor the registration
+dialog shows; ``--tofu`` instead trusts the log on first use, which a server could exploit.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from . import __version__
 from .client import ApiError
 from .keys import KeyFileError, ProcessorKeys
 from .runner import ProcessorFunction, Runner
-from .trust import TrustError
+from .trust import TrustError, parse_root
 
 __all__ = ["Config", "load_function", "main"]
 
@@ -54,6 +57,8 @@ class Config:
     state: Path
     work_dir: Path | None
     wait: int
+    root: bytes | None = None
+    tofu: bool = False
 
     @classmethod
     def from_args(cls, args: argparse.Namespace, env: dict[str, str]) -> Config:
@@ -85,6 +90,21 @@ class Config:
         wait = int(setting("wait") or 30)
         if not 0 <= wait <= 60:
             raise ConfigError("--wait is 0 to 60 seconds")
+        root_text = setting("root")
+        tofu = bool(getattr(args, "tofu", False)) or env.get(_ENV + "TOFU", "") in ("1", "true")
+        root = None
+        if root_text:
+            try:
+                root = parse_root(root_text)
+            except ValueError as error:
+                raise ConfigError(str(error)) from None
+        if root is not None and tofu:
+            raise ConfigError("give the project's root (--root) or --tofu, not both")
+        if root is None and not tofu:
+            raise ConfigError(
+                "the project's root is missing (--root or YGG_PROCESSOR_ROOT, shown in the "
+                "registration dialog); --tofu trusts the log on first use instead"
+            )
         return cls(
             url=url.rstrip("/"),
             processor_id=processor_id,
@@ -94,6 +114,8 @@ class Config:
             state=Path(state) if state else keys.with_name(keys.stem + ".trust.json"),
             work_dir=Path(work_dir) if work_dir else None,
             wait=wait,
+            root=root,
+            tofu=tofu,
         )
 
 
@@ -133,6 +155,8 @@ def _runner(config: Config, function: ProcessorFunction, http: httpx2.AsyncClien
         descriptor=descriptor,
         state_path=config.state,
         api=http,
+        root=config.root,
+        tofu=config.tofu,
         work_dir=config.work_dir,
         wait=config.wait,
     )
@@ -226,6 +250,18 @@ def _connection(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--state", help="trust state file (YGG_PROCESSOR_STATE; <keys>.trust.json beside the keys)"
+    )
+    parser.add_argument(
+        "--root",
+        help="the project's root, the trust anchor the registration dialog shows "
+        "(YGG_PROCESSOR_ROOT; required unless --tofu)",
+    )
+    parser.add_argument(
+        "--tofu",
+        action="store_true",
+        default=None,
+        help="trust the project's log on first use, without a root (YGG_PROCESSOR_TOFU=1): a "
+        "server could show a forged log at first contact",
     )
 
 

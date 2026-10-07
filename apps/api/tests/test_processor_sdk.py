@@ -49,6 +49,7 @@ from yggdrasil_processor.crypto import (
     epoch_secret,
     open_key,
     open_small_object,
+    record_hash,
     seal_bound_object,
     seal_key,
     seal_small_object,
@@ -131,6 +132,11 @@ class Member:
     @property
     def http(self) -> httpx2.AsyncClient:
         return self.lab.admin
+
+    async def root(self) -> bytes:
+        """The project's root, which the registration dialog shows: the genesis record's hash."""
+        entries = (await self.http.get(f"{self.url}/log")).json()
+        return record_hash(base64.b64decode(entries[0]["record"]))
 
     def key(self, object_id: str) -> bytes:
         return derive_object_key(
@@ -263,7 +269,9 @@ class Member:
         inputs: list[str],
         parameters: bytes,
     ) -> str:
-        """A manual run on ``series``: each input's key re-sealed to the processor."""
+        """A manual run on ``series``: each input's key re-sealed to the processor, bound to the
+        project's root (YGG1 1.1)."""
+        root = await self.root()
         grants = [
             {
                 "object": object_id,
@@ -272,9 +280,10 @@ class Member:
                     seal_key(
                         keys.x25519,
                         self.key(object_id),
-                        purpose="object-key-grant",
+                        purpose="bound-object-key-grant",
                         subject_id=object_id,
                         epoch=1,
+                        root=root,
                     )
                 ),
             }
@@ -293,9 +302,10 @@ class Member:
                     seal_key(
                         keys.x25519,
                         parameters_key,
-                        purpose="object-key-grant",
+                        purpose="bound-object-key-grant",
                         subject_id=parameters_id,
                         epoch=epoch,
+                        root=root,
                     )
                 ),
                 "ciphertext": b64(
@@ -383,6 +393,7 @@ class Setup:
         *,
         descriptor: bytes = DESCRIPTOR,
         keys: ProcessorKeys | None = None,
+        root: bytes | None = None,
     ) -> Runner:
         api = await self.stack.enter_async_context(self.make_client(origin=None))
         storage = await self.stack.enter_async_context(httpx2.AsyncClient())
@@ -394,6 +405,7 @@ class Setup:
             descriptor=descriptor,
             state_path=self.tmp / "trust.json",
             api=api,
+            root=root or await self.member.root(),
             storage=storage,
             work_dir=self.tmp,
             wait=1,
@@ -612,12 +624,16 @@ async def test_the_runner_refuses_what_does_not_verify(setup: Setup) -> None:
     # Other keys than the registered ones.
     with pytest.raises(TrustError, match="other public keys"):
         await (await setup.runner(keys=ProcessorKeys.generate())).refresh()
+    # Anchored on another root (H2): refused, and nothing is pinned.
+    with pytest.raises(TrustError, match="not the configured root"):
+        await (await setup.runner(root=bytes(32))).refresh()
+    assert not (setup.tmp / "trust.json").exists()
     # A good start pins the log; a pin of another root is refused afterwards.
     await (await setup.runner()).refresh()
     pin = json.loads((setup.tmp / "trust.json").read_text())
     pin["root"] = "00" * 32
     (setup.tmp / "trust.json").write_text(json.dumps(pin))
-    with pytest.raises(TrustError, match="does not verify"):
+    with pytest.raises(TrustError, match="pins root"):
         await (await setup.runner()).refresh()
     # A pin further than the log reaches: the log was rolled back.
     (setup.tmp / "trust.json").unlink()

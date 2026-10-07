@@ -152,6 +152,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
 
   let processorId = "";
   let token = "";
+  let root = "";
   await test.step("register the processor from its descriptor file and keys", async () => {
     await openProcessors(page, project);
     const entry = page.locator('[data-guide="processor-entry"]');
@@ -173,9 +174,15 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     processorId = await id.inputValue();
     token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
     expect(token).toMatch(/^yggp_/);
+    // The processor's trust anchor (WP-48): the hash of the project's genesis record.
+    root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
+    expect(root).toBe(await project.root());
     await dialog.locator('[data-guide="processor-token-done"]').click();
     const row = page.locator('[data-guide="processor-row"]');
     await expect(row).toContainText("Threshold segmentation 1.0.0");
+    // The served descriptor checks against the signed record: no alert.
+    await expect(row.locator('[data-guide="processor-name"]')).toBeVisible();
+    await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
     await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
     await expect(row).toContainText("Runs on upload");
     await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Per-job access");
@@ -245,6 +252,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
       YGG_PROCESSOR_TOKEN: token,
       YGG_PROCESSOR_KEYS: keysFile,
       YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR,
+      YGG_PROCESSOR_ROOT: root,
       YGG_PROCESSOR_STATE: state,
       YGG_PROCESSOR_WORK_DIR: work,
     });
@@ -324,7 +332,11 @@ test("full-project access: every member sees the badge; removing it rotates the 
     "full-project access",
   );
   await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
-  await dialog.locator('[data-guide="register-submit"]').click();
+  // Full-project access is signed only after the admin confirms what it gives away.
+  const submit = dialog.locator('[data-guide="register-submit"]');
+  await expect(submit).toBeDisabled();
+  await dialog.locator('[data-guide="register-confirm-full"]').click();
+  await submit.click();
   await dialog.locator('[data-guide="processor-token-done"]').click();
   const row = page.locator('[data-guide="processor-row"]');
   await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Full project access");

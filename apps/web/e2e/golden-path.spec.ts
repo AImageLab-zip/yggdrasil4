@@ -427,6 +427,9 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await dialog.locator('[data-guide="register-submit"]').click();
     const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
     const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
+    // The trust anchor the operator configures (WP-48): the project's root.
+    const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
+    expect(root).toMatch(/^[0-9a-f]{64}$/);
     await dialog.locator('[data-guide="processor-token-done"]').click();
 
     await openSeries(requester, projectId);
@@ -443,6 +446,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
       YGG_PROCESSOR_TOKEN: token,
       YGG_PROCESSOR_KEYS: keysFile,
       YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR,
+      YGG_PROCESSOR_ROOT: root,
       YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
       YGG_PROCESSOR_WORK_DIR: work,
     });

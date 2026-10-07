@@ -4381,6 +4381,12 @@ export interface components {
             created: string;
             descriptor: components["schemas"]["DescriptorRef"];
             /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes, when the registration carried them: members check
+             *     their SHA-256 against the signed record before showing the descriptor.
+             */
+            descriptorBytes: string | null;
+            /**
              * Descriptordocument
              * @description The registered descriptor.
              */
@@ -4814,6 +4820,12 @@ export interface components {
             descriptor: {
                 [key: string]: unknown;
             };
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: their SHA-256 is the record's, and they parse to
+             *     `descriptor`. Members hash them before showing the descriptor (WP-48).
+             */
+            descriptorBytes?: string | null;
             /**
              * Processor
              * @description The processor entry of the manifest.

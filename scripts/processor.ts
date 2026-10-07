@@ -7,7 +7,8 @@
  *   register --descriptor <descriptor.json> --keys <public keys JSON> [--entry <id>]
  *            [--access per-job|full-project] [--modality ct] [--labels a,b] [--token-out <file>]
  *       Adds the processor to the manifest (a new version, with a labelmap task per labelmap
- *       output unless one exists), signs its registration and prints its ID and token.
+ *       output unless one exists), signs its registration and prints its ID, its token and the
+ *       project's root (the processor's trust anchor, `--root` / `YGG_PROCESSOR_ROOT`).
  *   series
  *       Lists the series with their modality, description and asset count.
  *   job --processor <id> --series <id> [--series <id>…] [--parameters <JSON>]
@@ -29,7 +30,7 @@ import {
   sealKey,
   sealSmallObject,
   uuidv7,
-  wrapEpochKeyFor,
+  wrapEpochKeyForProcessor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
 import { ADA, Project, person, readUsers, SLUG, startServers, waitForApi } from "./seed/project.ts";
@@ -56,6 +57,7 @@ interface Manifest {
 }
 
 const LABELMAP = "ygg.segmentation.labelmap@1";
+const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const decoder = new TextDecoder();
 
 function fail(message: string): never {
@@ -162,6 +164,7 @@ async function register(values: Record<string, string | string[] | boolean | und
       body: {
         processor: entry,
         descriptor: descriptor as unknown as Schemas["RegistrationRequest"]["descriptor"],
+        descriptorBytes: toBase64(bytes),
         publicKeys: keys,
         access,
         signed: project.sign({
@@ -185,7 +188,7 @@ async function register(values: Record<string, string | string[] | boolean | und
         params: { path: { project_id: project.id, processor_id: processorId } },
         body: {
           epoch: key.epoch,
-          key: toBase64(await wrapEpochKeyFor(project.id, key, x25519)),
+          key: toBase64(await wrapEpochKeyForProcessor(project.id, key, x25519, project.log.root)),
         },
       }),
       "sharing the epoch key",
@@ -199,6 +202,7 @@ async function register(values: Record<string, string | string[] | boolean | und
       {
         project: project.id,
         processor: processorId,
+        root: toHex(project.log.root),
         entry,
         manifestVersion: version,
         tasks: outputs.map((o) => o.task),
@@ -270,9 +274,10 @@ async function job(values: Record<string, string | string[] | boolean | undefine
     if (!key) throw new Error(`no key of epoch ${epoch}`);
     const objectKey = deriveObjectKey(await epochSecret(project.id, key), objectId);
     const sealed = await sealKey(registration.x25519, objectKey, {
-      purpose: "object-key-grant",
+      purpose: "bound-object-key-grant",
       subjectId: objectId,
       epoch,
+      root: project.log.root,
     });
     grants.push({ object: objectId, epoch, key: toBase64(sealed) });
   };
@@ -310,9 +315,10 @@ async function job(values: Record<string, string | string[] | boolean | undefine
           epoch,
           key: toBase64(
             await sealKey(registration.x25519, parametersKey, {
-              purpose: "object-key-grant",
+              purpose: "bound-object-key-grant",
               subjectId: parametersId,
               epoch,
+              root: project.log.root,
             }),
           ),
           ciphertext: toBase64(

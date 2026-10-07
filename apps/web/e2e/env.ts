@@ -27,6 +27,8 @@ export const apiEnv: Record<string, string> = {
   YGG_AUTH_REQUESTS_PER_IP: "100000",
   // The seeded accounts (`seeded.ts`) sign in from many tests.
   YGG_OTP_REQUESTS_PER_EMAIL: "100000",
+  // …from every network together (WP-44's second limit, 20 an hour by default).
+  YGG_OTP_REQUESTS_PER_EMAIL_TOTAL: "100000",
   // Requests (WP-33b) are submitted from 127.0.0.1 by many tests and runs.
   YGG_PROJECT_REQUESTS_PER_IP: "100000",
   YGG_LOG_LEVEL: "WARNING",

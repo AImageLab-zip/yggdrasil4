@@ -3,6 +3,9 @@
  * with the admins' actions on them. Registering signs a `processor` record; a new token replaces
  * the old one at once; revoking stops a processor and cancels its open jobs; removing signs its
  * removal from the log, which for full-project access rotates the project key.
+ *
+ * Each registration's served descriptor is checked against the record an admin signed for it
+ * (WP-48): a mismatch is shown as an alert, and such a processor cannot run.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
@@ -13,6 +16,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import {
+  descriptorCheckQuery,
   descriptorOf,
   type Processor,
   processorsQuery,
@@ -22,7 +26,7 @@ import {
   shareKey,
 } from "./api.ts";
 import { AccessBadge } from "./ProcessorBadges.tsx";
-import { RegisterDialog, TokenNotice } from "./RegisterDialog.tsx";
+import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
 
 const messages = defineMessages({
   title: { id: "processors.panel.title", defaultMessage: "Processors" },
@@ -76,6 +80,16 @@ const messages = defineMessages({
       "Signs its removal from the project's history and rotates the project key, so it holds no current key. Its proposals stay.",
   },
   loading: { id: "processors.panel.loading", defaultMessage: "Loading the processors…" },
+  descriptorMismatch: {
+    id: "processors.panel.descriptorMismatch",
+    defaultMessage:
+      "The descriptor the server shows is not the one an admin signed for this processor. It cannot run; tell an admin.",
+  },
+  descriptorUnverified: {
+    id: "processors.panel.descriptorUnverified",
+    defaultMessage:
+      "Registered without the descriptor file's bytes: what is shown cannot be checked, and it cannot run. An admin can register it again.",
+  },
 });
 
 const describedMessage = defineMessage<{ name: string; version: string }>({
@@ -131,6 +145,7 @@ function ActionDialog({
     remove: processor.access === "full-project" ? messages.removeFullText : messages.removeText,
   }[kind];
   const name = descriptorOf(processor).name;
+  const root = useProjectRoot(project.id);
   return (
     <Modal
       isOpen
@@ -143,7 +158,7 @@ function ActionDialog({
       >
         {typeof run.data === "string" ? (
           <>
-            <TokenNotice processorId={processor.id} token={run.data} />
+            <TokenNotice processorId={processor.id} token={run.data} root={root} />
             <div className="flex justify-end">
               <Button variant="primary" onPress={onClose} data-guide="processor-token-done">
                 <FormattedMessage {...messages.done} />
@@ -188,6 +203,25 @@ function Row({ children, guide }: { children: ReactNode; guide: string }) {
     >
       {children}
     </li>
+  );
+}
+
+/** The alert of a processor whose served descriptor does not check against its signed record. */
+function DescriptorCheck({ project, processor }: { project: Project; processor: Processor }) {
+  const check = useQuery(descriptorCheckQuery(project.id, processor));
+  const status = check.data?.status;
+  if (status !== "mismatch" && status !== "unverified") return null;
+  return (
+    <p
+      role="alert"
+      className={`flex basis-full items-center gap-2 text-sm ${status === "mismatch" ? "text-error-fg" : "text-warn-fg"}`}
+      data-guide="processor-descriptor-alert"
+    >
+      <ShieldAlert aria-hidden className="size-4 shrink-0" />
+      <FormattedMessage
+        {...(status === "mismatch" ? messages.descriptorMismatch : messages.descriptorUnverified)}
+      />
+    </p>
   );
 }
 
@@ -321,6 +355,7 @@ export function ProcessorsPanel({
                     </Button>
                   </div>
                 )}
+                {isActive && <DescriptorCheck project={project} processor={processor} />}
                 {canManage &&
                   isActive &&
                   processor.access === "full-project" &&

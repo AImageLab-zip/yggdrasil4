@@ -1268,6 +1268,10 @@ export interface RegistrationRequest {
    */
   processor: LocalId;
   descriptor: ProcessorDescriptor;
+  /**
+   * The descriptor file's exact bytes (at most 64 KiB), whose SHA-256 the signed record states and the processor checks. When present, the server checks them against the record and `descriptor` and serves them to members, who hash them before showing the descriptor.
+   */
+  descriptorBytes?: Base64;
   publicKeys: ProcessorPublicKeys;
   access: "per-job" | "full-project";
   /**

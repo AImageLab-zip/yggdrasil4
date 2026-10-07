@@ -184,6 +184,11 @@ export class FreshProject {
     return this.state;
   }
 
+  /** The project's root (hex), the trust anchor a processor is configured with. */
+  async root(): Promise<string> {
+    return Buffer.from((await this.replay()).root).toString("hex");
+  }
+
   private sign(body: RecordBody): Schemas["SignedRecord"] {
     const record = {
       ...body,

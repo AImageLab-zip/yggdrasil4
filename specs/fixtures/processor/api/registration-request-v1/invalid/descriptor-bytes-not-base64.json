@@ -1,0 +1,44 @@
+{
+  "processor": "nnunet-brats",
+  "descriptor": {
+    "id": "ygg.threshold",
+    "version": "1.0.0",
+    "name": "Threshold segmentation",
+    "description": "Labels every voxel above a threshold. Used by the end-to-end tests.",
+    "inputs": {
+      "level": "series",
+      "modalities": ["ygg.volume@1"]
+    },
+    "outputs": [
+      {
+        "id": "mask",
+        "type": "ygg.segmentation.labelmap@1",
+        "labels": ["foreground"]
+      }
+    ],
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "threshold": {
+          "type": "number",
+          "default": 300
+        }
+      },
+      "additionalProperties": false
+    },
+    "triggers": ["manual", "on-upload"],
+    "access": "per-job"
+  },
+  "descriptorBytes": "not base64!",
+  "publicKeys": {
+    "x25519": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "ed25519": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+  },
+  "access": "per-job",
+  "signed": {
+    "record": "WUdHMS1SRUMgcHJvY2Vzc29yLXJlZ2lzdHJhdGlvbiAuLi4=",
+    "signature": "ZWQyNTUxOS1zaWduYXR1cmUtc2l4dHktZm91ci1ieXRlcw==",
+    "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+  }
+}
