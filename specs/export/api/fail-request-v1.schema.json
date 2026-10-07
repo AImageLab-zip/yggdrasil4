@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:fail-request:1",
+  "title": "ExportFailRequest",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}:fail`. Answered with the export.",
+  "type": "object",
+  "required": ["lease"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "error": {
+      "title": "ExportError",
+      "type": "object",
+      "required": ["id", "content"],
+      "properties": {
+        "id": {
+          "description": "Object ID bound into the encryption.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "content": {
+          "description": "A job log entry with level `error`, as a `job-log` small object bound to the project and the export ID (specs/ygg1 §4.1), sealed to the epoch public key and signed by the worker (§6.2).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

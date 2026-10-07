@@ -13,7 +13,13 @@ export const BOUND_OBJECT_VERSION = 2;
 export type EntityKind = "patient" | "study" | "series" | "asset";
 export type TargetKind = EntityKind | "annotation";
 /** The small-object types whose layout is version 2 (§4.1); readers reject version 1 for them. */
-export type ProjectTextType = "manifest-text" | "audit-reason" | "project-secret" | "project-text";
+export type ProjectTextType =
+  | "manifest-text"
+  | "audit-reason"
+  | "project-secret"
+  | "project-text"
+  | "export-parameters"
+  | "export-link";
 export type BoundType = "entity-meta" | "annotation-payload" | "job-log" | ProjectTextType;
 
 /** What a context-bound small object is bound to, besides its ID and revision (§4.1). */
@@ -51,12 +57,16 @@ export const BOUND_TYPES: readonly BoundType[] = [
   "audit-reason",
   "project-secret",
   "project-text",
+  "export-parameters",
+  "export-link",
 ];
 const PROJECT_TEXT: readonly string[] = [
   "manifest-text",
   "audit-reason",
   "project-secret",
   "project-text",
+  "export-parameters",
+  "export-link",
 ];
 const ENTITY_KINDS: readonly string[] = ["patient", "study", "series", "asset"];
 const TARGET_KINDS: readonly string[] = [...ENTITY_KINDS, "annotation"];

@@ -219,6 +219,19 @@ class Settings(BaseSettings):
         "to renew them, so they outlast a typical job.",
     )
 
+    # --- Exports (architecture §18) -------------------------------------------------------
+    export_max_active: int = Field(
+        2,
+        ge=1,
+        description="Unfinished (queued or leased) exports a project may have at once; "
+        "starting another answers `too-many-exports`.",
+    )
+    export_draft_ttl_hours: int = Field(
+        24,
+        ge=1,
+        description="Hours an export draft may wait to be started before it is deleted.",
+    )
+
     # --- HTTP -----------------------------------------------------------------------------
     web_origins: list[str] = Field(
         ["http://localhost:5173"],

@@ -19,9 +19,11 @@ A processor is an annotator that runs outside the platform (spec §10). It pulls
   | `urn:ygg:problem:checksum-mismatch` | 409 | On `uploads:complete`, a stored object's SHA-256 differs from the one requested; the object is deleted, so request the slot again and upload it again |
   | `urn:ygg:problem:invalid-output` | 422 | A result's task is not among the lease's outputs, its type differs from the task's, or its target is outside the job |
   | `urn:ygg:problem:quota-exceeded` | 409 | The project's storage quota would be exceeded |
+  | `urn:ygg:problem:not-a-processor` | 403 (claim), 422 (job creation) | An export worker's token on `jobs:claim`, or a job for an export worker |
 
 - **Processor authentication.** Processor endpoints take `Authorization: Bearer <token>`. A token is scoped to one project and one processor, stored hashed, and rotatable and revocable at once.
 - **IDs** are UUIDv7. A processor generates the IDs of the objects it writes, because they are bound into the ciphertext.
+- **Export workers** (`specs/export/api-v1.md`) are registrations of another kind with the same `processor` record: they share `GET /context` and `GET /log`, never receive jobs, and processors never receive exports.
 
 ## 2. Keys and encryption
 

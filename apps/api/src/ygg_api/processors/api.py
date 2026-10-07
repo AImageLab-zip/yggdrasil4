@@ -18,9 +18,10 @@ import asyncio
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -44,6 +45,7 @@ from ygg_api.processors.models import (
     JobInput,
     JobStatus,
     Processor,
+    ProcessorKind,
     ProcessorStatus,
 )
 from ygg_api.processors.registration import manifest_entry, token_hash
@@ -378,7 +380,22 @@ async def get_log(
 # --- Leases -----------------------------------------------------------------------------------
 
 
-def _key(row_epoch: int, mode: KeyMode, sealed: bytes | None, given: JobInput) -> KeyAccess:
+class GivenInput(Protocol):
+    """An object a job or an export may read, with the key granted for it (if any)."""
+
+    @property
+    def object_id(self) -> uuid.UUID: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def revision(self) -> int | None: ...
+    @property
+    def epoch(self) -> int | None: ...
+    @property
+    def grant(self) -> bytes | None: ...
+
+
+def _key(row_epoch: int, mode: KeyMode, sealed: bytes | None, given: GivenInput) -> KeyAccess:
     if given.grant is not None and given.epoch is not None:
         return GrantedKey(epoch=given.epoch, grant=given.grant)
     if mode is KeyMode.DERIVED:
@@ -393,13 +410,23 @@ async def lease_objects(
 ) -> list[InputObject]:
     """Every input of the job that still exists, with its ciphertext, key access and, for
     assets, a presigned GET."""
-    given = {
-        item.object_id: item
-        for item in await db.scalars(select(JobInput).where(JobInput.job_id == job.id))
-    }
+    given = list(await db.scalars(select(JobInput).where(JobInput.job_id == job.id)))
+    return await input_objects(db, project, given, storage, settings)
+
+
+async def input_objects(
+    db: AsyncSession,
+    project: Project,
+    inputs: Sequence[GivenInput],
+    storage: Storage,
+    settings: Settings,
+) -> list[InputObject]:
+    """Those of ``inputs`` that still exist, with their ciphertext, key access and, for assets,
+    a presigned GET; grouped by kind, each kind in ID order. Jobs and exports share it."""
+    given = {item.object_id: item for item in inputs}
     by_kind: dict[InputKind, list[uuid.UUID]] = defaultdict(list)
     for item in given.values():
-        by_kind[item.kind].append(item.object_id)
+        by_kind[InputKind(item.kind)].append(item.object_id)
     objects: list[InputObject] = []
 
     entity_models: tuple[tuple[InputKind, type[Patient] | type[Study] | type[Series]], ...] = (
@@ -479,7 +506,7 @@ async def lease_objects(
                 )
             )
         }
-        keys = [(row_id, given[row_id].revision) for row_id in annotations]
+        keys = [(row_id, given[row_id].revision or 0) for row_id in annotations]
         revisions = await db.scalars(
             select(AnnotationRevision)
             .where(tuple_(AnnotationRevision.annotation_id, AnnotationRevision.revision).in_(keys))
@@ -596,6 +623,10 @@ async def claim(
 
     Jobs are handed out oldest first, each to exactly one claimant.
     """
+    if caller.processor.kind is not ProcessorKind.PROCESSOR:
+        raise ProblemError(
+            403, "not-a-processor", "An export worker claims exports (`exports:claim`), not jobs."
+        )
     processor_id, project_id = caller.processor.id, caller.project.id
     deadline = time.monotonic() + (body or ClaimRequest()).wait
     while True:

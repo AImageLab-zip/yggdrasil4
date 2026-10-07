@@ -165,7 +165,6 @@ const flagMessages = defineMessages({
   canUpload: { id: "members.flag.canUpload", defaultMessage: "Can upload" },
   reviewer: { id: "members.flag.reviewer", defaultMessage: "Reviewer" },
   canRunProcessors: { id: "members.flag.canRunProcessors", defaultMessage: "Can run processors" },
-  canExport: { id: "members.flag.canExport", defaultMessage: "Can export" },
 }) satisfies Record<keyof MemberFlags, MessageDescriptor>;
 
 const FLAGS = Object.keys(flagMessages) as (keyof MemberFlags)[];

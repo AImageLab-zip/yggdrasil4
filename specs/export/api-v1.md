@@ -1,0 +1,89 @@
+# Export worker HTTP API v1
+
+Status: v1, added in the minor release after `specs-v1.1.0` (WP-54b). Payload schemas: [`api/`](api), `$id` `urn:ygg:schema:export:api:<payload>:1`; the worker's descriptor: [`worker-descriptor-v1`](worker-descriptor-v1.schema.json). Claims, input pages, heartbeats and failure are implemented by the server in WP-54b; archive parts, completion and purges in WP-54c; the worker program in WP-54d.
+
+An **export worker** is a processor of another kind (spec §14, `docs/architecture.md` §18): a project registers it with the same admin-signed `processor` record, and an admin's client grants it the keys of exactly the objects an export contains. The worker decrypts them, packages them as a streaming zip and stores the archive in the host's export storage (`host`) or its own (`worker`). The API never decrypts. The key words MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Conventions
+
+Everything in `specs/processor/api-v1.md` §1 applies: base path `/v1`, JSON bodies validated against the named schemas, RFC 9457 problems with `type` URNs `urn:ygg:problem:<slug>`, bearer tokens scoped to one project and one registration, UUIDv7 IDs. This API adds:
+
+| `type` | Status | Meaning |
+| --- | --- | --- |
+| `urn:ygg:problem:not-an-export-worker` | 403 | A processor's token on an export route |
+| `urn:ygg:problem:not-a-processor` | 403 | An export worker's token on `jobs:claim` |
+| `urn:ygg:problem:lease-lost` | 409 | The lease expired, the export was requeued or cancelled, or the lease ID is stale |
+| `urn:ygg:problem:export-status` | 409 | A heartbeat would move the export backwards |
+| `urn:ygg:problem:invalid-progress` | 422 | Progress beyond the totals |
+| `urn:ygg:problem:epoch-mismatch` | 409 | Failure details sealed to an epoch that is no longer current |
+| `urn:ygg:problem:project-status` | 409 | The project is not `active`, `read-only` or `archived` (exports run in those three) |
+
+## 2. Registration, keys and encryption
+
+1. **Descriptor.** An export worker publishes an export-worker descriptor (`urn:ygg:schema:export:worker-descriptor:1`): `kind: "export-worker"`, its ID, version and name, the `formats` it writes and the `destinations` it supports. The schema is closed, like the processor descriptor's, and the two share no valid document: the signed `descriptorSha256` therefore binds the kind.
+2. **Registration** (`POST /v1/projects/{projectId}/export-workers`, `registration-request`, answered with the processor API's `registration-response`): an admin's client signs a `processor` record (specs/ygg1 §13.3) with the registration ID, the entry ID `export` (fixed; the manifest is not involved), the SHA-256 of the descriptor's exact bytes, both public keys and access `per-job`. The server checks the record against the request, the bytes against the record and the descriptor, and refuses `full-project` (422 `access-mismatch`), a processor descriptor (422 `descriptor-invalid`) and, on the processor route, an export-worker descriptor. Token rotation and revocation are `POST|DELETE …/export-workers/{workerId}/token`; the signed removal is the members' `POST …/removals`, as for processors.
+3. **Trust.** The worker replays the project's signed log against a trust anchor (`specs/processor/api-v1.md` §2) through `GET /v1/processors/{processorId}/context` and `…/log`, which export workers share with processors, and checks its own `processor` record (entry `export`, its keys, `per-job`, the SHA-256 of the descriptor file it runs with).
+4. **Inputs.** Every input object's key is granted by the admin's client: `{ epoch, grant }` (`KeyAccess` of the processor lease), sealed with purpose `bound-object-key-grant` under the project's log root (specs/ygg1 §6.1). Entity metadata and annotation payloads are context-bound version 2 small objects (specs/ygg1 §4.1); the worker MUST open them with the values the page gives (`parent`, `metaRevision`, the envelope's target and task) and refuse the export when they do not verify.
+5. **Parameters** are UTF-8 JSON (formats, selected tasks, labels and statuses, licence, dataset card text; their shape is `specs/export/native-v1.md`'s, WP-54d) sealed by the admin's client as a `GrantedPayload`: a context-bound small object of type `export-parameters` (specs/ygg1 §4, bound to the project) under a key derived from the epoch secret and the payload's `id`, and that key granted to the worker like an input's. Every admin can open them.
+6. **Outputs.** Failure details, and for the `worker` destination the archive's location, are `job-log` small objects bound to the project and the **export ID** (specs/ygg1 §4.1), under a fresh key sealed to the current epoch's public key and signed with the worker's Ed25519 key (specs/ygg1 §6.2), exactly as a processor writes a job's failure details. The archive itself is plaintext: the one documented exception (architecture §18).
+7. **The link token** (WP-54c) is made in the admin's browser; the server keeps its SHA-256 and a copy sealed as an `export-link` small object (bound to the project, object ID the export ID) for the project's admins.
+
+## 3. Export lifecycle
+
+```
+draft ──start──▶ queued ──claim──▶ claimed ──heartbeat(running)──▶ running ──heartbeat(uploading)──▶ uploading ──complete──▶ ready ──▶ expired | revoked
+                   ▲                  │                               │                                   │
+                   └── lease expiry ──┴───────────────────────────────┴───────────────────────────────────┘
+fail: claimed | running | uploading → failed      third lease expiry → failed
+cancel (admin): draft | queued | claimed | running | uploading → cancelled
+```
+
+- **Drafts** belong to the admin's client: it creates one (`POST …/exports`), adds inputs in batches (`POST …/exports/{id}/inputs`, at most 10,000 per request) and starts it (`POST …/exports/{id}:start`). Nothing can be added after the start. A draft not started within a day (`YGG_EXPORT_DRAFT_TTL_HOURS`) is deleted.
+- A claim returns a **lease**; every later call carries its `lease` ID, which fences out a worker whose lease was lost. Heartbeats renew it; send one every `heartbeatSeconds`. An expired lease returns the export to `queued`; the third expiry fails it.
+- `ready` is reached by `complete` (WP-54c); the expiry (`days` after `ready`) is fixed then. `expired` and `revoked` follow it; the files are then deleted (by the host, or by the worker for `worker`, which confirms it).
+- Final states: `ready` (until it expires or is revoked), `expired`, `revoked`, `failed` and `cancelled`.
+
+## 4. Worker endpoints
+
+All paths start with `/v1/processors/{processorId}`, the export worker's registration ID.
+
+| Method and path | Request | Response | Since |
+| --- | --- | --- | --- |
+| `POST /exports:claim` | processor API `claim-request` | 200 `lease`, or 204 when no export arrived within `wait` seconds | WP-54b |
+| `GET /exports/{exportId}/inputs?lease=&after=&kind=&limit=` | — | 200 `inputs-page` | WP-54b |
+| `POST /exports/{exportId}:heartbeat` | `heartbeat-request` | 200 `heartbeat-response` | WP-54b |
+| `POST /exports/{exportId}:fail` | `fail-request` | 200 `export` | WP-54b |
+| `POST /exports/{exportId}/parts` | `part-request` | 200 `part-response` | WP-54c |
+| `POST /exports/{exportId}/parts/{part}:complete` | `part-complete-request` | 204 | WP-54c |
+| `POST /exports/{exportId}/parts/{part}:abort` | processor API `complete-request` (the lease only) | 204 | WP-54c |
+| `POST /exports/{exportId}:complete` | `complete-request` | 200 `export` | WP-54c |
+| `GET /exports/purges` | — | 200 `purges` | WP-54c |
+| `POST /exports/{exportId}:purged` | — | 204 | WP-54c |
+
+- **Claim.** A long poll (`wait`, default 30, at most 60 seconds). Exports are handed out oldest first, each to exactly one claimant. The lease names the export, its destination, the days to keep it, the sealed parameters, the totals (input objects and their ciphertext bytes, fixed at the start), the progress last reported and, after a lost lease, the archive parts already stored (WP-54c).
+- **Inputs.** Pages of at most 1,000 inputs in object ID order (`after` is the previous page's `next`; `kind` restricts a page to one kind, so a worker can read every patient, study and series before streaming assets). Each object is a processor lease's `InputObject`: entity metadata, assets with a fresh presigned GET (Range requests work; it lasts `processor_download_url_ttl_seconds`, so ask for the page again rather than holding URLs), annotations with their envelope and payload, each with its granted key. Objects deleted since the export started are left out. The call is lease-fenced like the others.
+- **Heartbeat.** Renews the lease, may move the export forward (`running`, `uploading`; never back, 409 `export-status`) and reports progress (objects and bytes done, at most the totals, 422 `invalid-progress`). The response carries the export's status: on `cancelled` the worker MUST stop and abort its open multipart upload.
+- **Fail.** Ends a leased export as `failed` with optional sealed, signed details (§2.6); repeating it returns the export.
+- **Parts** (WP-54c, `host` destination). The zip stream is cut into chunks held in memory; for each buffered chunk the worker asks for a URL bound to its length and SHA-256, and uploads it (the slot's `headers`, exactly). An export larger than the host's part limits is split into numbered archive parts, each a complete zip; part 1 holds the export manifest and the dataset card. Objects are assigned to parts deterministically from the ordered inputs, so a new lease keeps the completed parts (listed in its lease) and redoes only the unfinished one. `parts/{part}:complete` completes a part's multipart upload with the chunks' SHA-256 values; the server never reads an archive back. `parts/{part}:abort` drops an unfinished part (a worker that restarts it, or gives up). The export quota is reserved as URLs are issued (`export-quota-exceeded` fails the export).
+- **Complete** (WP-54c). Lists every archive part with its size and SHA-256 and makes the export `ready`: for `host`, once each part is complete and matches; for `worker`, with the sealed location of the archive.
+- **Purges** (WP-54c, `worker` destination). The worker lists its expired and revoked exports, deletes its copy of each and confirms it with `:purged`. The host cannot enforce this deletion.
+
+## 5. Member endpoints
+
+Called from a project admin's browser session (`data.export`, which only admins hold; registering and managing export workers also needs `processors.manage`). Allowed while the project is `active`, `read-only` or `archived`. These bodies are the reference server's (its OpenAPI document), not part of this contract.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/projects/{projectId}/export-workers` | Register an export worker (`registration-request`) |
+| `GET /v1/projects/{projectId}/export-workers[/{workerId}]` | List or read export workers |
+| `POST\|DELETE /v1/projects/{projectId}/export-workers/{workerId}/token` | Rotate or revoke its token |
+| `POST /v1/projects/{projectId}/exports` | Create a draft: worker, destination, days (1–30, default 7), sealed parameters at the current epoch |
+| `POST /v1/projects/{projectId}/exports/{exportId}/inputs` | Add up to 10,000 inputs with their grants |
+| `POST /v1/projects/{projectId}/exports/{exportId}:start` | Queue the draft; its inputs are fixed |
+| `POST /v1/projects/{projectId}/exports/{exportId}:cancel` | Cancel an export that is not ready or ended |
+| `GET /v1/projects/{projectId}/exports[/{exportId}]` | List exports (newest first) or read one with its inputs (paged) |
+
+- **Inputs.** Each input names its kind (`patient`, `study`, `series`, `asset`, `annotation`), its ID, for annotations the current revision, the epoch of its key and the grant. The server refuses an object that is not a live object of the project of that kind, or an asset that is not complete (422 `unknown-object`), a grant for another epoch than the object's key (409 `stale-grant`), an annotation revision that is not the current one (409 `stale-revision`), and an object listed twice (422 `duplicate-input`; 409 when the export already holds it with another grant). Re-sending an object already added with the same grant changes nothing.
+- **Start.** Refused without inputs (422 `no-inputs`), when an exported annotation revision references a derived asset that is not among the inputs (422 `missing-derived-asset`), and when the project already has `YGG_EXPORT_MAX_ACTIVE` unfinished exports (409 `too-many-exports`).
+- **Workers and processors stay apart.** A job for an export worker is refused (422 `not-a-processor`), as is an export for a processor (422 `not-an-export-worker`).
+- **Audit.** `export.create` (and `export.operator-visible` when the hosting server's worker packages it), one `export.grant` per export at its start (the export's detail lists every granted object), `export.claim`, `export.cancel` and `export.fail`; export workers reuse `processor.register`, `processor.token`, `processor.revoke` and `processor.remove`.

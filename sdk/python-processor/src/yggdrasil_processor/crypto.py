@@ -594,10 +594,21 @@ BOUND_TYPES = frozenset(
         "audit-reason",
         "project-secret",
         "project-text",
+        "export-parameters",
+        "export-link",
     }
 )
 """The small-object types whose layout is version 2; readers reject version 1 for them."""
-_PROJECT_TEXT = frozenset({"manifest-text", "audit-reason", "project-secret", "project-text"})
+_PROJECT_TEXT = frozenset(
+    {
+        "manifest-text",
+        "audit-reason",
+        "project-secret",
+        "project-text",
+        "export-parameters",
+        "export-link",
+    }
+)
 _ENTITY_KINDS = frozenset({"patient", "study", "series", "asset"})
 _TARGET_KINDS = _ENTITY_KINDS | {"annotation"}
 _TASK_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}")
@@ -645,7 +656,8 @@ class BoundContext:
 
     @classmethod
     def project_text(cls, object_type: str, project_id: str) -> BoundContext:
-        """``manifest-text``, ``audit-reason``, ``project-secret`` or ``project-text``."""
+        """``manifest-text``, ``audit-reason``, ``project-secret``, ``project-text``,
+        ``export-parameters`` or ``export-link``."""
         return cls(object_type, project_id)
 
 
@@ -1518,6 +1530,8 @@ ObjectKind = Literal[
     "audit-reason",
     "project-secret",
     "project-text",
+    "export-parameters",
+    "export-link",
 ]
 Writer = Literal["member", "processor"]
 _WRITERS: dict[str, frozenset[str]] = {
@@ -1531,6 +1545,8 @@ _WRITERS: dict[str, frozenset[str]] = {
     "audit-reason": frozenset({"member"}),
     "project-secret": frozenset({"member"}),
     "project-text": frozenset({"member"}),
+    "export-parameters": frozenset({"member"}),
+    "export-link": frozenset({"member"}),
 }
 _WRITER_MODE = {"member": "derived", "processor": "sealed"}
 

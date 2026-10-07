@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:heartbeat-request:1",
+  "title": "ExportHeartbeatRequest",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}:heartbeat`.",
+  "type": "object",
+  "required": ["lease"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "status": {
+      "description": "Moves the export forward (`claimed → running → uploading`); omitted means unchanged.",
+      "enum": ["running", "uploading"]
+    },
+    "progress": {
+      "description": "Objects and bytes done so far, at most the totals.",
+      "$ref": "urn:ygg:schema:export:api:lease:1#/$defs/counters"
+    }
+  },
+  "additionalProperties": false
+}

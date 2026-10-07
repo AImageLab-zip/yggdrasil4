@@ -680,7 +680,6 @@
   "members.done": "Done",
   "members.editAccess": "Edit flags and site",
   "members.email": "Email",
-  "members.flag.canExport": "Can export",
   "members.flag.canRunProcessors": "Can run processors",
   "members.flag.canUpload": "Can upload",
   "members.flag.reviewer": "Reviewer",

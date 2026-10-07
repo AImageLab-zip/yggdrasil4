@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:lease:1",
+  "title": "ExportLease",
+  "description": "A claimed export (`POST /v1/processors/{processorId}/exports:claim`): its parameters, destination and totals. The inputs come in pages (`inputs-page`).",
+  "type": "object",
+  "required": [
+    "export",
+    "lease",
+    "expires",
+    "heartbeatSeconds",
+    "epoch",
+    "destination",
+    "days",
+    "parameters",
+    "totals",
+    "progress"
+  ],
+  "properties": {
+    "export": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "lease": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "expires": {
+      "description": "The lease expires unless renewed by a heartbeat; the export then returns to the queue, and the third expiry fails it.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "heartbeatSeconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "epoch": {
+      "description": "The project's current epoch; failure details are sealed to its public key.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/epoch"
+    },
+    "destination": {
+      "enum": ["host", "worker"]
+    },
+    "days": {
+      "description": "How long the archive is kept once ready.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+    },
+    "parameters": {
+      "description": "The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
+    },
+    "totals": {
+      "description": "Input objects and their ciphertext bytes, fixed when the export started.",
+      "$ref": "#/$defs/counters"
+    },
+    "progress": {
+      "description": "The progress the last heartbeat reported (zero at the first claim).",
+      "$ref": "#/$defs/counters"
+    },
+    "parts": {
+      "description": "Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/archivePart"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "counters": {
+      "title": "ExportCounters",
+      "type": "object",
+      "required": ["objects", "bytes"],
+      "properties": {
+        "objects": {
+          "description": "Input objects.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "description": "Ciphertext bytes of the input assets.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "archivePart": {
+      "title": "ExportArchivePart",
+      "type": "object",
+      "required": ["number", "size", "sha256"],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

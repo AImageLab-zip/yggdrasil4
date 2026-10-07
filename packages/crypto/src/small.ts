@@ -24,6 +24,8 @@ const CONTEXT_BOUND: ReadonlySet<string> = new Set([
   "audit-reason",
   "project-secret",
   "project-text",
+  "export-parameters",
+  "export-link",
 ]);
 
 function refuseContextBound(type: string): void {

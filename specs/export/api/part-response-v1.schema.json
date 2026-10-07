@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:part-response:1",
+  "title": "ExportPartResponse",
+  "description": "A presigned URL for one chunk, bound to its length and SHA-256.",
+  "type": "object",
+  "required": ["url", "headers", "expires"],
+  "properties": {
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "headers": {
+      "description": "Headers to send with the PUT, exactly (the SHA-256 among them).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "expires": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    }
+  },
+  "additionalProperties": false
+}

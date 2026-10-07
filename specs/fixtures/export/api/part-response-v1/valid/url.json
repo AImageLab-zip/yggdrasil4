@@ -1,0 +1,7 @@
+{
+  "url": "https://storage.example.org/ygg-exports/x/a/b/part-0001.zip?partNumber=3&uploadId=u&X-Amz-Signature=abc",
+  "headers": {
+    "x-amz-checksum-sha256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+  },
+  "expires": "2026-10-07T10:14:30.250Z"
+}

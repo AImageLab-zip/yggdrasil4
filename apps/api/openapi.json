@@ -288,6 +288,9 @@
             "title": "Createdat",
             "type": "string"
           },
+          "deployment": {
+            "$ref": "#/components/schemas/Deployment"
+          },
           "entryId": {
             "title": "Entryid",
             "type": "string"
@@ -300,6 +303,10 @@
           "jobs": {
             "$ref": "#/components/schemas/JobCounts",
             "description": "Every job of the processor, by status."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProcessorKind",
+            "description": "A processor, or an export worker (which packages exports and runs no jobs)."
           },
           "lastJobAt": {
             "anyOf": [
@@ -359,6 +366,8 @@
           "name",
           "version",
           "access",
+          "kind",
+          "deployment",
           "status",
           "createdAt",
           "revokedAt",
@@ -1236,6 +1245,30 @@
         "title": "Approval",
         "type": "object"
       },
+      "ArchivePart": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "sha256"
+        ],
+        "title": "ArchivePart",
+        "type": "object"
+      },
       "AssetIn": {
         "additionalProperties": false,
         "properties": {
@@ -1774,6 +1807,27 @@
         "title": "ContextOut",
         "type": "object"
       },
+      "Counters-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0.0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "objects": {
+            "minimum": 0.0,
+            "title": "Objects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "objects",
+          "bytes"
+        ],
+        "title": "Counters",
+        "type": "object"
+      },
       "CreateProject": {
         "additionalProperties": false,
         "properties": {
@@ -1857,6 +1911,14 @@
         "title": "Decline",
         "type": "object"
       },
+      "Deployment": {
+        "enum": [
+          "bundled",
+          "external"
+        ],
+        "title": "Deployment",
+        "type": "string"
+      },
       "DerivedKey": {
         "additionalProperties": false,
         "properties": {
@@ -1895,6 +1957,14 @@
         ],
         "title": "DescriptorRef",
         "type": "object"
+      },
+      "Destination": {
+        "enum": [
+          "host",
+          "worker"
+        ],
+        "title": "Destination",
+        "type": "string"
       },
       "DeviceSession": {
         "additionalProperties": false,
@@ -2409,6 +2479,904 @@
         ],
         "title": "EthicsStatus",
         "type": "string"
+      },
+      "ExportCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "default": 7,
+            "description": "How long the archive is kept once ready.",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/Destination",
+            "description": "One of the destinations the worker's descriptor lists."
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GrantedPayload",
+            "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): an\n`export-parameters` small object sealed at the current epoch, its key granted to the\nworker."
+          },
+          "worker": {
+            "description": "The export worker's registration ID.",
+            "format": "uuid",
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "destination",
+          "parameters"
+        ],
+        "title": "ExportCreateRequest",
+        "type": "object"
+      },
+      "ExportDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "title": "Createdby",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/Destination"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sealed, signed details the worker gave when it failed the export, if any."
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "expiries": {
+            "description": "Leases that expired; the third fails the export.",
+            "title": "Expiries",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "A page of the granted objects, in ID order.",
+            "items": {
+              "$ref": "#/components/schemas/ExportInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page of inputs; null on the last.",
+            "title": "Next"
+          },
+          "operatorVisible": {
+            "description": "Whether the hosting server's worker packages it: the operator can see the data.",
+            "title": "Operatorvisible",
+            "type": "boolean"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GrantedPayload",
+            "description": "The parameters as the admin's client sealed them (admins derive their key)."
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
+            "description": "What the worker reported done."
+          },
+          "purged": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purged"
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready"
+          },
+          "revoked": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
+            "description": "The inputs and their ciphertext bytes (fixed once started)."
+          },
+          "updated": {
+            "format": "date-time",
+            "title": "Updated",
+            "type": "string"
+          },
+          "worker": {
+            "format": "uuid",
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "worker",
+          "status",
+          "destination",
+          "operatorVisible",
+          "days",
+          "createdBy",
+          "totals",
+          "progress",
+          "expiries",
+          "downloads",
+          "created",
+          "updated",
+          "started",
+          "ready",
+          "expires",
+          "revoked",
+          "purged",
+          "parameters",
+          "error",
+          "inputs",
+          "next"
+        ],
+        "title": "ExportDetail",
+        "type": "object"
+      },
+      "ExportFailRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedJobError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `job-log` entry bound to the project and the export ID, sealed and signed."
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease"
+        ],
+        "title": "ExportFailRequest",
+        "type": "object"
+      },
+      "ExportHeartbeatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counters-Input"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Objects and bytes done, at most the totals."
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "uploading"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Moves the export forward; absent leaves it.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "lease"
+        ],
+        "title": "ExportHeartbeatRequest",
+        "type": "object"
+      },
+      "ExportHeartbeatResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          }
+        },
+        "required": [
+          "status",
+          "expires"
+        ],
+        "title": "ExportHeartbeatResponse",
+        "type": "object"
+      },
+      "ExportInputIn": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "description": "The epoch of the object's key, which the grant binds.",
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "grant": {
+            "contentEncoding": "base64",
+            "description": "The object key HPKE-sealed to the worker (`bound-object-key-grant`).",
+            "title": "Grant",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExportInputKind"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For annotations (required): the current revision, whose payload the admin's client\nverified.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "epoch",
+          "grant"
+        ],
+        "title": "ExportInputIn",
+        "type": "object"
+      },
+      "ExportInputKind": {
+        "enum": [
+          "patient",
+          "study",
+          "series",
+          "asset",
+          "annotation"
+        ],
+        "title": "ExportInputKind",
+        "type": "string"
+      },
+      "ExportInputOut": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "description": "The epoch of the granted key.",
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExportInputKind"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "revision",
+          "epoch"
+        ],
+        "title": "ExportInputOut",
+        "type": "object"
+      },
+      "ExportInputsPage": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:inputs-page:1`.",
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/InputObject"
+            },
+            "title": "Objects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "title": "ExportInputsPage",
+        "type": "object"
+      },
+      "ExportInputsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ExportInputIn"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "inputs"
+        ],
+        "title": "ExportInputsRequest",
+        "type": "object"
+      },
+      "ExportInputsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "Objects this request added (those already in the export are not counted again).",
+            "title": "Added",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Objects in the export now.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "total"
+        ],
+        "title": "ExportInputsResponse",
+        "type": "object"
+      },
+      "ExportLease": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:lease:1`.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/Destination"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "export": {
+            "format": "uuid",
+            "title": "Export",
+            "type": "string"
+          },
+          "heartbeatSeconds": {
+            "title": "Heartbeatseconds",
+            "type": "integer"
+          },
+          "lease": {
+            "format": "uuid",
+            "title": "Lease",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/GrantedPayload"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArchivePart"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archive parts an earlier lease stored (WP-54c).",
+            "title": "Parts"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ygg_api__exports__api__Counters"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ygg_api__exports__api__Counters"
+          }
+        },
+        "required": [
+          "export",
+          "lease",
+          "expires",
+          "heartbeatSeconds",
+          "epoch",
+          "destination",
+          "days",
+          "parameters",
+          "totals",
+          "progress"
+        ],
+        "title": "ExportLease",
+        "type": "object"
+      },
+      "ExportOut": {
+        "additionalProperties": false,
+        "description": "An export as admins list it.",
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "title": "Createdby",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/Destination"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "expiries": {
+            "description": "Leases that expired; the third fails the export.",
+            "title": "Expiries",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operatorVisible": {
+            "description": "Whether the hosting server's worker packages it: the operator can see the data.",
+            "title": "Operatorvisible",
+            "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
+            "description": "What the worker reported done."
+          },
+          "purged": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purged"
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready"
+          },
+          "revoked": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ygg_api__exports__routes__Counters",
+            "description": "The inputs and their ciphertext bytes (fixed once started)."
+          },
+          "updated": {
+            "format": "date-time",
+            "title": "Updated",
+            "type": "string"
+          },
+          "worker": {
+            "format": "uuid",
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "worker",
+          "status",
+          "destination",
+          "operatorVisible",
+          "days",
+          "createdBy",
+          "totals",
+          "progress",
+          "expiries",
+          "downloads",
+          "created",
+          "updated",
+          "started",
+          "ready",
+          "expires",
+          "revoked",
+          "purged"
+        ],
+        "title": "ExportOut",
+        "type": "object"
+      },
+      "ExportPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page (older exports); null on the last.",
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "ExportPage",
+        "type": "object"
+      },
+      "ExportState": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:export:1`.",
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/Destination"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          },
+          "updated": {
+            "format": "date-time",
+            "title": "Updated",
+            "type": "string"
+          },
+          "worker": {
+            "format": "uuid",
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "worker",
+          "status",
+          "destination",
+          "created",
+          "updated"
+        ],
+        "title": "ExportState",
+        "type": "object"
+      },
+      "ExportStatus": {
+        "enum": [
+          "draft",
+          "queued",
+          "claimed",
+          "running",
+          "uploading",
+          "ready",
+          "expired",
+          "revoked",
+          "failed",
+          "cancelled"
+        ],
+        "title": "ExportStatus",
+        "type": "string"
+      },
+      "ExportWorkerOut": {
+        "additionalProperties": false,
+        "description": "An export worker as admins list it.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/ProcessorAccess"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/Deployment",
+            "description": "`external` (run by the institution), or `bundled` (the hosting server's, WP-54e)."
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/DescriptorRef"
+          },
+          "descriptorBytes": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The descriptor file's exact bytes: admins' clients check them against the record.",
+            "title": "Descriptorbytes"
+          },
+          "descriptorDocument": {
+            "additionalProperties": true,
+            "title": "Descriptordocument",
+            "type": "object"
+          },
+          "id": {
+            "description": "The registration ID; the processor routes take it in their path.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProcessorKind"
+          },
+          "processor": {
+            "description": "The processor entry of the manifest.",
+            "title": "Processor",
+            "type": "string"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessorStatus"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "processor",
+          "descriptor",
+          "access",
+          "status",
+          "created",
+          "kind",
+          "deployment",
+          "descriptorDocument",
+          "descriptorBytes",
+          "revokedAt"
+        ],
+        "title": "ExportWorkerOut",
+        "type": "object"
+      },
+      "ExportWorkerRegistrationRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:registration-request:1`.",
+        "properties": {
+          "descriptor": {
+            "additionalProperties": true,
+            "description": "The export-worker descriptor (`urn:ygg:schema:export:worker-descriptor:1`).",
+            "title": "Descriptor",
+            "type": "object"
+          },
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The descriptor file's exact bytes: their SHA-256 is the record's.",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "publicKeys": {
+            "$ref": "#/components/schemas/ProcessorPublicKeys"
+          },
+          "signed": {
+            "$ref": "#/components/schemas/SignedRecord",
+            "description": "The admin-signed `processor` record (entry `export`, access `per-job`)."
+          }
+        },
+        "required": [
+          "descriptor",
+          "descriptorBytes",
+          "publicKeys",
+          "signed"
+        ],
+        "title": "ExportWorkerRegistrationRequest",
+        "type": "object"
       },
       "FailRequest": {
         "additionalProperties": false,
@@ -3662,11 +4630,6 @@
       "MemberFlags": {
         "additionalProperties": false,
         "properties": {
-          "canExport": {
-            "default": false,
-            "title": "Canexport",
-            "type": "boolean"
-          },
           "canRunProcessors": {
             "default": false,
             "title": "Canrunprocessors",
@@ -4640,6 +5603,14 @@
         ],
         "title": "ProcessorActor",
         "type": "object"
+      },
+      "ProcessorKind": {
+        "enum": [
+          "processor",
+          "export-worker"
+        ],
+        "title": "ProcessorKind",
+        "type": "string"
       },
       "ProcessorOut": {
         "additionalProperties": false,
@@ -7768,6 +8739,47 @@
         ],
         "title": "Slot",
         "type": "object"
+      },
+      "ygg_api__exports__api__Counters": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0.0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "objects": {
+            "minimum": 0.0,
+            "title": "Objects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "objects",
+          "bytes"
+        ],
+        "title": "Counters",
+        "type": "object"
+      },
+      "ygg_api__exports__routes__Counters": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Ciphertext bytes of the input assets.",
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "objects": {
+            "title": "Objects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "objects",
+          "bytes"
+        ],
+        "title": "Counters",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -10112,6 +11124,373 @@
         ]
       }
     },
+    "/v1/processors/{processor_id}/exports/{export_id}/inputs": {
+      "get": {
+        "description": "A page of the export's inputs in object ID order, with their granted keys and, for\nassets, fresh presigned GETs. Objects deleted since the export started are left out.",
+        "operationId": "processor_list_export_inputs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The lease ID from the claim.",
+            "in": "query",
+            "name": "lease",
+            "required": true,
+            "schema": {
+              "description": "The lease ID from the claim.",
+              "format": "uuid",
+              "title": "Lease",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "Only inputs of this kind.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExportInputKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only inputs of this kind.",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportInputsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "List Export Inputs",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}:fail": {
+      "post": {
+        "description": "End a leased export as `failed`, with optional sealed, signed details; repeating it\nreturns the export.",
+        "operationId": "processor_fail_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportFailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Fail Export",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports/{export_id}:heartbeat": {
+      "post": {
+        "description": "Renew the lease, optionally moving the export forward and reporting progress. A\ncancelled export answers `cancelled`: stop and abort the uploads.",
+        "operationId": "processor_heartbeat_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportHeartbeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportHeartbeatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Heartbeat Export",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/processors/{processor_id}/exports:claim": {
+      "post": {
+        "description": "Wait up to `wait` seconds for a queued export and lease it; 204 when none arrives.\n\nExports are handed out oldest first, each to exactly one claimant.",
+        "operationId": "processor_claim_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "processor_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Processor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ClaimRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportLease"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No export arrived within `wait` seconds."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "processorToken": []
+          }
+        ],
+        "summary": "Claim Export",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
     "/v1/processors/{processor_id}/jobs/{job_id}/logs": {
       "post": {
         "description": "Store encrypted progress and log lines; a repeated `seq` is ignored, so retries are\nsafe.",
@@ -12377,6 +13756,788 @@
         "summary": "Post Epoch",
         "tags": [
           "keys"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/export-workers": {
+      "get": {
+        "description": "The project's export workers, oldest first, revoked ones included.",
+        "operationId": "exports_list_export_workers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExportWorkerOut"
+                  },
+                  "title": "Response Exports List Export Workers",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Export Workers",
+        "tags": [
+          "exports"
+        ]
+      },
+      "post": {
+        "description": "Register an export worker with its admin-signed `processor` record; the token is shown\nonce. Access is `per-job` only.",
+        "operationId": "exports_register_export_worker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportWorkerRegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Register Export Worker",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/export-workers/{worker_id}": {
+      "get": {
+        "operationId": "exports_get_export_worker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Worker Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportWorkerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Export Worker",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/export-workers/{worker_id}/token": {
+      "delete": {
+        "description": "Revoke the export worker: its token stops working at once and its open exports are\ncancelled. It stays in the signed log until an admin signs its removal.",
+        "operationId": "exports_revoke_export_worker_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Worker Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Revoke Export Worker Token",
+        "tags": [
+          "exports"
+        ]
+      },
+      "post": {
+        "description": "Replace the export worker's token; the previous one stops working at once.",
+        "operationId": "exports_rotate_export_worker_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "worker_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Worker Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Rotate Export Worker Token",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports": {
+      "get": {
+        "description": "The project's exports, newest first.",
+        "operationId": "exports_list_exports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only exports in this state.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExportStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only exports in this state.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "`next` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Exports",
+        "tags": [
+          "exports"
+        ]
+      },
+      "post": {
+        "description": "Create a draft export for one of the project's export workers.",
+        "operationId": "exports_create_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Export",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports/{export_id}": {
+      "get": {
+        "description": "An export with a page of the objects granted to its worker, in ID order.",
+        "operationId": "exports_get_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next` of the previous inputs page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next` of the previous inputs page.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "Only inputs of this kind.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExportInputKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only inputs of this kind.",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Export",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports/{export_id}/inputs": {
+      "post": {
+        "description": "Add objects with their key grants to a draft export (at most 10,000 per request).",
+        "operationId": "exports_add_inputs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportInputsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportInputsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add Inputs",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports/{export_id}:cancel": {
+      "post": {
+        "description": "Cancel an export that is not ready or ended; a worker holding its lease learns it from\nits next heartbeat and must stop.",
+        "operationId": "exports_cancel_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Cancel Export",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/exports/{export_id}:start": {
+      "post": {
+        "description": "Queue a draft for its worker; its inputs are fixed from now on.",
+        "operationId": "exports_start_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Export",
+        "tags": [
+          "exports"
         ]
       }
     },

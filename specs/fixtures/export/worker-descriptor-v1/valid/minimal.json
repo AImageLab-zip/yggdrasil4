@@ -1,0 +1,8 @@
+{
+  "kind": "export-worker",
+  "id": "org.example.exporter",
+  "version": "0.1.0",
+  "name": "Exporter",
+  "formats": ["ygg-native"],
+  "destinations": ["worker"]
+}

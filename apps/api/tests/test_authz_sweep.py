@@ -133,6 +133,11 @@ GATES: dict[str, GateSpec] = {
     "processor_post_results": Gate.PROCESSOR,
     "processor_request_uploads": Gate.PROCESSOR,
     "processor_complete_uploads": Gate.PROCESSOR,
+    # The export worker API (specs/export/api-v1.md): an export worker's token.
+    "processor_claim_export": Gate.PROCESSOR,
+    "processor_list_export_inputs": Gate.PROCESSOR,
+    "processor_heartbeat_export": Gate.PROCESSOR,
+    "processor_fail_export": Gate.PROCESSOR,
     # Projects (spec §2): the permission a member needs.
     "projects_get_project": P.PROJECT_READ,
     "projects_update_project": P.MANIFEST_EDIT,
@@ -205,6 +210,20 @@ GATES: dict[str, GateSpec] = {
     "jobs_list_job_logs": P.PROJECT_READ,
     "jobs_cancel_job": P.PROJECT_READ,
     "jobs_create_job": P.JOBS_RUN,
+    # Exports (spec §14, architecture §18): admins only, in active, read-only and archived
+    # projects. Managing export workers also needs the role's processors.manage, which every
+    # holder of data.export has.
+    "exports_register_export_worker": P.DATA_EXPORT,
+    "exports_list_export_workers": P.DATA_EXPORT,
+    "exports_get_export_worker": P.DATA_EXPORT,
+    "exports_rotate_export_worker_token": P.DATA_EXPORT,
+    "exports_revoke_export_worker_token": P.DATA_EXPORT,
+    "exports_create_export": P.DATA_EXPORT,
+    "exports_list_exports": P.DATA_EXPORT,
+    "exports_get_export": P.DATA_EXPORT,
+    "exports_add_inputs": P.DATA_EXPORT,
+    "exports_start_export": P.DATA_EXPORT,
+    "exports_cancel_export": P.DATA_EXPORT,
 }
 
 # Bodies for operations whose handler picks the permission from the body: without one, every
@@ -429,7 +448,6 @@ async def bench(
         # Scoped to one site: the gates are the same, the rows it reaches are not.
         ("annotator+flags@site", Role.ANNOTATOR, set(Flag), MembershipState.ACTIVE, site.id),
         ("viewer", Role.VIEWER, set(), MembershipState.ACTIVE, None),
-        ("viewer+export", Role.VIEWER, {Flag.CAN_EXPORT}, MembershipState.ACTIVE, None),
         ("invited", Role.ADMIN, set(), MembershipState.INVITED, None),
         ("awaiting-key", Role.ADMIN, set(), MembershipState.AWAITING_KEY, None),
         ("removed", Role.ADMIN, set(), MembershipState.REMOVED, None),

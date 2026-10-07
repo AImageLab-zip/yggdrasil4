@@ -242,6 +242,54 @@
       "error": "rejected"
     },
     {
+      "kind": "export-parameters",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "export-parameters",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "export-parameters",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "export-parameters",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "export-link",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "export-link",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "export-link",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "export-link",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
       "kind": "entity-meta",
       "writer": "member",
       "keyMode": "derived",

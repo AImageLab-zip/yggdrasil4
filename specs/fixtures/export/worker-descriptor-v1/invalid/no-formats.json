@@ -1,0 +1,10 @@
+{
+  "kind": "export-worker",
+  "id": "ygg.export-worker",
+  "version": "1.0.0",
+  "name": "Yggdrasil export worker",
+  "description": "Packages exports as the Yggdrasil Native Export.",
+  "homepage": "https://yggdrasil.example.org/docs/export",
+  "formats": [],
+  "destinations": ["host", "worker"]
+}

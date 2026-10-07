@@ -13,6 +13,7 @@ from ygg_api.auth.models import User
 from ygg_api.errors import ProblemError
 from ygg_api.projects.authz import (
     DATA_WRITES,
+    EXPORTS,
     READS,
     STATUS_ALLOWS,
     Flag,
@@ -48,7 +49,6 @@ CELLS: dict[str, tuple[Flag | None, frozenset[Permission] | None] | None] = {
     "Per-member flag": (Flag.CAN_UPLOAD, None),
     'Per-member "reviewer" flag': (Flag.REVIEWER, None),
     "Run only, if allowed": (Flag.CAN_RUN_PROCESSORS, frozenset({P.JOBS_RUN})),
-    "If allowed": (Flag.CAN_EXPORT, None),
 }
 COLUMNS = {"Project admin": Role.ADMIN, "Annotator": Role.ANNOTATOR, "Viewer": Role.VIEWER}
 
@@ -108,11 +108,14 @@ def test_status_gates() -> None:
     everything = frozenset(Permission)
     assert STATUS_ALLOWS[ProjectStatus.ACTIVE] == everything
     assert STATUS_ALLOWS[ProjectStatus.SUSPENDED] == frozenset()
-    assert STATUS_ALLOWS[ProjectStatus.ARCHIVED] == READS
-    for status in (ProjectStatus.SHELL, ProjectStatus.KEYED, ProjectStatus.READ_ONLY):
-        assert STATUS_ALLOWS[status] == everything - DATA_WRITES, status
-    assert {P.PROJECT_READ, P.DATA_READ, P.DATA_EXPORT} <= READS
-    assert not READS & DATA_WRITES
+    # Exports leave archived projects too, but never shell, keyed or suspended ones (§18).
+    assert STATUS_ALLOWS[ProjectStatus.ARCHIVED] == READS | EXPORTS
+    assert STATUS_ALLOWS[ProjectStatus.READ_ONLY] == everything - DATA_WRITES
+    for status in (ProjectStatus.SHELL, ProjectStatus.KEYED):
+        assert STATUS_ALLOWS[status] == everything - DATA_WRITES - EXPORTS, status
+    assert {P.PROJECT_READ, P.DATA_READ} <= READS
+    assert {P.DATA_EXPORT} == EXPORTS
+    assert not READS & DATA_WRITES and not EXPORTS & (READS | DATA_WRITES)
 
 
 # --- require() against the database -----------------------------------------------------------
@@ -175,27 +178,32 @@ async def test_require_combines_role_flags_and_status(
     setup = await new_project()
     pid = setup.id
     annotator = await add_member(sessionmaker, pid, "annotator", can_upload=True)
-    viewer = await add_member(sessionmaker, pid, "viewer", can_export=True)
+    viewer = await add_member(sessionmaker, pid, "viewer")
+    async with sessionmaker() as db:
+        admin = await db.get_one(User, setup.admin_id)
 
-    # Shell: no data writes for anyone, admin writes for admins.
+    # Shell: no data writes for anyone, admin writes for admins, no exports.
     assert await check(sessionmaker, annotator, P.DATA_UPLOAD, pid) == "project-status"
+    assert await check(sessionmaker, admin, P.DATA_EXPORT, pid) == "project-status"
     assert await check(sessionmaker, annotator, P.MANIFEST_EDIT, pid) == "forbidden"
     await set_status_directly(sessionmaker, pid, ProjectStatus.ACTIVE)
     assert await check(sessionmaker, annotator, P.DATA_UPLOAD, pid) == "ok"
     assert await check(sessionmaker, annotator, P.ANNOTATIONS_REVIEW, pid) == "forbidden"
-    assert await check(sessionmaker, viewer, P.DATA_EXPORT, pid) == "ok"
+    # Exporting is for admins only (spec §2): no viewer flag grants it any more.
+    assert await check(sessionmaker, viewer, P.DATA_EXPORT, pid) == "forbidden"
+    assert await check(sessionmaker, admin, P.DATA_EXPORT, pid) == "ok"
     assert await check(sessionmaker, viewer, P.ANNOTATIONS_WRITE, pid) == "forbidden"
 
     await set_status_directly(sessionmaker, pid, ProjectStatus.READ_ONLY)
     assert await check(sessionmaker, annotator, P.ANNOTATIONS_WRITE, pid) == "project-status"
     assert await check(sessionmaker, annotator, P.DATA_READ, pid) == "ok"
-    async with sessionmaker() as db:
-        admin = await db.get_one(User, setup.admin_id)
     assert await check(sessionmaker, admin, P.MEMBERS_MANAGE, pid) == "ok"
+    assert await check(sessionmaker, admin, P.DATA_EXPORT, pid) == "ok"
 
     await set_status_directly(sessionmaker, pid, ProjectStatus.ARCHIVED)
     assert await check(sessionmaker, admin, P.MEMBERS_MANAGE, pid) == "project-status"
-    assert await check(sessionmaker, viewer, P.DATA_EXPORT, pid) == "ok"
+    assert await check(sessionmaker, admin, P.DATA_EXPORT, pid) == "ok"
+    assert await check(sessionmaker, viewer, P.DATA_EXPORT, pid) == "forbidden"
 
     await set_status_directly(sessionmaker, pid, ProjectStatus.SUSPENDED)
     for permission in Permission:

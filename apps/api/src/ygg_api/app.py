@@ -17,6 +17,9 @@ from ygg_api.auth.cookies import SessionCookieMiddleware
 from ygg_api.data import assets
 from ygg_api.data import routes as data
 from ygg_api.errors import PROBLEM_JSON, Problem, install_error_handlers
+from ygg_api.exports import api as export_api
+from ygg_api.exports import routes as export_routes
+from ygg_api.exports import workers as export_workers
 from ygg_api.hardening import HardeningMiddleware
 from ygg_api.instance import actions, audit_export, metrics, usage
 from ygg_api.instance import health as instance_health
@@ -94,6 +97,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_routes.router,
         processor_api.router,
         processor_outputs.router,
+        export_workers.router,
+        export_routes.router,
+        export_api.router,
         projects.admin_router,
         usage.router,
         actions.router,

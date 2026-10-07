@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:inputs-page:1",
+  "title": "ExportInputsPage",
+  "description": "`GET /v1/processors/{processorId}/exports/{exportId}/inputs?lease=&after=&kind=&limit=`: the next inputs in object ID order (at most 1,000), listed by kind, each with its key granted to the worker and, for assets, a fresh presigned GET. Objects deleted since the export started are left out.",
+  "type": "object",
+  "required": ["objects"],
+  "properties": {
+    "objects": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "urn:ygg:schema:processor:api:lease:1#/$defs/inputObject"
+      }
+    },
+    "next": {
+      "description": "Pass as `after` for the next page; absent on the last.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    }
+  },
+  "additionalProperties": false
+}

@@ -34,12 +34,15 @@ from ygg_api.auth.models import User
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.exports.models import FINAL as EXPORT_FINAL
+from ygg_api.exports.models import Export, ExportStatus
 from ygg_api.processors.models import (
     FINAL,
     Job,
     JobStatus,
     Processor,
     ProcessorAccess,
+    ProcessorKind,
     ProcessorStatus,
 )
 from ygg_api.processors.schema import Epoch, LocalId, ProcessorOut
@@ -133,8 +136,8 @@ async def project_processor(db: AsyncSession, row: Processor, project: Project) 
     )
 
 
-def _descriptor_problems(descriptor: dict[str, Any]) -> list[InvalidParam]:
-    found = contracts.validator(DESCRIPTOR).iter_errors(descriptor)
+def descriptor_problems(descriptor: dict[str, Any], schema: str = DESCRIPTOR) -> list[InvalidParam]:
+    found = contracts.validator(schema).iter_errors(descriptor)
     return [
         InvalidParam(
             pointer="/body/descriptor" + "".join(f"/{part}" for part in error.absolute_path),
@@ -186,6 +189,40 @@ def _check_entry(document: Any, body: RegistrationRequest) -> None:
             )
 
 
+def check_descriptor_bytes(record: Record, descriptor_bytes: bytes, descriptor: Any) -> None:
+    """The record states the bytes' SHA-256, and they parse to ``descriptor``."""
+    if hashlib.sha256(descriptor_bytes).digest() != record.bytes_field("descriptorSha256"):
+        raise ProblemError(
+            422,
+            "record-rejected",
+            "The record must state the SHA-256 of the descriptor bytes.",
+        )
+    try:
+        parsed = json.loads(descriptor_bytes)
+    except ValueError:
+        parsed = None
+    if parsed != descriptor:
+        raise ProblemError(
+            422,
+            "descriptor-invalid",
+            "The descriptor bytes must parse to the descriptor.",
+            errors=[
+                InvalidParam(
+                    pointer="/body/descriptorBytes",
+                    detail="The bytes parse to another descriptor.",
+                    code="descriptor-mismatch",
+                )
+            ],
+        )
+
+
+async def check_id_free(db: AsyncSession, registration_id: uuid.UUID) -> None:
+    """A registration ID must be new, and never a user's: wraps share one recipient namespace."""
+    taken = await db.get(Processor, registration_id) is not None
+    if taken or await db.get(User, registration_id) is not None:
+        raise ProblemError(409, "id-taken", "Choose another registration ID.")
+
+
 def _check_record(record: Record, body: RegistrationRequest) -> uuid.UUID:
     if (
         record.str_field("entryId") != body.processor
@@ -199,45 +236,48 @@ def _check_record(record: Record, body: RegistrationRequest) -> uuid.UUID:
             "The record must name the request's entry, public keys and access.",
         )
     if body.descriptor_bytes is not None:
-        if hashlib.sha256(body.descriptor_bytes).digest() != record.bytes_field("descriptorSha256"):
-            raise ProblemError(
-                422,
-                "record-rejected",
-                "The record must state the SHA-256 of the descriptor bytes.",
-            )
-        try:
-            parsed = json.loads(body.descriptor_bytes)
-        except ValueError:
-            parsed = None
-        if parsed != body.descriptor:
-            raise ProblemError(
-                422,
-                "descriptor-invalid",
-                "The descriptor bytes must parse to the descriptor.",
-                errors=[
-                    InvalidParam(
-                        pointer="/body/descriptorBytes",
-                        detail="The bytes parse to another descriptor.",
-                        code="descriptor-mismatch",
-                    )
-                ],
-            )
+        check_descriptor_bytes(record, body.descriptor_bytes, body.descriptor)
     # Record decoding already refuses IDs that are not UUIDv7.
     return uuid.UUID(record.str_field("processorId"))
 
 
-async def _processor(db: AsyncSession, project: Project, processor_id: uuid.UUID) -> Processor:
+async def find(
+    db: AsyncSession,
+    project: Project,
+    processor_id: uuid.UUID,
+    kind: ProcessorKind = ProcessorKind.PROCESSOR,
+) -> Processor:
+    """The project's processor (or export worker) with this ID; 404 for any other kind."""
     row = await db.scalar(
-        select(Processor).where(Processor.id == processor_id, Processor.project_id == project.id)
+        select(Processor).where(
+            Processor.id == processor_id,
+            Processor.project_id == project.id,
+            Processor.kind == kind,
+        )
     )
     if row is None:
         raise ProblemError(404, "not-found", "No such processor.")
     return row
 
 
+async def count_active(db: AsyncSession, project: Project, kind: ProcessorKind) -> int:
+    """Active registrations of one kind: processors and export workers are counted apart."""
+    found = await db.scalar(
+        select(func.count())
+        .select_from(Processor)
+        .where(
+            Processor.project_id == project.id,
+            Processor.status == ProcessorStatus.ACTIVE,
+            Processor.kind == kind,
+        )
+    )
+    return found or 0
+
+
 async def revoke(db: AsyncSession, processor: Processor, actor_id: uuid.UUID) -> None:
-    """Stop a processor at once: no token, `revoked`, and its open jobs cancelled, each with its
-    own `job.cancel` event by ``actor_id`` (review finding L22). The caller commits."""
+    """Stop a processor at once: no token, `revoked`, and its open jobs (an export worker's open
+    exports) cancelled, each with its own `job.cancel` (`export.cancel`) event by ``actor_id``
+    (review finding L22). The caller commits."""
     if processor.status is ProcessorStatus.ACTIVE:
         processor.status = ProcessorStatus.REVOKED
         processor.token_hash = None
@@ -256,6 +296,20 @@ async def revoke(db: AsyncSession, processor: Processor, actor_id: uuid.UUID) ->
             object_id=job_id,
             project_id=processor.project_id,
             site_id=site_id,
+        )
+    exports = await db.execute(
+        update(Export)
+        .where(Export.worker_id == processor.id, Export.status.not_in(EXPORT_FINAL))
+        .values(status=ExportStatus.CANCELLED)
+        .returning(Export.id)
+    )
+    for (export_id,) in sorted(exports.all()):
+        await audit.append(
+            db,
+            audit.AuditAction.EXPORT_CANCEL,
+            actor_id=actor_id,
+            object_id=export_id,
+            project_id=processor.project_id,
         )
 
 
@@ -322,7 +376,7 @@ async def register(
     # below rolls the append back with the transaction.
     await log.append(db, project, body.signed, record)
     processor_id = _check_record(record, body)
-    if problems := _descriptor_problems(body.descriptor):
+    if problems := descriptor_problems(body.descriptor):
         raise ProblemError(
             422, "descriptor-invalid", "The descriptor does not pass validation.", errors=problems
         )
@@ -330,20 +384,13 @@ async def register(
         raise ProblemError(409, "no-manifest", "Publish a manifest that enables it first.")
     document = await tasks.manifest(db, project.id, project.manifest_version)
     _check_entry(document, body)
-    active = await db.scalar(
-        select(func.count())
-        .select_from(Processor)
-        .where(Processor.project_id == project.id, Processor.status == ProcessorStatus.ACTIVE)
-    )
-    if (active or 0) >= project.quota_processors:
+    if await count_active(db, project, ProcessorKind.PROCESSOR) >= project.quota_processors:
         raise ProblemError(
             409,
             "processor-quota",
             f"The project allows {project.quota_processors} active processors.",
         )
-    taken = await db.get(Processor, processor_id) is not None
-    if taken or await db.get(User, processor_id) is not None:
-        raise ProblemError(409, "id-taken", "Choose another registration ID.")
+    await check_id_free(db, processor_id)
 
     token = new_token()
     row = Processor(
@@ -381,7 +428,12 @@ async def list_processors(
 ) -> list[ProjectProcessor]:
     """The project's processors, oldest first, revoked ones included."""
     rows = await db.scalars(
-        select(Processor).where(Processor.project_id == access.project.id).order_by(Processor.id)
+        select(Processor)
+        .where(
+            Processor.project_id == access.project.id,
+            Processor.kind == ProcessorKind.PROCESSOR,
+        )
+        .order_by(Processor.id)
     )
     return [await project_processor(db, row, access.project) for row in rows]
 
@@ -392,7 +444,7 @@ async def get_processor(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
     db: Session,
 ) -> ProjectProcessor:
-    row = await _processor(db, access.project, processor_id)
+    row = await find(db, access.project, processor_id)
     return await project_processor(db, row, access.project)
 
 
@@ -406,7 +458,7 @@ async def wrap_key(
 ) -> ProjectProcessor:
     """Share the current epoch key with a processor that has full-project access."""
     project = access.project
-    row = await _processor(db, project, processor_id)
+    row = await find(db, project, processor_id)
     if row.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
     if row.access is not ProcessorAccess.FULL_PROJECT:
@@ -438,7 +490,7 @@ async def rotate_token(
     db: Session,
 ) -> TokenResponse:
     """Replace the processor's token; the previous one stops working at once."""
-    row = await _processor(db, access.project, processor_id)
+    row = await find(db, access.project, processor_id)
     if row.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
     token = new_token()
@@ -466,7 +518,7 @@ async def revoke_token(
     It stays in the signed log until an admin signs its removal, which a processor with
     full-project access needs together with an epoch rotation.
     """
-    row = await _processor(db, access.project, processor_id)
+    row = await find(db, access.project, processor_id)
     if row.status is ProcessorStatus.ACTIVE:
         await revoke(db, row, auth.user.id)
         await audit.append(

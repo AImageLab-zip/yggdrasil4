@@ -73,8 +73,8 @@ Every object has one writer, which its row records in plaintext (spec §4: the a
 | `asset` (container) | processors (derived assets) | `sealed` |
 | `annotation` (a revision's payload) | members | `derived` |
 | `annotation` (a revision's payload) | processors | `sealed` |
-| `job-log` (log lines and failure details) | processors | `sealed` |
-| `manifest-text`, `audit-reason`, `project-secret`, `project-text` | members | `derived` |
+| `job-log` (log lines and failure details; an export's too) | processors (export workers included) | `sealed` |
+| `manifest-text`, `audit-reason`, `project-secret`, `project-text`, `export-parameters`, `export-link` | members | `derived` |
 
 A reader MUST reject (`rejected`) an object whose key mode is not the one its kind and writer admit: above all `sealed` for every member-written kind, and any kind a writer of that sort never writes (a processor's `patient`, a member's `job-log`). A reader MUST NOT trust a `sealed` object before its output signature (§6.2) verifies against a processor of the replayed log. Job parameters (`job-parameters`) are not in the table: their key is granted to the processor (§6.1) and never stored under an epoch; since 1.1 a member derives it from the epoch secret (§4.2).
 
@@ -158,7 +158,9 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `project-secret` | a project secret's value, such as the key of the de-identification UID mapping | the `id` of its `EncryptedText` |
 | `project-text` | a project's encrypted `protocol` or `notes` | the `id` of its `EncryptedText` |
 | `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2) | the `id` of its `GrantedPayload` |
-| `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`) | the line's or the failure's `id` |
+| `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`); also an export's failure details and an export worker's note of where it stored an archive (`specs/export/api-v1.md`) | the line's or the failure's `id` |
+| `export-parameters` | an export's parameters, UTF-8 JSON (`specs/export/api-v1.md` §2), under a key derived like a member's object key and granted to the export worker | the `id` of its `GrantedPayload` |
+| `export-link` | an export's download link token, sealed for the project's admins (`specs/export/api-v1.md` §2) | the export ID |
 | `key-bundle` | a user's identity private keys (§11.1) | the user ID |
 | `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
@@ -170,7 +172,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `labelmap-draft` | a client's local draft of a labelmap mask, under the object key of the mask asset it will be uploaded as (§10.5) | that asset ID |
 | `review-draft` | a reviewer's local draft of a verdict on an annotation (its reason, and a verdict waiting to be sent), under that annotation's object key (§10.6) | the reviewed annotation's ID |
 
-Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1); the others stay at version 1.
+Later work packages add types to this table; a type string MUST NOT be reused for another meaning. Since version 1.1 the types `entity-meta`, `annotation-payload`, `job-log`, `manifest-text`, `audit-reason`, `project-secret` and `project-text` are **context-bound** and use version 2 (§4.1), as do the export types `export-parameters` and `export-link` (WP-54b); the others stay at version 1.
 
 ### 4.1 Context-bound small objects, version 2 (1.1)
 
@@ -190,8 +192,8 @@ A₂ = "YGG1" ‖ u8(2) ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revisi
 | --- | --- |
 | `entity-meta` | `projectId ‖ u8(len(kind)) ‖ kind ‖ parentId`. `kind` is `patient`, `study`, `series` or `asset` (ASCII); `parentId` is the patient's ID for a study, the study's for a series, the series' for an asset, and empty for a patient. |
 | `annotation-payload` | `projectId ‖ u8(len(targetKind)) ‖ targetKind ‖ targetId ‖ u8(len(task)) ‖ task`. `targetKind` is `patient`, `study`, `series`, `asset` or `annotation` (a region's parent annotation); `task` is the revision's task ref `<task id>@<manifest version>` (specs/README.md) in ASCII, the version from 1 to 2³²−1. |
-| `job-log` | `projectId ‖ jobId`: the job the line or failure details belong to. |
-| `manifest-text`, `audit-reason`, `project-secret`, `project-text` | `projectId`. |
+| `job-log` | `projectId ‖ jobId`: the job the line or failure details belong to; for an export's failure details or archive location, the export ID. |
+| `manifest-text`, `audit-reason`, `project-secret`, `project-text`, `export-parameters`, `export-link` | `projectId`. |
 
 IDs are 16 bytes each, so every context is unambiguous.
 
@@ -313,7 +315,7 @@ Vectors live in [`vectors/`](vectors) as JSON with lowercase hex byte strings. T
 
 Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vectors, whose signed log (`keys-log.json`) the signatures and anchors reuse; both reference implementations check all of them.
 
-- **`small-objects-v2.json`:** `positive[]` of every context-bound type (each entity kind, an annotation on a series and a region on an annotation, every project-level type, a job log line) with `key`, `type`, `objectId`, `revision`, the `context` fields, its encoding `contextBytes`, the `aad`, `nonce`, `plaintext` and `sealed`, and optionally the `minRevision` the reader has seen. `negative[]` opens a base with `context` fields merged over the base's, or with overrides of `objectId`, `revision`, `key`, `minRevision` or `sealed` (a version 1 object), or with the version 1 reader (`reader`), and expects `error`: moved rows, another project, kind, target, task or job, a relabelled or rolled-back revision, versions 1 and 3, bad contexts.
+- **`small-objects-v2.json`:** `positive[]` of every context-bound type (each entity kind, an annotation on a series and a region on an annotation, every project-level type, the export types included, a job log line) with `key`, `type`, `objectId`, `revision`, the `context` fields, its encoding `contextBytes`, the `aad`, `nonce`, `plaintext` and `sealed`, and optionally the `minRevision` the reader has seen. `negative[]` opens a base with `context` fields merged over the base's, or with overrides of `objectId`, `revision`, `key`, `minRevision` or `sealed` (a version 1 object), or with the version 1 reader (`reader`), and expects `error`: moved rows, another project, kind, target, task or job, a relabelled or rolled-back revision, versions 1 and 3, bad contexts.
 - **`hpke-bound.json`:** `positive[]` of both bound purposes, sealed to `hpke.json`'s processor key, with the `root`, `info`, `key` and `sealed` (fixed ephemeral keys, as in `hpke.json`); `negative[]` opens with another root, no root, an unbound purpose, a root on an unbound purpose, another subject or recipient, or a flipped bit.
 - **`key-modes.json`:** `cases[]` of every kind, writer and key mode of §2.3 with the expected `error`, `null` when valid.
 - **`output-signatures.json`:** the signer (`keys-log.json`'s processor: `processorId`, `processorSeed`, `processorPublicKey`) and `root`; `positive[]` for each output type with the `message` and `signature`, verified against the state `keys-log.json` replays to; `negative[]` with another signer, sealed key, object, revision, epoch, content, type, root or processor, or a flipped signature bit.

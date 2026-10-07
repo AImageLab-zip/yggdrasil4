@@ -1,0 +1,369 @@
+"""The export worker's half of `specs/export/api-v1.md` that WP-54b implements: claims, input
+pages, heartbeats and failure (archive parts, completion and purges: WP-54c).
+
+Export workers authenticate like processors, with the bearer token of their registration
+(`processors.api`): a processor's token on these routes answers 403 `not-an-export-worker`, and
+another worker's export is 404. Leases work as for jobs: a claim hands out the worker's oldest
+queued export (`FOR UPDATE SKIP LOCKED`) with a fresh lease ID valid
+``processor_lease_seconds``; every later call names it, and a stale or expired lease, or an
+export that was cancelled, answers 409 `lease-lost` (a heartbeat on a cancelled export answers
+its status, so the worker learns to stop). ``expiry.expire_leases`` requeues exports whose lease
+expired and fails them at the third time.
+
+Exports run while the project is `active`, `read-only` or `archived`.
+"""
+
+import asyncio
+import time
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.sessions import AppSettings
+from ygg_api.db import Session
+from ygg_api.errors import ProblemError
+from ygg_api.exports.models import (
+    LEASED,
+    Destination,
+    Export,
+    ExportInput,
+    ExportInputKind,
+    ExportStatus,
+)
+from ygg_api.processors.api import (
+    CLAIM_POLL_SECONDS,
+    Caller,
+    ClaimRequest,
+    InputObject,
+    ProcessorCaller,
+    epoch_mismatch,
+    input_objects,
+)
+from ygg_api.processors.models import Processor, ProcessorKind, ProcessorStatus
+from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, utc
+from ygg_api.projects.models import Project, ProjectStatus
+from ygg_api.schema import UUID7, ApiModel
+from ygg_api.settings import Settings
+from ygg_api.storage import AppStorage
+
+INPUT_PAGE = 1000
+RUNS_IN = frozenset({ProjectStatus.ACTIVE, ProjectStatus.READ_ONLY, ProjectStatus.ARCHIVED})
+"""The project statuses exports run in (architecture §18)."""
+FORWARD: dict[ExportStatus, frozenset[ExportStatus]] = {
+    ExportStatus.CLAIMED: frozenset(
+        {ExportStatus.CLAIMED, ExportStatus.RUNNING, ExportStatus.UPLOADING}
+    ),
+    ExportStatus.RUNNING: frozenset({ExportStatus.RUNNING, ExportStatus.UPLOADING}),
+    ExportStatus.UPLOADING: frozenset({ExportStatus.UPLOADING}),
+}
+"""The states a heartbeat may move a leased export to."""
+
+
+async def _export_worker(caller: ProcessorCaller) -> Caller:
+    if caller.processor.kind is not ProcessorKind.EXPORT_WORKER:
+        raise ProblemError(
+            403, "not-an-export-worker", "Only an export worker's token reaches exports."
+        )
+    return caller
+
+
+WorkerCaller = Annotated[Caller, Depends(_export_worker)]
+
+
+class Counters(ApiModel):
+    objects: Annotated[int, Field(ge=0)]
+    bytes: Annotated[int, Field(ge=0)]
+
+
+class ArchivePart(ApiModel):
+    number: int
+    size: int
+    sha256: str
+
+
+class ExportLease(ApiModel):
+    """`urn:ygg:schema:export:api:lease:1`."""
+
+    export: uuid.UUID
+    lease: uuid.UUID
+    expires: datetime
+    heartbeat_seconds: int
+    epoch: int
+    destination: Destination
+    days: int
+    parameters: GrantedPayload
+    totals: Counters
+    progress: Counters
+    parts: Annotated[list[ArchivePart] | None, Field(exclude_if=is_none)] = None
+    """Archive parts an earlier lease stored (WP-54c)."""
+
+
+class ExportInputsPage(ApiModel):
+    """`urn:ygg:schema:export:api:inputs-page:1`."""
+
+    objects: list[InputObject]
+    next: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+
+
+class ExportHeartbeatRequest(ApiModel):
+    lease: UUID7
+    status: Literal["running", "uploading"] | None = None
+    """Moves the export forward; absent leaves it."""
+    progress: Counters | None = None
+    """Objects and bytes done, at most the totals."""
+
+
+class ExportHeartbeatResponse(ApiModel):
+    status: ExportStatus
+    expires: datetime
+
+
+class ExportFailRequest(ApiModel):
+    lease: UUID7
+    error: SignedJobError | None = None
+    """A `job-log` entry bound to the project and the export ID, sealed and signed."""
+
+
+class ExportState(ApiModel):
+    """`urn:ygg:schema:export:api:export:1`."""
+
+    id: uuid.UUID
+    worker: uuid.UUID
+    status: ExportStatus
+    destination: Destination
+    created: datetime
+    updated: datetime
+
+    @classmethod
+    def of(cls, row: Export) -> ExportState:
+        return cls(
+            id=row.id,
+            worker=row.worker_id,
+            status=row.status,
+            destination=row.destination,
+            created=utc(row.created_at),
+            updated=utc(row.updated_at),
+        )
+
+
+router = APIRouter(prefix="/processors/{processor_id}/exports", tags=["processor"])
+
+
+def _lease_out(export: Export, project: Project, settings: Settings) -> ExportLease:
+    if export.lease_id is None or export.lease_expires_at is None:
+        raise RuntimeError("A leased export without its lease")
+    return ExportLease(
+        export=export.id,
+        lease=export.lease_id,
+        expires=utc(export.lease_expires_at),
+        heartbeat_seconds=max(1, settings.processor_lease_seconds // 4),
+        epoch=project.epoch,
+        destination=export.destination,
+        days=export.days,
+        parameters=GrantedPayload.model_validate(export.parameters),
+        totals=Counters(objects=export.objects_total, bytes=export.bytes_total),
+        progress=Counters(objects=export.objects_done, bytes=export.bytes_done),
+    )
+
+
+async def _try_claim(
+    db: AsyncSession, worker_id: uuid.UUID, project_id: uuid.UUID, settings: Settings
+) -> ExportLease | None:
+    project = await db.scalar(
+        select(Project).where(Project.id == project_id).execution_options(populate_existing=True)
+    )
+    if project is None or project.status not in RUNS_IN:
+        raise ProblemError(409, "project-status", "The project does not run exports now.")
+    worker = await db.scalar(
+        select(Processor).where(Processor.id == worker_id).execution_options(populate_existing=True)
+    )
+    if worker is None or worker.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(
+            401,
+            "invalid-token",
+            "Missing, unknown, rotated or revoked processor token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    export = await db.scalar(
+        select(Export)
+        .where(Export.worker_id == worker_id, Export.status == ExportStatus.QUEUED)
+        .order_by(Export.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if export is None:
+        await db.rollback()
+        return None
+    export.status = ExportStatus.CLAIMED
+    export.lease_id = uuid.uuid7()
+    export.lease_expires_at = datetime.now(UTC) + timedelta(
+        seconds=settings.processor_lease_seconds
+    )
+    await audit.append(
+        db,
+        audit.AuditAction.EXPORT_CLAIM,
+        actor_id=worker_id,
+        object_id=export.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    return _lease_out(export, project, settings)
+
+
+@router.post(
+    ":claim",
+    response_model=ExportLease,
+    responses={204: {"description": "No export arrived within `wait` seconds."}},
+)
+async def claim_export(
+    caller: WorkerCaller,
+    db: Session,
+    settings: AppSettings,
+    body: ClaimRequest | None = None,
+) -> ExportLease | Response:
+    """Wait up to `wait` seconds for a queued export and lease it; 204 when none arrives.
+
+    Exports are handed out oldest first, each to exactly one claimant."""
+    worker_id, project_id = caller.processor.id, caller.project.id
+    deadline = time.monotonic() + (body or ClaimRequest()).wait
+    while True:
+        found = await _try_claim(db, worker_id, project_id, settings)
+        if found is not None:
+            return found
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return Response(status_code=204)
+        await asyncio.sleep(min(CLAIM_POLL_SECONDS, remaining))
+
+
+def _lease_lost() -> ProblemError:
+    return ProblemError(
+        409, "lease-lost", "The lease expired or was replaced, or the export was cancelled."
+    )
+
+
+async def leased(
+    db: AsyncSession,
+    caller: Caller,
+    export_id: uuid.UUID,
+    lease: uuid.UUID,
+    *,
+    lock: bool = True,
+    ended: ExportStatus | None = None,
+) -> Export:
+    """The caller's export under ``lease`` (locked unless ``lock`` is false); also when it is
+    already ``ended`` under it."""
+    query = select(Export).where(Export.id == export_id, Export.worker_id == caller.processor.id)
+    if lock:
+        query = query.with_for_update()
+    export = await db.scalar(query)
+    if export is None:
+        raise ProblemError(404, "not-found", "No such export.")
+    if export.lease_id != lease:
+        raise _lease_lost()
+    if ended is not None and export.status is ended:
+        return export
+    if export.status not in LEASED or export.lease_expires_at is None:
+        raise _lease_lost()
+    if export.lease_expires_at <= datetime.now(UTC):
+        raise _lease_lost()
+    return export
+
+
+@router.get("/{export_id}/inputs")
+async def list_export_inputs(
+    export_id: uuid.UUID,
+    caller: WorkerCaller,
+    db: Session,
+    storage: AppStorage,
+    settings: AppSettings,
+    lease: Annotated[UUID7, Query(description="The lease ID from the claim.")],
+    after: Annotated[UUID7 | None, Query(description="`next` of the previous page.")] = None,
+    kind: Annotated[ExportInputKind | None, Query(description="Only inputs of this kind.")] = None,
+    limit: Annotated[int, Query(ge=1, le=INPUT_PAGE)] = INPUT_PAGE,
+) -> ExportInputsPage:
+    """A page of the export's inputs in object ID order, with their granted keys and, for
+    assets, fresh presigned GETs. Objects deleted since the export started are left out."""
+    export = await leased(db, caller, export_id, lease, lock=False)
+    query = select(ExportInput).where(ExportInput.export_id == export.id)
+    if kind is not None:
+        query = query.where(ExportInput.kind == kind)
+    if after is not None:
+        query = query.where(ExportInput.object_id > after)
+    rows = list(await db.scalars(query.order_by(ExportInput.object_id).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    objects = await input_objects(db, caller.project, rows, storage, settings)
+    return ExportInputsPage(objects=objects, next=rows[-1].object_id if more else None)
+
+
+@router.post("/{export_id}:heartbeat")
+async def heartbeat_export(
+    export_id: uuid.UUID,
+    body: ExportHeartbeatRequest,
+    caller: WorkerCaller,
+    db: Session,
+    settings: AppSettings,
+) -> ExportHeartbeatResponse:
+    """Renew the lease, optionally moving the export forward and reporting progress. A
+    cancelled export answers `cancelled`: stop and abort the uploads."""
+    export = await leased(db, caller, export_id, body.lease, ended=ExportStatus.CANCELLED)
+    if export.status is ExportStatus.CANCELLED:
+        expires = export.lease_expires_at or datetime.now(UTC)
+        return ExportHeartbeatResponse(status=export.status, expires=utc(expires))
+    if body.status is not None:
+        if body.status not in FORWARD[export.status]:
+            raise ProblemError(
+                409,
+                "export-status",
+                f"A {export.status.value} export cannot move to {body.status}.",
+            )
+        export.status = ExportStatus(body.status)
+    if body.progress is not None:
+        if body.progress.objects > export.objects_total or body.progress.bytes > export.bytes_total:
+            raise ProblemError(422, "invalid-progress", "Progress cannot exceed the totals.")
+        export.objects_done = body.progress.objects
+        export.bytes_done = body.progress.bytes
+    export.lease_expires_at = datetime.now(UTC) + timedelta(
+        seconds=settings.processor_lease_seconds
+    )
+    await db.commit()
+    return ExportHeartbeatResponse(status=export.status, expires=utc(export.lease_expires_at))
+
+
+@router.post("/{export_id}:fail")
+async def fail_export(
+    export_id: uuid.UUID, body: ExportFailRequest, caller: WorkerCaller, db: Session
+) -> ExportState:
+    """End a leased export as `failed`, with optional sealed, signed details; repeating it
+    returns the export."""
+    export = await leased(db, caller, export_id, body.lease, ended=ExportStatus.FAILED)
+    if export.status is not ExportStatus.FAILED:
+        if body.error is not None:
+            # A shared lock, so the epoch cannot rotate before this commits.
+            project = await db.scalar(
+                select(Project)
+                .where(Project.id == caller.project.id)
+                .with_for_update(read=True)
+                .execution_options(populate_existing=True)
+            )
+            if project is None or body.error.content.epoch != project.epoch:
+                raise epoch_mismatch()
+            export.error = body.error.model_dump(mode="json", by_alias=True)
+        export.status = ExportStatus.FAILED
+        await audit.append(
+            db,
+            audit.AuditAction.EXPORT_FAIL,
+            actor_id=caller.processor.id,
+            object_id=export.id,
+            project_id=caller.project.id,
+        )
+        await db.commit()
+        await db.refresh(export)
+    return ExportState.of(export)

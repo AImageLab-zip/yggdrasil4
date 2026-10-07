@@ -20,7 +20,9 @@ export type ObjectKind =
   | "manifest-text"
   | "audit-reason"
   | "project-secret"
-  | "project-text";
+  | "project-text"
+  | "export-parameters"
+  | "export-link";
 export type Writer = "member" | "processor";
 
 const WRITERS: Readonly<Record<ObjectKind, readonly Writer[]>> = {
@@ -34,6 +36,8 @@ const WRITERS: Readonly<Record<ObjectKind, readonly Writer[]>> = {
   "audit-reason": ["member"],
   "project-secret": ["member"],
   "project-text": ["member"],
+  "export-parameters": ["member"],
+  "export-link": ["member"],
 };
 const MODE: Readonly<Record<Writer, KeyMode>> = { member: "derived", processor: "sealed" };
 

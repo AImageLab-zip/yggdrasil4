@@ -138,7 +138,14 @@ boundObject(
   },
   '{"body":{"level":"g2"}}',
 );
-for (const type of ["manifest-text", "audit-reason", "project-secret", "project-text"] as const) {
+for (const type of [
+  "manifest-text",
+  "audit-reason",
+  "project-secret",
+  "project-text",
+  "export-parameters",
+  "export-link",
+] as const) {
   boundObject(
     type,
     { context: { type, projectId: project }, objectId: ids.text, revision: 0 },
@@ -493,6 +500,8 @@ const kinds: ObjectKind[] = [
   "audit-reason",
   "project-secret",
   "project-text",
+  "export-parameters",
+  "export-link",
 ];
 const modes: Record<string, unknown>[] = [];
 for (const kind of kinds) {

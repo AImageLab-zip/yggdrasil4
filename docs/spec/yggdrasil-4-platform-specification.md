@@ -71,9 +71,9 @@ There are four human roles plus one machine role. **Superadmins run the instance
 | Create and edit annotations | No | Yes | Yes | No | Yes, as proposals by default |
 | Review and accept annotations | No | Yes | Per-member "reviewer" flag | No | No |
 | Authorize processors and run jobs | No | Yes | Run only, if allowed | No | No |
-| Export datasets | No | Yes | No | If allowed | No |
+| Export datasets | No | Yes | No | No | No |
 
-**Export is for project admins only** (owner decision, 6 Oct 2026): the viewer's "If allowed" flag is removed, so the row becomes "No" for viewers. WP-54b changes the row, the code and the test that checks this table against the code (`apps/api/tests/test_authz.py`) together; until then the row shows what the code does. An **export worker** is a processor that packages exports (section 14): it decrypts only the objects an admin granted for each export.
+**Export is for project admins only** (owner decision, 6 Oct 2026). An **export worker** is a processor that packages exports (section 14): it decrypts only the objects an admin granted for each export.
 
 Members can also be **scoped to a site**. A multi-centre project lets each hospital or lab upload and see only its own patients, while project admins see all sites.
 

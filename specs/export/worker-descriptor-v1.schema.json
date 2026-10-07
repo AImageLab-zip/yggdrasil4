@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:worker-descriptor:1",
+  "title": "ExportWorkerDescriptor",
+  "description": "Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.",
+  "type": "object",
+  "required": ["kind", "id", "version", "name", "formats", "destinations"],
+  "properties": {
+    "kind": {
+      "description": "Tells an export worker's descriptor from a processor's.",
+      "const": "export-worker"
+    },
+    "id": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/pluginId"
+    },
+    "version": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/semver"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "homepage": {
+      "type": "string",
+      "maxLength": 500,
+      "pattern": "^https://[!-~]+$(?!\\n)"
+    },
+    "formats": {
+      "description": "The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+      }
+    },
+    "destinations": {
+      "description": "Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["host", "worker"]
+      }
+    }
+  },
+  "additionalProperties": false
+}

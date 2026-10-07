@@ -41,6 +41,7 @@ class Permission(StrEnum):
     """Authorize processors."""
     JOBS_RUN = "jobs.run"
     DATA_EXPORT = "data.export"
+    """Create, list and cancel exports, and register export workers (admins only; spec §14)."""
 
 
 class Role(StrEnum):
@@ -55,7 +56,6 @@ class Flag(StrEnum):
     CAN_UPLOAD = "can_upload"
     REVIEWER = "reviewer"
     CAN_RUN_PROCESSORS = "can_run_processors"
-    CAN_EXPORT = "can_export"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
@@ -70,13 +70,14 @@ FLAG_PERMISSIONS: dict[tuple[Role, Flag], Permission] = {
     (Role.ANNOTATOR, Flag.CAN_UPLOAD): Permission.DATA_UPLOAD,
     (Role.ANNOTATOR, Flag.REVIEWER): Permission.ANNOTATIONS_REVIEW,
     (Role.ANNOTATOR, Flag.CAN_RUN_PROCESSORS): Permission.JOBS_RUN,
-    (Role.VIEWER, Flag.CAN_EXPORT): Permission.DATA_EXPORT,
 }
 """What a flag adds to a role. A flag on any other role adds nothing."""
 
-READS = frozenset(
-    {Permission.PROJECT_READ, Permission.USAGE_READ, Permission.DATA_READ, Permission.DATA_EXPORT}
-)
+READS = frozenset({Permission.PROJECT_READ, Permission.USAGE_READ, Permission.DATA_READ})
+EXPORTS = frozenset({Permission.DATA_EXPORT})
+"""Exports read data out of a project with keys: allowed while it is `active`, `read-only` or
+`archived` (how data leaves an archived project), never before it is active or while suspended
+(architecture §18)."""
 DATA_WRITES = frozenset(
     {
         Permission.DATA_UPLOAD,
@@ -85,14 +86,14 @@ DATA_WRITES = frozenset(
         Permission.JOBS_RUN,
     }
 )
-ADMIN_WRITES = frozenset(Permission) - READS - DATA_WRITES
+ADMIN_WRITES = frozenset(Permission) - READS - DATA_WRITES - EXPORTS
 
 STATUS_ALLOWS: dict[ProjectStatus, frozenset[Permission]] = {
     ProjectStatus.SHELL: READS | ADMIN_WRITES,
     ProjectStatus.KEYED: READS | ADMIN_WRITES,
     ProjectStatus.ACTIVE: frozenset(Permission),
-    ProjectStatus.READ_ONLY: READS | ADMIN_WRITES,
-    ProjectStatus.ARCHIVED: READS,
+    ProjectStatus.READ_ONLY: READS | ADMIN_WRITES | EXPORTS,
+    ProjectStatus.ARCHIVED: READS | EXPORTS,
     ProjectStatus.SUSPENDED: frozenset(),
 }
 """What each status lets members do at all, whatever their role."""

@@ -37,6 +37,7 @@ from ygg_api.processors.models import (
     JobStatus,
     Processor,
     ProcessorAccess,
+    ProcessorKind,
     ProcessorStatus,
 )
 from ygg_api.processors.registration import manifest_entry
@@ -199,6 +200,10 @@ async def create_job(
     )
     if processor is None:
         raise ProblemError(422, "unknown-processor", "The project has no such processor.")
+    if processor.kind is not ProcessorKind.PROCESSOR:
+        raise ProblemError(
+            422, "not-a-processor", "An export worker packages exports and runs no jobs."
+        )
     if processor.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The processor was revoked.")
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)

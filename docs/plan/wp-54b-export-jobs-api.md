@@ -1,6 +1,6 @@
 # WP-54b · Export I: contracts, admin-only permission, export workers and export jobs
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1b — pre-G2 hardening and completion (3b. Export)
 - **Depends on:** WP-38, WP-39 (storage isolation, bound uploads), WP-48, WP-49 (processor trust: anchor, bound grants, signed outputs, verified grant scope); after WP-54
 - **Spec:** §2 (role table: "Export datasets"), §4 (Processor, Export rows), §10, §14; `specs/processor/api-v1.md`; `specs/ygg1/README.md` (§4 small-object types, §6.1, §13); `docs/architecture.md` §7, §12, §18
@@ -55,4 +55,46 @@ Archive parts, completion, links, downloads, expiry, purge and quotas (WP-54c). 
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **Permission** (`projects/authz.py`): `Flag.CAN_EXPORT` and its `FLAG_PERMISSIONS` entry are gone; `data.export` is the admin role's alone. It left `READS` for its own class `EXPORTS`, which `STATUS_ALLOWS` grants in `active`, `read-only` and `archived` only. `memberships.can_export` is dropped (migration `0019`), with the members API field (`MemberFlags`; a client still sending `canExport` gets 422), the console's flags, the Members switch and `members.flag.canExport`, the seed's flag and the tests (`test_authz.py` `CELLS` without "If allowed", the status gates; `test_authz_sweep.py` without the `viewer+export` caller; `test_members.py`; `members.spec.ts` toggles "Can upload" and checks that no "Can export" switch exists). Spec §2's row says "No" for viewers and the interim note is gone.
+- **Contracts** (`specs/export/`, Unreleased in the `specs/README.md` changelog): `worker-descriptor-v1` (closed; `kind: "export-worker"`, `id`, `version`, `name`, `description`, `homepage`, `formats` (LocalIds), `destinations` (`host`, `worker`)); `api-v1.md` (the whole worker API, problems, lifecycle, member endpoints); `api/` schemas `registration-request`, `lease`, `inputs-page`, `heartbeat-request`, `heartbeat-response`, `fail-request`, `export`, and for WP-54c `part-request`, `part-response`, `part-complete-request`, `complete-request` (the parts listed with size and SHA-256, and the sealed `location` for `worker`), `purges`; valid and invalid fixtures for each. `inputs-page` reuses the processor lease's `InputObject`; the claim reuses the processor `claim-request`; registration answers the processor `registration-response`. `specs/processor/api-v1.md` names `not-a-processor` and the shared context and log.
+- **YGG1** (`specs/ygg1/README.md` §2.3, §4, §4.1, §9.1): small-object types `export-parameters` (object ID the `GrantedPayload`'s `id`) and `export-link` (the export ID), context-bound to the project like the project-level types, member-written with `derived` keys; an export's failure details and archive location are `job-log` objects bound to the export ID. `packages/crypto` (`bound.ts`, `small.ts`, `output.ts`) and `yggdrasil_processor.crypto` know them; `gen-v11-vectors.ts` adds them to `small-objects-v2.json` and `key-modes.json` (additions only).
+- **Export workers** (`processors/models.py`, `exports/workers.py`): `processors.kind` (`processor | export-worker`) and `processors.deployment` (`bundled | external`), with a check that an export worker has entry `export` and `per-job`. `POST|GET /v1/projects/{id}/export-workers`, `GET …/{wid}`, `POST|DELETE …/{wid}/token` (`data.export` plus the role's `processors.manage`). Registration reuses `registration.py` (`check_descriptor_bytes`, `descriptor_problems(…, schema)`, `check_id_free`, `count_active(kind)`, `find(…, kind)`, `revoke`); `descriptorBytes` are required. The processor routes (`…/processors`, `{id}`, `/token`, `/wrap`) now see only `kind = processor`; each kind has its own count against `quota_processors`. `revoke()` (also through the signed removal) cancels an export worker's open exports (`export.cancel` each). Console usage: `AdminProcessor.kind` and `.deployment`; the active-processor count counts processors only.
+- **Exports** (`exports/models.py`, `exports/routes.py`, migration `0019`): tables `exports` and `export_inputs` (see arch §18 "As built"). Member routes under `/v1/projects/{id}/exports`: create (draft), `/{eid}/inputs` (≤ 10,000; `unknown-object`, `stale-grant`, `stale-revision`, `invalid-revision`, `duplicate-input`; idempotent), `:start` (`no-inputs`, `missing-derived-asset`, `too-many-exports`, `processor-revoked`), `:cancel` (`export-final`), list (newest first, `status`, `after`, `limit`) and detail (parameters, error, inputs paged by object ID with `kind`, `after`, `limit`). Settings `YGG_EXPORT_MAX_ACTIVE` (2) and `YGG_EXPORT_DRAFT_TTL_HOURS` (24).
+- **Worker routes** (`exports/api.py`, tag `processor`): `POST /v1/processors/{id}/exports:claim`, `GET …/exports/{eid}/inputs?lease=&after=&kind=&limit=`, `POST …/exports/{eid}:heartbeat` (status forward only, progress ≤ totals), `POST …/exports/{eid}:fail` (`SignedJobError`). `processors.api.input_objects` builds the input objects for jobs and exports alike (`GivenInput` protocol). `exports/expiry.py`: `expire_leases` (called from `processors.expire_leases`; requeue, third expiry `failed` with `export.fail`) and `delete_stale_drafts` (task `exports.delete_stale_drafts`, every 15 minutes, `export.cancel` with no actor), registered in `jobs.TASK_MODULES`.
+- **Audit:** `export.create`, `export.operator-visible` (when the worker is `bundled`; nothing creates one before WP-54e), `export.grant` (once, at start), `export.claim`, `export.cancel`, `export.fail`; `processor.register|token|revoke|remove` for export workers.
+- **Tests:** `apps/api/tests/test_exports.py` (12 tests, real services, every worker request and response validated against `specs/export/api/`); `test_authz_sweep.py` lists the 15 new operations.
+
+**Verification** (this session)
+
+- `make check`: green (pytest 1162 passed, 6 skipped, `test_exports.py` 12 and the sweep with the 15 new operations included; specs 356 and `uv run pytest specs` 404, both with the new fixtures; crypto 338; SDK 424 passed, 1 skipped; web 372 with the messages check; landing build and link check).
+- `make e2e` on a fresh `ygg_e2e`: 107 passed, 2 skipped (opt-in), `members.spec.ts` included (no "Can export" switch; the flags dialog toggles "Can upload").
+- `make gen`: no drift after the final commit (OpenAPI, `schema.d.ts`, the specs' generated code, the YGG1 vectors (additions only), the en catalog without `members.flag.canExport`).
+- `alembic check` after `upgrade head`; `downgrade 0018` and `upgrade head` again by hand and in `test_the_old_viewer_flag_does_not_survive_the_migration` (a viewer flagged `can_export` before `0019` gets 403 on every export route after it).
+- Not run: `make smoke` (no deployment change).
+
+**Deviations and decisions**
+
+- **Export-worker routes need `data.export` plus the role's `processors.manage`** (checked on the role only, not the status), so registration, rotation and revocation work in `archived` projects as exports do. The signed removal stays `POST …/removals` (`members.manage`), so it is not available in an `archived` project; revocation is.
+- **Export workers count separately against `quota_processors`** (no new quota): "their own count" without a new setting.
+- **Registration request** (`specs/export/api/registration-request-v1`): no `processor` entry and no `access` (the record states both: entry `export`, `per-job`; a `full-project` record is `access-mismatch`), and `descriptorBytes` required (a new contract has no legacy registrations).
+- **Annotation inputs name their revision**, which must be the current one (`stale-revision`): the admin's client verified that revision's payload when it filtered labels.
+- **Inputs are checked when added; the start checks only derived assets, the count and the worker.** Objects deleted after they were added are left out of the worker's pages; the totals stay as fixed at the start.
+- **Draft deletion is audited as `export.cancel` with no actor** and lease requeues are not audited (every claim is): arch §18's action list has no `export.requeue` or draft action.
+- **Failure details reuse `job-log`** bound to the project and the export ID (and so does the worker-destination location in WP-54c's contract): no new output type, the WP-49 signature covers it unchanged.
+- **Contract details settled for WP-54c** (adjust there if needed, as an Unreleased change): parts are numbered `part` (archive part) and `chunk` (multipart part), `parts/{part}:complete` and `:abort`, `complete` lists every part with size and SHA-256, purges are `GET …/exports/purges` and `POST …/exports/{eid}:purged`.
+- **Not implemented:** project texts (protocol, encrypted manifest text) as export inputs; WP-54g adds them (a new input kind is an additive change).
+
+**Follow-ups**
+
+- WP-54c: the parts, complete, abort and purge routes against the contract; links (`link_hash`, `link`), downloads, expiry, revocation, quotas, the sweep, and the cleanup of stored parts on cancel, fail and lease loss.
+- WP-54e: `deployment = bundled` registrations (`operator_visible`, `export.operator-visible` are already wired at creation).
+- WP-54f: the Export page and lists (`schema.d.ts` has the routes); the processors UI never shows export workers (its list filters them out server-side).
+- WP-54g: project texts as inputs.
+
+**Gotchas**
+
+- The export-worker routes live in `exports/workers.py` but their operation IDs are `exports_*`; the worker routes' tag is `processor` (`processor_claim_export`, …), like the processor API's.
+- `test_exports.py::test_the_old_viewer_flag_does_not_survive_the_migration` downgrades the test database to `0018` and upgrades it back; it drops any export rows other tests left.
+- `exports.models.FINAL` is what an admin can no longer cancel (`ready` included); `UNFINISHED` is what `YGG_EXPORT_MAX_ACTIVE` counts (`queued` and leased, not drafts).

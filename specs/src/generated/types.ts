@@ -93,6 +93,11 @@ export type Ed25519Signature = string;
  * Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.
  */
 export type EntityMeta = PatientMeta | StudyMeta | SeriesMeta | AssetMeta;
+export type InputObject = EntityObject | AssetObject | AnnotationObject;
+/**
+ * How to obtain an input object's key.
+ */
+export type KeyAccess = GrantedKey | DerivedKey | SealedKey;
 /**
  * The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.
  */
@@ -101,11 +106,6 @@ export type TourAnchor = string;
  * A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).
  */
 export type TourText = TourMessage | TourPlainText;
-export type InputObject = EntityObject | AssetObject | AnnotationObject;
-/**
- * How to obtain an input object's key.
- */
-export type KeyAccess = GrantedKey | DerivedKey | SealedKey;
 /**
  * Opaque bearer token scoped to one project and one processor. Stored hashed by the server.
  */
@@ -542,6 +542,378 @@ export interface DeidStandard {
    * The edition, for example `2026c`.
    */
   edition: string;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.
+ */
+export interface ExportCompleteRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * Every archive part, numbered from 1 without gaps, with its size and SHA-256: for `host`, the parts completed through `parts/{part}:complete` (they must match); for `worker`, what the worker stored, which the host keeps for the admins.
+   *
+   * @minItems 1
+   * @maxItems 9999
+   */
+  parts: [ExportArchivePart, ...ExportArchivePart[]];
+  location?: ExportLocation;
+}
+export interface ExportArchivePart {
+  number: number;
+  size: number;
+  sha256: Sha256;
+}
+/**
+ * `worker` destination: where the worker stored the archive, as a `job-log` small object bound to the project and the export, sealed and signed like failure details. Absent for `host`.
+ */
+export interface ExportLocation {
+  id: Uuid;
+  content: SealedPayload;
+}
+/**
+ * An export as the worker routes return it.
+ */
+export interface ExportState {
+  id: Uuid;
+  /**
+   * The export worker's registration ID.
+   */
+  worker: Uuid;
+  status:
+    | "draft"
+    | "queued"
+    | "claimed"
+    | "running"
+    | "uploading"
+    | "ready"
+    | "expired"
+    | "revoked"
+    | "failed"
+    | "cancelled";
+  destination: "host" | "worker";
+  created: Timestamp;
+  updated: Timestamp;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}:fail`. Answered with the export.
+ */
+export interface ExportFailRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  error?: ExportError;
+}
+export interface ExportError {
+  /**
+   * Object ID bound into the encryption.
+   */
+  id: Uuid;
+  /**
+   * A job log entry with level `error`, as a `job-log` small object bound to the project and the export ID (specs/ygg1 §4.1), sealed to the epoch public key and signed by the worker (§6.2).
+   */
+  content: SealedPayload;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}:heartbeat`.
+ */
+export interface ExportHeartbeatRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * Moves the export forward (`claimed → running → uploading`); omitted means unchanged.
+   */
+  status?: "running" | "uploading";
+  /**
+   * Objects and bytes done so far, at most the totals.
+   */
+  progress?: ExportCounters;
+}
+/**
+ * Renewed lease. `cancelled` tells the worker to stop and abort its uploads.
+ */
+export interface ExportHeartbeatResponse {
+  status:
+    | "draft"
+    | "queued"
+    | "claimed"
+    | "running"
+    | "uploading"
+    | "ready"
+    | "expired"
+    | "revoked"
+    | "failed"
+    | "cancelled";
+  expires: Timestamp;
+}
+/**
+ * `GET /v1/processors/{processorId}/exports/{exportId}/inputs?lease=&after=&kind=&limit=`: the next inputs in object ID order (at most 1,000), listed by kind, each with its key granted to the worker and, for assets, a fresh presigned GET. Objects deleted since the export started are left out.
+ */
+export interface ExportInputsPage {
+  /**
+   * @maxItems 1000
+   */
+  objects: InputObject[];
+  /**
+   * Pass as `after` for the next page; absent on the last.
+   */
+  next?: Uuid;
+}
+export interface EntityObject {
+  kind: "patient" | "study" | "series";
+  id: Uuid;
+  /**
+   * Patient of a study, study of a series; absent for a patient.
+   */
+  parent?: Uuid;
+  /**
+   * Modality plugin of a series.
+   */
+  modality?: PluginRef;
+  /**
+   * Encrypted metadata (YGG1 small object).
+   */
+  meta: Base64;
+  /**
+   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
+   */
+  metaRevision?: number;
+  key: KeyAccess;
+}
+export interface GrantedKey {
+  epoch: Epoch;
+  /**
+   * Key sealed to the processor by the triggering client (per-job access).
+   */
+  grant: Base64;
+}
+/**
+ * Full-project access: derive the key from the epoch secret and the object ID.
+ */
+export interface DerivedKey {
+  epoch: Epoch;
+  mode: "derived";
+}
+/**
+ * Full-project access: open with the epoch private key.
+ */
+export interface SealedKey {
+  epoch: Epoch;
+  mode: "sealed";
+  /**
+   * Key sealed to the epoch public key.
+   */
+  sealedKey: Base64;
+}
+export interface AssetObject {
+  kind: "asset";
+  id: Uuid;
+  /**
+   * The series holding the asset.
+   */
+  parent: Uuid;
+  /**
+   * Ciphertext size in bytes.
+   */
+  size: number;
+  /**
+   * SHA-256 of the ciphertext.
+   */
+  sha256: Sha256;
+  chunkSize: number;
+  /**
+   * Presigned GET URL; supports Range requests.
+   */
+  url: string;
+  urlExpires: Timestamp;
+  /**
+   * Encrypted asset metadata (YGG1 small object).
+   */
+  meta?: Base64;
+  /**
+   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
+   */
+  metaRevision?: number;
+  key: KeyAccess;
+}
+export interface AnnotationObject {
+  kind: "annotation";
+  envelope: AnnotationEnvelope;
+  /**
+   * Encrypted payload (YGG1 small object) of this revision.
+   */
+  payload: Base64;
+  key: KeyAccess;
+}
+/**
+ * A claimed export (`POST /v1/processors/{processorId}/exports:claim`): its parameters, destination and totals. The inputs come in pages (`inputs-page`).
+ */
+export interface ExportLease {
+  export: Uuid;
+  lease: Uuid;
+  /**
+   * The lease expires unless renewed by a heartbeat; the export then returns to the queue, and the third expiry fails it.
+   */
+  expires: Timestamp;
+  heartbeatSeconds: number;
+  /**
+   * The project's current epoch; failure details are sealed to its public key.
+   */
+  epoch: Epoch;
+  destination: "host" | "worker";
+  /**
+   * How long the archive is kept once ready.
+   */
+  days: number;
+  /**
+   * The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.
+   */
+  parameters: GrantedPayload;
+  /**
+   * Input objects and their ciphertext bytes, fixed when the export started.
+   */
+  totals: ExportCounters;
+  /**
+   * The progress the last heartbeat reported (zero at the first claim).
+   */
+  progress: ExportCounters;
+  /**
+   * Archive parts already stored by an earlier lease (WP-54c): a new lease keeps them and redoes only the unfinished one.
+   */
+  parts?: ExportArchivePart[];
+}
+export interface ExportCounters {
+  /**
+   * Input objects.
+   */
+  objects: number;
+  /**
+   * Ciphertext bytes of the input assets.
+   */
+  bytes: number;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.
+ */
+export interface ExportPartCompleteRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * The part's length in bytes.
+   */
+  size: number;
+  /**
+   * The whole part's SHA-256, listed by the link (WP-54c).
+   */
+  sha256: Sha256;
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  chunks: [ExportPartChunk, ...ExportPartChunk[]];
+}
+export interface ExportPartChunk {
+  chunk: number;
+  sha256: Sha256;
+}
+/**
+ * `POST /v1/processors/{processorId}/exports/{exportId}/parts` (WP-54c, `host` destination): a URL for one buffered chunk of an archive part. The first request for an archive part starts its multipart upload; the export quota is reserved as URLs are issued.
+ */
+export interface ExportPartRequest {
+  /**
+   * Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.
+   */
+  lease: Uuid;
+  /**
+   * The archive part number (`part-NNNN.zip`), from 1.
+   */
+  part: number;
+  /**
+   * The chunk's number within the part's multipart upload.
+   */
+  chunk: number;
+  /**
+   * The chunk's length in bytes, which the URL signs.
+   */
+  size: number;
+  /**
+   * The chunk's SHA-256, which the URL signs.
+   */
+  sha256: Sha256;
+}
+/**
+ * A presigned URL for one chunk, bound to its length and SHA-256.
+ */
+export interface ExportPartResponse {
+  url: string;
+  /**
+   * Headers to send with the PUT, exactly (the SHA-256 among them).
+   */
+  headers: {
+    [k: string]: string | undefined;
+  };
+  expires: Timestamp;
+}
+/**
+ * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that expired or were revoked and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
+ */
+export interface ExportPurges {
+  exports: ExportPurge[];
+}
+export interface ExportPurge {
+  export: Uuid;
+  reason: "expired" | "revoked";
+}
+/**
+ * `POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.
+ */
+export interface ExportWorkerRegistrationRequest {
+  descriptor: ExportWorkerDescriptor;
+  /**
+   * The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.
+   */
+  descriptorBytes: Base64;
+  publicKeys: ExportWorkerPublicKeys;
+  /**
+   * The admin-signed `processor` record (specs/ygg1 §13.3).
+   */
+  signed: SignedRecord;
+}
+/**
+ * Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.
+ */
+export interface ExportWorkerDescriptor {
+  /**
+   * Tells an export worker's descriptor from a processor's.
+   */
+  kind: "export-worker";
+  id: PluginId;
+  version: SemVer;
+  name: string;
+  description?: string;
+  homepage?: string;
+  /**
+   * The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.
+   *
+   * @minItems 1
+   */
+  formats: [LocalId, ...LocalId[]];
+  /**
+   * Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.
+   *
+   * @minItems 1
+   */
+  destinations: ["host" | "worker", ...("host" | "worker")[]];
+}
+export interface ExportWorkerPublicKeys {
+  x25519: PublicKey;
+  ed25519: PublicKey;
 }
 /**
  * Canonical geometry of a volume, in LPS (specs/geometry/volume-v1.md). Index `[i, j, k]` maps to `origin + i·spacing[0]·direction[0] + j·spacing[1]·direction[1] + k·spacing[2]·direction[2]`, in millimetres.
@@ -1172,92 +1544,6 @@ export interface Lease {
 export interface OutputTask {
   output: LocalId;
   task: TaskRef;
-}
-export interface EntityObject {
-  kind: "patient" | "study" | "series";
-  id: Uuid;
-  /**
-   * Patient of a study, study of a series; absent for a patient.
-   */
-  parent?: Uuid;
-  /**
-   * Modality plugin of a series.
-   */
-  modality?: PluginRef;
-  /**
-   * Encrypted metadata (YGG1 small object).
-   */
-  meta: Base64;
-  /**
-   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
-   */
-  metaRevision?: number;
-  key: KeyAccess;
-}
-export interface GrantedKey {
-  epoch: Epoch;
-  /**
-   * Key sealed to the processor by the triggering client (per-job access).
-   */
-  grant: Base64;
-}
-/**
- * Full-project access: derive the key from the epoch secret and the object ID.
- */
-export interface DerivedKey {
-  epoch: Epoch;
-  mode: "derived";
-}
-/**
- * Full-project access: open with the epoch private key.
- */
-export interface SealedKey {
-  epoch: Epoch;
-  mode: "sealed";
-  /**
-   * Key sealed to the epoch public key.
-   */
-  sealedKey: Base64;
-}
-export interface AssetObject {
-  kind: "asset";
-  id: Uuid;
-  /**
-   * The series holding the asset.
-   */
-  parent: Uuid;
-  /**
-   * Ciphertext size in bytes.
-   */
-  size: number;
-  /**
-   * SHA-256 of the ciphertext.
-   */
-  sha256: Sha256;
-  chunkSize: number;
-  /**
-   * Presigned GET URL; supports Range requests.
-   */
-  url: string;
-  urlExpires: Timestamp;
-  /**
-   * Encrypted asset metadata (YGG1 small object).
-   */
-  meta?: Base64;
-  /**
-   * The revision `meta` is bound to (YGG1 1.1, specs/ygg1 §4.1); 0 when absent. `meta` is also bound to the project, the object's kind and its `parent`.
-   */
-  metaRevision?: number;
-  key: KeyAccess;
-}
-export interface AnnotationObject {
-  kind: "annotation";
-  envelope: AnnotationEnvelope;
-  /**
-   * Encrypted payload (YGG1 small object) of this revision.
-   */
-  payload: Base64;
-  key: KeyAccess;
 }
 /**
  * `POST /v1/projects/{projectId}/processors`, sent by a project admin.

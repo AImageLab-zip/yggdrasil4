@@ -1,0 +1,19 @@
+{
+  "lease": "0192f0c4-0011-7a51-9b3e-5c2a1f0e0011",
+  "parts": [
+    {
+      "number": 1,
+      "size": 1048576,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "location": {
+    "id": "0192f0c4-0030-7a51-9b3e-5c2a1f0e0030",
+    "content": {
+      "epoch": 2,
+      "sealedKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "ciphertext": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+      "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  }
+}

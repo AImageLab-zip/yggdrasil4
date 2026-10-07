@@ -27,7 +27,6 @@ export const NO_FLAGS: MemberFlags = {
   canUpload: false,
   reviewer: false,
   canRunProcessors: false,
-  canExport: false,
 };
 
 const PAGE = 500;

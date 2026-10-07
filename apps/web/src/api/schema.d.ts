@@ -757,6 +757,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/processors/{processor_id}/exports/{export_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Export Inputs
+         * @description A page of the export's inputs in object ID order, with their granted keys and, for
+         *     assets, fresh presigned GETs. Objects deleted since the export started are left out.
+         */
+        get: operations["processor_list_export_inputs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}:fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fail Export
+         * @description End a leased export as `failed`, with optional sealed, signed details; repeating it
+         *     returns the export.
+         */
+        post: operations["processor_fail_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports/{export_id}:heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heartbeat Export
+         * @description Renew the lease, optionally moving the export forward and reporting progress. A
+         *     cancelled export answers `cancelled`: stop and abort the uploads.
+         */
+        post: operations["processor_heartbeat_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processors/{processor_id}/exports:claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Export
+         * @description Wait up to `wait` seconds for a queued export and lease it; 204 when none arrives.
+         *
+         *     Exports are handed out oldest first, each to exactly one claimant.
+         */
+        post: operations["processor_claim_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/processors/{processor_id}/jobs/{job_id}/logs": {
         parameters: {
             query?: never;
@@ -1292,6 +1377,178 @@ export interface paths {
          *     `POST …/removals` instead, in the same request as the removal.
          */
         post: operations["keys_post_epoch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/export-workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Export Workers
+         * @description The project's export workers, oldest first, revoked ones included.
+         */
+        get: operations["exports_list_export_workers"];
+        put?: never;
+        /**
+         * Register Export Worker
+         * @description Register an export worker with its admin-signed `processor` record; the token is shown
+         *     once. Access is `per-job` only.
+         */
+        post: operations["exports_register_export_worker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/export-workers/{worker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Export Worker */
+        get: operations["exports_get_export_worker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/export-workers/{worker_id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Export Worker Token
+         * @description Replace the export worker's token; the previous one stops working at once.
+         */
+        post: operations["exports_rotate_export_worker_token"];
+        /**
+         * Revoke Export Worker Token
+         * @description Revoke the export worker: its token stops working at once and its open exports are
+         *     cancelled. It stays in the signed log until an admin signs its removal.
+         */
+        delete: operations["exports_revoke_export_worker_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exports
+         * @description The project's exports, newest first.
+         */
+        get: operations["exports_list_exports"];
+        put?: never;
+        /**
+         * Create Export
+         * @description Create a draft export for one of the project's export workers.
+         */
+        post: operations["exports_create_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports/{export_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Export
+         * @description An export with a page of the objects granted to its worker, in ID order.
+         */
+        get: operations["exports_get_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports/{export_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Inputs
+         * @description Add objects with their key grants to a draft export (at most 10,000 per request).
+         */
+        post: operations["exports_add_inputs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports/{export_id}:cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Export
+         * @description Cancel an export that is not ready or ended; a worker holding its lease learns it from
+         *     its next heartbeat and must stop.
+         */
+        post: operations["exports_cancel_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/exports/{export_id}:start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Export
+         * @description Queue a draft for its worker; its inputs are fixed from now on.
+         */
+        post: operations["exports_start_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2105,6 +2362,7 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            deployment: components["schemas"]["Deployment"];
             /** Entryid */
             entryId: string;
             /**
@@ -2114,6 +2372,8 @@ export interface components {
             id: string;
             /** @description Every job of the processor, by status. */
             jobs: components["schemas"]["JobCounts"];
+            /** @description A processor, or an export worker (which packages exports and runs no jobs). */
+            kind: components["schemas"]["ProcessorKind"];
             /** Lastjobat */
             lastJobAt: string | null;
             /**
@@ -2528,6 +2788,15 @@ export interface components {
              */
             title?: string | null;
         };
+        /** ArchivePart */
+        ArchivePart: {
+            /** Number */
+            number: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
         /** AssetIn */
         AssetIn: {
             /**
@@ -2797,6 +3066,13 @@ export interface components {
             /** @description For full-project access: the processor's newest epoch key wrap and the chain. */
             wrap?: components["schemas"]["EpochWrap"] | null;
         };
+        /** Counters */
+        "Counters-Input": {
+            /** Bytes */
+            bytes: number;
+            /** Objects */
+            objects: number;
+        };
         /** CreateProject */
         CreateProject: {
             /**
@@ -2844,6 +3120,11 @@ export interface components {
              */
             message?: string | null;
         };
+        /**
+         * Deployment
+         * @enum {string}
+         */
+        Deployment: "bundled" | "external";
         /** DerivedKey */
         DerivedKey: {
             /** Epoch */
@@ -2862,6 +3143,11 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * Destination
+         * @enum {string}
+         */
+        Destination: "host" | "worker";
         /** DeviceSession */
         DeviceSession: {
             /**
@@ -3132,6 +3418,414 @@ export interface components {
          * @enum {string}
          */
         EthicsStatus: "approved" | "pending" | "not-required";
+        /** ExportCreateRequest */
+        ExportCreateRequest: {
+            /**
+             * Days
+             * @description How long the archive is kept once ready.
+             * @default 7
+             */
+            days: number;
+            /** @description One of the destinations the worker's descriptor lists. */
+            destination: components["schemas"]["Destination"];
+            /**
+             * @description The parameters (formats, selected tasks, labels and statuses, licence, card text): an
+             *     `export-parameters` small object sealed at the current epoch, its key granted to the
+             *     worker.
+             */
+            parameters: components["schemas"]["GrantedPayload"];
+            /**
+             * Worker
+             * Format: uuid
+             * @description The export worker's registration ID.
+             */
+            worker: string;
+        };
+        /** ExportDetail */
+        ExportDetail: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Createdby
+             * Format: uuid
+             */
+            createdBy: string;
+            /** Days */
+            days: number;
+            destination: components["schemas"]["Destination"];
+            /** Downloads */
+            downloads: number;
+            /** @description The sealed, signed details the worker gave when it failed the export, if any. */
+            error: components["schemas"]["JobError"] | null;
+            /** Expires */
+            expires: string | null;
+            /**
+             * Expiries
+             * @description Leases that expired; the third fails the export.
+             */
+            expiries: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Inputs
+             * @description A page of the granted objects, in ID order.
+             */
+            inputs: components["schemas"]["ExportInputOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page of inputs; null on the last.
+             */
+            next: string | null;
+            /**
+             * Operatorvisible
+             * @description Whether the hosting server's worker packages it: the operator can see the data.
+             */
+            operatorVisible: boolean;
+            /** @description The parameters as the admin's client sealed them (admins derive their key). */
+            parameters: components["schemas"]["GrantedPayload"];
+            /** @description What the worker reported done. */
+            progress: components["schemas"]["ygg_api__exports__routes__Counters"];
+            /** Purged */
+            purged: string | null;
+            /** Ready */
+            ready: string | null;
+            /** Revoked */
+            revoked: string | null;
+            /** Started */
+            started: string | null;
+            status: components["schemas"]["ExportStatus"];
+            /** @description The inputs and their ciphertext bytes (fixed once started). */
+            totals: components["schemas"]["ygg_api__exports__routes__Counters"];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+            /**
+             * Worker
+             * Format: uuid
+             */
+            worker: string;
+        };
+        /** ExportFailRequest */
+        ExportFailRequest: {
+            /** @description A `job-log` entry bound to the project and the export ID, sealed and signed. */
+            error?: components["schemas"]["SignedJobError"] | null;
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+        };
+        /** ExportHeartbeatRequest */
+        ExportHeartbeatRequest: {
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            /** @description Objects and bytes done, at most the totals. */
+            progress?: components["schemas"]["Counters-Input"] | null;
+            /**
+             * Status
+             * @description Moves the export forward; absent leaves it.
+             */
+            status?: ("running" | "uploading") | null;
+        };
+        /** ExportHeartbeatResponse */
+        ExportHeartbeatResponse: {
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            status: components["schemas"]["ExportStatus"];
+        };
+        /** ExportInputIn */
+        ExportInputIn: {
+            /**
+             * Epoch
+             * @description The epoch of the object's key, which the grant binds.
+             */
+            epoch: number;
+            /**
+             * Grant
+             * @description The object key HPKE-sealed to the worker (`bound-object-key-grant`).
+             */
+            grant: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ExportInputKind"];
+            /**
+             * Revision
+             * @description For annotations (required): the current revision, whose payload the admin's client
+             *     verified.
+             */
+            revision?: number | null;
+        };
+        /**
+         * ExportInputKind
+         * @enum {string}
+         */
+        ExportInputKind: "patient" | "study" | "series" | "asset" | "annotation";
+        /** ExportInputOut */
+        ExportInputOut: {
+            /**
+             * Epoch
+             * @description The epoch of the granted key.
+             */
+            epoch: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ExportInputKind"];
+            /** Revision */
+            revision: number | null;
+        };
+        /**
+         * ExportInputsPage
+         * @description `urn:ygg:schema:export:api:inputs-page:1`.
+         */
+        ExportInputsPage: {
+            /** Next */
+            next?: string | null;
+            /** Objects */
+            objects: components["schemas"]["InputObject"][];
+        };
+        /** ExportInputsRequest */
+        ExportInputsRequest: {
+            /** Inputs */
+            inputs: components["schemas"]["ExportInputIn"][];
+        };
+        /** ExportInputsResponse */
+        ExportInputsResponse: {
+            /**
+             * Added
+             * @description Objects this request added (those already in the export are not counted again).
+             */
+            added: number;
+            /**
+             * Total
+             * @description Objects in the export now.
+             */
+            total: number;
+        };
+        /**
+         * ExportLease
+         * @description `urn:ygg:schema:export:api:lease:1`.
+         */
+        ExportLease: {
+            /** Days */
+            days: number;
+            destination: components["schemas"]["Destination"];
+            /** Epoch */
+            epoch: number;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /**
+             * Export
+             * Format: uuid
+             */
+            export: string;
+            /** Heartbeatseconds */
+            heartbeatSeconds: number;
+            /**
+             * Lease
+             * Format: uuid
+             */
+            lease: string;
+            parameters: components["schemas"]["GrantedPayload"];
+            /**
+             * Parts
+             * @description Archive parts an earlier lease stored (WP-54c).
+             */
+            parts?: components["schemas"]["ArchivePart"][] | null;
+            progress: components["schemas"]["ygg_api__exports__api__Counters"];
+            totals: components["schemas"]["ygg_api__exports__api__Counters"];
+        };
+        /**
+         * ExportOut
+         * @description An export as admins list it.
+         */
+        ExportOut: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Createdby
+             * Format: uuid
+             */
+            createdBy: string;
+            /** Days */
+            days: number;
+            destination: components["schemas"]["Destination"];
+            /** Downloads */
+            downloads: number;
+            /** Expires */
+            expires: string | null;
+            /**
+             * Expiries
+             * @description Leases that expired; the third fails the export.
+             */
+            expiries: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Operatorvisible
+             * @description Whether the hosting server's worker packages it: the operator can see the data.
+             */
+            operatorVisible: boolean;
+            /** @description What the worker reported done. */
+            progress: components["schemas"]["ygg_api__exports__routes__Counters"];
+            /** Purged */
+            purged: string | null;
+            /** Ready */
+            ready: string | null;
+            /** Revoked */
+            revoked: string | null;
+            /** Started */
+            started: string | null;
+            status: components["schemas"]["ExportStatus"];
+            /** @description The inputs and their ciphertext bytes (fixed once started). */
+            totals: components["schemas"]["ygg_api__exports__routes__Counters"];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+            /**
+             * Worker
+             * Format: uuid
+             */
+            worker: string;
+        };
+        /** ExportPage */
+        ExportPage: {
+            /** Items */
+            items: components["schemas"]["ExportOut"][];
+            /**
+             * Next
+             * @description Pass as `after` for the next page (older exports); null on the last.
+             */
+            next: string | null;
+        };
+        /**
+         * ExportState
+         * @description `urn:ygg:schema:export:api:export:1`.
+         */
+        ExportState: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            destination: components["schemas"]["Destination"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["ExportStatus"];
+            /**
+             * Updated
+             * Format: date-time
+             */
+            updated: string;
+            /**
+             * Worker
+             * Format: uuid
+             */
+            worker: string;
+        };
+        /**
+         * ExportStatus
+         * @enum {string}
+         */
+        ExportStatus: "draft" | "queued" | "claimed" | "running" | "uploading" | "ready" | "expired" | "revoked" | "failed" | "cancelled";
+        /**
+         * ExportWorkerOut
+         * @description An export worker as admins list it.
+         */
+        ExportWorkerOut: {
+            access: components["schemas"]["ProcessorAccess"];
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /** @description `external` (run by the institution), or `bundled` (the hosting server's, WP-54e). */
+            deployment: components["schemas"]["Deployment"];
+            descriptor: components["schemas"]["DescriptorRef"];
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: admins' clients check them against the record.
+             */
+            descriptorBytes: string | null;
+            /** Descriptordocument */
+            descriptorDocument: {
+                [key: string]: unknown;
+            };
+            /**
+             * Id
+             * Format: uuid
+             * @description The registration ID; the processor routes take it in their path.
+             */
+            id: string;
+            kind: components["schemas"]["ProcessorKind"];
+            /**
+             * Processor
+             * @description The processor entry of the manifest.
+             */
+            processor: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /** Revokedat */
+            revokedAt: string | null;
+            status: components["schemas"]["ProcessorStatus"];
+        };
+        /**
+         * ExportWorkerRegistrationRequest
+         * @description `urn:ygg:schema:export:api:registration-request:1`.
+         */
+        ExportWorkerRegistrationRequest: {
+            /**
+             * Descriptor
+             * @description The export-worker descriptor (`urn:ygg:schema:export:worker-descriptor:1`).
+             */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: their SHA-256 is the record's.
+             */
+            descriptorBytes: string;
+            publicKeys: components["schemas"]["ProcessorPublicKeys"];
+            /** @description The admin-signed `processor` record (entry `export`, access `per-job`). */
+            signed: components["schemas"]["SignedRecord"];
+        };
         /** FailRequest */
         FailRequest: {
             error?: components["schemas"]["SignedJobError"] | null;
@@ -3790,11 +4484,6 @@ export interface components {
         /** MemberFlags */
         MemberFlags: {
             /**
-             * Canexport
-             * @default false
-             */
-            canExport: boolean;
-            /**
              * Canrunprocessors
              * @default false
              */
@@ -4263,6 +4952,11 @@ export interface components {
             /** Version */
             version: string;
         };
+        /**
+         * ProcessorKind
+         * @enum {string}
+         */
+        ProcessorKind: "processor" | "export-worker";
         /**
          * ProcessorOut
          * @description A registered processor (`urn:ygg:schema:processor:api:processor:1`).
@@ -5767,6 +6461,23 @@ export interface components {
             id: string;
             /** Upload */
             upload: components["schemas"]["PutUpload"] | components["schemas"]["MultipartUpload"];
+        };
+        /** Counters */
+        ygg_api__exports__api__Counters: {
+            /** Bytes */
+            bytes: number;
+            /** Objects */
+            objects: number;
+        };
+        /** Counters */
+        ygg_api__exports__routes__Counters: {
+            /**
+             * Bytes
+             * @description Ciphertext bytes of the input assets.
+             */
+            bytes: number;
+            /** Objects */
+            objects: number;
         };
     };
     responses: never;
@@ -7415,6 +8126,196 @@ export interface operations {
             };
         };
     };
+    processor_list_export_inputs: {
+        parameters: {
+            query: {
+                /** @description The lease ID from the claim. */
+                lease: string;
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                /** @description Only inputs of this kind. */
+                kind?: components["schemas"]["ExportInputKind"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportInputsPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_fail_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportFailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportState"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_heartbeat_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportHeartbeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportHeartbeatResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    processor_claim_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                processor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportLease"];
+                };
+            };
+            /** @description No export arrived within `wait` seconds. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     processor_post_logs: {
         parameters: {
             query?: never;
@@ -8755,6 +9656,475 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EpochOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_list_export_workers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportWorkerOut"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_register_export_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportWorkerRegistrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_get_export_worker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportWorkerOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_rotate_export_worker_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_revoke_export_worker_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_list_exports: {
+        parameters: {
+            query?: {
+                /** @description Only exports in this state. */
+                status?: components["schemas"]["ExportStatus"] | null;
+                /** @description `next` of the previous page. */
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportPage"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_create_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_get_export: {
+        parameters: {
+            query?: {
+                /** @description `next` of the previous inputs page. */
+                after?: string | null;
+                /** @description Only inputs of this kind. */
+                kind?: components["schemas"]["ExportInputKind"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_add_inputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportInputsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportInputsResponse"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_cancel_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exports_start_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
                 };
             };
             /** @description Client error */

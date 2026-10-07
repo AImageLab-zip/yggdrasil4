@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:purges:1",
+  "title": "ExportPurges",
+  "description": "`GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that expired or were revoked and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).",
+  "type": "object",
+  "required": ["exports"],
+  "properties": {
+    "exports": {
+      "type": "array",
+      "items": {
+        "title": "ExportPurge",
+        "type": "object",
+        "required": ["export", "reason"],
+        "properties": {
+          "export": {
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "reason": {
+            "enum": ["expired", "revoked"]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

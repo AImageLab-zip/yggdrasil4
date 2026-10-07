@@ -608,7 +608,7 @@ async function seed(): Promise<void> {
   await admit(project, bruno, "admin");
   const siteIds = await sites(project, ["Modena", "Bologna"]);
   await admit(project, chiara, "annotator", {
-    flags: { canUpload: true, reviewer: false, canRunProcessors: false, canExport: false },
+    flags: { canUpload: true, reviewer: false, canRunProcessors: false },
     siteId: siteIds.get("Bologna") ?? "",
   });
   const status = (await project.get()).status;

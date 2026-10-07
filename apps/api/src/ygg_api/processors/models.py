@@ -44,6 +44,20 @@ class ProcessorAccess(StrEnum):
     """Receives epoch key wraps like a member."""
 
 
+class ProcessorKind(StrEnum):
+    PROCESSOR = "processor"
+    """Runs jobs and writes annotations (spec §10)."""
+    EXPORT_WORKER = "export-worker"
+    """Packages exports (spec §14, architecture §18); never receives jobs."""
+
+
+class Deployment(StrEnum):
+    BUNDLED = "bundled"
+    """The hosting server's export worker (WP-54e): the operator can see what it packages."""
+    EXTERNAL = "external"
+    """Run by the project's institution or another party, with keys the host never holds."""
+
+
 class ProcessorStatus(StrEnum):
     ACTIVE = "active"
     REVOKED = "revoked"
@@ -85,6 +99,12 @@ class Processor(TimestampMixin, Base):
     __table_args__ = (
         one_of("access", ProcessorAccess),
         one_of("status", ProcessorStatus),
+        one_of("kind", ProcessorKind),
+        one_of("deployment", Deployment),
+        CheckConstraint(
+            "kind = 'processor' OR (access = 'per-job' AND entry_id = 'export')",
+            name="export_worker_per_job",
+        ),
         ForeignKeyConstraint(
             ["project_id", "log_seq"],
             ["signed_log.project_id", "signed_log.seq"],
@@ -98,10 +118,18 @@ class Processor(TimestampMixin, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
+    kind: Mapped[ProcessorKind] = mapped_column(
+        enum_column(ProcessorKind), default=ProcessorKind.PROCESSOR, server_default="processor"
+    )
+    deployment: Mapped[Deployment] = mapped_column(
+        enum_column(Deployment), default=Deployment.EXTERNAL, server_default="external"
+    )
     entry_id: Mapped[str] = mapped_column(String(64))
-    """The processor entry of the manifest."""
+    """The processor entry of the manifest; the fixed local ID `export` for export workers."""
     descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`), plaintext."""
+    """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`), or for an export
+    worker its export-worker descriptor (`urn:ygg:schema:export:worker-descriptor:1`);
+    plaintext."""
     descriptor_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     """The descriptor file's exact bytes, plaintext, when the registration carried them."""
     descriptor_sha256: Mapped[bytes] = mapped_column(LargeBinary)

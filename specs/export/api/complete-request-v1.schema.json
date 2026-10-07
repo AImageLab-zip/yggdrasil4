@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:complete-request:1",
+  "title": "ExportCompleteRequest",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.",
+  "type": "object",
+  "required": ["lease", "parts"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "parts": {
+      "description": "Every archive part, numbered from 1 without gaps, with its size and SHA-256: for `host`, the parts completed through `parts/{part}:complete` (they must match); for `worker`, what the worker stored, which the host keeps for the admins.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9999,
+      "items": {
+        "$ref": "urn:ygg:schema:export:api:lease:1#/$defs/archivePart"
+      }
+    },
+    "location": {
+      "description": "`worker` destination: where the worker stored the archive, as a `job-log` small object bound to the project and the export, sealed and signed like failure details. Absent for `host`.",
+      "title": "ExportLocation",
+      "type": "object",
+      "required": ["id", "content"],
+      "properties": {
+        "id": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "content": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/sealedPayload"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

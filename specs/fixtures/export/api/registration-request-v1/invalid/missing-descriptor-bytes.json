@@ -1,0 +1,21 @@
+{
+  "descriptor": {
+    "kind": "export-worker",
+    "id": "ygg.export-worker",
+    "version": "1.0.0",
+    "name": "Yggdrasil export worker",
+    "description": "Packages exports as the Yggdrasil Native Export.",
+    "homepage": "https://yggdrasil.example.org/docs/export",
+    "formats": ["ygg-native", "csv", "nifti"],
+    "destinations": ["host", "worker"]
+  },
+  "publicKeys": {
+    "x25519": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "ed25519": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+  },
+  "signed": {
+    "record": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+    "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:export:1",
+  "title": "ExportState",
+  "description": "An export as the worker routes return it.",
+  "type": "object",
+  "required": ["id", "worker", "status", "destination", "created", "updated"],
+  "properties": {
+    "id": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "worker": {
+      "description": "The export worker's registration ID.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "queued",
+        "claimed",
+        "running",
+        "uploading",
+        "ready",
+        "expired",
+        "revoked",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "destination": {
+      "enum": ["host", "worker"]
+    },
+    "created": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "updated": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,12 @@
+{
+  "exports": [
+    {
+      "export": "0192f0c4-0010-7a51-9b3e-5c2a1f0e0010",
+      "reason": "expired"
+    },
+    {
+      "export": "0192f0c4-0013-7a51-9b3e-5c2a1f0e0013",
+      "reason": "revoked"
+    }
+  ]
+}

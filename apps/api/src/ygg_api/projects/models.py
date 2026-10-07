@@ -135,7 +135,6 @@ class Membership(TimestampMixin, Base):
     can_upload: Mapped[bool] = mapped_column(default=False)
     reviewer: Mapped[bool] = mapped_column(default=False)
     can_run_processors: Mapped[bool] = mapped_column(default=False)
-    can_export: Mapped[bool] = mapped_column(default=False)
     site_id: Mapped[uuid.UUID | None]
     """Limits the member to one site; admins see every site whatever this says."""
     invitation_id: Mapped[uuid.UUID | None]

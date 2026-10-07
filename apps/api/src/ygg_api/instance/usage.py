@@ -23,7 +23,15 @@ from ygg_api.auth.sessions import Superadmin
 from ygg_api.data.models import Asset, AssetRole, Patient, Series, Study
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.processors.models import Job, JobStatus, Processor, ProcessorAccess, ProcessorStatus
+from ygg_api.processors.models import (
+    Deployment,
+    Job,
+    JobStatus,
+    Processor,
+    ProcessorAccess,
+    ProcessorKind,
+    ProcessorStatus,
+)
 from ygg_api.projects.authz import Role
 from ygg_api.projects.models import KeyWrap, Membership, MembershipState, Project, ProjectStatus
 from ygg_api.projects.routes import MemberFlags, Quotas
@@ -119,7 +127,11 @@ def _usage_columns(now: datetime) -> list[Any]:
         _count(Annotation, Annotation.deleted_at.is_(None)),
         _count(Membership, Membership.state == MembershipState.ACTIVE),
         _count(Membership, Membership.state.in_(PENDING_MEMBERS)),
-        _count(Processor, Processor.status == ProcessorStatus.ACTIVE),
+        _count(
+            Processor,
+            Processor.status == ProcessorStatus.ACTIVE,
+            Processor.kind == ProcessorKind.PROCESSOR,
+        ),
         _count(Job, Job.status.in_(FAILED_JOBS), Job.updated_at >= now - FAILED_JOBS_WINDOW),
         select(AuditEvent.occurred_at)
         .where(AuditEvent.project_id == Project.id)
@@ -290,6 +302,9 @@ class AdminProcessor(ApiModel):
     version: str | None
     """The descriptor's `version`."""
     access: ProcessorAccess
+    kind: ProcessorKind
+    """A processor, or an export worker (which packages exports and runs no jobs)."""
+    deployment: Deployment
     status: ProcessorStatus
     created_at: datetime
     revoked_at: datetime | None
@@ -406,7 +421,6 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[AdminMember]
                 can_upload=membership.can_upload,
                 reviewer=membership.reviewer,
                 can_run_processors=membership.can_run_processors,
-                can_export=membership.can_export,
             ),
             site_id=membership.site_id,
             joined_at=membership.created_at,
@@ -441,6 +455,8 @@ async def _processors(db: AsyncSession, project_id: uuid.UUID) -> list[AdminProc
             name=_text(processor.descriptor.get("name")),
             version=_text(processor.descriptor.get("version")),
             access=processor.access,
+            kind=processor.kind,
+            deployment=processor.deployment,
             status=processor.status,
             created_at=processor.created_at,
             revoked_at=processor.revoked_at,

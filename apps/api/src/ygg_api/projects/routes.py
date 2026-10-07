@@ -52,7 +52,6 @@ class MemberFlags(ApiModel):
     can_upload: bool = False
     reviewer: bool = False
     can_run_processors: bool = False
-    can_export: bool = False
 
 
 class MyMembership(ApiModel):

@@ -1,5 +1,7 @@
 """Lease expiry: a periodic task puts jobs whose lease expired back in the queue.
 
+Export leases expire in the same task (``exports.expiry.expire_leases``).
+
 A processor that stops sending heartbeats loses its lease once ``lease_expires_at`` passes (its
 calls answer `lease-lost` from then on); this task then requeues the job for the next claim. The
 third expired lease makes the job `expired` instead (spec §10).
@@ -12,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit, jobs
+from ygg_api.exports import expiry as exports_expiry
 from ygg_api.processors.models import LEASED, Job, JobStatus
 
 MAX_EXPIRIES = 3
@@ -57,6 +60,12 @@ async def expire_leases_task(timestamp: int) -> None:
     del timestamp  # the scheduled time; expiry is relative to now
     async with jobs.session() as db:
         requeued, expired = await expire_leases(db)
+        exports_requeued, exports_failed = await exports_expiry.expire_leases(db)
         await db.commit()
     if requeued or expired:
         logger.info("Leases expired", extra={"requeued": requeued, "expired": expired})
+    if exports_requeued or exports_failed:
+        logger.info(
+            "Export leases expired",
+            extra={"requeued": exports_requeued, "failed": exports_failed},
+        )

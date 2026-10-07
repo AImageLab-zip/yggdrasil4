@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:registration-request:1",
+  "title": "ExportWorkerRegistrationRequest",
+  "description": "`POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.",
+  "type": "object",
+  "required": ["descriptor", "descriptorBytes", "publicKeys", "signed"],
+  "properties": {
+    "descriptor": {
+      "$ref": "urn:ygg:schema:export:worker-descriptor:1"
+    },
+    "descriptorBytes": {
+      "description": "The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "publicKeys": {
+      "title": "ExportWorkerPublicKeys",
+      "type": "object",
+      "required": ["x25519", "ed25519"],
+      "properties": {
+        "x25519": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
+        },
+        "ed25519": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
+        }
+      },
+      "additionalProperties": false
+    },
+    "signed": {
+      "description": "The admin-signed `processor` record (specs/ygg1 §13.3).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/signedRecord"
+    }
+  },
+  "additionalProperties": false
+}

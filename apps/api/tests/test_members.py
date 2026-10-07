@@ -657,7 +657,6 @@ async def test_invitation_checks(
         "canUpload": True,
         "reviewer": True,
         "canRunProcessors": False,
-        "canExport": False,
     }
     response, _ = await ring.invite(email, advance=False)
     assert response.status_code == 409 and problem_type(response) == "already-member"

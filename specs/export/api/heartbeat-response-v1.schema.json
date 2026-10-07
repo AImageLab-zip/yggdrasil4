@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:heartbeat-response:1",
+  "title": "ExportHeartbeatResponse",
+  "description": "Renewed lease. `cancelled` tells the worker to stop and abort its uploads.",
+  "type": "object",
+  "required": ["status", "expires"],
+  "properties": {
+    "status": {
+      "enum": [
+        "draft",
+        "queued",
+        "claimed",
+        "running",
+        "uploading",
+        "ready",
+        "expired",
+        "revoked",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "expires": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    }
+  },
+  "additionalProperties": false
+}

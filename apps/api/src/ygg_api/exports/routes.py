@@ -1,0 +1,599 @@
+"""Exports as project admins create, fill, start, cancel and list them (spec §14, arch §18).
+
+Creation is staged, since a large export carries millions of key grants:
+
+1. ``POST …/exports`` makes a draft: the export worker, the destination (one the worker's
+   descriptor lists), the days to keep the archive (1 to 30, default 7) and the parameters, sealed
+   at the current epoch as an `export-parameters` small object granted to the worker.
+2. ``POST …/exports/{id}/inputs`` adds up to 10,000 objects per request, each with its key
+   granted to the worker. The server checks that each is a live object of the project of the
+   stated kind (complete assets only; annotations at their current revision), that the grant
+   names the epoch of the object's key (`stale-grant`), and that nothing is listed twice;
+   re-sending an object already added with the same grant changes nothing.
+3. ``POST …/exports/{id}:start`` checks that every derived asset an annotation references is
+   among the inputs (`missing-derived-asset`) and that the project has fewer than
+   ``export_max_active`` unfinished exports (`too-many-exports`), fixes the input list and
+   queues the export for its worker.
+
+The admin's browser is the only source of the selection (labels live in encrypted bodies): the
+server never derives inputs and never decrypts, it only keeps the set inside the project and
+consistent. A draft not started within ``export_draft_ttl_hours`` is deleted (`expiry`).
+
+Every route needs `data.export`, which only admins hold and which the project's status allows
+while it is `active`, `read-only` or `archived`.
+"""
+
+import uuid
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from pydantic import Field
+from sqlalchemy import func, insert, select, text, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.annotations.models import Annotation, AnnotationRevision
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
+from ygg_api.data.models import Asset, AssetState, Patient, Series, Study
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.exports.models import (
+    FINAL,
+    UNFINISHED,
+    Destination,
+    Export,
+    ExportInput,
+    ExportInputKind,
+    ExportStatus,
+)
+from ygg_api.processors.models import Deployment, Processor, ProcessorKind, ProcessorStatus
+from ygg_api.processors.schema import Epoch, GrantedPayload, JobError, utc
+from ygg_api.projects import epochs
+from ygg_api.projects.authz import Permission, ProjectAccess, allowed
+from ygg_api.schema import UUID7, ApiModel
+
+MAX_INPUTS_PER_REQUEST = 10_000
+MAX_ERRORS = 100
+DEFAULT_DAYS = 7
+
+Days = Annotated[int, Field(ge=1, le=30)]
+
+
+class ExportCreateRequest(ApiModel):
+    worker: uuid.UUID
+    """The export worker's registration ID."""
+    destination: Destination
+    """One of the destinations the worker's descriptor lists."""
+    days: Days = DEFAULT_DAYS
+    """How long the archive is kept once ready."""
+    parameters: GrantedPayload
+    """The parameters (formats, selected tasks, labels and statuses, licence, card text): an
+    `export-parameters` small object sealed at the current epoch, its key granted to the
+    worker."""
+
+
+class ExportInputIn(ApiModel):
+    kind: ExportInputKind
+    id: uuid.UUID
+    revision: Annotated[int, Field(ge=1)] | None = None
+    """For annotations (required): the current revision, whose payload the admin's client
+    verified."""
+    epoch: Epoch
+    """The epoch of the object's key, which the grant binds."""
+    grant: epochs.SealedKey
+    """The object key HPKE-sealed to the worker (`bound-object-key-grant`)."""
+
+
+class ExportInputsRequest(ApiModel):
+    inputs: Annotated[list[ExportInputIn], Field(min_length=1, max_length=MAX_INPUTS_PER_REQUEST)]
+
+
+class ExportInputsResponse(ApiModel):
+    added: int
+    """Objects this request added (those already in the export are not counted again)."""
+    total: int
+    """Objects in the export now."""
+
+
+class Counters(ApiModel):
+    objects: int
+    bytes: int
+    """Ciphertext bytes of the input assets."""
+
+
+class ExportOut(ApiModel):
+    """An export as admins list it."""
+
+    id: uuid.UUID
+    worker: uuid.UUID
+    status: ExportStatus
+    destination: Destination
+    operator_visible: bool
+    """Whether the hosting server's worker packages it: the operator can see the data."""
+    days: int
+    created_by: uuid.UUID
+    totals: Counters
+    """The inputs and their ciphertext bytes (fixed once started)."""
+    progress: Counters
+    """What the worker reported done."""
+    expiries: int
+    """Leases that expired; the third fails the export."""
+    downloads: int
+    created: datetime
+    updated: datetime
+    started: datetime | None
+    ready: datetime | None
+    expires: datetime | None
+    revoked: datetime | None
+    purged: datetime | None
+
+    @classmethod
+    def of(cls, row: Export) -> ExportOut:
+        def at(moment: datetime | None) -> datetime | None:
+            return utc(moment) if moment is not None else None
+
+        return cls(
+            id=row.id,
+            worker=row.worker_id,
+            status=row.status,
+            destination=row.destination,
+            operator_visible=row.operator_visible,
+            days=row.days,
+            created_by=row.created_by,
+            totals=Counters(objects=row.objects_total, bytes=row.bytes_total),
+            progress=Counters(objects=row.objects_done, bytes=row.bytes_done),
+            expiries=row.expiries,
+            downloads=row.downloads,
+            created=utc(row.created_at),
+            updated=utc(row.updated_at),
+            started=at(row.started_at),
+            ready=at(row.ready_at),
+            expires=at(row.expires_at),
+            revoked=at(row.revoked_at),
+            purged=at(row.purged_at),
+        )
+
+
+class ExportInputOut(ApiModel):
+    kind: ExportInputKind
+    id: uuid.UUID
+    revision: int | None
+    epoch: int
+    """The epoch of the granted key."""
+
+
+class ExportDetail(ExportOut):
+    parameters: GrantedPayload
+    """The parameters as the admin's client sealed them (admins derive their key)."""
+    error: JobError | None
+    """The sealed, signed details the worker gave when it failed the export, if any."""
+    inputs: list[ExportInputOut]
+    """A page of the granted objects, in ID order."""
+    next: str | None
+    """Pass as `after` for the next page of inputs; null on the last."""
+
+
+class ExportPage(ApiModel):
+    items: list[ExportOut]
+    next: str | None
+    """Pass as `after` for the next page (older exports); null on the last."""
+
+
+def _problem(
+    status: int, slug: str, detail: str, pointers: list[str] | None = None
+) -> ProblemError:
+    errors = [
+        InvalidParam(pointer=pointer, detail=detail, code=slug)
+        for pointer in (pointers or [])[:MAX_ERRORS]
+    ]
+    return ProblemError(status, slug, detail, errors=errors or None)
+
+
+async def _export(db: AsyncSession, access: ProjectAccess, export_id: uuid.UUID) -> Export:
+    """The project's export, locked until commit."""
+    row = await db.scalar(
+        select(Export)
+        .where(Export.id == export_id, Export.project_id == access.project.id)
+        .with_for_update()
+    )
+    if row is None:
+        raise ProblemError(404, "not-found", "No such export.")
+    return row
+
+
+router = APIRouter(prefix="/projects/{project_id}/exports", tags=["exports"])
+
+
+@router.post("", status_code=201)
+async def create_export(
+    body: ExportCreateRequest,
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ExportOut:
+    """Create a draft export for one of the project's export workers."""
+    project = access.project
+    worker = await db.scalar(
+        select(Processor).where(Processor.id == body.worker, Processor.project_id == project.id)
+    )
+    if worker is None:
+        raise ProblemError(422, "unknown-export-worker", "The project has no such export worker.")
+    if worker.kind is not ProcessorKind.EXPORT_WORKER:
+        raise ProblemError(
+            422, "not-an-export-worker", "A processor runs jobs; choose an export worker."
+        )
+    if worker.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(409, "processor-revoked", "The export worker was revoked.")
+    if body.destination not in worker.descriptor.get("destinations", []):
+        raise _problem(
+            422,
+            "unsupported-destination",
+            f"The export worker does not write to {body.destination.value!r}.",
+            ["/body/destination"],
+        )
+    epochs.check_current(project, body.parameters.epoch)
+    row = Export(
+        id=uuid.uuid7(),
+        project_id=project.id,
+        created_by=auth.user.id,
+        worker_id=worker.id,
+        operator_visible=worker.deployment is Deployment.BUNDLED,
+        destination=body.destination,
+        status=ExportStatus.DRAFT,
+        days=body.days,
+        parameters=body.parameters.model_dump(mode="json", by_alias=True),
+    )
+    db.add(row)
+    await db.flush()
+    await audit.append(
+        db,
+        audit.AuditAction.EXPORT_CREATE,
+        actor_id=auth.user.id,
+        object_id=row.id,
+        project_id=project.id,
+    )
+    if row.operator_visible:
+        await audit.append(
+            db,
+            audit.AuditAction.EXPORT_OPERATOR_VISIBLE,
+            actor_id=auth.user.id,
+            object_id=row.id,
+            project_id=project.id,
+        )
+    await db.commit()
+    await db.refresh(row)
+    return ExportOut.of(row)
+
+
+type Located = tuple[int, int, int | None]
+"""What the server knows of an object: the epoch of its key, its ciphertext size (assets; 0
+otherwise) and, for annotations, its current revision."""
+
+
+async def _locate(
+    db: AsyncSession, project_id: uuid.UUID, kind: ExportInputKind, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Located]:
+    """The live objects of this kind among ``ids`` in the project."""
+    found: dict[uuid.UUID, Located] = {}
+    if kind is ExportInputKind.ASSET:
+        rows = await db.execute(
+            select(Asset.id, Asset.epoch, Asset.size).where(
+                Asset.project_id == project_id,
+                Asset.id.in_(ids),
+                Asset.deleted_at.is_(None),
+                Asset.state == AssetState.COMPLETE,
+            )
+        )
+        return {row_id: (epoch, size, None) for row_id, epoch, size in rows}
+    if kind is ExportInputKind.ANNOTATION:
+        annotations = await db.execute(
+            select(Annotation.id, Annotation.revision).where(
+                Annotation.project_id == project_id,
+                Annotation.id.in_(ids),
+                Annotation.deleted_at.is_(None),
+            )
+        )
+        current = {row_id: revision for row_id, revision in annotations}
+        if current:
+            revisions = await db.execute(
+                select(AnnotationRevision.annotation_id, AnnotationRevision.epoch).where(
+                    tuple_(AnnotationRevision.annotation_id, AnnotationRevision.revision).in_(
+                        list(current.items())
+                    )
+                )
+            )
+            for row_id, epoch in revisions:
+                found[row_id] = (epoch, 0, current[row_id])
+        return found
+    models: dict[ExportInputKind, type[Patient] | type[Study] | type[Series]] = {
+        ExportInputKind.PATIENT: Patient,
+        ExportInputKind.STUDY: Study,
+        ExportInputKind.SERIES: Series,
+    }
+    model = models[kind]
+    entities = await db.execute(
+        select(model.id, model.epoch).where(
+            model.project_id == project_id, model.id.in_(ids), model.deleted_at.is_(None)
+        )
+    )
+    return {row_id: (epoch, 0, None) for row_id, epoch in entities}
+
+
+@router.post("/{export_id}/inputs")
+async def add_inputs(
+    export_id: uuid.UUID,
+    body: ExportInputsRequest,
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT)],
+    db: Session,
+) -> ExportInputsResponse:
+    """Add objects with their key grants to a draft export (at most 10,000 per request)."""
+    export = await _export(db, access, export_id)
+    if export.status is not ExportStatus.DRAFT:
+        raise ProblemError(
+            409, "export-status", "Only a draft accepts inputs; a started export is fixed."
+        )
+    inputs = body.inputs
+    seen: dict[uuid.UUID, int] = {}
+    duplicates = []
+    for index, item in enumerate(inputs):
+        if item.id in seen:
+            duplicates.append(f"/body/inputs/{index}/id")
+        seen[item.id] = index
+    if duplicates:
+        raise _problem(422, "duplicate-input", "List each object once.", duplicates)
+    revisions = [
+        f"/body/inputs/{index}/revision"
+        for index, item in enumerate(inputs)
+        if (item.kind is ExportInputKind.ANNOTATION) != (item.revision is not None)
+    ]
+    if revisions:
+        raise _problem(
+            422,
+            "invalid-revision",
+            "Annotations name the revision they export; other objects name none.",
+            revisions,
+        )
+
+    by_kind: dict[ExportInputKind, list[uuid.UUID]] = defaultdict(list)
+    for item in inputs:
+        by_kind[item.kind].append(item.id)
+    located: dict[uuid.UUID, Located] = {}
+    for kind, ids in by_kind.items():
+        found = await _locate(db, access.project.id, kind, ids)
+        located.update({object_id: found[object_id] for object_id in ids if object_id in found})
+    if unknown := [
+        f"/body/inputs/{index}/id" for index, item in enumerate(inputs) if item.id not in located
+    ]:
+        raise _problem(
+            422,
+            "unknown-object",
+            "Each input must be a live object of the project of the stated kind (assets: "
+            "complete ones).",
+            unknown,
+        )
+    if stale_revision := [
+        f"/body/inputs/{index}/revision"
+        for index, item in enumerate(inputs)
+        if item.revision is not None and item.revision != located[item.id][2]
+    ]:
+        raise _problem(
+            409,
+            "stale-revision",
+            "Export an annotation's current revision; it was revised since you read it.",
+            stale_revision,
+        )
+    if stale := [
+        f"/body/inputs/{index}/epoch"
+        for index, item in enumerate(inputs)
+        if item.epoch != located[item.id][0]
+    ]:
+        raise _problem(
+            409,
+            "stale-grant",
+            "Grant each object's current key: the object was re-encrypted under another epoch.",
+            stale,
+        )
+
+    stored = {
+        row.object_id: row
+        for row in await db.scalars(
+            select(ExportInput).where(
+                ExportInput.export_id == export.id, ExportInput.object_id.in_(list(seen))
+            )
+        )
+    }
+    if conflicts := [
+        f"/body/inputs/{index}/id"
+        for index, item in enumerate(inputs)
+        if item.id in stored
+        and (stored[item.id].kind, stored[item.id].revision, stored[item.id].grant)
+        != (item.kind, item.revision, item.grant)
+    ]:
+        raise _problem(
+            409,
+            "duplicate-input",
+            "The export already holds these objects with another grant.",
+            conflicts,
+        )
+    new = [item for item in inputs if item.id not in stored]
+    if new:
+        await db.execute(
+            insert(ExportInput),
+            [
+                {
+                    "export_id": export.id,
+                    "object_id": item.id,
+                    "kind": item.kind,
+                    "revision": item.revision,
+                    "epoch": item.epoch,
+                    "grant": item.grant,
+                }
+                for item in new
+            ],
+        )
+        export.objects_total += len(new)
+        export.bytes_total += sum(located[item.id][1] for item in new)
+    total = export.objects_total
+    await db.commit()
+    return ExportInputsResponse(added=len(new), total=total)
+
+
+async def _missing_derived_assets(db: AsyncSession, export_id: uuid.UUID) -> list[uuid.UUID]:
+    """Derived assets the exported annotation revisions reference but the inputs lack."""
+    rows = await db.scalars(
+        text(
+            """
+            SELECT DISTINCT referenced.asset
+            FROM export_inputs AS input
+            JOIN annotation_revisions AS revision
+              ON revision.annotation_id = input.object_id AND revision.revision = input.revision
+            CROSS JOIN LATERAL unnest(revision.assets) AS referenced(asset)
+            WHERE input.export_id = :export_id
+              AND input.kind = 'annotation'
+              AND NOT EXISTS (
+                SELECT 1 FROM export_inputs AS listed
+                WHERE listed.export_id = :export_id
+                  AND listed.kind = 'asset'
+                  AND listed.object_id = referenced.asset
+              )
+            LIMIT :limit
+            """
+        ),
+        {"export_id": export_id, "limit": MAX_ERRORS},
+    )
+    return list(rows)
+
+
+@router.post("/{export_id}:start")
+async def start_export(
+    export_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT, lock=True)],
+    auth: CurrentAuth,
+    db: Session,
+    settings: AppSettings,
+) -> ExportOut:
+    """Queue a draft for its worker; its inputs are fixed from now on."""
+    project = access.project
+    export = await _export(db, access, export_id)
+    if export.status is not ExportStatus.DRAFT:
+        raise ProblemError(409, "export-status", f"The export is {export.status.value}.")
+    worker = await db.get_one(Processor, export.worker_id)
+    if worker.status is not ProcessorStatus.ACTIVE:
+        raise ProblemError(409, "processor-revoked", "The export worker was revoked.")
+    if export.objects_total == 0:
+        raise ProblemError(422, "no-inputs", "Add the objects to export first.")
+    if missing := await _missing_derived_assets(db, export.id):
+        raise ProblemError(
+            422,
+            "missing-derived-asset",
+            "Include every derived asset the exported annotations reference; missing: "
+            + ", ".join(str(asset_id) for asset_id in missing[:5])
+            + ("…" if len(missing) > 5 else "."),
+        )
+    active = await db.scalar(
+        select(func.count())
+        .select_from(Export)
+        .where(Export.project_id == project.id, Export.status.in_(UNFINISHED))
+    )
+    if (active or 0) >= settings.export_max_active:
+        raise ProblemError(
+            409,
+            "too-many-exports",
+            f"The project allows {settings.export_max_active} unfinished exports at once.",
+        )
+    export.status = ExportStatus.QUEUED
+    export.started_at = datetime.now(UTC)
+    await audit.append(
+        db,
+        audit.AuditAction.EXPORT_GRANT,
+        actor_id=auth.user.id,
+        object_id=export.id,
+        project_id=project.id,
+    )
+    await db.commit()
+    await db.refresh(export)
+    return ExportOut.of(export)
+
+
+@router.post("/{export_id}:cancel")
+async def cancel_export(
+    export_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT)],
+    auth: CurrentAuth,
+    db: Session,
+) -> ExportOut:
+    """Cancel an export that is not ready or ended; a worker holding its lease learns it from
+    its next heartbeat and must stop."""
+    export = await _export(db, access, export_id)
+    if export.status in FINAL:
+        raise ProblemError(409, "export-final", f"The export already ended: {export.status.value}.")
+    export.status = ExportStatus.CANCELLED
+    await audit.append(
+        db,
+        audit.AuditAction.EXPORT_CANCEL,
+        actor_id=auth.user.id,
+        object_id=export.id,
+        project_id=access.project.id,
+    )
+    await db.commit()
+    await db.refresh(export)
+    return ExportOut.of(export)
+
+
+@router.get("")
+async def list_exports(
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT)],
+    db: Session,
+    status: Annotated[ExportStatus | None, Query(description="Only exports in this state.")] = None,
+    after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> ExportPage:
+    """The project's exports, newest first."""
+    query = select(Export).where(Export.project_id == access.project.id)
+    if status is not None:
+        query = query.where(Export.status == status)
+    if after is not None:
+        query = query.where(Export.id < after)
+    rows = list(await db.scalars(query.order_by(Export.id.desc()).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return ExportPage(
+        items=[ExportOut.of(row) for row in rows], next=str(rows[-1].id) if more else None
+    )
+
+
+@router.get("/{export_id}")
+async def get_export(
+    export_id: uuid.UUID,
+    access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT)],
+    db: Session,
+    after: Annotated[UUID7 | None, Query(description="`next` of the previous inputs page.")] = None,
+    kind: Annotated[ExportInputKind | None, Query(description="Only inputs of this kind.")] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 500,
+) -> ExportDetail:
+    """An export with a page of the objects granted to its worker, in ID order."""
+    export = await db.scalar(
+        select(Export).where(Export.id == export_id, Export.project_id == access.project.id)
+    )
+    if export is None:
+        raise ProblemError(404, "not-found", "No such export.")
+    query = select(ExportInput).where(ExportInput.export_id == export.id)
+    if kind is not None:
+        query = query.where(ExportInput.kind == kind)
+    if after is not None:
+        query = query.where(ExportInput.object_id > after)
+    rows = list(await db.scalars(query.order_by(ExportInput.object_id).limit(limit + 1)))
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return ExportDetail(
+        **ExportOut.of(export).model_dump(),
+        parameters=GrantedPayload.model_validate(export.parameters),
+        error=JobError.model_validate(export.error) if export.error else None,
+        inputs=[
+            ExportInputOut(kind=row.kind, id=row.object_id, revision=row.revision, epoch=row.epoch)
+            for row in rows
+        ],
+        next=str(rows[-1].object_id) if more else None,
+    )

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:part-complete-request:1",
+  "title": "ExportPartCompleteRequest",
+  "description": "`POST /v1/processors/{processorId}/exports/{exportId}/parts/{part}:complete` (WP-54c): completes an archive part's multipart upload. The server never reads the archive back. Answered with no content.",
+  "type": "object",
+  "required": ["lease", "size", "sha256", "chunks"],
+  "properties": {
+    "lease": {
+      "description": "Lease ID from the claim. Calls with a stale lease fail with `urn:ygg:problem:lease-lost`.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "size": {
+      "description": "The part's length in bytes.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "sha256": {
+      "description": "The whole part's SHA-256, listed by the link (WP-54c).",
+      "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
+    },
+    "chunks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "title": "ExportPartChunk",
+        "type": "object",
+        "required": ["chunk", "sha256"],
+        "properties": {
+          "chunk": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "sha256": {
+            "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

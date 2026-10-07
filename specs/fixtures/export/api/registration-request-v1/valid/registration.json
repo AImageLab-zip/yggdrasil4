@@ -1,0 +1,22 @@
+{
+  "descriptor": {
+    "kind": "export-worker",
+    "id": "ygg.export-worker",
+    "version": "1.0.0",
+    "name": "Yggdrasil export worker",
+    "description": "Packages exports as the Yggdrasil Native Export.",
+    "homepage": "https://yggdrasil.example.org/docs/export",
+    "formats": ["ygg-native", "csv", "nifti"],
+    "destinations": ["host", "worker"]
+  },
+  "descriptorBytes": "eyJraW5kIjogImV4cG9ydC13b3JrZXIiLCAiaWQiOiAieWdnLmV4cG9ydC13b3JrZXIiLCAidmVyc2lvbiI6ICIxLjAuMCIsICJuYW1lIjogIllnZ2RyYXNpbCBleHBvcnQgd29ya2VyIiwgImRlc2NyaXB0aW9uIjogIlBhY2thZ2VzIGV4cG9ydHMgYXMgdGhlIFlnZ2RyYXNpbCBOYXRpdmUgRXhwb3J0LiIsICJob21lcGFnZSI6ICJodHRwczovL3lnZ2RyYXNpbC5leGFtcGxlLm9yZy9kb2NzL2V4cG9ydCIsICJmb3JtYXRzIjogWyJ5Z2ctbmF0aXZlIiwgImNzdiIsICJuaWZ0aSJdLCAiZGVzdGluYXRpb25zIjogWyJob3N0IiwgIndvcmtlciJdfQ==",
+  "publicKeys": {
+    "x25519": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "ed25519": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+  },
+  "signed": {
+    "record": "eWdnMS1zbWFsbC1vYmplY3QtY2lwaGVydGV4dA==",
+    "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "signer": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007"
+  }
+}
