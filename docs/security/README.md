@@ -4,7 +4,7 @@ Yggdrasil 4 stores medical images that browsers de-identify and encrypt before u
 
 Status: **prepared, not yet sent.** The project owner reviews this package, picks the reviewers and the revision, and sends it. Nothing here has been seen by an external reviewer yet.
 
-Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. They are fixed, or recorded as documented limits, by the Phase 1b work packages (`docs/plan/README.md`), which also update this package; send it only once Phase 1b is done.
+Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work packages of Phase 1b (WP-38 to WP-50) fixed each one or recorded it as a documented limit; the review's *Resolution* column names the work package and the test, or the limit. The rest of Phase 1b (autosave, export, follow-ups) still changes the code, so the revision to send is fixed after WP-78.
 
 ## What we ask the reviewers
 
@@ -20,7 +20,7 @@ The questions we would most like answered are at the end of [threat-model.md](th
 
 | Document | What it covers |
 | --- | --- |
-| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; later minor additions are listed below. |
+| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`) is summarised below. |
 | [threat-model.md](threat-model.md) | Assets, adversaries, trust boundaries, what each protection holds against, the honest limits, and the questions for the reviewers. |
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
@@ -28,9 +28,21 @@ The questions we would most like answered are at the end of [threat-model.md](th
 | [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16, §18 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made), the honest limits as users are told them, and export (§18). |
 | [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10, §14 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10), export (§14). |
 
-### Changes to YGG1 since `specs-v1.0.0`
+### Changes to YGG1 since `specs-v1.0.0`: version 1.1 (`specs-v1.1.0`)
 
-Additive only (minor releases of the contracts, `specs/README.md` changelog): the small-object types `project-text`, `trust-store`, `draft-store`, `index-cache` and `annotation-draft`; §10.1–§10.4 (client-side stores keyed from the identity or the device key, and the index cache under the device key); the `audit-reason` binding clarified. Nothing in the wire format of v1.0.0 changed. `git diff specs-v1.0.0 -- specs/ygg1` shows every line.
+YGG1 1.1 (WP-46 to WP-50) answers findings M2, H2, M3 and L20 of the internal review. It adds, without changing any version 1 layout (`git diff specs-v1.0.0 -- specs/ygg1` shows every line):
+
+- **Key modes by writer** (§2.3): members derive object keys, processors seal them; a reader refuses `sealed` on anything a member writes.
+- **Context-bound small objects, version 2** (§4.1) for entity metadata, annotation payloads, job logs and project-level text: the AAD binds the SHA-256 of the object's context (project; kind and parent row; target and task; job), and entity metadata carries a per-row revision readers keep. The version 1 functions of both implementations refuse these types (WP-50).
+- **Job parameters** (§4.2): keys derived from the epoch secret, and `parametersHash` an HMAC under that key instead of a plain SHA-256 (WP-50).
+- **Bound purposes** (§6.1): `bound-object-key-grant` and `bound-epoch-key` end `info` with the project's log root, so grants and wraps made for the real project do not open for a processor shown a forged log.
+- **Processor output signatures** (§6.2, domain `"YGG1-OUT"`): every object a processor writes is signed with its registered Ed25519 key; members verify against the replayed log.
+- **Trust anchors** (§14.2): a processor replays the log against a root or an admin's key given out of band; trust on first use only by explicit opt-in.
+- **Bundle updates** (§11.5, WP-43, domain `"YGG1-BUNDLE"`): a change to an account's stored keys is signed by its identity.
+- **Vectors:** `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json`, `output-signatures.json`, `log-anchors.json`, `parameters-hash.json` and `keys-bundle-updates.json`, checked in both languages. `small-objects.json` now uses version 1 types only (its 1.0 entries were context-bound types, which a 1.1 reader must refuse at version 1).
+- Earlier minor additions: the small-object types `project-text`, `trust-store`, `draft-store`, `index-cache` and `annotation-draft`, the client-side stores of §10.1–§10.4, and the `audit-reason` binding clarified.
+
+The contracts stay additive: new fields are optional in JSON Schema and required by YGG1 1.1's rules, so the release is `specs-v1.1.0` (`specs/README.md`, changelog).
 
 ## The revision under review
 

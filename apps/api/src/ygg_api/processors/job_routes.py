@@ -23,6 +23,7 @@ from sqlalchemy import insert, select
 
 from ygg_api import audit
 from ygg_api.annotations import tasks
+from ygg_api.annotations.models import AnnotationRevision
 from ygg_api.auth.sessions import CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
@@ -97,6 +98,12 @@ class JobDetail(ProjectJob):
     """Every object the job may read."""
     error: JobError | None
     """The sealed details the processor gave when it failed the job, if any."""
+    parameters: GrantedPayload | None
+    """The job's parameters as the triggering member sealed them: members derive their key from
+    the epoch secret and check results' `parametersHash` against them (YGG1 §4.2)."""
+    stated_parameters_hashes: list[str]
+    """The distinct `parametersHash` values the job's result revisions state, lowercase hex: a
+    member's client compares them with the HMAC of `parameters` (review finding L20)."""
 
 
 class JobLogOut(ApiModel):
@@ -352,9 +359,20 @@ async def get_job(
         select(JobInput).where(JobInput.job_id == job.id).order_by(JobInput.object_id)
     )
     outputs = await outputs_of(db, [job.id])
+    stated = await db.scalars(
+        select(AnnotationRevision.parameters_hash)
+        .where(
+            AnnotationRevision.job_id == job.id,
+            AnnotationRevision.project_id == job.project_id,
+            AnnotationRevision.parameters_hash.is_not(None),
+        )
+        .distinct()
+    )
     return JobDetail(
         **_project_job(job, outputs[job.id]).model_dump(),
         error=JobError.model_validate(job.error) if job.error else None,
+        parameters=GrantedPayload.model_validate(job.parameters) if job.parameters else None,
+        stated_parameters_hashes=sorted(h.hex() for h in stated if h is not None),
         inputs=[
             JobInputOut(
                 kind=row.kind,

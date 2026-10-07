@@ -4,6 +4,7 @@
 // Run through `make gen`; CI fails if the committed vectors drift.
 
 import { readFileSync } from "node:fs";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { buildHeader } from "../src/asset.ts";
 import {
   type BoundRef,
@@ -22,6 +23,7 @@ import {
   outputMessage,
   signOutput,
 } from "../src/output.ts";
+import { NO_PARAMETERS_HASH, parametersHash } from "../src/parameters.ts";
 import { type LogRecord, type RecordBody, recordHash, signRecord } from "../src/record.ts";
 import { sealSmallObjectWithNonce } from "../src/small.ts";
 import { ready } from "../src/sodium.ts";
@@ -752,4 +754,30 @@ write("log-anchors.json", {
       error: "invalid-argument",
     },
   ],
+});
+
+// Job parameters' hash (§4.2; review finding L20): HMAC under the parameters' derived key.
+const parameterIds = [
+  "0190f8a6-4000-7000-8000-000000000003",
+  "0190f8a6-4000-7000-8000-000000000004",
+  "0190f8a6-4000-7000-8000-000000000005",
+];
+const parameterTexts = ['{"threshold":300}', "{}", '{"organs":["liver","spleen"],"fast":true}'];
+write("parameters-hash.json", {
+  description:
+    'YGG1 1.1 job parameters (specs/ygg1 §4.2, §9.1): `key` is the `job-parameters` object key derived from `epochSecret` and `parametersId`; `parametersHash` is HMAC-SHA256(key, "YGG1 parameters-hash" ‖ plaintext). `sha256` is the plain SHA-256 of the plaintext that processors stated before 1.1, which a reader MUST NOT accept. `noParameters` is the hash of a job without parameters.',
+  epochSecret: toHex(epochSecret),
+  noParameters: NO_PARAMETERS_HASH,
+  positive: parameterIds.map((parametersId, i) => {
+    const plaintext = new TextEncoder().encode(parameterTexts[i]);
+    const key = deriveObjectKey(epochSecret, parametersId);
+    return {
+      name: `parameters-${i}`,
+      parametersId,
+      key: toHex(key),
+      plaintext: toHex(plaintext),
+      parametersHash: parametersHash(key, plaintext),
+      sha256: toHex(sha256(plaintext)),
+    };
+  }),
 });

@@ -13,6 +13,7 @@ import {
   generateIdentity,
   type KeyMode,
   type LogState,
+  NO_PARAMETERS_HASH,
   type ObjectKind,
   type Output,
   type OutputType,
@@ -21,6 +22,7 @@ import {
   openKey,
   openSmallObject,
   outputMessage,
+  parametersHash,
   randomObjectKey,
   ready,
   replayLog,
@@ -380,6 +382,37 @@ describe("derived keys are unchanged in 1.1", () => {
     const sealed = sealBoundObject(deriveObjectKey(secret, objectId), new Uint8Array(), ref);
     expect(openBoundObject(deriveObjectKey(secret, objectId), sealed, ref)).toEqual(
       new Uint8Array(),
+    );
+  });
+});
+
+describe("job parameters' hash (§4.2, L20)", () => {
+  interface ParametersVector {
+    name: string;
+    parametersId: string;
+    key: string;
+    plaintext: string;
+    parametersHash: string;
+    sha256: string;
+  }
+  const v = load<{ epochSecret: string; noParameters: string; positive: ParametersVector[] }>(
+    "parameters-hash.json",
+  );
+
+  test.each(v.positive)("$name is an HMAC under the derived key, not a SHA-256", (p) => {
+    const key = deriveObjectKey(fromHex(v.epochSecret), p.parametersId);
+    expect(toHex(key)).toBe(p.key);
+    const hash = parametersHash(key, fromHex(p.plaintext));
+    expect(hash).toBe(p.parametersHash);
+    expect(hash).not.toBe(p.sha256);
+    const other = randomObjectKey();
+    expect(parametersHash(other, fromHex(p.plaintext))).not.toBe(p.parametersHash);
+  });
+
+  test("a job without parameters, and a bad key", async () => {
+    expect(NO_PARAMETERS_HASH).toBe(v.noParameters);
+    expect(await errorCode(() => parametersHash(new Uint8Array(31), new Uint8Array()))).toBe(
+      "invalid-argument",
     );
   });
 });

@@ -1,14 +1,17 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
+import { createHash } from "node:crypto";
 import {
   createProjectEpoch,
   deriveObjectKey,
   type EpochKey,
   epochSecret,
   generateIdentity,
+  NO_PARAMETERS_HASH,
   openEpochChain,
   openKey,
   openSmallObject,
+  parametersHash,
   randomObjectKey,
   ready,
   replayLog,
@@ -17,6 +20,7 @@ import {
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
 import { beforeAll, describe, expect, it } from "vitest";
 import { member, ProjectLog, person, rejection, sync, TestProcessor } from "./testing.ts";
 
@@ -124,6 +128,32 @@ describe("registration and grants", () => {
         objectId: parameters.id,
       }),
     ).toEqual(text);
+
+    // Members open them under the derived key and get the HMAC a result must state (L20).
+    expect(parametersKey).toEqual(
+      deriveObjectKey(await epochSecret(log.projectId, epoch), parameters.id),
+    );
+    const stored = { id: parameters.id, epoch: 1, ciphertext: parameters.ciphertext };
+    const opened = await keys.openJobParameters(log.projectId, stored);
+    expect(opened).toEqual({
+      text: '{"threshold":250}',
+      parametersHash: parametersHash(parametersKey, text),
+    });
+    // The plain SHA-256 processors stated before YGG1 1.1 is not that hash.
+    expect(opened.parametersHash).not.toBe(createHash("sha256").update(text).digest("hex"));
+    expect(await keys.openJobParameters(log.projectId, null)).toEqual({
+      text: "",
+      parametersHash: NO_PARAMETERS_HASH,
+    });
+    // Parameters under a random key (before WP-50) do not open for members.
+    const random = randomObjectKey();
+    const legacy = {
+      ...stored,
+      ciphertext: sealSmallObject(random, text, { type: "job-parameters", objectId: stored.id }),
+    };
+    expect((await rejection(keys.openJobParameters(log.projectId, legacy))).code).toBe(
+      "authentication-failed",
+    );
   });
 
   it("grants nothing to processors the log does not hold for per-job access", async () => {
@@ -278,7 +308,10 @@ describe("job logs", () => {
       subjectId: id,
       epoch: 1,
     });
-    const ciphertext = sealSmallObject(key, encode(message), { type: "job-log", objectId: id });
+    const ciphertext = sealLegacySmallObject(key, encode(message), {
+      type: "job-log",
+      objectId: id,
+    });
     const v1 = {
       id,
       epoch: 1,

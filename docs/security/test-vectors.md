@@ -6,10 +6,11 @@ YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON
 | --- | --- | --- |
 | `object-keys.json` | §2.1 derivation | TypeScript, Python |
 | `assets.json` | §3 container: positive vectors, and truncation, chunk swaps, splices, wrong ID or key | TypeScript, Python |
-| `small-objects.json` | §4 small objects, with mutations and wrong type, ID, revision or key | TypeScript, Python |
+| `small-objects.json` | §4 small objects of version 1 types (since 1.1; the 1.0 file used context-bound types, see YGG1 §9), with mutations, wrong type, ID, revision or key, and a context-bound type refused by the version 1 functions | TypeScript, Python |
 | `hpke.json` | §6 HPKE sealing with `info` (fixed ephemeral keys), and wrong purpose, subject, epoch or recipient | TypeScript, Python |
 | `rfc9180.json` | The RFC 9180 vector of this suite in base mode (from the CFRG repository) | TypeScript, Python |
 | `keys-bundles.json` | §11 bundles and every slot kind | TypeScript |
+| `keys-bundle-updates.json` | §11.5 bundle updates signed by the identity (WP-43), and every change the server must refuse | TypeScript, Python |
 | `keys-epochs.json` | §12 epoch secrets, wraps and the chain | TypeScript, Python |
 | `keys-log.json` | §13–§14: 18 records of every type, the replayed state, and 30 rejected histories (signers who are not admins, bad signatures, tampered or trailing bytes, forks, replays, gaps, a changed root, removing the last admin, reused invitations) | TypeScript, Python |
 | `keys-safety-codes.json` | §15 | TypeScript |
@@ -18,6 +19,7 @@ YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON
 | `key-modes.json` | §2.3 (1.1) every object kind, writer and key mode | TypeScript, Python |
 | `output-signatures.json` | §6.2 (1.1) signatures of each output type by `keys-log.json`'s processor, and another signer, sealed key, object, revision, epoch, content, type, root or processor | TypeScript, Python |
 | `log-anchors.json` | §14.2 (1.1) first replays against a root or an admin-key anchor, and an operator's forged history of the same project | TypeScript, Python |
+| `parameters-hash.json` | §4.2 (1.1) job parameters' keys derived from the epoch secret and their `parametersHash` (an HMAC), with the plain SHA-256 of version 1 that a reader refuses | TypeScript, Python |
 
 Python implements what a processor needs (all of part 1 with YGG1 1.1, epochs, the log and its anchors of part 2), so it skips bundles and safety codes.
 

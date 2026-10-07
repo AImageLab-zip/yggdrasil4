@@ -3144,8 +3144,9 @@ export interface components {
         };
         /**
          * GrantedPayload
-         * @description An object a member's client encrypted for one job: a small object under a random key,
-         *     that key sealed to the processor (`object-key-grant`).
+         * @description An object a member's client encrypted for one job: a small object under its key (derived
+         *     from the epoch secret since YGG1 1.1), that key sealed to the processor
+         *     (`bound-object-key-grant`).
          */
         GrantedPayload: {
             /** Ciphertext */
@@ -3359,6 +3360,11 @@ export interface components {
              */
             outputs: string[];
             /**
+             * @description The job's parameters as the triggering member sealed them: members derive their key from
+             *     the epoch secret and check results' `parametersHash` against them (YGG1 §4.2).
+             */
+            parameters: components["schemas"]["GrantedPayload"] | null;
+            /**
              * Processor
              * Format: uuid
              */
@@ -3368,6 +3374,12 @@ export interface components {
              * Format: uuid
              */
             siteId: string;
+            /**
+             * Statedparametershashes
+             * @description The distinct `parametersHash` values the job's result revisions state, lowercase hex: a
+             *     member's client compares them with the HMAC of `parameters` (review finding L20).
+             */
+            statedParametersHashes: string[];
             status: components["schemas"]["JobStatus"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
@@ -4619,7 +4631,7 @@ export interface components {
             method: components["schemas"]["Method"];
             /**
              * Parametershash
-             * @description Lowercase hex SHA-256 of the job's parameters (processors).
+             * @description The job parameters' hash (processors): an HMAC under the parameters' key since YGG1 1.1.
              */
             parametersHash?: string | null;
         };

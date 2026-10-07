@@ -13,10 +13,10 @@ import {
   ready,
   sealBoundObject,
   sealKey,
-  sealSmallObject,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
 import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
@@ -121,7 +121,7 @@ describe("rows", () => {
       parentId: null,
       encMeta: {
         enc: toBase64(
-          sealSmallObject(
+          sealLegacySmallObject(
             deriveObjectKey(project.secret, legacyId),
             encoder.encode(JSON.stringify(patient)),
             { type: "entity-meta", objectId: legacyId },
@@ -398,7 +398,7 @@ describe("annotation payloads", () => {
       payload: {
         ...good.payload,
         enc: toBase64(
-          sealSmallObject(key, encoder.encode(JSON.stringify(PAYLOAD)), {
+          sealLegacySmallObject(key, encoder.encode(JSON.stringify(PAYLOAD)), {
             type: "annotation-payload",
             objectId: good.id,
             revision: 1,

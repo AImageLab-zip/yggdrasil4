@@ -159,7 +159,7 @@ export interface Provenance {
    */
   job?: Uuid;
   /**
-   * SHA-256 of the exact plaintext parameter bytes of the job (of the empty string when the job has none). Required for processors.
+   * The job parameters' hash (YGG1 §4.2): HMAC-SHA256 under the parameters' object key of the domain and the exact plaintext bytes since YGG1 1.1 (a plain SHA-256 before); the SHA-256 of the empty string when the job has none. Required for processors.
    */
   parametersHash?: Sha256;
   /**
@@ -1401,7 +1401,7 @@ export interface ResultAnnotation {
   target: Target;
   method?: "automatic" | "semi-automatic";
   /**
-   * SHA-256 of the exact plaintext parameter bytes (of the empty string when there are none).
+   * The job parameters' hash (YGG1 §4.2): HMAC-SHA256 under the parameters' object key of the domain and the exact plaintext bytes; the SHA-256 of the empty string when there are none.
    */
   parametersHash: Sha256;
   derivedFrom?: Uuid[];

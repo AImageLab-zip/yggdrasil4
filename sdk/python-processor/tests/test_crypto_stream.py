@@ -131,6 +131,17 @@ def test_small_object_types_are_restricted(object_type: str) -> None:
     assert error.value.code == "invalid-argument"
 
 
+@pytest.mark.parametrize("object_type", sorted(crypto.BOUND_TYPES))
+def test_version_1_refuses_the_context_bound_types(object_type: str) -> None:
+    key = crypto.random_object_key()
+    v1 = crypto.seal_small_object(key, b"", object_type="job-parameters", object_id=crypto.uuid7())
+    with pytest.raises(crypto.Ygg1Error) as sealing:
+        crypto.seal_small_object(key, b"", object_type=object_type, object_id=crypto.uuid7())
+    with pytest.raises(crypto.Ygg1Error) as opening:
+        crypto.open_small_object(key, v1, object_type=object_type, object_id=crypto.uuid7())
+    assert (sealing.value.code, opening.value.code) == ("invalid-argument", "invalid-argument")
+
+
 def test_uuid7() -> None:
     ids = {crypto.uuid7() for _ in range(1000)}
     assert len(ids) == 1000

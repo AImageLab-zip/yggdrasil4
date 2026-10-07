@@ -23,6 +23,7 @@ import {
   type Job,
   type JobStatus,
   jobLogQuery,
+  jobParametersQuery,
   jobQuery,
   jobsQuery,
   OPEN_JOBS,
@@ -51,6 +52,14 @@ const messages = defineMessages({
   },
   decrypting: { id: "processors.jobs.decrypting", defaultMessage: "Decrypting the log…" },
   unknownProcessor: { id: "processors.jobs.unknownProcessor", defaultMessage: "Unknown processor" },
+  parameters: { id: "processors.jobs.parameters", defaultMessage: "Parameters" },
+  noParameters: { id: "processors.jobs.noParameters", defaultMessage: "None." },
+});
+
+const parametersMismatch = defineMessage<{ count: number }>({
+  id: "processors.jobs.parametersMismatch",
+  defaultMessage:
+    "{count, plural, one {# result states} other {# results state}} other parameters than this job's: they cannot be traced to it.",
 });
 
 const statusMessages = defineMessages({
@@ -105,8 +114,20 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
   const intl = useIntl();
   const queryClient = useQueryClient();
   const detail = useQuery(jobQuery(project.id, job.id));
+  // Until the detail arrives (the queries wait for it), the list's row stands in for it.
+  const shown = detail.data ?? {
+    ...job,
+    inputs: [],
+    error: null,
+    parameters: null,
+    statedParametersHashes: [],
+  };
   const log = useQuery({
-    ...jobLogQuery(project.id, detail.data ?? { ...job, inputs: [], error: null }),
+    ...jobLogQuery(project.id, shown),
+    enabled: detail.data !== undefined,
+  });
+  const parameters = useQuery({
+    ...jobParametersQuery(project.id, shown),
     enabled: detail.data !== undefined,
   });
   const cancel = useMutation({ mutationFn: () => cancelJob(queryClient, project.id, job.id) });
@@ -127,6 +148,31 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
           {" · "}
           {intl.formatMessage(outputsMessage, { count: data.outputs.length })}
         </p>
+      )}
+      {data && (parameters.data || parameters.isError) && (
+        <div className="flex flex-col gap-1" data-guide="job-parameters">
+          <h4 className="text-xs font-semibold">
+            <FormattedMessage {...messages.parameters} />
+          </h4>
+          {parameters.isError ? (
+            <p role="alert" className="text-sm text-error-fg">
+              {errorMessage(intl, parameters.error)}
+            </p>
+          ) : parameters.data?.text ? (
+            <pre className="max-h-32 overflow-auto rounded-control bg-subtle p-2 font-mono text-xs whitespace-pre-wrap break-words">
+              {parameters.data.text}
+            </pre>
+          ) : (
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.noParameters} />
+            </p>
+          )}
+          {parameters.data && parameters.data.mismatched > 0 && (
+            <p role="alert" className="text-sm text-error-fg" data-guide="job-parameters-mismatch">
+              {intl.formatMessage(parametersMismatch, { count: parameters.data.mismatched })}
+            </p>
+          )}
+        </div>
       )}
       {log.data?.progress !== undefined && (
         <ProgressBar

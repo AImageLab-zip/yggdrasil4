@@ -16,7 +16,7 @@
  *   status --job <id>
  *       The job's status, decrypted log lines, failure details and results.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -303,7 +303,10 @@ async function job(values: Record<string, string | string[] | boolean | undefine
   }
   const epoch = project.log.epoch;
   const parametersId = uuidv7();
-  const parametersKey = new Uint8Array(randomBytes(32));
+  const epochKey = keys.get(epoch);
+  if (!epochKey) throw new Error(`no key of epoch ${epoch}`);
+  // Derived like every member-written object, so members can check results' parametersHash.
+  const parametersKey = deriveObjectKey(await epochSecret(project.id, epochKey), parametersId);
   const created = ok(
     await api.POST("/v1/projects/{project_id}/jobs", {
       params: { path: { project_id: project.id } },

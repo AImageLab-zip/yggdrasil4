@@ -5,7 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-vectors.ts && node scripts/gen-key-vectors.ts && node scripts/gen-v11-vectors.ts",

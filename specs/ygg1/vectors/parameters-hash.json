@@ -1,0 +1,31 @@
+{
+  "description": "YGG1 1.1 job parameters (specs/ygg1 §4.2, §9.1): `key` is the `job-parameters` object key derived from `epochSecret` and `parametersId`; `parametersHash` is HMAC-SHA256(key, \"YGG1 parameters-hash\" ‖ plaintext). `sha256` is the plain SHA-256 of the plaintext that processors stated before 1.1, which a reader MUST NOT accept. `noParameters` is the hash of a job without parameters.",
+  "epochSecret": "74c398e41db3e257552a0378c88c4edf7336932fcd2d712162686e168e9a46ae",
+  "noParameters": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "positive": [
+    {
+      "name": "parameters-0",
+      "parametersId": "0190f8a6-4000-7000-8000-000000000003",
+      "key": "4d141ec20dca0aadd2a7f668d9f232c3b1c8ec7d1a2b4ed993fb299f2c30c8c1",
+      "plaintext": "7b227468726573686f6c64223a3330307d",
+      "parametersHash": "85c80371292a5bea4d64b867816573830b1b35bec336cbcd4205372012ba2878",
+      "sha256": "ada00e6c0f8bbae41db0e0687558fbaa51e93fad85243cd4cf2c2d1b6494f118"
+    },
+    {
+      "name": "parameters-1",
+      "parametersId": "0190f8a6-4000-7000-8000-000000000004",
+      "key": "7cf937a94811b78ce58d160d6e67a15032da9b5e72e58cbdf142825635fcdc2f",
+      "plaintext": "7b7d",
+      "parametersHash": "e2f94e40d317190c4d9598acf8d6ddf12014df435f23c94f0d9b705383779a8a",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "parameters-2",
+      "parametersId": "0190f8a6-4000-7000-8000-000000000005",
+      "key": "5ecc91c2fce1d08df7b4845c2959ccfc311623cb63dfb35b51bb4cb5b8a27b54",
+      "plaintext": "7b226f7267616e73223a5b226c69766572222c2273706c65656e225d2c2266617374223a747275657d",
+      "parametersHash": "a262ccf8813e2b07d42b682a37fa3ff77c62e77e39c25f04c0a325c79c5b2141",
+      "sha256": "4d27d32beb22ac65fbd13b3ce669af17ad8c825a15197020baf6297107ba176c"
+    }
+  ]
+}

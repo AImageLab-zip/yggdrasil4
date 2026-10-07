@@ -10,15 +10,46 @@ import {
   recordHash,
   rotateEpoch,
   sealBoundObject,
-  sealSmallObject,
   trustStoreKey,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
+import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { member, ProjectLog, person, rejection, reload, sync } from "./testing.ts";
 import { trustStore } from "./trust.ts";
+
+function keyIdOf(identity: ReturnType<typeof generateIdentity>): string {
+  return Array.from(identity.ed25519.publicKey, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+interface RawEntry {
+  readonly userId: string;
+  readonly id: string;
+  readonly keyId?: string;
+  readonly enc: Uint8Array;
+}
+
+function trustDb<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open("ygg-trust");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = run(open.result.transaction("entries", mode).objectStore("entries"));
+      request.onsuccess = () => resolve(request.result as T);
+      request.onerror = () => reject(request.error);
+      open.result.close();
+    };
+  });
+}
+
+const rawEntry = (userId: string, id: string) =>
+  trustDb<RawEntry | undefined>("readonly", (s) => s.get([userId, id]));
+const putRawEntry = (entry: RawEntry) => trustDb<unknown>("readwrite", (s) => s.put(entry));
 
 // Log verification and epoch keys in the worker. `ProjectLog` plays the server and an admin's
 // client; the worker under test belongs to a member.
@@ -44,7 +75,11 @@ describe("log verification", () => {
 
   it("keeps its state encrypted under the trust-store key", async () => {
     const owner = person();
-    const store = trustStore(await trustStoreKey(owner.identity, owner.userId), owner.userId);
+    const store = trustStore(
+      await trustStoreKey(owner.identity, owner.userId),
+      owner.userId,
+      keyIdOf(owner.identity),
+    );
     const projectId = uuidv7();
     const seen = new Map([[owner.userId, ["ab", "cd"]]]);
     await store.saveSeenKeys(seen);
@@ -62,13 +97,55 @@ describe("log verification", () => {
         open.result.close();
       };
     });
-    expect(Object.keys(raw as object).sort()).toEqual(["enc", "id", "userId"]);
+    expect(Object.keys(raw as object).sort()).toEqual(["enc", "id", "keyId", "userId"]);
     expect(new TextDecoder().decode((raw as { enc: Uint8Array }).enc)).not.toContain(owner.userId);
 
-    // Another identity of the account cannot read it and starts from first contact.
-    const reset = trustStore(await trustStoreKey(generateIdentity(), owner.userId), owner.userId);
+    // Another identity of the account (an identity reset) cannot read it: its entries are
+    // deleted and it starts from first contact.
+    const next = generateIdentity();
+    const reset = trustStore(await trustStoreKey(next, owner.userId), owner.userId, keyIdOf(next));
     expect(await reset.seenKeys()).toEqual(new Map());
     expect(await reset.project(projectId)).toBeUndefined();
+    expect(await rawEntry(owner.userId, owner.userId)).toBeUndefined();
+  });
+
+  it("alerts on a trust entry that exists but does not open, and keeps blocking (L18)", async () => {
+    const { keys, bundle } = await member();
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle);
+    expect(await sync(keys, log)).toMatchObject({ alert: null, head: 3 });
+
+    // The entry is damaged (or replaced) in IndexedDB: not a first contact, an alert.
+    const userId = bundle.userId;
+    const entry = await rawEntry(userId, log.projectId);
+    if (!entry) throw new Error("no entry");
+    const enc = Uint8Array.from(entry.enc);
+    enc[enc.length - 1] = (enc[enc.length - 1] ?? 0) ^ 1;
+    await putRawEntry({ ...entry, enc });
+    const again = await reload(bundle);
+    expect(await again.logCursor(log.projectId)).toBe(0);
+    expect(await sync(again, log)).toEqual({ alert: "unreadable" });
+    const wrapped = { epoch: 1, key: new Uint8Array(80), chain: [] };
+    expect((await rejection(again.openWrap(log.projectId, wrapped))).code).toBe("log-alert");
+    // Never re-pinned: the entry stays, and so does the alert, after another reload too.
+    expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });
+    expect((await rawEntry(userId, log.projectId))?.enc).toEqual(enc);
+
+    // An entry that names no identity (written before WP-50) and does not open alerts too.
+    const { keyId: _, ...unnamed } = { ...entry, enc };
+    await putRawEntry(unnamed);
+    expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });
+  });
+
+  it("reports seen keys that do not open as unreadable, not as none (L18)", async () => {
+    const owner = person();
+    const key = await trustStoreKey(owner.identity, owner.userId);
+    const store = trustStore(key, owner.userId, keyIdOf(owner.identity));
+    await store.saveSeenKeys(new Map([[owner.userId, ["ab"]]]));
+    const entry = await rawEntry(owner.userId, owner.userId);
+    if (!entry) throw new Error("no entry");
+    await putRawEntry({ ...entry, enc: entry.enc.slice(0, -1) });
+    expect(await store.seenKeys()).toBe("unreadable");
   });
 
   it("alerts on a changed root and keeps blocking the project", async () => {
@@ -212,7 +289,7 @@ describe("epoch keys", () => {
       "authentication-failed",
     );
     // Version 1 text (before YGG1 1.1) is refused.
-    const legacy = sealSmallObject(oldKey, new TextEncoder().encode("protocol v0"), {
+    const legacy = sealLegacySmallObject(oldKey, new TextEncoder().encode("protocol v0"), {
       type: "project-text",
       objectId: textId,
     });

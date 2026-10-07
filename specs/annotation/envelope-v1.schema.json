@@ -51,7 +51,7 @@
           "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
         },
         "parametersHash": {
-          "description": "SHA-256 of the exact plaintext parameter bytes of the job (of the empty string when the job has none). Required for processors.",
+          "description": "The job parameters' hash (YGG1 §4.2): HMAC-SHA256 under the parameters' object key of the domain and the exact plaintext bytes since YGG1 1.1 (a plain SHA-256 before); the SHA-256 of the empty string when the job has none. Required for processors.",
           "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
         },
         "derivedFrom": {

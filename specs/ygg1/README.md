@@ -8,9 +8,10 @@ Status: version 1.1 (WP-46, released as `specs-v1.1.0`), on version 1 frozen at 
 - **context-bound small objects** (§4.1): small-object version 2, whose AAD binds the parent row, the annotation target and task, or the project, and a per-row revision of entity metadata;
 - **bound grants and processor wraps** (§6.1): purposes `bound-object-key-grant` and `bound-epoch-key`, whose `info` ends with the project's log root;
 - **processor output signatures** (§6.2): the processor's Ed25519 key signs every object it writes;
-- **trust anchors** (§14.2): a processor replays the log against a root or an admin key obtained out of band.
+- **trust anchors** (§14.2): a processor replays the log against a root or an admin key obtained out of band;
+- **job parameters** (§4.2): derived keys for members' parameters, and `parametersHash` as an HMAC under that key (review finding L20).
 
-Data written under version 1 stays readable where §2.3 and §4.1 allow it; the applications adopt 1.1 in WP-47 to WP-49.
+Data written under version 1 stays readable where §2.3 and §4.1 allow it; the applications adopted 1.1 in WP-47 to WP-50. The version 1 functions of both reference implementations refuse the context-bound types (`invalid-argument`), and the 1.0 small-object vectors use only version 1 types since 1.1 (§9).
 
 Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server. Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
 
@@ -75,7 +76,7 @@ Every object has one writer, which its row records in plaintext (spec §4: the a
 | `job-log` (log lines and failure details) | processors | `sealed` |
 | `manifest-text`, `audit-reason`, `project-secret`, `project-text` | members | `derived` |
 
-A reader MUST reject (`rejected`) an object whose key mode is not the one its kind and writer admit: above all `sealed` for every member-written kind, and any kind a writer of that sort never writes (a processor's `patient`, a member's `job-log`). A reader MUST NOT trust a `sealed` object before its output signature (§6.2) verifies against a processor of the replayed log. Job parameters (`job-parameters`) are not in the table: their key is granted to the processor (§6.1) and never stored under an epoch.
+A reader MUST reject (`rejected`) an object whose key mode is not the one its kind and writer admit: above all `sealed` for every member-written kind, and any kind a writer of that sort never writes (a processor's `patient`, a member's `job-log`). A reader MUST NOT trust a `sealed` object before its output signature (§6.2) verifies against a processor of the replayed log. Job parameters (`job-parameters`) are not in the table: their key is granted to the processor (§6.1) and never stored under an epoch; since 1.1 a member derives it from the epoch secret (§4.2).
 
 ## 3. Asset container
 
@@ -195,6 +196,19 @@ IDs are 16 bytes each, so every context is unambiguous.
 **Revisions of entity metadata.** The `revision` of an `entity-meta` object is a per-row counter: 0 when the row's metadata is first written, and one more on every later write of that row's `enc_meta`. The server stores it in plaintext next to the ciphertext and requires each write to carry the next value. A reader keeps the highest revision it has verified for each row and MUST reject (`rejected`) an object of a lower revision: an older `enc_meta` replayed by the server. A reader that has never seen the row accepts any revision; that first contact is the limit of the check.
 
 **What the binding gives.** A server that moves a row to another parent, an annotation to another target or task, or an object into another project, or that relabels its revision, makes it fail authentication; one that serves an older revision of a row the reader has seen is detected by the revision check. A reader checks the context it rebuilds from the row's plaintext, so the plaintext hierarchy is then as authentic as the ciphertext.
+
+### 4.2 Job parameters (1.1)
+
+A processor job's parameters are a version 1 small object of type `job-parameters` whose key `K` is granted to the processor (§6.1). Since version 1.1:
+
+- **Key.** A member's client derives `K` like every member-written object key (§2.1), from the epoch secret of the payload's epoch and the payload's ID, rather than drawing it at random, so every member of the project can open a job's parameters. Parameters written before 1.1 under a random key cannot be opened by members.
+- **Parameters hash.** The plaintext `parametersHash` a processor states with each result (`specs/processor/api-v1.md` §2) is
+
+  ```
+  parametersHash = hex(HMAC-SHA256(K, "YGG1 parameters-hash" ‖ plaintext))
+  ```
+
+  over the exact plaintext bytes, in lowercase hex; a job without parameters states the SHA-256 of the empty string. Version 1 stated the plain SHA-256 of the plaintext, which the server stores in plaintext: anyone holding it could try every likely parameter set (review finding L20). A member's reader computes the HMAC from the opened parameters and MUST NOT accept a result's hash that differs from it, a plain SHA-256 included. An implementation MUST reject a key that is not 32 bytes (`invalid-argument`).
 ## 5. Errors and versioning
 
 - Every failure is fatal. An implementation MUST NOT release any plaintext from a container or small object that fails a check, except chunks that were verified individually during a range read (§3.3).
@@ -289,7 +303,7 @@ Vectors live in [`vectors/`](vectors) as JSON with lowercase hex byte strings. T
 - **`assets.json`:**
   - `positive[]`: `name`, `epochSecret`, `epoch`, `keyMode`, `assetId`, `key` (derived from the first two), `noncePrefix`, `plaintextLength`, `plaintextSha256` and `container`. The plaintext is the pattern `byte[k] = k mod 251`.
   - `negative[]`: `name`, `base` (a positive vector), `mutations` applied in order to the base container, optional `assetId` or `key` overrides, and the expected `error` code (§5). Mutations are `{ "op": "truncate", "length" }`, `{ "op": "swapChunks", "a", "b" }` (swap two chunks of equal length) and `{ "op": "splice", "offset", "deleteCount", "insert" }`.
-- **`small-objects.json`:** `positive[]` with `key`, `type`, `objectId`, `revision`, `nonce`, `plaintext` and `sealed`; `negative[]` with a `base`, `mutations` (`splice`, `truncate`), optional `key`, `type`, `objectId` or `revision` overrides, and the expected `error`.
+- **`small-objects.json`:** `positive[]` with `key`, `type`, `objectId`, `revision`, `nonce`, `plaintext` and `sealed`; `negative[]` with a `base`, `mutations` (`splice`, `truncate`), optional `key`, `type`, `objectId` or `revision` overrides, and the expected `error`. Since 1.1 the positive vectors use version 1 types only (`job-parameters`, `annotation-draft`, `trust-store`, `draft-store`); in 1.0 they used `entity-meta`, `annotation-payload`, `manifest-text` and `audit-reason`, which are context-bound now. Two negatives open a version 1 object as a context-bound type (`invalid-argument`).
 - **`hpke.json`:** `positive[]` with the recipient key pair, `ephemeralIkm` (input to the RFC 9180 `DeriveKeyPair` for the ephemeral key; only senders that accept a fixed ephemeral key can reproduce `sealed`), `purpose`, `subjectId`, `epoch`, the resulting `info`, `key` and `sealed`; `negative[]` with overrides and the expected `error`.
 - **`rfc9180.json`:** the RFC 9180 test vector for this suite in base mode (from the CFRG repository), trimmed to the key pairs, the first encryptions and the exports.
 
@@ -301,6 +315,7 @@ Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vecto
 - **`hpke-bound.json`:** `positive[]` of both bound purposes, sealed to `hpke.json`'s processor key, with the `root`, `info`, `key` and `sealed` (fixed ephemeral keys, as in `hpke.json`); `negative[]` opens with another root, no root, an unbound purpose, a root on an unbound purpose, another subject or recipient, or a flipped bit.
 - **`key-modes.json`:** `cases[]` of every kind, writer and key mode of §2.3 with the expected `error`, `null` when valid.
 - **`output-signatures.json`:** the signer (`keys-log.json`'s processor: `processorId`, `processorSeed`, `processorPublicKey`) and `root`; `positive[]` for each output type with the `message` and `signature`, verified against the state `keys-log.json` replays to; `negative[]` with another signer, sealed key, object, revision, epoch, content, type, root or processor, or a flipped signature bit.
+- **`parameters-hash.json`:** the `epochSecret`, `noParameters` (the hash of a job without parameters) and `positive[]` with `parametersId`, the derived `key`, `plaintext`, `parametersHash` and `sha256`, the plain hash of version 1, which a reader MUST NOT accept (§4.2).
 - **`log-anchors.json`:** replays from `seq` 1 of `keys-log.json`'s first `prefix` entries, or of `forgedEntries` (the operator's own history of the same project, which makes the real admin's keys an admin and registers the real processor's keys), against a `root` anchor and/or an `anchorSigner`; `positive[]` expects the replayed root, `negative[]` the `error`.
 
 # Part 2: key management

@@ -175,6 +175,11 @@ const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
     defaultMessage:
       "Your app has seen other keys for {email} before. Their keys may have been reset, or the server may present keys of its own.",
   }),
+  "trust-unreadable": defineMessage<{ email: string }>({
+    id: "members.reason.trustUnreadable",
+    defaultMessage:
+      "Your app's record of the keys it has seen cannot be read, so it cannot tell whether {email}'s keys are new. Share the key only if {email} confirms the code.",
+  }),
   "keys-of-another": defineMessage<{ email: string }>({
     id: "members.reason.keysOfAnother",
     defaultMessage:

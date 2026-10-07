@@ -2458,7 +2458,7 @@
       },
       "GrantedPayload": {
         "additionalProperties": false,
-        "description": "An object a member's client encrypted for one job: a small object under a random key,\nthat key sealed to the processor (`object-key-grant`).",
+        "description": "An object a member's client encrypted for one job: a small object under its key (derived\nfrom the epoch secret since YGG1 1.1), that key sealed to the processor\n(`bound-object-key-grant`).",
         "properties": {
           "ciphertext": {
             "contentEncoding": "base64",
@@ -2868,6 +2868,17 @@
             "title": "Outputs",
             "type": "array"
           },
+          "parameters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantedPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job's parameters as the triggering member sealed them: members derive their key from\nthe epoch secret and check results' `parametersHash` against them (YGG1 \u00a74.2)."
+          },
           "processor": {
             "format": "uuid",
             "title": "Processor",
@@ -2877,6 +2888,14 @@
             "format": "uuid",
             "title": "Siteid",
             "type": "string"
+          },
+          "statedParametersHashes": {
+            "description": "The distinct `parametersHash` values the job's result revisions state, lowercase hex: a\nmember's client compares them with the HMAC of `parameters` (review finding L20).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Statedparametershashes",
+            "type": "array"
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
@@ -2905,7 +2924,9 @@
           "createdBy",
           "siteId",
           "inputs",
-          "error"
+          "error",
+          "parameters",
+          "statedParametersHashes"
         ],
         "title": "JobDetail",
         "type": "object"
@@ -5407,7 +5428,7 @@
                 "type": "null"
               }
             ],
-            "description": "Lowercase hex SHA-256 of the job's parameters (processors).",
+            "description": "The job parameters' hash (processors): an HMAC under the parameters' key since YGG1 1.1.",
             "title": "Parametershash"
           }
         },

@@ -30,7 +30,7 @@
           "target": { "$ref": "urn:ygg:schema:common:1#/$defs/target" },
           "method": { "enum": ["automatic", "semi-automatic"], "default": "automatic" },
           "parametersHash": {
-            "description": "SHA-256 of the exact plaintext parameter bytes (of the empty string when there are none).",
+            "description": "The job parameters' hash (YGG1 §4.2): HMAC-SHA256 under the parameters' object key of the domain and the exact plaintext bytes; the SHA-256 of the empty string when there are none.",
             "$ref": "urn:ygg:schema:common:1#/$defs/sha256"
           },
           "derivedFrom": {

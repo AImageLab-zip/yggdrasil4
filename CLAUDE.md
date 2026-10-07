@@ -83,7 +83,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
   - **The one documented exception: export archives** (`docs/architecture.md` §18, from WP-54b). An export worker decrypts what an admin granted and stores a plain zip in the export bucket, with a fixed expiry, after which the purge deletes it. Nothing else stores plaintext server-side.
 - **Annotation work autosaves, always; no Save buttons.** Every answer, shape and stroke goes to an encrypted device draft, then to the server, and survives tab close, crash, offline, Lock, sign-out and session expiry. Submit is the spec §6 status change, not a save. Local unsaved form text autosaves too.
 - **New plaintext server columns must be listed in spec §4.** Otherwise the column holds ciphertext.
-- **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`).
+- **No hand-rolled crypto.** YGG1 is defined in `specs/ygg1/` and implemented once per language (`packages/crypto`, `sdk/python-processor`). `@yggdrasil/crypto/testing` (pre-1.1 objects for regression tests) is never imported by application code.
 - **Members' small objects are context-bound** (YGG1 1.1, `docs/architecture.md` §4.4): the worker's `sealSmall(projectId, { context, objectId, revision })`, derived keys only, never `sealed`; an `enc_meta` rewrite carries the stored revision + 1.
 - **Contracts in `specs/` are the source of truth.** Run `make gen` after changing them; never edit generated files. Validate with `validate()` from `@yggdrasil/specs` (standalone code): never compile schemas at runtime, the CSP forbids `eval`.
 - **Alembic history is linear.** Never edit a migration that is already on `main`.

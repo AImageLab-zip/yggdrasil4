@@ -10,8 +10,10 @@
  * another job, does not open.
  */
 import {
+  NO_PARAMETERS_HASH,
   openBoundObject,
-  randomObjectKey,
+  openSmallObject,
+  parametersHash,
   sealKey,
   sealSmallObject,
   uuidv7,
@@ -83,15 +85,20 @@ export async function grantKeys(
   return grants;
 }
 
-/** `plaintext` (the parameters' JSON) under a fresh key granted to `x25519` for `epoch`. */
+/**
+ * `plaintext` (the parameters' JSON) under its object key, derived from the epoch secret like
+ * every member-written object (`keyOf`, YGG1 §4.2), and that key granted to `x25519` for `epoch`.
+ * Every member can therefore open the parameters and check a result's `parametersHash`.
+ */
 export async function sealParameters(
   x25519: Uint8Array,
   root: Uint8Array,
   epoch: number,
   plaintext: Uint8Array,
+  keyOf: ObjectKeyOf,
 ): Promise<GrantedParameters> {
   const id = uuidv7();
-  const key = randomObjectKey();
+  const key = await keyOf({ id, epoch, keyMode: "derived" });
   try {
     return {
       id,
@@ -104,6 +111,48 @@ export async function sealParameters(
       }),
       ciphertext: sealSmallObject(key, plaintext, { type: "job-parameters", objectId: id }),
     };
+  } finally {
+    key.fill(0);
+  }
+}
+
+/** A job's stored parameters as a member reads them (`GrantedPayload` without its grant). */
+export interface StoredParameters {
+  readonly id: string;
+  readonly epoch: number;
+  readonly ciphertext: Uint8Array;
+}
+
+/** A job's parameters, opened, and the `parametersHash` its results must state. */
+export interface OpenedParameters {
+  /** The parameters' JSON text; empty for a job without parameters. */
+  readonly text: string;
+  readonly parametersHash: string;
+}
+
+/**
+ * Opens a job's parameters under their derived key and computes their `parametersHash`
+ * (HMAC-SHA256 under that key, YGG1 §4.2; review finding L20). `null` is a job without
+ * parameters. Parameters sealed under a random key (before WP-50) cannot be opened by members:
+ * `authentication-failed`.
+ */
+export async function openParameters(
+  parameters: StoredParameters | null,
+  keyOf: ObjectKeyOf,
+): Promise<OpenedParameters> {
+  if (parameters === null) return { text: "", parametersHash: NO_PARAMETERS_HASH };
+  const key = await keyOf({ id: parameters.id, epoch: parameters.epoch, keyMode: "derived" });
+  try {
+    const plaintext = openSmallObject(key, parameters.ciphertext, {
+      type: "job-parameters",
+      objectId: parameters.id,
+    });
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
+      return { text, parametersHash: parametersHash(key, plaintext) };
+    } finally {
+      plaintext.fill(0);
+    }
   } finally {
     key.fill(0);
   }

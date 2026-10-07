@@ -235,17 +235,28 @@ async def _processor(db: AsyncSession, project: Project, processor_id: uuid.UUID
     return row
 
 
-async def revoke(db: AsyncSession, processor: Processor) -> None:
-    """Stop a processor at once: no token, `revoked`, and its open jobs cancelled."""
+async def revoke(db: AsyncSession, processor: Processor, actor_id: uuid.UUID) -> None:
+    """Stop a processor at once: no token, `revoked`, and its open jobs cancelled, each with its
+    own `job.cancel` event by ``actor_id`` (review finding L22). The caller commits."""
     if processor.status is ProcessorStatus.ACTIVE:
         processor.status = ProcessorStatus.REVOKED
         processor.token_hash = None
         processor.revoked_at = datetime.now(UTC)
-    await db.execute(
+    cancelled = await db.execute(
         update(Job)
         .where(Job.processor_id == processor.id, Job.status.not_in(FINAL))
         .values(status=JobStatus.CANCELLED)
+        .returning(Job.id, Job.site_id)
     )
+    for job_id, site_id in sorted(cancelled.all()):
+        await audit.append(
+            db,
+            audit.AuditAction.JOB_CANCEL,
+            actor_id=actor_id,
+            object_id=job_id,
+            project_id=processor.project_id,
+            site_id=site_id,
+        )
 
 
 async def remove(
@@ -270,7 +281,7 @@ async def remove(
         )
     if rotation is not None:
         await epochs.rotate(db, project, rotation, signer)
-    await revoke(db, processor)
+    await revoke(db, processor, signer.id)
     await db.execute(
         delete(KeyWrap).where(
             KeyWrap.project_id == project.id, KeyWrap.recipient_id == processor.id
@@ -457,7 +468,7 @@ async def revoke_token(
     """
     row = await _processor(db, access.project, processor_id)
     if row.status is ProcessorStatus.ACTIVE:
-        await revoke(db, row)
+        await revoke(db, row, auth.user.id)
         await audit.append(
             db,
             audit.AuditAction.PROCESSOR_REVOKE,

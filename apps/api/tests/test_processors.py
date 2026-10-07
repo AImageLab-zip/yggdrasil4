@@ -952,3 +952,37 @@ async def test_processor_removal(bench: Bench) -> None:
     assert (await bench.admin.get(f"{bench.url}/processors/{full.id}")).json()["holdsKey"] is False
     actions = await bench.actions()
     assert actions.count("processor.remove") == 2
+
+
+async def test_revocation_audits_every_cancelled_job(bench: Bench) -> None:
+    """Review finding L22: revoking a processor cancels its open jobs, each with its own
+    `job.cancel` event by the admin who revoked it; jobs already final get none."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets(1)
+    objects = [series, *assets]
+    queued = [await bench.queued(proc, [series], objects) for _ in range(2)]
+    claimed = await bench.queued(proc, [series], objects)
+    lease = await proc.claim()
+    assert lease is not None
+    done = await bench.queued(proc, [series], objects)
+    assert (await bench.admin.post(f"{bench.url}/jobs/{done}:cancel")).status_code == 200
+    open_jobs = {*queued, claimed}
+
+    revoked = await bench.admin.delete(f"{bench.url}/processors/{proc.id}/token")
+    assert revoked.status_code == 204
+    events = (await bench.admin.get(f"{bench.url}/audit", params={"limit": 1000})).json()
+    (revoke,) = [e for e in events if e["action"] == "processor.revoke"]
+    cancels = [e for e in events if e["action"] == "job.cancel"]
+    by_revoke = [e for e in cancels if e["objectId"] in open_jobs]
+    assert {e["objectId"] for e in by_revoke} == open_jobs and len(by_revoke) == len(open_jobs)
+    assert {e["actorId"] for e in by_revoke} == {revoke["actorId"]}
+    assert [e["objectId"] for e in cancels].count(done) == 1
+    for job_id in open_jobs:
+        job = (await bench.admin.get(f"{bench.url}/jobs/{job_id}")).json()
+        assert job["status"] == "cancelled"
+
+    # A removal of a revoked processor cancels nothing more.
+    record = bench.ring.sign("removal", subjectId=proc.id)
+    removed = await bench.admin.post(f"{bench.url}/removals", json={"record": record})
+    assert removed.status_code == 200, removed.text
+    assert (await bench.actions()).count("job.cancel") == len(cancels)

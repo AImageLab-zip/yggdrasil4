@@ -1,0 +1,66 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IntlProvider } from "react-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { messages } from "../i18n/index.ts";
+import type { WizardState } from "./parts.tsx";
+import { TemplateActions } from "./TemplateActions.tsx";
+
+// Review finding I2: a manifest whose text the project encrypts is exported in plaintext only
+// after the admin confirms it.
+
+const createObjectURL = vi.fn((_blob: Blob) => "blob:manifest");
+
+beforeEach(() => {
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  cleanup();
+  createObjectURL.mockClear();
+});
+
+function wizard(encryptText: boolean): WizardState {
+  return {
+    project: { slug: "lab", manifestVersion: 1, epoch: 1 },
+    text: '{"name":"Lesion grade"}',
+    encryptText,
+    readOnly: true,
+  } as unknown as WizardState;
+}
+
+function show(state: WizardState) {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <TemplateActions wizard={state} />
+    </IntlProvider>,
+  );
+}
+
+describe("manifest export", () => {
+  it("exports at once when the text is not encrypted", async () => {
+    show(wizard(false));
+    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before exporting encrypted text in plaintext (I2)", async () => {
+    show(wizard(true));
+    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("holds them in plaintext");
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Export template" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Export in plaintext" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    expect(await blob?.text()).toBe('{"name":"Lesion grade"}');
+  });
+});

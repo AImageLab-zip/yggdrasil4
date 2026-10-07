@@ -142,7 +142,7 @@ class Provenance(ApiModel):
     job: Annotated[uuid.UUID | None, Field(exclude_if=_is_none)] = None
     """The job that produced the revision (processors)."""
     parameters_hash: Annotated[str | None, Field(exclude_if=_is_none)] = None
-    """Lowercase hex SHA-256 of the job's parameters (processors)."""
+    """The job parameters' hash (processors): an HMAC under the parameters' key since YGG1 1.1."""
     derived_from: Annotated[list[uuid.UUID] | None, Field(exclude_if=_is_none)] = None
 
 

@@ -355,92 +355,108 @@ function smallObject(
     sealed: toHex(sealSmallObjectWithNonce(key, plaintext, context, nonce)),
   });
 }
+// Version 1 types only: the context-bound types of YGG1 1.1 (entity-meta, annotation-payload, …)
+// are version 2 (small-objects-v2.json), and version 1 functions refuse them.
 smallObject(
-  "entity-meta",
-  deriveObjectKey(epochSecret, ids.a),
-  { type: "entity-meta", objectId: ids.a, revision: 0 },
-  '{"sex":"F","age":63}',
+  "job-parameters",
+  seeded("granted parameters key", 32),
+  { type: "job-parameters", objectId: ids.a, revision: 0 },
+  '{"threshold":0.5,"organs":["liver"]}',
 );
 smallObject(
-  "annotation-payload",
+  "annotation-draft",
   deriveObjectKey(epochSecret, ids.b),
-  { type: "annotation-payload", objectId: ids.b, revision: 3 },
+  { type: "annotation-draft", objectId: ids.b, revision: 3 },
   '{"body":{"value":"glioma"},"selector":{"kind":"whole"}}',
 );
 smallObject(
-  "manifest-text-empty",
-  deriveObjectKey(epochSecret, ids.c),
-  { type: "manifest-text", objectId: ids.c, revision: 0 },
+  "trust-store-empty",
+  seeded("trust store key", 32),
+  { type: "trust-store", objectId: ids.c, revision: 0 },
   "",
 );
 smallObject(
-  "audit-reason-sealed",
-  seeded("sealed small key", 32),
-  { type: "audit-reason", objectId: ids.c, revision: 0 },
+  "draft-store",
+  seeded("draft store key", 32),
+  { type: "draft-store", objectId: ids.c, revision: 0 },
   "Rimozione su richiesta del paziente — §17",
 );
 
 const s0 = Buffer.from(small[0]?.sealed ?? "", "hex");
 write("small-objects.json", {
   description:
-    "YGG1 small objects (specs/ygg1 §4, §9). Negative vectors mutate `sealed` of `base` and may override its context or key.",
+    "YGG1 small objects of version 1 (specs/ygg1 §4, §9). Since YGG1 1.1 the positive vectors use only version 1 types; a version 1 reader refuses a context-bound type with invalid-argument. Negative vectors mutate `sealed` of `base` and may override its context or key.",
   positive: small,
   negative: [
     {
       name: "wrong-object-id",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [],
       objectId: ids.other,
       error: "authentication-failed",
     },
     {
       name: "wrong-type",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [],
-      type: "audit-reason",
+      type: "draft-store",
       error: "authentication-failed",
     },
     {
       name: "wrong-revision",
-      base: "annotation-payload",
+      base: "annotation-draft",
       mutations: [],
       revision: 2,
       error: "authentication-failed",
     },
     {
       name: "wrong-epoch-key",
-      base: "entity-meta",
+      base: "annotation-draft",
       mutations: [],
-      key: toHex(deriveObjectKey(otherEpochSecret, ids.a)),
+      key: toHex(deriveObjectKey(otherEpochSecret, ids.b)),
       error: "authentication-failed",
     },
     {
       name: "flipped-nonce-bit",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [flipBit(s0, 5)],
       error: "authentication-failed",
     },
     {
       name: "flipped-tag-bit",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [flipBit(s0, s0.length - 1)],
       error: "authentication-failed",
     },
     {
       name: "truncated",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [{ op: "truncate", length: s0.length - 1 }],
       error: "authentication-failed",
     },
     {
       name: "shorter-than-minimum",
-      base: "manifest-text-empty",
+      base: "trust-store-empty",
       mutations: [{ op: "truncate", length: 40 }],
       error: "malformed",
     },
     {
+      name: "context-bound-entity-meta",
+      base: "job-parameters",
+      mutations: [],
+      type: "entity-meta",
+      error: "invalid-argument",
+    },
+    {
+      name: "context-bound-annotation-payload",
+      base: "annotation-draft",
+      mutations: [],
+      type: "annotation-payload",
+      error: "invalid-argument",
+    },
+    {
       name: "unknown-version",
-      base: "entity-meta",
+      base: "job-parameters",
       mutations: [splice(0, 1, Uint8Array.of(2))],
       error: "malformed",
     },

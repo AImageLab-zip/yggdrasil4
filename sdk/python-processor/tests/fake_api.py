@@ -101,6 +101,8 @@ class FakeApi:
     results: list[dict[str, Any]] = field(default_factory=list)
     status: dict[str, str] = field(default_factory=dict)
     errors: dict[str, dict[str, Any]] = field(default_factory=dict)
+    parameters_keys: dict[str, bytes] = field(default_factory=dict)
+    """The parameters key of each job that has parameters."""
     descriptor: bytes = DESCRIPTOR_BYTES
     access: str = "per-job"
     multipart: bool = False
@@ -323,6 +325,7 @@ class FakeApi:
         }
         if parameters is not None:
             parameters_id, key = uuid7(), random_object_key()
+            self.parameters_keys[job] = key
             lease["parameters"] = {
                 "id": parameters_id,
                 "epoch": 1,

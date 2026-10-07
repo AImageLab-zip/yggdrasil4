@@ -33,6 +33,7 @@ from .client import ApiError, Backoff, ProcessorApi, Storage, retrying
 from .crypto import (
     CHUNK_SIZE,
     HEADER_BYTES,
+    NO_PARAMETERS_HASH,
     AssetDecryptor,
     AssetHeader,
     BoundContext,
@@ -50,6 +51,7 @@ from .crypto import (
     open_epoch_chain,
     open_key,
     open_small_object,
+    parameters_hash,
     random_object_key,
     seal_bound_object,
     seal_key,
@@ -355,6 +357,7 @@ class _Run:
     def parameters(self) -> tuple[dict[str, Any], str]:
         granted = self.lease.get("parameters")
         plaintext = b""
+        hashed = NO_PARAMETERS_HASH
         if granted is not None:
             key = self.open_grant(granted["id"], _unb64(granted["key"]), int(granted["epoch"]))
             plaintext = open_small_object(
@@ -363,12 +366,15 @@ class _Run:
                 object_type="job-parameters",
                 object_id=granted["id"],
             )
+            # An HMAC under the parameters' key, not a plain SHA-256: the server stores it in
+            # plaintext (YGG1 §4.2, review finding L20).
+            hashed = parameters_hash(key, plaintext)
         values = json.loads(plaintext) if plaintext else {}
         schema = self.runner.descriptor.get("parameters")
         if schema is not None:
             jsonschema.Draft202012Validator(schema).validate(values)
             values = _with_defaults(schema, values)
-        return values, hashlib.sha256(plaintext).hexdigest()
+        return values, hashed
 
     def open_meta(self, key: bytes, obj: dict[str, Any]) -> bytes:
         """An input's ``enc_meta`` (YGG1 1.1): bound to the project, the object's kind, the

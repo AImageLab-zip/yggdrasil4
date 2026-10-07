@@ -12,6 +12,25 @@ export const SMALL_OVERHEAD = 1 + SMALL_NONCE_BYTES + 16;
 
 const TYPE = /^[a-z0-9-]{1,32}$/;
 
+/**
+ * The context-bound types of YGG1 1.1 (§4, §4.1; `BOUND_TYPES` in bound.ts): they are version 2
+ * only, so the version 1 functions below refuse them (`invalid-argument`).
+ */
+const CONTEXT_BOUND: ReadonlySet<string> = new Set([
+  "entity-meta",
+  "annotation-payload",
+  "job-log",
+  "manifest-text",
+  "audit-reason",
+  "project-secret",
+  "project-text",
+]);
+
+function refuseContextBound(type: string): void {
+  if (CONTEXT_BOUND.has(type))
+    throw invalidArgument(`${type} is context-bound: use the version 2 functions (§4.1)`);
+}
+
 export interface SmallObjectContext {
   /** What the object holds, for example `entity-meta` or `annotation-payload` (§4). */
   readonly type: string;
@@ -33,7 +52,11 @@ export function aadFor(context: SmallObjectContext): Uint8Array {
   );
 }
 
-/** Small-object sealing with a caller-chosen nonce. For test vectors only: never reuse a nonce. */
+/**
+ * Small-object sealing with a caller-chosen nonce. For test vectors and the key bundle only:
+ * never reuse a nonce. It does not refuse the context-bound types, so the 1.1 vectors can carry a
+ * version 1 object where version 2 is required.
+ */
 export function sealSmallObjectWithNonce(
   key: Uint8Array,
   plaintext: Uint8Array,
@@ -52,6 +75,7 @@ export function sealSmallObject(
   plaintext: Uint8Array,
   context: SmallObjectContext,
 ): Uint8Array {
+  refuseContextBound(context.type);
   return sealSmallObjectWithNonce(
     key,
     plaintext,
@@ -70,6 +94,7 @@ export function openSmallObject(
   if (sealed.length < SMALL_OVERHEAD) throw malformed("small object too short");
   if (sealed[0] !== SMALL_OBJECT_VERSION)
     throw malformed(`unsupported small-object version ${sealed[0]}`);
+  refuseContextBound(context.type);
   const nonce = sealed.subarray(1, 1 + SMALL_NONCE_BYTES);
   try {
     return lib().crypto_aead_xchacha20poly1305_ietf_decrypt(

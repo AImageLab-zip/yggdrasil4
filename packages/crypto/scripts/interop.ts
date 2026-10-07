@@ -152,7 +152,7 @@ for (const [i, size] of [0, 1, 65536, 2 * 65536 + 7].entries()) {
 
 const small = [0, 5].map((revision) => {
   const key = randomObjectKey();
-  const context = { type: "annotation-payload", objectId: uuidv7(), revision };
+  const context = { type: "annotation-draft", objectId: uuidv7(), revision };
   const plaintext = random(50 + revision);
   return {
     key: toHex(key),

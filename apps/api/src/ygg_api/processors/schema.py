@@ -49,8 +49,9 @@ class JobTarget(ApiModel):
 
 
 class GrantedPayload(ApiModel):
-    """An object a member's client encrypted for one job: a small object under a random key,
-    that key sealed to the processor (`object-key-grant`)."""
+    """An object a member's client encrypted for one job: a small object under its key (derived
+    from the epoch secret since YGG1 1.1), that key sealed to the processor
+    (`bound-object-key-grant`)."""
 
     id: UUID7
     epoch: Epoch

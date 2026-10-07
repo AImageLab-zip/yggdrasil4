@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
+  BOUND_TYPES,
   CHUNK_SIZE,
   chunkSpan,
   chunksForRange,
@@ -250,7 +251,7 @@ describe("chunk by chunk", () => {
 describe("small objects and sealed keys", () => {
   test("small-object round trip uses a fresh nonce", () => {
     const key = deriveObjectKey(randomObjectKey(), uuidv7());
-    const context = { type: "entity-meta", objectId: uuidv7() };
+    const context = { type: "annotation-draft", objectId: uuidv7() };
     const plaintext = new TextEncoder().encode("{}");
     const a = sealSmallObject(key, plaintext, context);
     expect(a).not.toEqual(sealSmallObject(key, plaintext, context));
@@ -263,6 +264,23 @@ describe("small objects and sealed keys", () => {
       expect(
         await code(() => sealSmallObject(key, new Uint8Array(), { type, objectId: uuidv7() })),
       ).toBe("invalid-argument");
+    }
+  });
+
+  test("version 1 refuses the context-bound types of YGG1 1.1", async () => {
+    const key = randomObjectKey();
+    const v1 = sealSmallObject(key, new Uint8Array(), {
+      type: "job-parameters",
+      objectId: uuidv7(),
+    });
+    for (const type of BOUND_TYPES) {
+      const objectId = uuidv7();
+      expect(await code(() => sealSmallObject(key, new Uint8Array(), { type, objectId }))).toBe(
+        "invalid-argument",
+      );
+      expect(await code(() => openSmallObject(key, v1, { type, objectId }))).toBe(
+        "invalid-argument",
+      );
     }
   });
 

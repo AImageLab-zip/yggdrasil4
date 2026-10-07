@@ -5,7 +5,7 @@ description: The public contracts of Yggdrasil 4, the formats other tools need t
 
 import { sourceFile } from "../../../config.ts";
 
-The contracts are JSON Schemas (draft 2020-12) and normative documents. They are the source of truth: Yggdrasil's own code is generated from them and tested against shared fixtures in TypeScript and Python. Version 1 was frozen on 4 October 2026 (tag `specs-v1.0.0`). Breaking changes need a new major version; additions are minor releases.
+The contracts are JSON Schemas (draft 2020-12) and normative documents. They are the source of truth: Yggdrasil's own code is generated from them and tested against shared fixtures in TypeScript and Python. Version 1 was frozen on 4 October 2026 (tag `specs-v1.0.0`); release 1.1.0 (tag `specs-v1.1.0`, 7 October 2026) adds YGG1 1.1, which binds encrypted data to its context and processors' keys and outputs to the real project. Breaking changes need a new major version; additions are minor releases.
 
 Start with the <a href={sourceFile("specs/README.md")}>contracts overview</a>: identifiers, versioning, conventions, show-if conditions, encrypted manifest text and the rules every validator must check beyond JSON Schema.
 

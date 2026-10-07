@@ -24,6 +24,7 @@ from yggdrasil_processor.crypto import (
     HEADER_BYTES,
     Output,
     Ygg1Error,
+    parameters_hash,
     uuid7,
     verify_output,
 )
@@ -86,7 +87,9 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
         "ygg.segmentation.labelmap@1",
         "automatic",
     )
-    assert mask["parametersHash"] == hashlib.sha256(b'{"gain":3}').hexdigest()
+    # An HMAC under the parameters' key, never the plain SHA-256 (review finding L20).
+    hashed = parameters_hash(fake.parameters_keys[job], b'{"gain":3}')
+    assert mask["parametersHash"] == hashed != hashlib.sha256(b'{"gain":3}').hexdigest()
     payload = fake.opened(mask["id"], mask["payload"], "annotation-payload", revision=1)
     (asset_id,) = mask["assets"]
     assert payload == {

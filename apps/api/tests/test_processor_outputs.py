@@ -369,6 +369,15 @@ async def test_job_end_to_end(bench: Bench) -> None:  # noqa: F811
     assert done["outputs"] == [asset_id, result["id"]]
     listed = (await bench.admin.get(f"{bench.url}/jobs")).json()["items"]
     assert listed[0]["outputs"] == [asset_id, result["id"]]
+    # Members get the sealed parameters and the hashes results state, to compare (L20).
+    detail = (await bench.admin.get(f"{bench.url}/jobs/{run.job}")).json()
+    assert detail["statedParametersHashes"] == [PARAMETERS_HASH]
+    assert detail["parameters"] is not None and set(detail["parameters"]) == {
+        "id",
+        "epoch",
+        "key",
+        "ciphertext",
+    }
 
     # Members see the proposal and open its payload and mask with the epoch key.
     annotation = (await bench.admin.get(f"{bench.url}/annotations/{result['id']}")).json()

@@ -60,7 +60,7 @@ def test_python_and_typescript_interoperate() -> None:
         )
 
     small = []
-    for revision, object_type in [(0, "entity-meta"), (2, "annotation-payload")]:
+    for revision, object_type in [(0, "job-parameters"), (2, "annotation-draft")]:
         key, object_id, plaintext = crypto.random_object_key(), crypto.uuid7(), os.urandom(77)
         sealed = crypto.seal_small_object(
             key, plaintext, object_type=object_type, object_id=object_id, revision=revision

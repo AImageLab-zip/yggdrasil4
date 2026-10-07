@@ -3,10 +3,12 @@
  * (refused unless it is a schema-valid manifest), or export the draft as a reusable template.
  * Import and export keep the exact text, so a manifest round-trips byte for byte.
  *
- * The manifest is not patient data and is plaintext by design (spec §4), so exporting it through
- * a Blob URL is allowed (architecture §4.7 forbids that for plaintext patient data).
+ * The manifest is not patient data, so exporting it through a Blob URL is allowed (architecture
+ * §4.7 forbids that for plaintext patient data). With the project's encrypted-text switch on, the
+ * names and guidelines are content the project chose to keep from the server: the export then
+ * says that the file holds them in plaintext and waits for a confirmation (review finding I2).
  */
-import { Button, Menu, MenuItem, MenuTrigger } from "@yggdrasil/ui";
+import { Button, Dialog, Menu, MenuItem, MenuTrigger, Modal } from "@yggdrasil/ui";
 import { Download, FileUp, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import { FileTrigger } from "react-aria-components";
@@ -30,6 +32,20 @@ const messages = defineMessages({
     id: "wizard.templates.unreadable",
     defaultMessage: "Not imported: the file could not be read as UTF-8 text.",
   },
+  plaintextTitle: {
+    id: "wizard.templates.plaintextTitle",
+    defaultMessage: "Export the encrypted text in plaintext?",
+  },
+  plaintextBody: {
+    id: "wizard.templates.plaintextBody",
+    defaultMessage:
+      "This project encrypts its manifest's names and guidelines, so the server never sees them. The exported file holds them in plaintext: store and share it like the project's other confidential documents.",
+  },
+  plaintextConfirm: {
+    id: "wizard.templates.plaintextConfirm",
+    defaultMessage: "Export in plaintext",
+  },
+  cancel: { id: "wizard.templates.cancel", defaultMessage: "Cancel" },
 });
 
 const templateNames: Readonly<Record<string, MessageDescriptor>> = defineMessages({
@@ -58,6 +74,7 @@ function download(name: string, text: string): void {
 export function TemplateActions({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const [refused, setRefused] = useState<DraftProblem[] | "unreadable" | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const { project } = wizard;
   const context = { latestVersion: project.manifestVersion ?? 0, epoch: project.epoch };
 
@@ -82,8 +99,31 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
     }
   };
 
+  const exportText = () => download(`${project.slug}.manifest.json`, wizard.text);
+
   return (
     <div className="flex flex-col items-end gap-2">
+      <Modal isOpen={confirming} onOpenChange={setConfirming} data-guide="wizard-export-plaintext">
+        <Dialog title={intl.formatMessage(messages.plaintextTitle)} role="alertdialog">
+          <p className="text-sm">
+            <FormattedMessage {...messages.plaintextBody} />
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onPress={() => setConfirming(false)}>
+              <FormattedMessage {...messages.cancel} />
+            </Button>
+            <Button
+              variant="primary"
+              onPress={() => {
+                setConfirming(false);
+                exportText();
+              }}
+            >
+              <FormattedMessage {...messages.plaintextConfirm} />
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
       <div className="flex flex-wrap justify-end gap-2">
         {!wizard.readOnly && (
           <>
@@ -119,7 +159,7 @@ export function TemplateActions({ wizard }: { wizard: WizardState }) {
         )}
         <Button
           data-guide="wizard-export"
-          onPress={() => download(`${project.slug}.manifest.json`, wizard.text)}
+          onPress={() => (wizard.encryptText ? setConfirming(true) : exportText())}
         >
           <Download aria-hidden />
           <FormattedMessage {...messages.export} />

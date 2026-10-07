@@ -10,6 +10,8 @@ Primitives come from PyNaCl (libsodium: XChaCha20-Poly1305, BLAKE2b, X25519, Ed2
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import time
@@ -36,6 +38,7 @@ __all__ = [
     "CHUNK_SIZE",
     "HEADER_BYTES",
     "KEY_BYTES",
+    "NO_PARAMETERS_HASH",
     "SEALED_KEY_BYTES",
     "TAG_BYTES",
     "AssetDecryptor",
@@ -81,6 +84,7 @@ __all__ = [
     "open_key",
     "open_small_object",
     "output_message",
+    "parameters_hash",
     "parse_asset_header",
     "public_key_of",
     "random_object_key",
@@ -523,15 +527,35 @@ def seal_small_object(
     _nonce: bytes | None = None,
 ) -> bytes:
     """Seals a small object. ``revision`` is the annotation revision for annotation payloads and 0
-    otherwise. ``_nonce`` is for test vectors only."""
+    otherwise. ``_nonce`` is for test vectors only. The context-bound types of YGG1 1.1
+    (``BOUND_TYPES``) are refused (``invalid-argument``): they use ``seal_bound_object``."""
     key = _require_bytes(key, KEY_BYTES, "key")
     aad = _small_aad(object_type, object_id, revision)
+    _refuse_context_bound(object_type)
     if _nonce is None:
         nonce = os.urandom(SMALL_NONCE_BYTES)
     else:
         nonce = _require_bytes(_nonce, SMALL_NONCE_BYTES, "nonce")
     sealed = bindings.crypto_aead_xchacha20poly1305_ietf_encrypt(bytes(plaintext), aad, nonce, key)
     return bytes([SMALL_OBJECT_VERSION]) + nonce + sealed
+
+
+PARAMETERS_HASH_DOMAIN = b"YGG1 parameters-hash"
+NO_PARAMETERS_HASH = hashlib.sha256(b"").hexdigest()
+"""``parametersHash`` of a job without parameters: the SHA-256 of the empty string."""
+
+
+def parameters_hash(key: bytes, plaintext: bytes) -> str:
+    """``parametersHash`` of a job's parameters (§4.2, YGG1 1.1; review finding L20): HMAC-SHA256
+    under the ``job-parameters`` object key of the domain and the exact plaintext, lowercase hex.
+    A plain SHA-256 would let the operator, who stores it in plaintext, try likely parameters."""
+    key = _require_bytes(key, KEY_BYTES, "key")
+    return hmac.new(key, PARAMETERS_HASH_DOMAIN + bytes(plaintext), hashlib.sha256).hexdigest()
+
+
+def _refuse_context_bound(object_type: str) -> None:
+    if object_type in BOUND_TYPES:
+        raise _invalid(f"{object_type} is context-bound: use the version 2 functions (§4.1)")
 
 
 def open_small_object(
@@ -548,6 +572,7 @@ def open_small_object(
         raise _malformed("small object too short")
     if sealed[0] != SMALL_OBJECT_VERSION:
         raise _malformed(f"unsupported small-object version {sealed[0]}")
+    _refuse_context_bound(object_type)
     nonce = bytes(sealed[1 : 1 + SMALL_NONCE_BYTES])
     try:
         return bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(

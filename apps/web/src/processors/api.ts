@@ -123,6 +123,44 @@ function sealedEntry(id: string, content: Schemas["SealedPayload"]) {
   };
 }
 
+/** A job's parameters as members read them, and whether its results state their hash. */
+export interface JobParameters {
+  /** The parameters' JSON text; empty without parameters. */
+  readonly text: string;
+  /**
+   * How many distinct `parametersHash` values the job's results state that are not the HMAC of
+   * these parameters (YGG1 §4.2, review finding L20): a plain SHA-256 (as before YGG1 1.1) or
+   * another job's hash counts. 0 when every result checks.
+   */
+  readonly mismatched: number;
+}
+
+/**
+ * A job's parameters, opened in the worker under their derived key, checked against the
+ * `parametersHash` its results state. Parameters sealed under a random key (before WP-50) do not
+ * open: the query fails with `authentication-failed`.
+ */
+export const jobParametersQuery = (projectId: string, job: JobDetail) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "jobs", job.id, "parameters", job.updated],
+    queryFn: async ({ client }): Promise<JobParameters> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const stored = job.parameters
+        ? {
+            id: job.parameters.id,
+            epoch: job.parameters.epoch,
+            ciphertext: fromBase64(job.parameters.ciphertext),
+          }
+        : null;
+      const opened = await keyWorker().openJobParameters(projectId, stored);
+      return {
+        text: opened.text,
+        mismatched: job.statedParametersHashes.filter((h) => h !== opened.parametersHash).length,
+      };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
 /** A job's log lines and failure details, opened in the worker. */
 export const jobLogQuery = (projectId: string, job: JobDetail) =>
   queryOptions({

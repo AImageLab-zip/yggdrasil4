@@ -105,6 +105,7 @@ export {
   verifyOutputSignature,
   type Writer,
 } from "./output.ts";
+export { NO_PARAMETERS_HASH, parametersHash } from "./parameters.ts";
 export {
   decodeRecord,
   encodeRecord,

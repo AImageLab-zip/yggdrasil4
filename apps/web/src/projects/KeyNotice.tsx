@@ -36,6 +36,11 @@ export const alertMessages = defineMessages({
     defaultMessage:
       "New records in this project's signed history have bad signatures or break its rules.",
   },
+  unreadable: {
+    id: "project.alert.unreadable",
+    defaultMessage:
+      "This browser's record of what it verified for this project cannot be read: it is damaged or was replaced.",
+  },
 }) satisfies Record<LogAlert, MessageDescriptor>;
 
 /** A log alert, or the wait for the project key. */

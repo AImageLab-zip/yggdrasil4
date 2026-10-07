@@ -18,6 +18,7 @@ MODES = load("key-modes.json")["cases"]
 OUTPUTS = load("output-signatures.json")
 ANCHORS = load("log-anchors.json")
 LOG = load("keys-log.json")
+PARAMETERS = load("parameters-hash.json")
 
 
 def ids(vectors: list[dict[str, Any]]) -> list[str]:
@@ -230,3 +231,20 @@ def test_anchor_key_only_from_seq_1() -> None:
     assert _error(
         lambda: crypto.replay_log(LOG["projectId"], [], state=STATE, anchor_signer=signer)
     ) == ("invalid-argument")
+
+
+@pytest.mark.parametrize("v", PARAMETERS["positive"], ids=ids(PARAMETERS["positive"]))
+def test_parameters_hash_is_an_hmac(v: dict[str, Any]) -> None:
+    """Review finding L20: an HMAC under the parameters' derived key, never the plain SHA-256."""
+    key = crypto.derive_object_key(bytes.fromhex(PARAMETERS["epochSecret"]), v["parametersId"])
+    assert key.hex() == v["key"]
+    hashed = crypto.parameters_hash(key, bytes.fromhex(v["plaintext"]))
+    assert hashed == v["parametersHash"] != v["sha256"]
+    assert crypto.parameters_hash(os.urandom(32), bytes.fromhex(v["plaintext"])) != hashed
+
+
+def test_parameters_hash_without_parameters_and_bad_keys() -> None:
+    assert PARAMETERS["noParameters"] == crypto.NO_PARAMETERS_HASH
+    with pytest.raises(crypto.Ygg1Error) as error:
+        crypto.parameters_hash(bytes(31), b"")
+    assert error.value.code == "invalid-argument"

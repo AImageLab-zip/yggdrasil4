@@ -14,7 +14,6 @@ import gzip
 import hashlib
 import importlib
 import json
-import os
 import sys
 import threading
 import uuid
@@ -52,6 +51,7 @@ from yggdrasil_processor.crypto import (
     epoch_secret,
     open_bound_object,
     open_key,
+    parameters_hash,
     record_hash,
     seal_bound_object,
     seal_key,
@@ -131,6 +131,8 @@ class Member:
     signers: dict[str, bytes] = field(default_factory=dict)
     """The Ed25519 key of each processor it registered, by registration ID."""
     project_root: bytes = b""
+    parameters_keys: dict[str, bytes] = field(default_factory=dict)
+    """The key of each job's parameters, by their ID."""
 
     @property
     def url(self) -> str:
@@ -298,8 +300,11 @@ class Member:
             }
             for object_id in inputs
         ]
-        parameters_id, parameters_key = str(uuid.uuid7()), os.urandom(32)
         epoch = self.lab.data.ring.epoch
+        # Derived like every member-written key (YGG1 §4.2), so members can check the hash.
+        parameters_id = str(uuid.uuid7())
+        parameters_key = self.key(parameters_id)
+        self.parameters_keys[parameters_id] = parameters_key
         body = {
             "processor": processor_id,
             "targets": [{"kind": "series", "id": series}],
@@ -514,8 +519,13 @@ async def test_threshold_processor_end_to_end(setup: Setup) -> None:
         "actor": {"kind": "processor", "id": "threshold", "version": "1.0.0"},
         "job": job_id,
         "method": "automatic",
-        "parametersHash": hashlib.sha256(b'{"threshold":300}').hexdigest(),
+        # An HMAC under the parameters' key, never the plain SHA-256 (review finding L20).
+        "parametersHash": parameters_hash(
+            next(iter(member.parameters_keys.values())), b'{"threshold":300}'
+        ),
     }
+    assert detail["statedParametersHashes"] == [annotation["provenance"]["parametersHash"]]
+    assert hashlib.sha256(b'{"threshold":300}').hexdigest() not in detail["statedParametersHashes"]
     payload = member.payload(annotation)
     assert payload == {
         "body": {

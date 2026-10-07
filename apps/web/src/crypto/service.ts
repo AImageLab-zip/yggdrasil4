@@ -100,11 +100,20 @@ import {
   grantKeys,
   type LogJob,
   type OpenedLogEntry,
+  type OpenedParameters,
   openLogEntries,
+  openParameters,
   type SealedLogEntry,
+  type StoredParameters,
   sealParameters,
 } from "./processors.ts";
-import { type LogAlert, type ProjectTrust, type TrustStore, trustStore } from "./trust.ts";
+import {
+  type LogAlert,
+  type ProjectTrust,
+  type TrustStore,
+  trustStore,
+  UNREADABLE,
+} from "./trust.ts";
 
 export type { OpenedDraft } from "./annotationDrafts.ts";
 export type {
@@ -120,7 +129,9 @@ export type {
   GrantedParameters,
   LogJob,
   OpenedLogEntry,
+  OpenedParameters,
   SealedLogEntry,
+  StoredParameters,
 } from "./processors.ts";
 export type { LogAlert } from "./trust.ts";
 
@@ -216,7 +227,8 @@ export interface KeyCandidate extends IdentityPublicKeys {
  * Whether this client may wrap the project key to a candidate (specs/ygg1 §14.3):
  * - `auto`: a pending, admin-signed invitation for keys this client has never seen;
  * - `confirm`: a key change, or keys it has seen before (`known-person`: other keys of the
- *   same account; `keys-of-another`: the keys of another account); the admin compares
+ *   same account; `keys-of-another`: the keys of another account; `trust-unreadable`: this
+ *   browser's record of the keys it has seen does not open); the admin compares
  *   `safetyCode` with the person first;
  * - `bound`: the log already binds these keys to the member; nothing to do;
  * - `unknown`: neither a member nor a pending invitation of the log, or the email differs from
@@ -226,7 +238,7 @@ export type KeyReview =
   | { readonly kind: "auto" }
   | {
       readonly kind: "confirm";
-      readonly reason: "key-change" | "known-person" | "keys-of-another";
+      readonly reason: "key-change" | "known-person" | "keys-of-another" | "trust-unreadable";
       readonly safetyCode: string;
     }
   | { readonly kind: "bound" }
@@ -375,6 +387,11 @@ interface ProjectKeys {
   readonly verifiedAssets: Set<string>;
 }
 
+/** A project whose log is verified and raised no alert (`requireProject`). */
+type VerifiedProject = ProjectKeys & {
+  readonly trust: { readonly state: LogState; readonly alert: null };
+};
+
 function wipeProject(project: ProjectKeys): void {
   for (const key of project.keys.values()) key.privateKey.fill(0);
   for (const secret of project.secrets.values()) secret.fill(0);
@@ -384,7 +401,7 @@ function wipeProject(project: ProjectKeys): void {
 }
 
 /** Checks processors' outputs against the project's verified log (specs/ygg1 §6.2). */
-function verifierOf(project: ProjectKeys) {
+function verifierOf(project: VerifiedProject) {
   const { root, processors } = project.trust.state;
   return outputVerifier(root, processors);
 }
@@ -395,7 +412,7 @@ function hex(bytes: Uint8Array): string {
 
 /** Where a page fetches the log from: just before the pinned head; 0 on first contact. */
 function cursorOf(trust: ProjectTrust | undefined): number {
-  return Math.max(0, (trust?.state.head.seq ?? 0) - 1);
+  return Math.max(0, (trust?.state?.head.seq ?? 0) - 1);
 }
 
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
@@ -466,7 +483,7 @@ async function continueLog(
   projectId: string,
   state: LogState | undefined,
   entries: readonly LogEntryBytes[],
-): Promise<LogState | LogAlert> {
+): Promise<LogState | Exclude<LogAlert, "unreadable">> {
   if (!state) return replayLog(projectId, entries);
   const { seq, hash } = state.head;
   const pinned = entries.find((entry) => entry.seq === seq);
@@ -530,7 +547,7 @@ export function createKeyService() {
     const { identity, userId } = requireUnlocked();
     if (!trust) {
       const key = await trustStoreKey(identity, userId);
-      trust = { key, store: trustStore(key, userId) };
+      trust = { key, store: trustStore(key, userId, hex(identity.ed25519.publicKey)) };
     }
     return trust.store;
   }
@@ -546,13 +563,13 @@ export function createKeyService() {
   }
 
   /** The project's verified log and keys; refuses projects whose log raised an alert. */
-  function requireProject(projectId: string): ProjectKeys {
+  function requireProject(projectId: string): VerifiedProject {
     requireUnlocked();
     const project = projects.get(projectId);
     if (!project) throw keyError("log-unverified", "the project's log was not verified");
     if (project.trust.alert)
       throw keyError("log-alert", `the project's log: ${project.trust.alert}`);
-    return project;
+    return project as VerifiedProject;
   }
 
   /** The epoch secret of `epoch`, derived once from its opened key. */
@@ -590,7 +607,10 @@ export function createKeyService() {
 
   /** Remembers every member key of `state` as seen (§14.3). */
   async function noteSeenKeys(store: TrustStore, state: LogState): Promise<void> {
-    const seen = new Map(await store.seenKeys());
+    const stored = await store.seenKeys();
+    // A damaged entry stays as it is: rewriting it would forget silently what it held (L18).
+    if (stored === UNREADABLE) return;
+    const seen = new Map(stored);
     let changed = false;
     for (const [userId, member] of state.members) {
       const keys = keysHex(member);
@@ -640,7 +660,7 @@ export function createKeyService() {
   }
 
   /** The current epoch's key, which an admin needs to wrap or rotate. */
-  function currentKey(project: ProjectKeys): EpochKey {
+  function currentKey(project: VerifiedProject): EpochKey {
     const { epoch } = project.trust.state;
     const key = project.keys.get(epoch);
     if (!key) throw keyError("no-epoch-key", `no key of the current epoch ${epoch} was opened`);
@@ -648,7 +668,7 @@ export function createKeyService() {
   }
 
   /** Applies the wrap policy of §14.3 to `candidate` (see `KeyReview`). */
-  async function review(project: ProjectKeys, candidate: KeyCandidate): Promise<KeyReview> {
+  async function review(project: VerifiedProject, candidate: KeyCandidate): Promise<KeyReview> {
     const { state } = project.trust;
     const member = state.members.get(candidate.userId);
     const keys = keysHex(candidate);
@@ -659,6 +679,14 @@ export function createKeyService() {
     const invited = invitation?.status === "pending" && invitation.email === candidate.email;
     if (!member && !invited) return { kind: "unknown" };
     const seen = await (await requireTrust()).seenKeys();
+    // What this client saw is unknown: nothing is wrapped without a safety code (L18).
+    if (seen === UNREADABLE) {
+      return {
+        kind: "confirm",
+        reason: "trust-unreadable",
+        safetyCode: await safetyCodeWith(candidate),
+      };
+    }
     const ofOthers = [...seen].some(
       ([userId, known]) => userId !== candidate.userId && known.includes(keys),
     );
@@ -697,8 +725,8 @@ export function createKeyService() {
     else {
       const result = await continueLog(projectId, stored?.state, entries);
       if (typeof result === "string") {
-        // `stored` exists: a first contact throws instead of alerting.
-        next = { state: (stored as ProjectTrust).state, alert: result };
+        // `stored` exists and opened: a first contact throws instead of alerting.
+        next = { state: (stored as VerifiedProject["trust"]).state, alert: result };
         await store.saveProject(projectId, next);
       } else {
         next = { state: result, alert: null };
@@ -1390,7 +1418,7 @@ export function createKeyService() {
       );
     },
 
-    /** A job's parameters (JSON text bytes) under a fresh key granted to the processor. */
+    /** A job's parameters (JSON text bytes) under their derived key, granted to the processor. */
     async sealJobParameters(
       projectId: string,
       processorId: string,
@@ -1399,7 +1427,21 @@ export function createKeyService() {
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = processorOf(state, processorId);
-      return sealParameters(entry.x25519, state.root, state.epoch, plaintext);
+      return sealParameters(entry.x25519, state.root, state.epoch, plaintext, (ref) =>
+        objectKey(projectId, project, ref),
+      );
+    },
+
+    /**
+     * A job's parameters, opened, with the `parametersHash` its results must state (an HMAC
+     * under the parameters' key, YGG1 §4.2); `null` for a job without parameters.
+     */
+    async openJobParameters(
+      projectId: string,
+      parameters: StoredParameters | null,
+    ): Promise<OpenedParameters> {
+      const project = requireProject(projectId);
+      return openParameters(parameters, (ref) => objectKey(projectId, project, ref));
     },
 
     /**

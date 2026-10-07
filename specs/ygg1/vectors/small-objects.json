@@ -1,116 +1,116 @@
 {
-  "description": "YGG1 small objects (specs/ygg1 §4, §9). Negative vectors mutate `sealed` of `base` and may override its context or key.",
+  "description": "YGG1 small objects of version 1 (specs/ygg1 §4, §9). Since YGG1 1.1 the positive vectors use only version 1 types; a version 1 reader refuses a context-bound type with invalid-argument. Negative vectors mutate `sealed` of `base` and may override its context or key.",
   "positive": [
     {
-      "name": "entity-meta",
-      "key": "682908a518aef00bbfd88ada30515e65bdec3c1b68355ba27bc0ec1c65a523e9",
-      "type": "entity-meta",
+      "name": "job-parameters",
+      "key": "9594c7fdb55b904fa6b1a75baf329ec9e07d6caab10af0cf6ed4977a4e800342",
+      "type": "job-parameters",
       "objectId": "0190f8a4-7c1e-7b2a-8f3d-1c2b3a4d5e6f",
       "revision": 0,
-      "nonce": "85f9a1cb59a1ae5f4844cab75fae6de357f245b88fc684dc",
-      "plaintext": "7b22736578223a2246222c22616765223a36337d",
-      "sealed": "0185f9a1cb59a1ae5f4844cab75fae6de357f245b88fc684dc1d886d6a409f72e2bc081c6491c93fc42a8304260d4ac9f634f083b35bf63374fe875b11"
+      "nonce": "46b3d88c9b6039aa5c2ca7ad669f9f0f0e696f863b69cc6e",
+      "plaintext": "7b227468726573686f6c64223a302e352c226f7267616e73223a5b226c69766572225d7d",
+      "sealed": "0146b3d88c9b6039aa5c2ca7ad669f9f0f0e696f863b69cc6eb628ffbea37b9fe3aabc85e1c0cab859f998636022c9f47aec6aa36df7f69afdcb1b6cd65d9d9c2064c027c0ace15744a539dc2b"
     },
     {
-      "name": "annotation-payload",
+      "name": "annotation-draft",
       "key": "ed1a4c2677eccd40ccd4ac957a8dd2128b563e2e67b58f8a48bf7ba743c48dd2",
-      "type": "annotation-payload",
+      "type": "annotation-draft",
       "objectId": "0190f8a4-7c1e-7d10-9a01-23456789abcd",
       "revision": 3,
-      "nonce": "5fcc3e4663ac42e009510bd83505484f779a7d6aa68eb3d6",
+      "nonce": "0d57a591681c99eb079887b560f374408e8680197b9c4cb1",
       "plaintext": "7b22626f6479223a7b2276616c7565223a22676c696f6d61227d2c2273656c6563746f72223a7b226b696e64223a2277686f6c65227d7d",
-      "sealed": "015fcc3e4663ac42e009510bd83505484f779a7d6aa68eb3d6c2523132349c84d454bf19bda8e7b8e3d047c394fa74a88fb3abba4ac067462167b25aea01e91c2914d783253cc4accb4e504713fcc2a07f0fb1aa1447ee6f9c04199fcd04e390"
+      "sealed": "010d57a591681c99eb079887b560f374408e8680197b9c4cb13a274b63448e0fba4fa35f697ac3424d4323a2b8c1911ab69cf2a549a95d71c0e8ce76b732c039bf93ac27e59f4896c770efb02cba80dfad7d7aecf1b511bcaf4956bef9309d19"
     },
     {
-      "name": "manifest-text-empty",
-      "key": "adaa456171293bc6e1aa030ac5b0d88c2d2014de8e5f86354d275c0604131a0f",
-      "type": "manifest-text",
+      "name": "trust-store-empty",
+      "key": "9517f7b1570d19ef3e83588cfb7239b9489a765118ab9cc7cd3c732bb5ae53f9",
+      "type": "trust-store",
       "objectId": "0191a2b3-c4d5-7e6f-b012-3456789abcde",
       "revision": 0,
-      "nonce": "415a68e17b8959418faca127fe356caffa71926340241c90",
+      "nonce": "5bf646c448fa06fe2ec4759c262896873791177391487ce6",
       "plaintext": "",
-      "sealed": "01415a68e17b8959418faca127fe356caffa71926340241c9034baccfa3894bdad8f9ec178af35f9bf"
+      "sealed": "015bf646c448fa06fe2ec4759c262896873791177391487ce63db0d716c108036dd909a3fcbbe063fc"
     },
     {
-      "name": "audit-reason-sealed",
-      "key": "118f12349d4148ad3d1798b1a1c158af4b75bd4fe087a4d9a6d06eb9aae86c04",
-      "type": "audit-reason",
+      "name": "draft-store",
+      "key": "667ee0b90d3a93f4195c4ce64a3862009e9de4ee3c2a0c7d21ee11b78094b1b9",
+      "type": "draft-store",
       "objectId": "0191a2b3-c4d5-7e6f-b012-3456789abcde",
       "revision": 0,
-      "nonce": "3f38f52307fb011129880e0762d5d27b781721943af01ece",
+      "nonce": "266fd98270a7fd9b7b05b5a13d44d7f04cc48b161da6687b",
       "plaintext": "52696d6f7a696f6e65207375207269636869657374612064656c2070617a69656e746520e2809420c2a73137",
-      "sealed": "013f38f52307fb011129880e0762d5d27b781721943af01eceb6bce30e250d033cad2ce6804797e10750f383275c80714b00a2d472d130cdc66060a5b087e8d0d2379f7429f21ebae950999f74f70b98061c1a7018"
+      "sealed": "01266fd98270a7fd9b7b05b5a13d44d7f04cc48b161da6687bbdc5db3403bad0acbe529b7c9e9bb5d594c4817e261e8806f29be7721bbd218dfeb38c0bc660aa26f4dd0fbdbf020518079096273bc4410b7965d2a2"
     }
   ],
   "negative": [
     {
       "name": "wrong-object-id",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [],
       "objectId": "0192ffff-0000-7000-8000-000000000001",
       "error": "authentication-failed"
     },
     {
       "name": "wrong-type",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [],
-      "type": "audit-reason",
+      "type": "draft-store",
       "error": "authentication-failed"
     },
     {
       "name": "wrong-revision",
-      "base": "annotation-payload",
+      "base": "annotation-draft",
       "mutations": [],
       "revision": 2,
       "error": "authentication-failed"
     },
     {
       "name": "wrong-epoch-key",
-      "base": "entity-meta",
+      "base": "annotation-draft",
       "mutations": [],
-      "key": "db3b2234cf16034151813a768a19e9922782c8a7e70cdeafda0d744e784baff0",
+      "key": "2ae612b94d0532b57d5ae4abf50437e8f12cbe6797aae6174366120db3a6910f",
       "error": "authentication-failed"
     },
     {
       "name": "flipped-nonce-bit",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [
         {
           "op": "splice",
           "offset": 5,
           "deleteCount": 1,
-          "insert": "58"
+          "insert": "9a"
         }
       ],
       "error": "authentication-failed"
     },
     {
       "name": "flipped-tag-bit",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [
         {
           "op": "splice",
-          "offset": 60,
+          "offset": 76,
           "deleteCount": 1,
-          "insert": "10"
+          "insert": "2a"
         }
       ],
       "error": "authentication-failed"
     },
     {
       "name": "truncated",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [
         {
           "op": "truncate",
-          "length": 60
+          "length": 76
         }
       ],
       "error": "authentication-failed"
     },
     {
       "name": "shorter-than-minimum",
-      "base": "manifest-text-empty",
+      "base": "trust-store-empty",
       "mutations": [
         {
           "op": "truncate",
@@ -120,8 +120,22 @@
       "error": "malformed"
     },
     {
+      "name": "context-bound-entity-meta",
+      "base": "job-parameters",
+      "mutations": [],
+      "type": "entity-meta",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "context-bound-annotation-payload",
+      "base": "annotation-draft",
+      "mutations": [],
+      "type": "annotation-payload",
+      "error": "invalid-argument"
+    },
+    {
       "name": "unknown-version",
-      "base": "entity-meta",
+      "base": "job-parameters",
       "mutations": [
         {
           "op": "splice",
