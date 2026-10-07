@@ -98,6 +98,56 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 A cancelled export, or a lost lease, stops it without failing it (the open upload is aborted); any other error fails it with signed details the admins can read. A new lease keeps the parts an earlier one stored.
 
+### Running an export worker at your institution
+
+An institution-run worker keeps its keys on the institution's machine: the host never holds them, and with the `worker` destination it never holds the archive either (only its sizes, checksums and a sealed note of where it is). Run **one process per registration**, that is per project: each project registers the worker, gives it its own token and its own root.
+
+1. **Keys**, once, on the machine that runs it: `ygg-processor keygen --keys /etc/ygg-export/processor-keys.json` (mode 600), and `ygg-processor public-keys --keys …` prints the public keys the admin pastes into the registration dialog with the descriptor (`ygg-export-worker descriptor`). Until the Export page exists, `node scripts/export.ts register --keys <public keys JSON>` registers it on the development seed project.
+2. **Per project**: the registration's ID, its token (shown once; keep it in a file of mode 600) and the project's root, which the registration dialog shows. The root is the trust anchor: a server that shows the worker another history is refused before anything is decrypted.
+3. **Check, then run**: `ygg-export-worker check --url https://ygg.example.org --processor <id> --token-file <file> --keys … --root <root>`, then `run` with the same settings and `--output-dir /srv/exports` for the `worker` destination (the directory may be a mount of the institution's storage; archives go to `<dir>/<export ID>/part-NNNN.zip` and are deleted when the export expires or is revoked).
+
+A systemd template unit, one instance per project (`/etc/ygg-export/<name>.env` holds `YGG_EXPORT_WORKER_URL`, `_ID`, `_ROOT` and `_OUTPUT_DIR`; the token is a file):
+
+```ini
+# /etc/systemd/system/ygg-export-worker@.service
+[Unit]
+Description=Yggdrasil export worker (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ygg-export
+EnvironmentFile=/etc/ygg-export/%i.env
+ExecStart=/opt/ygg-export/bin/ygg-export-worker run --keys /etc/ygg-export/processor-keys.json \
+  --token-file /etc/ygg-export/%i.token --state /var/lib/ygg-export/%i.trust.json
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ygg-export /srv/exports
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The same with the published image (`yggdrasil-export-worker`, the one the hosting server runs), its keys and trust pin in a volume:
+
+```bash
+docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --cap-drop ALL \
+  --security-opt no-new-privileges -v ygg-export-state:/state -v /srv/exports:/exports \
+  -v /etc/ygg-export/glioma.token:/run/token:ro \
+  -e YGG_EXPORT_WORKER_URL=https://ygg.example.org -e YGG_EXPORT_WORKER_ID=<registration ID> \
+  -e YGG_EXPORT_WORKER_ROOT=<project root> -e YGG_EXPORT_WORKER_OUTPUT_DIR=/exports \
+  yggdrasil-export-worker run --keys /state/processor-keys.json --token-file /run/token \
+  --state /state/glioma.trust.json
+```
+
+(make the keys once with `docker run --rm -v ygg-export-state:/state --entrypoint ygg-processor yggdrasil-export-worker keygen --keys /state/processor-keys.json`; `/srv/exports` must be writable by uid 10004.)
+
+### The hosting server's export worker
+
+`ygg-export-worker bundled` is the optional `export-worker` service of `deploy/compose.yml` (install guide, "Export worker"): one identity for the instance, its keys made in `--state-dir` on first start, announced to the API with the instance token (`--token-file`, or `YGG_EXPORT_WORKER_TOKEN[_FILE]`), acting for every registration of those keys with the project root the server gives it, and writing to the host only. `--storage-endpoint` sends presigned storage requests to another address with the Host they were signed for (`http://garage:3900` inside Compose). `ygg-export-worker health --state-dir …` is its health check. Its operator can see what it packages, which is why admins are told so; `make export-worker` runs it against the development API.
+
 ## Docker
 
 `docker/Dockerfile` is the template: the SDK, one processor directory (module, `descriptor.json`, optional `requirements.txt`) and `ygg-processor run` as the entry point. Build it from the repository root; its header shows the build and run commands, with `YGG_PROCESSOR_ROOT` and a named volume for the trust state (`/state`), so the pinned head survives restarts.
@@ -110,4 +160,4 @@ A cancelled export, or a lost lease, stops it without failing it (the open uploa
 ## Development
 
 - `uv run pytest sdk/python-processor/tests` runs the SDK tests. They use an in-memory API (`tests/fake_api.py`), so they need no server; CI runs them on Python 3.10 to 3.14.
-- `uv run pytest apps/api/tests/test_processor_sdk.py` runs the runner against the real API, database and storage (after `make dev-up`); `apps/api/tests/test_export_worker.py` does the same for the export worker (`YGG_PERF=1` adds a 4 GiB export under a 512 MiB memory budget).
+- `uv run pytest apps/api/tests/test_processor_sdk.py` runs the runner against the real API, database and storage (after `make dev-up`); `apps/api/tests/test_export_worker.py` does the same for the export worker (`YGG_PERF=1` adds a 4 GiB export under a 512 MiB memory budget), and `apps/api/tests/test_export_deployments.py` for its two deployments (bundled; institution-run as a separate process).

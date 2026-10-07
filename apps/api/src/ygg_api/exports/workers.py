@@ -23,9 +23,11 @@ from fastapi import APIRouter, Response
 from sqlalchemy import select
 
 from ygg_api import audit
-from ygg_api.auth.sessions import CurrentAuth
+from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.exports import instance
+from ygg_api.exports.models import BundledWorker
 from ygg_api.processors import registration
 from ygg_api.processors.models import (
     Deployment,
@@ -67,18 +69,23 @@ class ExportWorkerOut(ProcessorOut):
 
     kind: ProcessorKind
     deployment: Deployment
-    """`external` (run by the institution), or `bundled` (the hosting server's, WP-54e)."""
+    """`external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the
+    server sets it when the registration names the keys that worker announced)."""
+    stale: bool
+    """`bundled` only: the hosting server's worker announced other keys since (it lost them),
+    so it can no longer package this registration's exports; register it again."""
     descriptor_document: dict[str, Any]
     descriptor_bytes: Base64Bytes | None
     """The descriptor file's exact bytes: admins' clients check them against the record."""
     revoked_at: datetime | None
 
     @classmethod
-    def of_row(cls, row: Processor) -> ExportWorkerOut:
+    def of_row(cls, row: Processor, bundled: BundledWorker | None) -> ExportWorkerOut:
         return cls(
             **ProcessorOut.fields_of(row),
             kind=row.kind,
             deployment=row.deployment,
+            stale=instance.is_stale(row, bundled),
             descriptor_document=row.descriptor,
             descriptor_bytes=row.descriptor_bytes,
             revoked_at=row.revoked_at,
@@ -100,6 +107,7 @@ async def register_export_worker(
     access: Annotated[ProjectAccess, allowed(Permission.DATA_EXPORT, lock=True)],
     auth: CurrentAuth,
     db: Session,
+    settings: AppSettings,
 ) -> RegistrationResponse:
     """Register an export worker with its admin-signed `processor` record; the token is shown
     once. Access is `per-job` only."""
@@ -124,6 +132,22 @@ async def register_export_worker(
             422, "access-mismatch", "An export worker has per-job access: it is granted keys."
         )
     registration.check_descriptor_bytes(record, body.descriptor_bytes, body.descriptor)
+    # The hosting server's worker holds these keys: its registration is `bundled`, and it runs
+    # with the descriptor it announced (the host's export storage only).
+    bundled = await instance.announced(db) if settings.export_worker_token is not None else None
+    deployment = Deployment.EXTERNAL
+    if bundled is not None and (body.public_keys.x25519, body.public_keys.ed25519) == (
+        bundled.x25519_public,
+        bundled.ed25519_public,
+    ):
+        if body.descriptor_bytes != bundled.descriptor_bytes:
+            raise ProblemError(
+                422,
+                "descriptor-invalid",
+                "The hosting server's export worker runs with the descriptor it announced: "
+                "register those exact bytes (GET /v1/export-worker).",
+            )
+        deployment = Deployment.BUNDLED
     if problems := registration.descriptor_problems(body.descriptor, WORKER_DESCRIPTOR):
         raise ProblemError(
             422,
@@ -148,7 +172,7 @@ async def register_export_worker(
         id=worker_id,
         project_id=project.id,
         kind=ProcessorKind.EXPORT_WORKER,
-        deployment=Deployment.EXTERNAL,
+        deployment=deployment,
         entry_id=ENTRY,
         descriptor=body.descriptor,
         descriptor_bytes=body.descriptor_bytes,
@@ -188,7 +212,8 @@ async def list_export_workers(
         )
         .order_by(Processor.id)
     )
-    return [ExportWorkerOut.of_row(row) for row in rows]
+    bundled = await instance.announced(db)
+    return [ExportWorkerOut.of_row(row, bundled) for row in rows]
 
 
 @router.get("/{worker_id}")
@@ -198,7 +223,7 @@ async def get_export_worker(
     db: Session,
 ) -> ExportWorkerOut:
     row = await registration.find(db, access.project, worker_id, ProcessorKind.EXPORT_WORKER)
-    return ExportWorkerOut.of_row(row)
+    return ExportWorkerOut.of_row(row, await instance.announced(db))
 
 
 @router.post("/{worker_id}/token")

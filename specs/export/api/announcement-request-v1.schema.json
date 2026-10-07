@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:announcement-request:1",
+  "title": "BundledWorkerAnnouncement",
+  "description": "`PUT /v1/export-worker/announcement` (WP-54e), with the instance token of the hosting server's export worker: its public keys, the exact bytes of the export-worker descriptor it runs with (destinations `[\"host\"]` only) and its version. Sent on every start. Answered with `urn:ygg:schema:export:api:announcement-response:1`.",
+  "type": "object",
+  "required": ["publicKeys", "descriptorBytes", "version"],
+  "properties": {
+    "publicKeys": {
+      "title": "BundledWorkerPublicKeys",
+      "type": "object",
+      "required": ["x25519", "ed25519"],
+      "properties": {
+        "x25519": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
+        },
+        "ed25519": {
+          "$ref": "urn:ygg:schema:common:1#/$defs/publicKey"
+        }
+      },
+      "additionalProperties": false
+    },
+    "descriptorBytes": {
+      "description": "The descriptor file's exact bytes (at most 64 KiB), which admins register byte for byte.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/base64"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The worker program's version."
+    }
+  },
+  "additionalProperties": false
+}

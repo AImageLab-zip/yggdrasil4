@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Smoke test of the production stack (WP-36): builds the images, starts deploy/compose.yml with
-# fresh secrets, Mailpit for email and self-signed TLS on *.ygg.localhost and ygg-data.localhost
-# (storage), then runs the Playwright suite in apps/web/e2e-prod (security headers, SRI, inert
-# storage downloads, and a member who signs in, uploads files and views them under the production
-# CSP). Tears everything down at the end.
+# fresh secrets, Mailpit for email, the bundled export worker (profile `export-worker`) and
+# self-signed TLS on *.ygg.localhost and ygg-data.localhost (storage), seeds the demo project
+# through the stack and exports part of it with the bundled worker (scripts/export.ts; the
+# downloads with curl), then runs the Playwright suite in apps/web/e2e-prod (security headers,
+# SRI, inert storage downloads, and a member who signs in, uploads files and views them under the
+# production CSP). Tears everything down at the end.
 #
 #   deploy/smoke.sh                 # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
@@ -47,6 +49,10 @@ set_env YGG_SMOKE_MAILPIT_PORT "$mailpit_port"
 set_env YGG_VERSION 0.0.0-smoke
 set_env YGG_COMMIT "$(git -C "$root" rev-parse HEAD)"
 set_env SOURCE_DATE_EPOCH "$(git -C "$root" log -1 --format=%ct)"
+# The hosting server's export worker (WP-54e), as an operator turns it on.
+set_env COMPOSE_PROFILES export-worker
+# Small archive parts, so that the demo patient's export comes in several (each a complete zip).
+set_env YGG_EXPORT_PART_MAX_ENTRIES 16
 
 compose=(docker compose -p ygg-smoke --env-file "$env_file" -f "$root/deploy/compose.yml")
 if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
@@ -93,7 +99,7 @@ check_hardening() {
     [[ -n "$value" ]] && secrets+=("$value")
   done
   (( ${#secrets[@]} >= 5 )) || fail "found ${#secrets[@]} secrets to look for, expected 5 or more"
-  for service in caddy api worker migrate postgres garage; do
+  for service in caddy api worker migrate postgres garage export-worker; do
     id="$("${compose[@]}" ps --all --quiet "$service")"
     if [[ -z "$id" ]]; then fail "$service has no container"; continue; fi
     shown="$(docker inspect --format \
@@ -126,9 +132,27 @@ check_hardening() {
   if "${compose[@]}" exec -T caddy nc -z -w 3 127.0.0.1 2019; then
     fail "caddy: its admin API listens on 127.0.0.1:2019"
   fi
+  # The bundled export worker sees plaintext: it reaches the API and Garage's S3 port only.
+  uid="$("${compose[@]}" exec -T export-worker awk '/^Uid:/ { print $2 }' /proc/1/status 2>/dev/null \
+    || "${compose[@]}" exec -T export-worker python -c \
+      'print(open("/proc/1/status").read().split("Uid:")[1].split()[0])')"
+  [[ -n "$uid" && "$uid" != 0 ]] || fail "export-worker: runs as root (uid '$uid')"
+  reach() {
+    "${compose[@]}" exec -T export-worker python -c "import socket, sys
+try:
+    socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=3).close()
+except OSError:
+    sys.exit(1)" "$1" "$2"
+  }
+  reach api 8000 || fail "export-worker: cannot reach the API, so the checks below prove nothing"
+  reach garage 3900 || fail "export-worker: cannot reach Garage's S3 port"
+  for target in postgres:5432 garage:3901 garage:3903 caddy:443 1.1.1.1:443; do
+    if reach "${target%:*}" "${target#*:}"; then fail "export-worker: reaches $target"; fi
+  done
   if (( failed )); then return 1; fi
   echo "smoke: hardening: no secrets in docker inspect, read-only roots, no capabilities, Caddy" \
-    "not root and without its admin API, Garage's admin and RPC ports unreachable from Caddy"
+    "not root and without its admin API, Garage's admin and RPC ports unreachable from Caddy," \
+    "the export worker not root and reaching the API and Garage's S3 port only"
 }
 check_hardening
 # A second `migrate` (as every `up` runs it) finds Garage's key and bucket in place.
@@ -151,6 +175,75 @@ if [[ "$seen" != "${YGG_SMOKE_CLIENT_SUBNET:-172.30.38.0/24}" ]]; then
   exit 1
 fi
 echo "smoke: the API sees the client address Caddy received ($seen)"
+
+# WP-54e: the bundled export worker announced itself; an admin registers it, exports part of the
+# demo project to the host, and anyone with the link downloads it with curl through /x/<token>
+# on the app's host, redirected to the storage host's inert answers.
+export_check() {
+  local seed_env=(
+    NODE_EXTRA_CA_CERTS="$work/root.crt"
+    YGG_SEED_API_URL="$app_url"
+    YGG_SEED_WEB_ORIGIN="$app_url"
+    YGG_SEED_DIR="$work/seed"
+    YGG_MAILPIT_API="http://127.0.0.1:$mailpit_port/api/v1"
+    YGG_SEED_ADMIN="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- \
+      "${compose[@]}" exec -T api ygg-admin)"
+  )
+  local worker export link status tries parts part headers
+  mkdir -p "$work/seed" "$work/downloads"
+  env "${seed_env[@]}" node "$root/scripts/seed.ts" | tail -n 1
+  worker="$(env "${seed_env[@]}" node "$root/scripts/export.ts" register --bundled \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);
+      if(r.deployment!=="bundled")process.exit(1);console.log(r.worker)})')"
+  curl_tls=(curl -sS --cacert "$work/root.crt")
+  # Two exports: the CT/MR patient (many entries: several archive parts) and the photo patient
+  # (one part).
+  for shape in multi single; do
+    if [[ "$shape" == multi ]]; then
+      export="$(env "${seed_env[@]}" node "$root/scripts/export.ts" start --worker "$worker" \
+        --patients 1 --link-out "$work/link-$shape")"
+    else
+      export="$(env "${seed_env[@]}" node "$root/scripts/export.ts" start --worker "$worker" \
+        --skip 1 --patients 1 --link-out "$work/link-$shape")"
+    fi
+    grep -q '"operatorVisible": true' <<<"$export" \
+      || { echo "smoke: export: not marked operator-visible: $export" >&2; return 1; }
+    link="$(<"$work/link-$shape")"
+    for tries in $(seq 1 120); do
+      status="$("${curl_tls[@]}" -o /dev/null -w '%{http_code}' "$link?format=json")"
+      [[ "$status" == 200 ]] && break
+      sleep 1
+    done
+    [[ "$status" == 200 ]] || { echo "smoke: export ($shape) not ready: $status" >&2; return 1; }
+    parts="$("${curl_tls[@]}" "$link?format=json" | node -e 'let s="";process.stdin.on("data",
+      d=>s+=d).on("end",()=>console.log(JSON.parse(s).parts.length))')"
+    rm -rf "$work/downloads/$shape" && mkdir -p "$work/downloads/$shape"
+    if [[ "$shape" == multi ]]; then
+      (( parts > 1 )) || { echo "smoke: export: $parts part, expected several" >&2; return 1; }
+      # Every part under its own name, from the plain-text URL list.
+      (cd "$work/downloads/$shape" \
+        && "${curl_tls[@]}" -f -L --remote-name-all $("${curl_tls[@]}" -f "$link?format=txt"))
+      [[ "$(find "$work/downloads/$shape" -name 'export-*-part-*.zip' | wc -l)" == "$parts" ]] \
+        || { echo "smoke: export: not every part downloaded" >&2; return 1; }
+    else
+      (( parts == 1 )) || { echo "smoke: export: $parts parts, expected one" >&2; return 1; }
+      headers="$("${curl_tls[@]}" -f -L -D - -o "$work/downloads/$shape/export.zip" "$link")"
+      # The redirect leaves the app's host for the storage host's inert answer.
+      grep -qi '^location: https://ygg-data.localhost' <<<"$headers" \
+        || { echo "smoke: export: no redirect to the storage host" >&2; return 1; }
+      for header in 'content-type: application/octet-stream' 'content-disposition: attachment' \
+        "content-security-policy: default-src 'none'; sandbox"; do
+        grep -qi "^$header" <<<"$headers" \
+          || { echo "smoke: export: the storage answer lacks '$header'" >&2; return 1; }
+      done
+    fi
+    for part in "$work"/downloads/"$shape"/*.zip; do
+      unzip -tq "$part" >/dev/null || { echo "smoke: export: $part is not a valid zip" >&2; return 1; }
+    done
+    echo "smoke: export ($shape): $parts part(s) downloaded with curl and valid"
+  done
+}
+export_check
 
 cd "$root/apps/web"
 NODE_EXTRA_CA_CERTS="$work/root.crt" \

@@ -38,8 +38,10 @@ from ygg_api.auth.sessions import AppSettings
 from ygg_api.data.models import Asset, AssetState, KeyMode, Patient, Series, Study
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.exports import instance
 from ygg_api.processors.models import (
     LEASED,
+    Deployment,
     InputKind,
     Job,
     JobInput,
@@ -100,10 +102,37 @@ def _invalid_token() -> ProblemError:
     )
 
 
+async def _bundled(db: AsyncSession, processor_id: uuid.UUID) -> tuple[Processor, Project]:
+    """The instance token of the hosting server's export worker (WP-54e) on the routes of one
+    of its registrations: a `bundled` export worker whose keys it still announces."""
+    row = (
+        await db.execute(
+            select(Processor, Project)
+            .join(Project, Project.id == Processor.project_id)
+            .where(Processor.id == processor_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise _invalid_token()
+    processor, project = row
+    if processor.kind is not ProcessorKind.EXPORT_WORKER or (
+        processor.deployment is not Deployment.BUNDLED
+    ):
+        raise ProblemError(
+            403, "forbidden", "The instance token acts for the hosting server's export workers."
+        )
+    if processor.status is ProcessorStatus.ACTIVE and not instance.holds_keys(
+        processor, await instance.announced(db)
+    ):
+        raise instance.stale_problem()
+    return processor, project
+
+
 async def _caller(
     processor_id: uuid.UUID,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     db: Session,
+    settings: AppSettings,
 ) -> Caller:
     if credentials is None:
         raise _invalid_token()
@@ -114,9 +143,12 @@ async def _caller(
             .where(Processor.token_hash == token_hash(credentials.credentials))
         )
     ).one_or_none()
-    if row is None:
+    if row is not None:
+        processor, project = row
+    elif instance.token_matches(settings, credentials.credentials):
+        processor, project = await _bundled(db, processor_id)
+    else:
         raise _invalid_token()
-    processor, project = row
     if processor.status is not ProcessorStatus.ACTIVE:
         raise _invalid_token()
     if processor.id != processor_id:

@@ -25,7 +25,12 @@ const root = new URL("../..", import.meta.url).pathname;
 /** Where recovery codes and server logs go; the E2E suite seeds its own database into another. */
 export const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
 export const USERS_FILE = `${SEED_DIR}/users.json`;
-export const WEB_ORIGIN = "http://localhost:5173";
+/** The web app's origin, which the API's `Origin` check and links use; another stack's app URL
+ * with `YGG_SEED_WEB_ORIGIN` (the smoke test's). */
+export const WEB_ORIGIN = process.env.YGG_SEED_WEB_ORIGIN ?? "http://localhost:5173";
+/** An API that is already running (the smoke stack's app URL), instead of the one the scripts
+ * start against the development database. */
+export const EXTERNAL_API = process.env.YGG_SEED_API_URL;
 export const SLUG = "seed-demo";
 export const ADA = "ada@seed.example.org";
 
@@ -62,6 +67,29 @@ export function startServers(port: number): ChildProcess[] {
     ),
     spawn("uv", ["run", "ygg-worker"], options),
   ];
+}
+
+/**
+ * Runs `work` against the API: `YGG_SEED_API_URL` when set, else an API (and job worker) started
+ * on `port` against the development database and stopped afterwards.
+ */
+export async function withApi(
+  port: number,
+  work: (apiUrl: string) => Promise<void>,
+): Promise<void> {
+  if (EXTERNAL_API) {
+    await waitForApi(EXTERNAL_API);
+    await work(EXTERNAL_API);
+    return;
+  }
+  const apiUrl = `http://127.0.0.1:${port}`;
+  const servers = startServers(port);
+  try {
+    await waitForApi(apiUrl);
+    await work(apiUrl);
+  } finally {
+    for (const server of servers) server.kill("SIGTERM");
+  }
 }
 
 export async function waitForApi(apiUrl: string): Promise<void> {

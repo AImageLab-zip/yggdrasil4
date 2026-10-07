@@ -11,13 +11,23 @@ byte for byte.
 
 Archives go to the host's export storage (``host``, the default) and, for exports an admin sends
 to the worker's own storage (``worker``), under ``--output-dir``, which the worker also cleans up
-when those exports expire or are revoked.
+when those exports expire or are revoked. An institution runs one ``run`` process per
+registration (each project registers the worker and gives it a token and a root).
+
+The hosting server's own worker (the `export-worker` service of deploy/compose.yml) runs
+``bundled`` instead: one identity for the instance, its keys made in ``--state-dir``, announced to
+the API with the instance token, acting for every registration of those keys (``.bundled``).
+
+    ygg-export-worker bundled --url http://api:8000 --token-file /run/secrets/export_worker_token \
+        --state-dir /state [--storage-endpoint http://garage:3900]
+    ygg-export-worker health --state-dir /state
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -33,6 +43,7 @@ from ..cli import Config, ConfigError
 from ..client import ApiError
 from ..keys import KeyFileError, ProcessorKeys
 from ..trust import TrustError
+from .bundled import BundledWorker, StorageEndpoint, alive_age
 from .worker import DESCRIPTOR, ExportWorker, WorkerSettings
 
 __all__ = ["main"]
@@ -160,6 +171,80 @@ async def _run(config: Config, settings: WorkerSettings, once: bool) -> int:
     return 0
 
 
+def _bundled_token(args: argparse.Namespace, env: dict[str, str]) -> str:
+    token_file = args.token_file or env.get(_ENV + "TOKEN_FILE")
+    if token_file:
+        try:
+            token = Path(token_file).read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise ConfigError(f"cannot read {token_file}: {error.strerror}") from None
+    else:
+        token = env.get(_ENV + "TOKEN", "").strip()
+    if not token:
+        raise ConfigError(f"the instance token is missing ({_ENV}TOKEN_FILE or --token-file)")
+    return token
+
+
+def _state_dir(args: argparse.Namespace, env: dict[str, str]) -> Path:
+    state = Path(args.state_dir or env.get(_ENV + "STATE_DIR") or "export-worker-state")
+    if not state.is_dir():
+        raise ConfigError(f"--state-dir {state} is not a directory (mount a volume there)")
+    return state
+
+
+async def _bundled(args: argparse.Namespace, env: dict[str, str], settings: WorkerSettings) -> int:
+    url = args.url or env.get(_ENV + "URL")
+    if not url:
+        raise ConfigError(f"the API URL is missing (--url or {_ENV}URL)")
+    token = _bundled_token(args, env)
+    state = _state_dir(args, env)
+    wait = int(args.wait if args.wait is not None else env.get(_ENV + "WAIT") or 30)
+    if not 0 <= wait <= 60:
+        raise ConfigError("--wait is 0 to 60 seconds")
+    endpoint = args.storage_endpoint or env.get(_ENV + "STORAGE_ENDPOINT")
+    agent = {"User-Agent": f"yggdrasil-export-worker/{__version__}"}
+    try:
+        transport = StorageEndpoint(endpoint) if endpoint else None
+    except ValueError as error:
+        raise ConfigError(f"--storage-endpoint: {error}") from None
+    api = httpx2.AsyncClient(base_url=url.rstrip("/"), timeout=httpx2.Timeout(60.0), headers=agent)
+    storage = httpx2.AsyncClient(timeout=httpx2.Timeout(300.0), headers=agent, transport=transport)
+    loop = asyncio.get_running_loop()
+    async with api, storage:
+        worker = BundledWorker(
+            token=token, state_dir=state, api=api, storage=storage, wait=wait, settings=settings
+        )
+        task = asyncio.ensure_future(worker.run(max_exports=1 if args.once else None))
+        signals = 0
+
+        def interrupted() -> None:
+            nonlocal signals
+            signals += 1
+            if signals == 1:
+                log.warning("stopping after the current export (again to stop at once)")
+                worker.stop()
+            else:
+                task.cancel()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with contextlib.suppress(NotImplementedError, RuntimeError):
+                loop.add_signal_handler(sig, interrupted)
+        try:
+            await task
+        except asyncio.CancelledError:
+            return 130
+    return 0
+
+
+def _health(args: argparse.Namespace, env: dict[str, str]) -> int:
+    state = Path(args.state_dir or env.get(_ENV + "STATE_DIR") or "export-worker-state")
+    age = alive_age(state)
+    if age is None or age > args.max_age:
+        print(f"ygg-export-worker: not alive ({state})", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _connection(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--url", help="API base URL (YGG_EXPORT_WORKER_URL)")
     parser.add_argument("--processor", help="registration ID (YGG_EXPORT_WORKER_ID)")
@@ -221,6 +306,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="entries per archive part when a lease names none "
         "(YGG_EXPORT_WORKER_PART_MAX_ENTRIES)",
     )
+    bundled = commands.add_parser(
+        "bundled", help="the hosting server's worker: announce its keys, export for every project"
+    )
+    bundled.add_argument("--url", help="API base URL (YGG_EXPORT_WORKER_URL)")
+    bundled.add_argument(
+        "--token-file",
+        help="file holding the instance token (YGG_EXPORT_WORKER_TOKEN_FILE; else "
+        "YGG_EXPORT_WORKER_TOKEN)",
+    )
+    bundled.add_argument(
+        "--state-dir",
+        help="the worker's volume: its keys and trust pins (YGG_EXPORT_WORKER_STATE_DIR)",
+    )
+    bundled.add_argument(
+        "--storage-endpoint",
+        help="send presigned storage requests here, keeping their Host "
+        "(YGG_EXPORT_WORKER_STORAGE_ENDPOINT; e.g. http://garage:3900 inside Compose)",
+    )
+    bundled.add_argument("--wait", type=int, help="seconds a claim waits for an export (0-60; 30)")
+    bundled.add_argument("--once", action="store_true", help="exit after one export")
+    bundled.add_argument(
+        "--chunk-mib",
+        type=int,
+        help="multipart chunk size in MiB (YGG_EXPORT_WORKER_CHUNK_MIB; 64, at least 5)",
+    )
+    health = commands.add_parser("health", help="exit 0 if the bundled worker is alive")
+    health.add_argument("--state-dir", help="the worker's volume (YGG_EXPORT_WORKER_STATE_DIR)")
+    health.add_argument("--max-age", type=float, default=90.0, help="seconds (90)")
     return parser
 
 
@@ -237,6 +350,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stdout.flush()
             return 0
         env = dict(os.environ)
+        if args.command == "health":
+            return _health(args, env)
+        if args.command == "bundled":
+            return asyncio.run(_bundled(args, env, settings_from(args, env)))
         config = Config.from_args(args, env, prefix=_ENV, descriptor=DESCRIPTOR)
         settings = settings_from(args, env)
         if args.command == "check":

@@ -62,7 +62,9 @@ uv run ygg-admin dev-processor-result <file> # write a processor's result (JSON,
 uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run need --root <project root> (the register dialog shows it) or --tofu
 uv run ygg-export-worker descriptor|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte)
 node scripts/processor.ts register|series|job|status    # processors on seed-demo as its admin (after make seed); register prints the root
-make images     # production images yggdrasil-api:local and yggdrasil-web:local (deploy/docker)
+make export-worker   # the bundled export worker against YGG_EXPORT_WORKER_URL (default :8000; token in deploy/dev.env, keys in .seed/export-worker)
+node scripts/export.ts register|start|status   # export workers (--bundled or --keys) and exports on seed-demo as its admin, until the Export page (YGG_SEED_API_URL: another stack)
+make images     # production images yggdrasil-api:local, yggdrasil-web:local and yggdrasil-export-worker:local (deploy/docker)
 make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after
 ```
 
@@ -73,7 +75,7 @@ Dev services listen on 127.0.0.1:
 - Garage S3 on 3900: region `garage`, bucket `ygg-dev` (shared by the dev app, the API tests and the E2E suite; export archives under `exports/`), key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
-Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both; `.env.example` documents them); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
+Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the bundled export worker is the opt-in Compose profile `export-worker` (`COMPOSE_PROFILES`); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
 
 ## Invariants
 

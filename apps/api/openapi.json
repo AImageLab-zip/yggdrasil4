@@ -1203,6 +1203,57 @@
         "title": "AnnotationStatus",
         "type": "string"
       },
+      "AnnouncementRequest": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:announcement-request:1`.",
+        "properties": {
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The export-worker descriptor it runs with, its exact bytes: admins register these.",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "publicKeys": {
+            "$ref": "#/components/schemas/ProcessorPublicKeys"
+          },
+          "version": {
+            "description": "The worker program's version.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKeys",
+          "descriptorBytes",
+          "version"
+        ],
+        "title": "AnnouncementRequest",
+        "type": "object"
+      },
+      "AnnouncementResponse": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:announcement-response:1`.",
+        "properties": {
+          "changed": {
+            "description": "Whether these keys are new: registrations of earlier keys stopped working.",
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "registrations": {
+            "description": "Active registrations that name these keys.",
+            "title": "Registrations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "registrations"
+        ],
+        "title": "AnnouncementResponse",
+        "type": "object"
+      },
       "Approval": {
         "additionalProperties": false,
         "description": "The project shell to create for the requester.",
@@ -1650,6 +1701,84 @@
           "hash"
         ],
         "title": "AuditEventOut",
+        "type": "object"
+      },
+      "BundledClaim": {
+        "additionalProperties": false,
+        "description": "`urn:ygg:schema:export:api:bundled-claim:1`.",
+        "properties": {
+          "lease": {
+            "$ref": "#/components/schemas/ExportLease"
+          },
+          "processor": {
+            "description": "The registration the export belongs to: the worker's other calls name it.",
+            "format": "uuid",
+            "title": "Processor",
+            "type": "string"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "root": {
+            "description": "The project's root (the SHA-256 of its genesis record, lowercase hexadecimal), which the\nworker replays the project's log against.",
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "processor",
+          "project",
+          "root",
+          "lease"
+        ],
+        "title": "BundledClaim",
+        "type": "object"
+      },
+      "BundledWorkerOut": {
+        "additionalProperties": false,
+        "properties": {
+          "announced": {
+            "description": "Its latest start.",
+            "format": "date-time",
+            "title": "Announced",
+            "type": "string"
+          },
+          "descriptor": {
+            "additionalProperties": true,
+            "title": "Descriptor",
+            "type": "object"
+          },
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The exact bytes to register (their SHA-256 goes into the signed `processor` record).",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "keysSince": {
+            "description": "When the worker first announced these keys; registrations made before are stale.",
+            "format": "date-time",
+            "title": "Keyssince",
+            "type": "string"
+          },
+          "publicKeys": {
+            "$ref": "#/components/schemas/ProcessorPublicKeys"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKeys",
+          "descriptor",
+          "descriptorBytes",
+          "version",
+          "keysSince",
+          "announced"
+        ],
+        "title": "BundledWorkerOut",
         "type": "object"
       },
       "CeremonyOptions": {
@@ -3452,6 +3581,28 @@
         "title": "ExportStatus",
         "type": "string"
       },
+      "ExportWorkerInstance": {
+        "additionalProperties": false,
+        "description": "What admins' clients need to register the hosting server's export worker.",
+        "properties": {
+          "bundled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BundledWorkerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hosting server's export worker, or null when this server runs none (projects then\nuse institution-run workers). An export it packages is visible to the operator."
+          }
+        },
+        "required": [
+          "bundled"
+        ],
+        "title": "ExportWorkerInstance",
+        "type": "object"
+      },
       "ExportWorkerOut": {
         "additionalProperties": false,
         "description": "An export worker as admins list it.",
@@ -3466,7 +3617,7 @@
           },
           "deployment": {
             "$ref": "#/components/schemas/Deployment",
-            "description": "`external` (run by the institution), or `bundled` (the hosting server's, WP-54e)."
+            "description": "`external` (run by the institution), or `bundled` (the hosting server's, WP-54e: the\nserver sets it when the registration names the keys that worker announced)."
           },
           "descriptor": {
             "$ref": "#/components/schemas/DescriptorRef"
@@ -3520,6 +3671,11 @@
             ],
             "title": "Revokedat"
           },
+          "stale": {
+            "description": "`bundled` only: the hosting server's worker announced other keys since (it lost them),\nso it can no longer package this registration's exports; register it again.",
+            "title": "Stale",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/ProcessorStatus"
           }
@@ -3534,6 +3690,7 @@
           "created",
           "kind",
           "deployment",
+          "stale",
           "descriptorDocument",
           "descriptorBytes",
           "revokedAt"
@@ -9267,6 +9424,11 @@
       }
     },
     "securitySchemes": {
+      "exportWorkerInstanceToken": {
+        "description": "The hosting server's export worker's token (`YGG_EXPORT_WORKER_TOKEN`).",
+        "scheme": "bearer",
+        "type": "http"
+      },
       "processorToken": {
         "description": "A processor's token, scoped to one project and one processor.",
         "scheme": "bearer",
@@ -10917,6 +11079,172 @@
         "summary": "Refresh",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/v1/export-worker": {
+      "get": {
+        "description": "Whether this server runs an export worker of its own, with its public keys and the\ndescriptor to register. Its keys are not secret: anyone signed in may read them.",
+        "operationId": "exports_get_bundled_worker",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportWorkerInstance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Bundled Worker",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/v1/export-worker/announcement": {
+      "put": {
+        "description": "The bundled worker's public keys, descriptor and version, on each start.",
+        "operationId": "processor_announce_export_worker",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnouncementResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "exportWorkerInstanceToken": []
+          }
+        ],
+        "summary": "Announce Export Worker",
+        "tags": [
+          "processor"
+        ]
+      }
+    },
+    "/v1/export-worker/exports:claim": {
+      "post": {
+        "description": "Wait up to `wait` seconds for a queued export of any registration of the announced keys\nand lease it, oldest first; 204 when none arrives.",
+        "operationId": "processor_claim_bundled_export",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ClaimRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundledClaim"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No export arrived within `wait` seconds."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "exportWorkerInstanceToken": []
+          }
+        ],
+        "summary": "Claim Bundled Export",
+        "tags": [
+          "processor"
         ]
       }
     },

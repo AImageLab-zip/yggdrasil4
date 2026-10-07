@@ -15,6 +15,9 @@
  * only while the project has no patients. Data, texts and the secret written before YGG1 1.1
  * (small objects of version 1, which clients no longer open) are deleted or replaced first. The script starts its own API (port 8190) and job
  * worker against the development database and stops them when it ends.
+ *
+ * Another running stack (the smoke test's): `YGG_SEED_API_URL` and `YGG_SEED_WEB_ORIGIN` (its app
+ * URL), `YGG_SEED_ADMIN` (its `ygg-admin`, a JSON array), `YGG_MAILPIT_API` and `YGG_SEED_DIR`.
  */
 
 import { execFileSync } from "node:child_process";
@@ -49,14 +52,12 @@ import {
   SEED_DIR,
   SLUG,
   serverEnv,
-  startServers,
   USERS_FILE,
-  waitForApi,
+  withApi,
 } from "./seed/project.ts";
 import { ctSeries, niftiVolume, photoPng } from "./seed/synthetic.ts";
 
 const API_PORT = 8190;
-const API_URL = `http://127.0.0.1:${API_PORT}`;
 
 const BRUNO = "bruno@seed.example.org";
 const CHIARA = "chiara@seed.example.org";
@@ -66,8 +67,15 @@ function log(message: string): void {
   console.log(`seed: ${message}`);
 }
 
+/** `ygg-admin`: from this checkout, or the command in `YGG_SEED_ADMIN` (a JSON array, such as
+ * the smoke stack's `docker compose … exec -T api ygg-admin`). */
+const ADMIN_COMMAND: string[] = process.env.YGG_SEED_ADMIN
+  ? (JSON.parse(process.env.YGG_SEED_ADMIN) as string[])
+  : ["uv", "run", "ygg-admin"];
+
 function admin(...args: string[]): string {
-  return execFileSync("uv", ["run", "ygg-admin", ...args], {
+  const [program = "uv", ...prefix] = ADMIN_COMMAND;
+  return execFileSync(program, [...prefix, ...args], {
     cwd: new URL("..", import.meta.url).pathname,
     env: serverEnv,
     encoding: "utf8",
@@ -580,14 +588,14 @@ async function seedTexts(project: Project): Promise<void> {
 
 // --- Main --------------------------------------------------------------------------------------
 
-async function seed(): Promise<void> {
+async function seed(apiUrl: string): Promise<void> {
   await ready();
   for (const email of [ADA, BRUNO, CHIARA]) admin("create-user", email);
   admin("create-superadmin", SUPERADMIN);
   const users = readUsers();
-  const ada = await person(API_URL, ADA, users, { log });
-  const bruno = await person(API_URL, BRUNO, users, { log });
-  const chiara = await person(API_URL, CHIARA, users, { log });
+  const ada = await person(apiUrl, ADA, users, { log });
+  const bruno = await person(apiUrl, BRUNO, users, { log });
+  const chiara = await person(apiUrl, CHIARA, users, { log });
 
   const listed = ok(await ada.session.api.GET("/v1/projects"), "listing projects");
   let projectId = listed.find((p) => p.slug === SLUG)?.id;
@@ -622,10 +630,4 @@ async function seed(): Promise<void> {
 }
 
 mkdirSync(SEED_DIR, { recursive: true });
-const servers = startServers(API_PORT);
-try {
-  await waitForApi(API_URL);
-  await seed();
-} finally {
-  for (const server of servers) server.kill("SIGTERM");
-}
+await withApi(API_PORT, seed);

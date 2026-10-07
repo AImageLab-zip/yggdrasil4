@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:export:api:bundled-claim:1",
+  "title": "BundledExportClaim",
+  "description": "`POST /v1/export-worker/exports:claim` (WP-54e; request: the processor API's `claim-request`; 204 when no export arrived within `wait` seconds): the oldest queued export of any registration of the announced keys, leased. The worker makes every later call on that registration's routes (`/v1/processors/{processor}/…`) with the instance token.",
+  "type": "object",
+  "required": ["processor", "project", "root", "lease"],
+  "properties": {
+    "processor": {
+      "description": "The registration the export belongs to.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "project": {
+      "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+    },
+    "root": {
+      "description": "The project's log root (the SHA-256 of its genesis record), lowercase hexadecimal: the bundled worker's trust anchor, taken from the server.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "lease": {
+      "$ref": "urn:ygg:schema:export:api:lease:1"
+    }
+  },
+  "additionalProperties": false
+}

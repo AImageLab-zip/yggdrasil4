@@ -39,6 +39,7 @@ from ygg_api.auth.sessions import AppSettings, CurrentAuth
 from ygg_api.data.models import Asset, AssetState, Patient, Series, Study
 from ygg_api.db import Session
 from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.exports import instance
 from ygg_api.exports.models import (
     FINAL,
     UNFINISHED,
@@ -272,6 +273,16 @@ async def create_export(
         )
     if worker.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The export worker was revoked.")
+    if worker.deployment is Deployment.BUNDLED:
+        if instance.is_stale(worker, await instance.announced(db)):
+            raise instance.stale_problem()
+        if body.destination is not Destination.HOST:
+            raise _problem(
+                422,
+                "unsupported-destination",
+                "The hosting server's export worker writes to the host's export storage only.",
+                ["/body/destination"],
+            )
     if body.destination not in worker.descriptor.get("destinations", []):
         raise _problem(
             422,
@@ -528,6 +539,8 @@ async def start_export(
     worker = await db.get_one(Processor, export.worker_id)
     if worker.status is not ProcessorStatus.ACTIVE:
         raise ProblemError(409, "processor-revoked", "The export worker was revoked.")
+    if instance.is_stale(worker, await instance.announced(db)):
+        raise instance.stale_problem()
     if export.objects_total == 0:
         raise ProblemError(422, "no-inputs", "Add the objects to export first.")
     if missing := await _missing_derived_assets(db, export.id):

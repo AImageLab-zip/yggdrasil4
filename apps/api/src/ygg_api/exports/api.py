@@ -233,6 +233,13 @@ async def _try_claim(
     if export is None:
         await db.rollback()
         return None
+    return await lease(db, export, project, settings)
+
+
+async def lease(
+    db: AsyncSession, export: Export, project: Project, settings: Settings
+) -> ExportLease:
+    """Leases the queued ``export`` (locked by the caller) to its worker and commits."""
     export.status = ExportStatus.CLAIMED
     export.lease_id = uuid.uuid7()
     export.lease_expires_at = datetime.now(UTC) + timedelta(
@@ -241,7 +248,7 @@ async def _try_claim(
     await audit.append(
         db,
         audit.AuditAction.EXPORT_CLAIM,
-        actor_id=worker_id,
+        actor_id=export.worker_id,
         object_id=export.id,
         project_id=project.id,
     )

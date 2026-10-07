@@ -1,5 +1,6 @@
 # Yggdrasil on one machine (spec §16): Caddy (TLS, the web app, the landing site, the API and the
-# S3 host), the API, the job worker, PostgreSQL and Garage. The install guide is
+# S3 host), the API, the job worker, PostgreSQL and Garage; optionally the hosting server's export
+# worker (profile `export-worker`). The install guide is
 # apps/landing/src/content/docs/docs/install.mdx (served at /docs/install/).
 #
 #   deploy/init-env.sh            # once: deploy/.env with fresh secrets, then edit the URLs
@@ -126,10 +127,15 @@ services:
       # X-Forwarded-For is trusted from the proxy network only, where Caddy sets it.
       YGG_FORWARDED_ALLOW_IPS: ${YGG_PROXY_SUBNET:-172.30.36.0/24}
       YGG_API_WORKERS: ${YGG_API_WORKERS:-2}
-    secrets: [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token]
+      # The hosting server's export worker announces itself and acts with this token (WP-54e).
+      YGG_EXPORT_WORKER_TOKEN_FILE: /run/secrets/export_worker_token
+    secrets:
+      [postgres_password, s3_secret_access_key, auth_pepper, smtp_password, metrics_token,
+       export_worker_token]
     tmpfs: [/tmp]
-    # Egress: the console's health page probes the SMTP server.
-    networks: [proxy, data, egress]
+    # Egress: the console's health page probes the SMTP server. Exports: the bundled export
+    # worker's way in.
+    networks: [proxy, data, egress, exports]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -163,6 +169,50 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 30s
+
+  # The hosting server's export worker (WP-54e; architecture §18), opt-in with the Compose profile
+  # `export-worker` (COMPOSE_PROFILES=export-worker in deploy/.env). It decrypts what project
+  # admins grant it and packages it into the bucket's exports/ prefix, so THE OPERATOR CAN SEE
+  # THOSE EXPORTS WHILE THEY ARE PACKAGED; admins are told so before they start one. Its keys are
+  # made on first start in its volume (never back it up: losing it only means admins register
+  # the worker again). It reaches the API and Garage's S3 port on the internal `exports`
+  # network, nothing else: no database, no route out. Presigned storage URLs are signed for the
+  # public storage host; it sends them to garage:3900 with that Host.
+  export-worker:
+    <<: *hardening
+    profiles: [export-worker]
+    image: ${YGG_EXPORT_WORKER_IMAGE:-yggdrasil-export-worker:local}
+    build:
+      context: ..
+      dockerfile: deploy/docker/export-worker.Dockerfile
+    command:
+      - bundled
+      - --url
+      - http://api:8000
+      - --token-file
+      - /run/secrets/export_worker_token
+      - --state-dir
+      - /state
+      - --storage-endpoint
+      - http://garage:3900
+    environment:
+      YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
+    secrets: [export_worker_token]
+    tmpfs: [/tmp]
+    volumes:
+      - export-worker-state:/state
+    networks: [exports]
+    depends_on:
+      api:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "ygg-export-worker", "health", "--state-dir", "/state"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
       start_period: 30s
 
   # Runs on every `up`: database migrations, then storage: the API's key and the bucket on Garage
@@ -236,7 +286,7 @@ services:
       - garage-meta:/var/lib/garage/meta
       - garage-data:/var/lib/garage/data
       - garage-admin:/run/garage
-    networks: [proxy, data]
+    networks: [proxy, data, exports]
     healthcheck:
       test: ["CMD", "/garage", "status"]
       interval: 5s
@@ -254,6 +304,9 @@ networks:
   # The database and storage: no route out.
   data:
     internal: true
+  # The bundled export worker's: the API and Garage's S3 port, no route out.
+  exports:
+    internal: true
 
 volumes:
   postgres-data:
@@ -263,10 +316,13 @@ volumes:
   garage-admin:
   caddy-data:
   caddy-config:
+  # The bundled export worker's keys and trust pins. Not worth a backup: a lost volume only means
+  # new keys, which admins register again.
+  export-worker-state:
 
 # Files in YGG_SECRETS_DIR (default deploy/secrets), written by init-env.sh. The directory is
 # private to its owner (mode 700) and the files are readable by all (mode 644), since the
-# services read them under their own users (10001, 999, 10002 and Garage's root without
+# services read them under their own users (10001, 999, 10002, 10004 and Garage's root without
 # capabilities). Empty smtp_password and metrics_token files mean unset.
 secrets:
   postgres_password:
@@ -283,3 +339,5 @@ secrets:
     file: ${YGG_SECRETS_DIR:-./secrets}/smtp_password
   metrics_token:
     file: ${YGG_SECRETS_DIR:-./secrets}/metrics_token
+  export_worker_token:
+    file: ${YGG_SECRETS_DIR:-./secrets}/export_worker_token
