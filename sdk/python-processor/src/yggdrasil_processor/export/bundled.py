@@ -59,6 +59,7 @@ BUNDLED_DESCRIPTOR = Path(__file__).with_name("export-worker-bundled.json")
 KEYS_FILE = "export-worker-keys.json"
 ALIVE_FILE = "alive"
 ALIVE_SECONDS = 15.0
+ANNOUNCE_SECONDS = 600.0
 
 
 def load_or_create_keys(state_dir: Path) -> tuple[ProcessorKeys, bool]:
@@ -200,10 +201,19 @@ class BundledWorker:
         os.utime(path)
 
     async def _alive(self) -> None:
+        """Marks the worker alive for the health check, and announces it again now and then so
+        that admins see when it was last up."""
+        last = time.monotonic()
         while True:
             with contextlib.suppress(OSError):
                 self.mark_alive()
             await asyncio.sleep(ALIVE_SECONDS)
+            if time.monotonic() - last >= ANNOUNCE_SECONDS:
+                last = time.monotonic()
+                try:
+                    await self.api.announce(self.keys, self.descriptor)
+                except (ApiError, httpx2.TransportError) as error:
+                    log.warning("announcing again failed: %s", error)
 
     async def announce(self) -> dict[str, Any]:
         answer = await self.api.announce(self.keys, self.descriptor)

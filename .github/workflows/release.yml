@@ -1,6 +1,6 @@
 name: release
 
-# A tag `vX.Y.Z` publishes the API and web images to GHCR (spec §8 honest limits: signed releases
+# A tag `vX.Y.Z` publishes the API, web and export worker images to GHCR (spec §8 honest limits: signed releases
 # with published hashes; docs: "Reproducible builds"):
 #
 # 1. the smoke suite runs on the tagged commit (ci-deploy.yml);
@@ -33,7 +33,7 @@ jobs:
       attestations: write
     strategy:
       matrix:
-        image: [api, web]
+        image: [api, web, export-worker]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: meta
@@ -118,10 +118,12 @@ jobs:
           # The identity Sigstore certifies: this workflow file, on the tag being released.
           workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml"
           {
-            echo "Images (pin these digests in deploy/.env: YGG_API_IMAGE, YGG_WEB_IMAGE):"
+            echo "Images (pin these digests in deploy/.env: YGG_API_IMAGE, YGG_WEB_IMAGE and, with"
+            echo "the bundled export worker, YGG_EXPORT_WORKER_IMAGE; institutions run the last one"
+            echo "for their own export workers too):"
             echo
             echo '```'
-            cat release/api.digest release/web.digest
+            cat release/api.digest release/web.digest release/export-worker.digest
             echo '```'
             echo
             echo "Verify a signature and the provenance: both must come from this repository's"
@@ -140,4 +142,5 @@ jobs:
           } > release/notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file release/notes.md \
-            release/web-app-SHA256SUMS release/api.digest release/web.digest
+            release/web-app-SHA256SUMS release/api.digest release/web.digest \
+            release/export-worker.digest

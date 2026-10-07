@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed gen lint typecheck test check fmt e2e images smoke
+.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed export-worker gen lint typecheck test check fmt e2e images smoke
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -29,6 +29,11 @@ migrate: ## Upgrade the database to the latest migration
 
 worker: ## Run the background-job worker
 	uv run ygg-worker
+
+export-worker: ## Run the bundled export worker (the dev `export-worker` service) against YGG_EXPORT_WORKER_URL (default the API on :8000); keys in .seed/export-worker
+	mkdir -p .seed/export-worker
+	set -a && . deploy/dev.env && set +a && uv run ygg-export-worker bundled \
+		--url "$${YGG_EXPORT_WORKER_URL:-http://127.0.0.1:8000}" --state-dir .seed/export-worker
 
 seed: ## Create the encrypted demo project with synthetic data (after dev-up; idempotent)
 	node scripts/seed.ts
@@ -70,8 +75,9 @@ fmt: ## Apply formatters and safe lint fixes
 # Production images (deploy/docker), tagged as deploy/compose.yml expects by default. The version
 # is the nearest tag; the commit and its time make the web build reproducible.
 YGG_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
-images: ## Build the production images yggdrasil-api:local and yggdrasil-web:local
+images: ## Build the production images yggdrasil-api:local, yggdrasil-web:local and yggdrasil-export-worker:local
 	docker build -f deploy/docker/api.Dockerfile --build-arg YGG_VERSION=$(YGG_VERSION) -t yggdrasil-api:local .
+	docker build -f deploy/docker/export-worker.Dockerfile -t yggdrasil-export-worker:local .
 	docker build -f deploy/docker/web.Dockerfile --build-arg YGG_VERSION=$(YGG_VERSION) \
 		--build-arg YGG_COMMIT=$$(git rev-parse HEAD) --build-arg SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct) \
 		--build-arg YGG_SITE_URL=$${YGG_SITE_URL:-} --build-arg YGG_APP_URL=$${YGG_APP_URL:-} \
