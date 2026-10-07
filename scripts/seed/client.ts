@@ -44,13 +44,15 @@ export class Session {
   /** Signs in with an email code delivered to Mailpit. Returns the account. */
   async signIn(email: string): Promise<Schemas["Me"]> {
     const asked = new Date(Date.now() - 1000);
+    // A code sent within the last second (an earlier sign-in of a quick script) is not this one.
+    const before = await newestMessage(email);
     const requested = await this.api.POST("/v1/auth/otp", {
       body: { email, purpose: "sign-in" },
     });
     if (requested.response.status !== 202) {
       throw new Error(`requesting a code for ${email}: ${requested.response.status}`);
     }
-    const code = await readCode(email, asked);
+    const code = await readCode(email, asked, before);
     const verified = ok(
       await this.api.POST("/v1/auth/otp/verify", { body: { email, purpose: "sign-in", code } }),
       `signing in ${email}`,
@@ -64,13 +66,23 @@ interface MailpitSearch {
   messages: { ID: string; Created: string }[];
 }
 
-/** The newest code sent to `email` after `after`, polling Mailpit for up to 30 s. */
-async function readCode(email: string, after: Date): Promise<string> {
+async function search(email: string): Promise<MailpitSearch> {
   const query = new URLSearchParams({ query: `to:"${email}"` });
+  return (await (await fetch(`${MAILPIT_API}/search?${query}`)).json()) as MailpitSearch;
+}
+
+/** The ID of the newest message to `email`, if any (Mailpit lists the newest first). */
+async function newestMessage(email: string): Promise<string | undefined> {
+  return (await search(email)).messages[0]?.ID;
+}
+
+/** The code of the newest message to `email` sent after `after` and newer than the message
+ * `before`, polling Mailpit for up to 30 s. */
+async function readCode(email: string, after: Date, before: string | undefined): Promise<string> {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const found = (await (await fetch(`${MAILPIT_API}/search?${query}`)).json()) as MailpitSearch;
-    const newest = found.messages.find((m) => new Date(m.Created) >= after);
-    if (newest) {
+    const found = await search(email);
+    const newest = found.messages[0];
+    if (newest && newest.ID !== before && new Date(newest.Created) >= after) {
       const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
         Text: string;
       };
