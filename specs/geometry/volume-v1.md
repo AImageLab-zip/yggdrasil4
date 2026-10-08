@@ -4,7 +4,7 @@ Status: v1, frozen at gate G1 (`specs-v1.0.0`). Schema: [`volume-v1.schema.json`
 
 This document defines **one canonical geometry per volumetric series**, how to compute it from DICOM, NIfTI and NRRD, the coordinate spaces used by annotation selectors, and the layout of labelmaps. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
-Viewers (WP-24), ingest (WP-22), labelmap tools (WP-28) and processors all use this definition, so a voxel index means the same thing everywhere.
+Viewers (WP-24), ingest (WP-22), labelmap tools (WP-28) and processors all use this definition, so a voxel index means the same thing everywhere. Shared test vectors for §3 to §5 are in [`vectors/volume-v1.json`](vectors/volume-v1.json) (informative).
 
 ## 1. Coordinate spaces
 

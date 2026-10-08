@@ -10,6 +10,7 @@
       "**",
       "!**/generated",
       "!specs/ygg1/vectors",
+      "!specs/geometry/vectors",
       "!apps/api/openapi.json",
       "!apps/web/src/api/schema.d.ts"
     ]

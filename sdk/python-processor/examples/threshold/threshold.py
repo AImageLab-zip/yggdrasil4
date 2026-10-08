@@ -21,7 +21,7 @@ def process(job: Job) -> None:
     targets = job.targets_as("series")
     for done, series in enumerate(targets, start=1):
         job.check()
-        volume = load_series(series)
+        volume = load_series(series, job)
         mask = (volume.data > threshold).astype("uint8")
         count = int(mask.sum())
         job.log(

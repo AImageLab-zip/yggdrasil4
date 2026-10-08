@@ -11,13 +11,17 @@
  *   processor runs; its signed log decrypts in the jobs list and its signed proposal, accepted
  *   in the task panel, is the threshold's mask;
  * - the setup wizard's Processors step adds an entry, and a task for its output, from a
- *   descriptor.
+ *   descriptor;
+ * - a NIfTI series gets its geometry at upload (WP-63), so the processor reads it on that
+ *   geometry and its proposal lies on it.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { gzipSync } from "node:zlib";
+import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { sameGeometry } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
-import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
+import { newUid, orientationCt, orientationPhantom } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
@@ -64,6 +68,26 @@ const MANIFEST = JSON.stringify({
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 
+/** `ygg-processor run --once` of the threshold example against the suite's API. */
+function runThreshold(
+  testInfo: TestInfo,
+  keysFile: string,
+  { processorId, token, root }: { processorId: string; token: string; root: string },
+) {
+  const work = testInfo.outputPath("work");
+  mkdirSync(work, { recursive: true });
+  return yggProcessor(["run", "threshold:process", "--once", "--wait", "5"], {
+    YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
+    YGG_PROCESSOR_ID: processorId,
+    YGG_PROCESSOR_TOKEN: token,
+    YGG_PROCESSOR_KEYS: keysFile,
+    YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR,
+    YGG_PROCESSOR_ROOT: root,
+    YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
+    YGG_PROCESSOR_WORK_DIR: work,
+  });
+}
+
 /** `ygg-processor` from the threshold example's folder; returns what it prints and logs. */
 function yggProcessor(args: string[], env: Record<string, string> = {}) {
   const run = spawnSync("uv", ["run", "ygg-processor", ...args], {
@@ -90,7 +114,8 @@ async function uploadPhantom(page: Page, project: FreshProject, paths: string[])
   const chooser = page.waitForEvent("filechooser");
   await page.locator('[data-guide="upload-choose-files"]').click();
   await (await chooser).setFiles(paths);
-  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${paths.length} files`);
+  // "1 file" or "N files".
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${paths.length} file`);
   await page
     .locator('[data-guide="upload-patient"]')
     .getByRole("textbox", { name: "Pseudonym" })
@@ -113,6 +138,46 @@ async function uploadPhantom(page: Page, project: FreshProject, paths: string[])
 async function openProcessors(page: Page, project: FreshProject) {
   await visit(page, project, `/projects/${project.id}/processors`);
   await expect(page.locator('[data-guide="processors-panel"]')).toBeVisible();
+}
+
+/**
+ * Registers the threshold processor from the Processors page, as an admin does with the
+ * descriptor file and the operator's public keys; returns what the processor is configured with.
+ */
+async function registerThreshold(page: Page, project: FreshProject, publicKeys: string) {
+  await openProcessors(page, project);
+  const entry = page.locator('[data-guide="processor-entry"]');
+  await expect(entry).toContainText("Entry threshold");
+  await expect(entry).toContainText("Not registered");
+  await entry.locator('[data-guide="processor-entry-register"]').click();
+  const dialog = page.locator('[data-guide="register-dialog"]');
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.locator('[data-guide="register-descriptor-file"]').click();
+  await (await chooser).setFiles(DESCRIPTOR);
+  await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
+    "Threshold segmentation (ygg.threshold 1.0.0)",
+  );
+  await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
+  await expectNoViolations(page);
+  await dialog.locator('[data-guide="register-submit"]').click();
+  const id = dialog.getByRole("textbox", { name: "Registration ID" });
+  await expect(id).toBeVisible();
+  const processorId = await id.inputValue();
+  const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
+  expect(token).toMatch(/^yggp_/);
+  // The processor's trust anchor (WP-48): the hash of the project's genesis record.
+  const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
+  expect(root).toBe(await project.root());
+  await dialog.locator('[data-guide="processor-token-done"]').click();
+  const row = page.locator('[data-guide="processor-row"]');
+  await expect(row).toContainText("Threshold segmentation 1.0.0");
+  // The served descriptor checks against the signed record: no alert.
+  await expect(row.locator('[data-guide="processor-name"]')).toBeVisible();
+  await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
+  await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
+  await expect(row).toContainText("Runs on upload");
+  await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Per-job access");
+  return { processorId, token, root };
 }
 
 test("processors: register, run on upload and by hand, accept the proposal", async ({
@@ -155,38 +220,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
   let token = "";
   let root = "";
   await test.step("register the processor from its descriptor file and keys", async () => {
-    await openProcessors(page, project);
-    const entry = page.locator('[data-guide="processor-entry"]');
-    await expect(entry).toContainText("Entry threshold");
-    await expect(entry).toContainText("Not registered");
-    await entry.locator('[data-guide="processor-entry-register"]').click();
-    const dialog = page.locator('[data-guide="register-dialog"]');
-    const chooser = page.waitForEvent("filechooser");
-    await dialog.locator('[data-guide="register-descriptor-file"]').click();
-    await (await chooser).setFiles(DESCRIPTOR);
-    await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
-      "Threshold segmentation (ygg.threshold 1.0.0)",
-    );
-    await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
-    await expectNoViolations(page);
-    await dialog.locator('[data-guide="register-submit"]').click();
-    const id = dialog.getByRole("textbox", { name: "Registration ID" });
-    await expect(id).toBeVisible();
-    processorId = await id.inputValue();
-    token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
-    expect(token).toMatch(/^yggp_/);
-    // The processor's trust anchor (WP-48): the hash of the project's genesis record.
-    root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
-    expect(root).toBe(await project.root());
-    await dialog.locator('[data-guide="processor-token-done"]').click();
-    const row = page.locator('[data-guide="processor-row"]');
-    await expect(row).toContainText("Threshold segmentation 1.0.0");
-    // The served descriptor checks against the signed record: no alert.
-    await expect(row.locator('[data-guide="processor-name"]')).toBeVisible();
-    await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
-    await expect(row.locator('[data-guide="processor-status"]')).toHaveText("Active");
-    await expect(row).toContainText("Runs on upload");
-    await expect(row.locator('[data-guide="processor-access"]')).toHaveText("Per-job access");
+    ({ processorId, token, root } = await registerThreshold(page, project, publicKeys));
   });
 
   await test.step("the upload starts a job on the new series; cancel it", async () => {
@@ -249,19 +283,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
   });
 
   await test.step("the processor runs the job; its log decrypts in the jobs list", async () => {
-    const state = testInfo.outputPath("processor-state.json");
-    const work = testInfo.outputPath("work");
-    mkdirSync(work, { recursive: true });
-    const { stderr } = yggProcessor(["run", "threshold:process", "--once", "--wait", "5"], {
-      YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
-      YGG_PROCESSOR_ID: processorId,
-      YGG_PROCESSOR_TOKEN: token,
-      YGG_PROCESSOR_KEYS: keysFile,
-      YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR,
-      YGG_PROCESSOR_ROOT: root,
-      YGG_PROCESSOR_STATE: state,
-      YGG_PROCESSOR_WORK_DIR: work,
-    });
+    const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
     await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
     await openProcessors(page, project);
     const done = page
@@ -422,4 +444,87 @@ test("wizard: a processor entry and a task for its output, from the descriptor",
     },
   ]);
   expect(readFileSync(DESCRIPTOR, "utf8")).toContain('"ygg.threshold"');
+});
+
+test("a NIfTI series: its geometry is written at upload, the processor reads on it", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const manifest = JSON.parse(MANIFEST) as { modalities: Record<string, unknown>[] };
+  manifest.modalities = [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom", "nifti"],
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ];
+  const { project } = await FreshProject.createActive("procnifti", JSON.stringify(manifest), [
+    "Modena",
+  ]);
+  const keysFile = testInfo.outputPath("processor-keys.json");
+  yggProcessor(["keygen", "--keys", keysFile]);
+  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
+  // Left-handed (qform, qfac −1) and gzipped: the header is read without its voxels.
+  const phantom = gzipSync(orientationPhantom("qform-rps"));
+  const path = testInfo.outputPath("phantom-rps.nii.gz");
+  writeFileSync(path, phantom);
+  const { geometry } = await readVolumeFile(new Uint8Array(phantom), "nifti");
+  const { api } = project.admin.session;
+
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  const registration = await registerThreshold(page, project, publicKeys);
+
+  await test.step("upload it: the on-upload job runs on the series' geometry", async () => {
+    await uploadPhantom(page, project, [path]);
+    await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
+      "Threshold segmentation: 1 job started on the new data.",
+    );
+    const { stderr } = runThreshold(testInfo, keysFile, registration);
+    await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
+    await openProcessors(page, project);
+    const done = page
+      .locator('[data-guide="job-row"]')
+      .filter({ has: page.locator('[data-status="succeeded"]') });
+    await expect(done).toHaveCount(1, { timeout: 20_000 });
+    await done.locator('[data-guide="job-toggle"]').click();
+    // No warning that the series lacked a geometry (the SDK's fallback, WP-63).
+    const lines = done.locator('[data-guide="job-log-line"]');
+    await expect(lines.first()).toContainText(/info: series 1 of 1: \d+ voxels above 300/);
+    await expect(lines.filter({ hasText: "warning" })).toHaveCount(0);
+  });
+
+  await test.step("accept the proposal: its mask lies on the file's geometry", async () => {
+    const [job] =
+      (
+        await api.GET("/v1/projects/{project_id}/jobs", {
+          params: { path: { project_id: project.id } },
+        })
+      ).data?.items ?? [];
+    const seriesId = job?.targets[0]?.id ?? "";
+    await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
+    const proposal = page.locator('[data-guide="task-bone"] [data-guide="proposal"]');
+    await expect(proposal).toContainText("Processor threshold 1.0.0", { timeout: 30_000 });
+    await proposal.locator('[data-guide="proposal-accept"]').click();
+    await page.locator('[data-guide="verdict-confirm"]').click();
+    await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");
+
+    const [result] = (await project.annotations(seriesId)).filter(
+      ({ row }) => row.provenance.actor.kind === "processor",
+    );
+    expect(result?.row.status).toBe("accepted");
+    const body = result?.payload.body as { mask: { asset: string } };
+    const mask = await readVolumeFile(await project.readAsset(body.mask.asset), "nifti");
+    expect(sameGeometry(mask.geometry, geometry)).toBe(true);
+    let labelled = 0;
+    for (const value of mask.scalars) if (value === 1) labelled++;
+    expect(labelled).toBeGreaterThan(0);
+  });
+
+  expect(errors).toEqual([]);
 });

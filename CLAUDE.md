@@ -43,7 +43,7 @@ make dev-up     # start services, configure Garage and the bucket, migrate (idem
 make check      # lint + typecheck + tests (what PRs must pass)
 make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker, bundled export worker (state in .seed/e2e/export-worker), web :5180 and landing site :4380 on database ygg_e2e, dropped, migrated and seeded each run with recovery codes in .seed/e2e; YGG_E2E_KEEP=1 keeps it)
 make fmt        # Biome + ruff fixes
-make gen        # regenerate code, YGG1 test vectors, de-identification rules (downloads the pinned DICOM standard once), apps/web/src/api/schema.d.ts and the en catalog (commit the output; CI checks for drift)
+make gen        # regenerate code, YGG1 and volume geometry test vectors, de-identification rules (downloads the pinned DICOM standard once), apps/web/src/api/schema.d.ts and the en catalog (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
 make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hostname)
 pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)

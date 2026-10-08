@@ -27,7 +27,7 @@ from yggdrasil_processor.volumes import labelmap_bytes, load_series
 
 def process(job: Job) -> None:
     for series in job.targets_as("series"):
-        volume = load_series(series)  # an [i, j, k] numpy array on the canonical geometry
+        volume = load_series(series, job)  # an [i, j, k] numpy array on the canonical geometry
         mask = (volume.data > job.parameters["threshold"]).astype("uint8")
         job.log(f"{int(mask.sum())} voxels", progress=1.0)
         job.add_labelmap("mask", series, labelmap_bytes(volume.geometry, mask), {1: "foreground"})

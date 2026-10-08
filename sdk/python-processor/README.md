@@ -9,7 +9,7 @@ from yggdrasil_processor.volumes import labelmap_bytes, load_series
 
 def process(job: Job) -> None:
     for series in job.targets_as("series"):
-        volume = load_series(series)  # an [i, j, k] numpy array on the canonical geometry
+        volume = load_series(series, job)  # an [i, j, k] numpy array on the canonical geometry
         mask = (volume.data > job.parameters["threshold"]).astype("uint8")
         job.log(f"{int(mask.sum())} voxels", progress=1.0)
         job.add_labelmap("mask", series, labelmap_bytes(volume.geometry, mask), {1: "foreground"})
@@ -62,6 +62,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
   - `job.entities` maps IDs to patients, studies and series, with their `entity-meta-v1` metadata.
   - `job.assets` and `series.assets` are the decrypted files. Their names carry the format's suffix (`.nii.gz`, `.dcm`).
   - `job.annotations` are the required annotations, with their decrypted payloads.
+  - `volumes.load_series(series, job)` reads a volume series as an `[i, j, k]` array on its canonical geometry (`specs/geometry/volume-v1.md`): a NIfTI or attached NRRD file in its own index order, or DICOM sorted along the slice normal, single-frame instances or the frames of an Enhanced CT or MR (per-frame positions from the functional groups). The geometry comes from the series' metadata, which the uploading web app writes, and each file must lie on it. A series without one (uploaded before WP-63, or a multi-frame DICOM series) is read on the geometry its one NIfTI or NRRD file declares, or its instances make; a warning line in the job log says so. Every reader checks the header against the geometry before reading voxels, and inflates no more than it declares.
   - `job.parameters` are validated against the descriptor's schema, with its top-level defaults filled in.
 - **Plaintext on disk.** Decrypted inputs are written under the working directory, which is deleted when the job ends. Run processors on machines trusted with the project's data.
 - **Outputs.**

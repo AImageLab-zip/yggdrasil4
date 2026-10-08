@@ -7,9 +7,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./geometry": "./src/geometry.ts",
-    "./labelmap": "./src/labelmapFile.ts"
+    "./labelmap": "./src/labelmapFile.ts",
+    "./volume-file": "./src/volumeFile.ts"
   },
   "scripts": {
+    "gen": "node scripts/gen-volume-vectors.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

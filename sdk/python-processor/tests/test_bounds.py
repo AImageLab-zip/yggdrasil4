@@ -179,3 +179,53 @@ def test_volumes_refuse_frames_larger_than_the_geometry(tmp_path: Path) -> None:
     top, error = peak(lambda: load_series(series(path, "dicom")))
     assert isinstance(error, VolumeError), error
     assert top < BOUND
+
+
+def nrrd_file(sizes: tuple[int, int, int], data: bytes, encoding: str = "gzip") -> bytes:
+    """An attached NRRD of uchar voxels of ``sizes`` on GEOMETRY_META's axes (RAS)."""
+    header = (
+        "NRRD0004\ntype: uchar\ndimension: 3\nspace: right-anterior-superior\n"
+        f"sizes: {' '.join(map(str, sizes))}\n"
+        "space directions: (-1,0,0) (0,-1,0) (0,0,2)\n"
+        f"endian: little\nencoding: {encoding}\nspace origin: (0,0,0)\n\n"
+    )
+    return header.encode() + data
+
+
+def bare_series(path: Path, fmt: str) -> Entity:
+    """A series without a geometry in its metadata (WP-63's fallback)."""
+    entity = Entity("series", "s", "st", {"kind": "series"})
+    entity.assets.append(Asset("a", "s", path, {"kind": "asset", "format": fmt}))
+    return entity
+
+
+def test_nrrd_gzip_inflates_no_more_than_declared(tmp_path: Path) -> None:
+    path = tmp_path / "bomb.nrrd"
+    path.write_bytes(nrrd_file((4, 3, 2), gzip.compress(bytes(24 + BOMB), mtime=0)))
+    for entity in (series(path, "nrrd"), bare_series(path, "nrrd")):
+
+        def run(entity: Entity = entity) -> object:
+            return load_series(entity)
+
+        top, error = peak(run)
+        assert isinstance(error, VolumeError), error
+        assert "inflates past" in str(error)
+        assert top < BOUND
+
+
+def test_nrrd_header_checked_against_the_geometry_before_inflating(tmp_path: Path) -> None:
+    path = tmp_path / "big.nrrd"
+    path.write_bytes(nrrd_file((512, 512, 512), gzip.compress(bytes(BOMB), mtime=0)))
+    top, error = peak(lambda: load_series(series(path, "nrrd")))
+    assert isinstance(error, VolumeError), error
+    assert top < BOUND
+
+
+def test_dicom_without_geometry_bounds_its_frames(tmp_path: Path) -> None:
+    frame = struct.pack("<16I", 2, 64, 72, *([0] * 13)) + b"\x00\x00" * 8
+    pixel_data = pydicom.encaps.encapsulate([frame])
+    path = tmp_path / "huge.dcm"
+    path.write_bytes(dicom_bytes(30000, 30000, pixel_data, pydicom.uid.RLELossless))
+    top, error = peak(lambda: load_series(bare_series(path, "dicom")))
+    assert isinstance(error, VolumeError), error
+    assert top < BOUND

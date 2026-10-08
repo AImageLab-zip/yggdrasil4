@@ -40,7 +40,7 @@ def process(job: Job) -> None:
     targets = job.targets_as("series")
     for done, series in enumerate(targets, start=1):
         job.check()
-        volume = load_series(series)
+        volume = load_series(series, job)
         job.log(f"series {done} of {len(targets)}: segmenting", progress=(done - 1) / len(targets))
         source = to_nifti(volume, job.work_dir / f"{series.id}.nii.gz")
         result: Any = totalsegmentator(

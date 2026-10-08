@@ -1,0 +1,449 @@
+{
+  "description": "Shared vectors of specs/geometry/volume-v1.md: files whose canonical geometry is `geometry` (§4, §5) and whose voxel [i, j, k] holds voxels.base + i·steps[0] + j·steps[1] + k·steps[2]; a DICOM series' placement (§3).",
+  "files": [
+    {
+      "name": "nifti1-sform-oblique-gzip",
+      "description": "NIfTI-1, sform (code 2), oblique axes, int16, gzipped",
+      "geometry": {
+        "dimensions": [
+          5,
+          4,
+          3
+        ],
+        "spacing": [
+          0.8,
+          1.25,
+          2.5
+        ],
+        "origin": [
+          12.5,
+          -30,
+          41
+        ],
+        "direction": [
+          [
+            0.875595017799836,
+            0.420031090899431,
+            -0.23855239986623264
+          ],
+          [
+            -0.38175263483784205,
+            0.9043038598460277,
+            0.1910483050485956
+          ],
+          [
+            0.29597008395861607,
+            -0.07621293686382875,
+            0.9521519299230138
+          ]
+        ]
+      },
+      "voxels": {
+        "base": -40,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nifti",
+      "file": "H4sIAAAAAAAAA7WOO0tCARiGn+OlC93OVCpUBlqBlYRzR+0sCU1OEa1NRZM/oLmpn9APaHBpzEN77aVCWeANNIWgNOgtpKELgUvPy8fLO3zf9+4Y9IUbLx7cGJ/6jgez54fxq8vNOJx8TDDx+0rW/hJc/X3+T/6usJuOOdvpJ+t8b82BjYvMyGkulT12agHbglbS3LdzZ0cZK7zlS0Bo/ef+QWS159e6UV4FFXWrO5V0rweVVVFVNdXVUFOPaqmtZ72oo65e9SYJDFx4GWCQIYYZZYxxJjCZZAoffgJMM8MsQeYIEWaeBRaJsMQyK0R5B2yYnebYAQAA"
+    },
+    {
+      "name": "nifti1-qform-left-handed",
+      "description": "NIfTI-1, qform only with qfac −1 (left-handed axes), uint8",
+      "geometry": {
+        "dimensions": [
+          4,
+          3,
+          5
+        ],
+        "spacing": [
+          1.5,
+          1.5,
+          3
+        ],
+        "origin": [
+          -20,
+          10,
+          5
+        ],
+        "direction": [
+          [
+            0.9659258262890683,
+            0.25881904510252074,
+            0
+          ],
+          [
+            -0.25881904510252074,
+            0.9659258262890683,
+            0
+          ],
+          [
+            0,
+            0,
+            -1
+          ]
+        ]
+      },
+      "voxels": {
+        "base": 2,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nifti",
+      "file": "XAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMABAADAAUAAQABAAEAAQAAAAAAAAAAAAAAAAAAAAIACAAAAAAAgL8AAMA/AADAPwAAQEAAAAAAAAAAAAAAAAAAAAAAAACwQwAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAIAAAACAVc99vwAAoEEAACDBAACgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABuKzEAAAAAAAIDBAUJCgsMEBESEyEiIyQoKSorLzAxMkBBQkNHSElKTk9QUV9gYWJmZ2hpbW5vcH5/gIGFhoeIjI2Ojw=="
+    },
+    {
+      "name": "nifti1-qform-half-turn-gzip",
+      "description": "NIfTI-1, qform only, a 180° rotation (quaternion a = 0), int16, gzipped",
+      "geometry": {
+        "dimensions": [
+          3,
+          4,
+          2
+        ],
+        "spacing": [
+          2,
+          1,
+          0.5
+        ],
+        "origin": [
+          7,
+          -8,
+          9
+        ],
+        "direction": [
+          [
+            -1,
+            8.659560562354932e-17,
+            -8.659560562354932e-17
+          ],
+          [
+            -8.659560562354932e-17,
+            -2.220446049250313e-16,
+            0.9999999999999998
+          ],
+          [
+            8.659560562354932e-17,
+            0.9999999999999998,
+            -2.220446049250313e-16
+          ]
+        ]
+      },
+      "voxels": {
+        "base": 0,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nifti",
+      "file": "H4sIAAAAAAAAA4thZCAKMDMwM7AwMDEwQiEqYGEQANMN9gwMDA5Q2h7TlA3OSBwm4mymHQD54jOLKdidRoa9SxgYHhxgYGBwZGAQcKTU7DxtQ7gtTAzsDBwMnAx8DPwMAgyiDGIM4gzyDAoMigxqDOoMGgy6DHoM+gwmDKYMZgwAHgGvwJABAAA="
+    },
+    {
+      "name": "nifti1-pixdim-metres",
+      "description": "NIfTI-1 without a transform (pixdim only), spacing in metres, big-endian uint16",
+      "geometry": {
+        "dimensions": [
+          3,
+          2,
+          4
+        ],
+        "spacing": [
+          2,
+          3,
+          4
+        ],
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "direction": [
+          [
+            -1,
+            0,
+            0
+          ],
+          [
+            0,
+            -1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      },
+      "voxels": {
+        "base": 500,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nifti",
+      "file": "AAABXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAgAEAAEAAQABAAEAAAAAAAAAAAAAAAAAAAIAABAAAD+AAAA7AxJvO0SbpjuDEm8AAAAAAAAAAAAAAAAAAAAAQ7AAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABuKzEAAAAAAAH0AfUB9gH7AfwB/QITAhQCFQIaAhsCHAIyAjMCNAI5AjoCOwJRAlICUwJYAlkCWg=="
+    },
+    {
+      "name": "nifti2-sform-micrometres-big-endian",
+      "description": "NIfTI-2, big-endian, sform in micrometres, oblique axes, float32",
+      "geometry": {
+        "dimensions": [
+          3,
+          4,
+          2
+        ],
+        "spacing": [
+          0.5,
+          0.75,
+          1.5
+        ],
+        "origin": [
+          -3.5,
+          4.25,
+          -60
+        ],
+        "direction": [
+          [
+            0.8809292032288465,
+            0.19366553755151122,
+            0.43180713109381835
+          ],
+          [
+            -0.43180713109381835,
+            0.7023230080721161,
+            0.5659372702597528
+          ],
+          [
+            -0.19366553755151122,
+            -0.6850080670309063,
+            0.7023230080721161
+          ]
+        ]
+      },
+      "voxels": {
+        "base": -1.5,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nifti",
+      "file": "AAACHG4rMgANChoKABAAIAAAAAAAAAADAAAAAAAAAAMAAAAAAAAABAAAAAAAAAACAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/8AAAAAAAAEB/QAAAAAAAQIdwAAAAAABAl3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMB7h28CGjneQHQ9r4G4ampAcif5EA4wA0CrWAAAAAAAwFg1TBVoQAXAgHXwI/Esf0CQDgxkFeuDwLCaAAAAAABAavzqAks4jUB6hz9LUy3TQJB18CPxLH/A7UwAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL/AAAC/AAAAPwAAAECwAABA0AAAQPAAAEFIAABBWAAAQWgAAEGcAABBpAAAQawAAEHsAABB9AAAQfwAAEISAABCFgAAQhoAAEIuAABCMgAAQjYAAEJKAABCTgAAQlIAAA=="
+    },
+    {
+      "name": "nrrd-ras-oblique-gzip",
+      "description": "NRRD, space RAS, oblique axes, int16, gzip encoding",
+      "geometry": {
+        "dimensions": [
+          4,
+          5,
+          3
+        ],
+        "spacing": [
+          0.9,
+          1.1,
+          2
+        ],
+        "origin": [
+          30,
+          -12.5,
+          8
+        ],
+        "direction": [
+          [
+            0.875595017799836,
+            0.420031090899431,
+            -0.23855239986623264
+          ],
+          [
+            -0.38175263483784205,
+            0.9043038598460277,
+            0.1910483050485956
+          ],
+          [
+            0.29597008395861607,
+            -0.07621293686382875,
+            0.9521519299230138
+          ]
+        ]
+      },
+      "voxels": {
+        "base": -100,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nrrd",
+      "file": "TlJSRDAwMDQKIyBZZ2dkcmFzaWwgdm9sdW1lLXYxIHZlY3Rvcgp0eXBlOiBzaG9ydApkaW1lbnNpb246IDMKc3BhY2U6IHJpZ2h0LWFudGVyaW9yLXN1cGVyaW9yCnNpemVzOiA0IDUgMwpzcGFjZSBkaXJlY3Rpb25zOiAoLTAuNzg4MDM1NTE2MDE5ODUyMywtMC4zNzgwMjc5ODE4MDk0ODc5MywtMC4yMTQ2OTcxNTk4Nzk2MDkzOCkgKDAuNDE5OTI3ODk4MzIxNjI2MywtMC45OTQ3MzQyNDU4MzA2MzA1LDAuMjEwMTUzMTM1NTUzNDU1MikgKC0wLjU5MTk0MDE2NzkxNzIzMjEsMC4xNTI0MjU4NzM3Mjc2NTc1LDEuOTA0MzAzODU5ODQ2MDI3NikKa2luZHM6IGRvbWFpbiBkb21haW4gZG9tYWluCmVuZGlhbjogbGl0dGxlCmVuY29kaW5nOiBnemlwCnNwYWNlIG9yaWdpbjogKC0zMCwxMi41LDgpCgofiwgAAAAAAAADBcGnAgEBAADQ//8HIxjBCEbAIRjBCIeAcxeMYAQjGOl5LyUtIysnr6CopKyiqqauoamlrSMQ6OrpGxgaGZuYmpkLLSytrG1sRSI7scTewdHJ2cXVzd3D08vbx9fPH/wkIuh4AAAA"
+    },
+    {
+      "name": "nrrd-lps-left-handed-raw",
+      "description": "NRRD, space LPS, left-handed axes, big-endian uint16, raw encoding",
+      "geometry": {
+        "dimensions": [
+          5,
+          3,
+          4
+        ],
+        "spacing": [
+          1.2,
+          0.6,
+          3.3
+        ],
+        "origin": [
+          -15,
+          22,
+          -7
+        ],
+        "direction": [
+          [
+            0.9659258262890683,
+            0.25881904510252074,
+            0
+          ],
+          [
+            -0.25881904510252074,
+            0.9659258262890683,
+            0
+          ],
+          [
+            0,
+            0,
+            -1
+          ]
+        ]
+      },
+      "voxels": {
+        "base": 1000,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      },
+      "format": "nrrd",
+      "file": "TlJSRDAwMDQKIyBZZ2dkcmFzaWwgdm9sdW1lLXYxIHZlY3Rvcgp0eXBlOiB1c2hvcnQKZGltZW5zaW9uOiAzCnNwYWNlOiBsZWZ0LXBvc3Rlcmlvci1zdXBlcmlvcgpzaXplczogNSAzIDQKc3BhY2UgZGlyZWN0aW9uczogKDEuMTU5MTEwOTkxNTQ2ODgyLDAuMzEwNTgyODU0MTIzMDI0OSwwKSAoLTAuMTU1MjkxNDI3MDYxNTEyNDQsMC41Nzk1NTU0OTU3NzM0NDEsMCkgKDAsMCwtMy4zKQpraW5kczogZG9tYWluIGRvbWFpbiBkb21haW4KZW5kaWFuOiBiaWcKZW5jb2Rpbmc6IHJhdwpzcGFjZSBvcmlnaW46ICgtMTUsMjIsLTcpCgoD6APpA+oD6wPsA+8D8APxA/ID8wP2A/cD+AP5A/oEBwQIBAkECgQLBA4EDwQQBBEEEgQVBBYEFwQYBBkEJgQnBCgEKQQqBC0ELgQvBDAEMQQ0BDUENgQ3BDgERQRGBEcESARJBEwETQROBE8EUARTBFQEVQRWBFc="
+    }
+  ],
+  "dicom": [
+    {
+      "name": "dicom-oblique-shuffled",
+      "description": "Five oblique slices listed out of order (slice k of each item in `slices`); stored values are value + 1024 with Rescale Intercept −1024",
+      "rows": 3,
+      "columns": 4,
+      "pixelSpacing": [
+        0.6,
+        0.7
+      ],
+      "imageOrientationPatient": [
+        0.9698463103929542,
+        0.03015368960704578,
+        -0.24184476264797522,
+        0.03015368960704578,
+        0.9698463103929542,
+        0.24184476264797522
+      ],
+      "rescale": {
+        "slope": 1,
+        "intercept": -1024
+      },
+      "slices": [
+        {
+          "k": 3,
+          "imagePositionPatient": [
+            6.813835719859814,
+            -4.813835719859814,
+            14.047694655894313
+          ]
+        },
+        {
+          "k": 0,
+          "imagePositionPatient": [
+            5,
+            -3,
+            7
+          ]
+        },
+        {
+          "k": 4,
+          "imagePositionPatient": [
+            7.418447626479752,
+            -5.418447626479752,
+            16.396926207859085
+          ]
+        },
+        {
+          "k": 1,
+          "imagePositionPatient": [
+            5.6046119066199385,
+            -3.604611906619938,
+            9.34923155196477
+          ]
+        },
+        {
+          "k": 2,
+          "imagePositionPatient": [
+            6.209223813239876,
+            -4.209223813239876,
+            11.698463103929543
+          ]
+        }
+      ],
+      "geometry": {
+        "dimensions": [
+          4,
+          3,
+          5
+        ],
+        "spacing": [
+          0.7,
+          0.6,
+          2.5
+        ],
+        "origin": [
+          5,
+          -3,
+          7
+        ],
+        "direction": [
+          [
+            0.9698463103929542,
+            0.03015368960704578,
+            -0.24184476264797522
+          ],
+          [
+            0.03015368960704578,
+            0.9698463103929542,
+            0.24184476264797522
+          ],
+          [
+            0.24184476264797522,
+            -0.24184476264797522,
+            0.9396926207859084
+          ]
+        ]
+      },
+      "voxels": {
+        "base": -20,
+        "steps": [
+          1,
+          7,
+          31
+        ]
+      }
+    }
+  ]
+}
