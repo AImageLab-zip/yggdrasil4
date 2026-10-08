@@ -75,7 +75,17 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 ## The export worker
 
-`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies). Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked.
+`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), and the `parquet` extra (pyarrow) for Parquet tables. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked.
+
+**Formats** (the admin picks them; the descriptor lists them):
+
+| Format | Writes |
+| --- | --- |
+| `ygg-native` | The native layout, in every export. Masks of labelmap tasks whose labels were partly selected are filtered to the selected labels. |
+| `tables-csv`, `tables-jsonl`, `tables-parquet` | `tables/tasks/<task>.*`, a row per classification, value or geometry annotation (shapes in volume coordinates), and `tables/clinical-form.*`, a row per patient; the same columns in each format (native-v1 §7). Parquet needs the `parquet` extra. |
+| `nifti-labelmaps` | `labelmaps/<task>/<annotation>.nii.gz`, each labelmap on its series' geometry with only the selected labels, and a `.json` sidecar (native-v1 §8). Masks are mapped in 4 MiB windows: memory holds the compressed mask and its compressed result, not the volume. |
+
+Names of encrypted manifest texts (options, labels, fields) come from the admin's client in the parameters; without them the IDs stand in. **Upgrading** to a release whose descriptor lists other formats changes the descriptor's bytes, which the registration signed: register the worker again with the new descriptor (`ygg-export-worker descriptor`), or its trust check refuses the old record. For the hosting server's worker the Export page shows the old registration as stale.
 
 1. **Keys:** `ygg-processor keygen --keys processor-keys.json`, as for a processor.
 2. **Registration:** the admin registers the export worker with the descriptor it ships, byte for byte: `ygg-export-worker descriptor > export-worker.json`.

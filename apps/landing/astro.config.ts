@@ -29,6 +29,7 @@ export default defineConfig({
         { label: "Privacy and security model", link: "/docs/privacy-security/" },
         { label: "Specifications", link: "/docs/specs/" },
         { label: "Processor SDK quickstart", link: "/docs/processor-sdk/" },
+        { label: "Exporting data", link: "/docs/export/" },
         {
           label: "Policies",
           items: [

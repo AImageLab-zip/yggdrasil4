@@ -67,6 +67,60 @@ function* textFields(manifest: Holder): Generator<[Holder, string]> {
   }
 }
 
+/**
+ * The fields an export worker may be given opened (WP-54g, `specs/export/native-v1.md` §1): the
+ * names of the clinical form's fields and of the given tasks, with their options, levels and
+ * labels, and their guidelines when `guidelines`.
+ */
+function* exportTextFields(
+  manifest: Holder,
+  tasks: ReadonlySet<string>,
+  guidelines: boolean,
+): Generator<[Holder, string]> {
+  const structure = object(manifest.structure);
+  const items = [
+    ...objects(structure?.clinicalForm),
+    ...objects(manifest.tasks).filter((task) => tasks.has(String(task.id))),
+  ];
+  for (const item of items) {
+    yield [item, "name"];
+    const config = object(item.config);
+    for (const list of ["options", "scale", "labels"]) {
+      for (const choice of objects(config?.[list])) {
+        yield [choice, "name"];
+        if (guidelines) yield [choice, "guideline"];
+      }
+    }
+  }
+}
+
+/**
+ * The encrypted texts of a published manifest that this app opened, by `EncryptedText` ID, for an
+ * export's parameters (`texts`): `raw` is the manifest as published, `opened` the same manifest
+ * with its texts opened. Texts that stayed encrypted are left out (the worker shows the ID).
+ */
+export function exportTexts(
+  raw: string,
+  opened: unknown,
+  tasks: ReadonlySet<string>,
+  guidelines: boolean,
+): Record<string, string> {
+  const sealed = parseManifest(raw);
+  const plain = object(opened);
+  if (!sealed || !plain) return {};
+  const out: Record<string, string> = {};
+  const left = [...exportTextFields(sealed, tasks, guidelines)];
+  const right = [...exportTextFields(plain, tasks, guidelines)];
+  if (left.length !== right.length) return out;
+  left.forEach(([holder, key], n) => {
+    const value = holder[key];
+    const [openedHolder, openedKey] = right[n] ?? [{}, key];
+    const text = openedHolder[openedKey];
+    if (isEncrypted(value) && typeof text === "string" && text.length > 0) out[value.id] = text;
+  });
+  return out;
+}
+
 /** Whether any name or guideline of the manifest text is encrypted. */
 export function hasEncryptedText(text: string): boolean {
   const manifest = parseManifest(text);

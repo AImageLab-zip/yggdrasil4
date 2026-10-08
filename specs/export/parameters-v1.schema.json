@@ -7,7 +7,7 @@
   "required": ["formats"],
   "properties": {
     "formats": {
-      "description": "What to write: `ygg-native` (the Yggdrasil Native Export); later formats are added by WP-54g and exporter plugins. A worker refuses a format its descriptor does not list.",
+      "description": "What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others. A worker refuses a format its descriptor does not list.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
@@ -76,6 +76,13 @@
         "notes": { "type": "string", "minLength": 1, "maxLength": 200000 }
       },
       "additionalProperties": false
+    },
+    "texts": {
+      "description": "Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.",
+      "type": "object",
+      "maxProperties": 20000,
+      "propertyNames": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 20000 }
     }
   },
   "additionalProperties": false

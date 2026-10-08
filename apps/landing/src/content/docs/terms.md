@@ -37,6 +37,13 @@ Until the external review of Yggdrasil's cryptography has passed, upload **only 
 - **Deletion is final.** Deleted patients, studies, series, files and annotations, and deleted projects, cannot be restored by the operator. Encrypted backups do not change this: they are useless without the members' keys.
 - The service stores some data in readable form so that it can work: sizes, counts, times, roles and the other metadata listed in the [privacy notice](/privacy/). Exports that a project admin asks the service to package are readable on the server until their link expires.
 
+### Exports
+
+- **The service's export worker can see what it exports.** When a project uses the service's own export worker (the default), that worker decrypts the chosen data on the operator's machines to package it, so **the operator can see the exported data while it is packaged**. The admin is told so before every such export, and the project's audit log records it. A project that does not accept this registers an export worker its institution runs instead.
+- **An export archive is unencrypted** on the server until its link expires (1 to 30 days, as the admin chose) or is revoked; the operator then deletes it and keeps no backup of it.
+- **The admin who starts an export is responsible for the exported data**: that exporting it is allowed (by the ethics approval, the data processing agreement and the law), and for **whom they give the link** and, if they protect it, its code. Anyone holding the link can download the archive until it expires; treat it as you would the data. Revoke the link if it reaches someone it should not.
+- Once downloaded, the exported data is outside the service: these terms and the service's deletion no longer reach it. [PLACEHOLDER, for legal review: the institution's obligations for exported data.]
+
 ## 5. Service level
 
 - The service is provided **as is, on a best-effort basis, with no service level**: no guaranteed availability, performance or support response time.

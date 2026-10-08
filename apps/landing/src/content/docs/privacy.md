@@ -29,7 +29,8 @@ This notice explains how personal data is processed by the hosted Yggdrasil serv
 - **Project structure:** IDs, sizes, counts, times, modality types, the de-identification receipt and annotation progress. No names, dates of birth or other direct identifiers are part of it.
 - **The audit log:** who did what and when (actor, action, object, time).
 - **Project requests:** the request form's fields: your name, institution and verified email address, the project's title and summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration and kind of support; then the decision, who took it and the messages emailed to you.
-- **Export archives**, when a project's admins ask the service to package an export: the archive's content is readable on the server until its link expires, then deleted.
+- **Export archives**, when a project's admins ask the service to package an export ([how exports work](/docs/export/)): the archive is a plain, unencrypted zip of the data and annotations the admins chose, stored on the server until its link expires or is revoked, then deleted; it is never copied into backups. When a project uses the service's own export worker, the worker decrypts that data on the service's machines, so **the operator can see exported data while it is packaged**; projects whose institution runs its own worker are not exposed this way.
+- **Export downloads:** the time and a coarse network address (for example an IPv4 /24) of each request for an export link, never the full address; a refused link code is recorded at most once per network and hour, never the code itself.
 - **Server logs:** the API's request logs (time, client IP address, method, path, status) and error logs, used to run and secure the service.
 
 ## Why, and on what legal basis
@@ -54,7 +55,8 @@ No decision about you is made by automated means. The operator does not sell dat
 | Sign-in codes | 10 minutes, or until used. |
 | Project requests | While pending; approved and declined requests are removed **365 days** after the decision. |
 | Audit log | For the life of the project (it is a hash chain that members verify), or of the service for instance-wide events. [PLACEHOLDER for the DPO: confirm.] |
-| Export archives | Until the link expires (1 to 30 days, chosen by the admin) or is revoked. |
+| Export archives | Until the link expires (1 to 30 days after the archive is ready, chosen by the admin) or is revoked; never in backups. |
+| Export download records | With the export's record, for the life of the project. [PLACEHOLDER for the DPO: confirm.] |
 | Server logs | [PLACEHOLDER: log retention, for example 30 days.] |
 | Backups | Encrypted database dumps and storage copies, kept [PLACEHOLDER: backup retention]. Deleted data leaves the backups when the oldest backup holding it is removed. |
 
@@ -63,6 +65,7 @@ No decision about you is made by automated means. The operator does not sell dat
 - **Hosting:** the service runs on [PLACEHOLDER: the infrastructure provider, for example the University of Modena and Reggio Emilia's data centre], in the European Union.
 - **Email:** sign-in codes, invitations and replies to requests are sent through [PLACEHOLDER: the SMTP provider], which sees the recipient's address and the message.
 - **Processors a project chooses:** a project's admins may register processing services, which receive the keys of only the data each job needs. They act for the project's institution.
+- **Whoever holds an export link:** a project's admins decide whom they give an export's link (and its code, if they protect it with one); anyone holding it can download the archive until it expires.
 - **Authorities**, when the law requires it.
 
 Data stays in the European Union. [PLACEHOLDER for the DPO: confirm that no provider transfers data outside the EU/EEA.]

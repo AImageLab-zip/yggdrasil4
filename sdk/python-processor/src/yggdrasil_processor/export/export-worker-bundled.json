@@ -1,9 +1,9 @@
 {
   "kind": "export-worker",
   "id": "ygg.export-worker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "Yggdrasil export worker (hosting server)",
-  "description": "The hosting server's export worker: packages exports as the Yggdrasil Native Export into the host's export storage. The server's operator can see the data while it is packaged.",
-  "formats": ["ygg-native"],
+  "description": "The hosting server's export worker: packages exports as the Yggdrasil Native Export, with optional tables (CSV, JSON Lines, Parquet) and NIfTI labelmaps, into the host's export storage. The server's operator can see the data while it is packaged.",
+  "formats": ["ygg-native", "tables-csv", "tables-jsonl", "tables-parquet", "nifti-labelmaps"],
   "destinations": ["host"]
 }

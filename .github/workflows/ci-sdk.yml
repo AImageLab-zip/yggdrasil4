@@ -41,7 +41,8 @@ concurrency:
 
 jobs:
   # The processor SDK supports Python >= 3.10, apart from the workspace's 3.14. The `volumes`
-  # extra (numpy, nibabel, pydicom) is installed so its tests and the threshold example run too.
+  # extra (numpy, nibabel, pydicom) is installed so its tests and the threshold example run too,
+  # and `parquet` (pyarrow) for the export worker's Parquet tables.
   python:
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
@@ -54,7 +55,7 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: >-
           uv run --isolated --no-project --python ${{ matrix.python }}
-          --with "./sdk/python-processor[volumes,export]" --with pytest
+          --with "./sdk/python-processor[volumes,export,parquet]" --with pytest
           pytest sdk/python-processor/tests
 
   # Python encrypts what TypeScript decrypts, and the reverse; both write the same labelmaps.

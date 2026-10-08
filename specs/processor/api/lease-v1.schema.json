@@ -135,6 +135,10 @@
           "description": "Modality plugin of a series.",
           "$ref": "urn:ygg:schema:common:1#/$defs/pluginRef"
         },
+        "site": {
+          "description": "The site the row belongs to (plaintext, spec §4). Added for export workers' dataset cards, which count patients per site (WP-54g).",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
         "deidReceipt": {
           "description": "A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards (WP-54d); absent for patients and studies, and for series without one.",
           "$ref": "urn:ygg:schema:deid:receipt:1"

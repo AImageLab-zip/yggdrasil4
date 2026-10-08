@@ -121,7 +121,7 @@ async def _bundled(db: AsyncSession, processor_id: uuid.UUID) -> tuple[Processor
         raise ProblemError(
             403, "forbidden", "The instance token acts for the hosting server's export workers."
         )
-    if processor.status is ProcessorStatus.ACTIVE and not instance.holds_keys(
+    if processor.status is ProcessorStatus.ACTIVE and instance.is_stale(
         processor, await instance.announced(db)
     ):
         raise instance.stale_problem()
@@ -234,6 +234,8 @@ class EntityObject(ApiModel):
     id: uuid.UUID
     parent: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
     """The patient of a study, the study of a series."""
+    site: Annotated[uuid.UUID | None, Field(exclude_if=is_none)] = None
+    """The site the row belongs to (plaintext, spec §4): the dataset card counts per site."""
     modality: Annotated[str | None, Field(exclude_if=is_none)] = None
     """The modality plugin of a series."""
     deid_receipt: Annotated[dict[str, Any] | None, Field(exclude_if=is_none)] = None
@@ -493,6 +495,7 @@ async def input_objects(
                     kind=kind.value,
                     id=row.id,
                     parent=parent,
+                    site=row.site_id,
                     modality=row.plugin if isinstance(row, Series) else None,
                     deid_receipt=row.deid_receipt if isinstance(row, Series) else None,
                     meta=row.enc_meta,

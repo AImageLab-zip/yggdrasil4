@@ -184,7 +184,8 @@ def _descriptor(data: bytes) -> dict[str, Any]:
 
 
 async def _cancel_stale(db: AsyncSession, bundled: BundledWorker) -> None:
-    """Cancels the unfinished exports of `bundled` registrations of other keys."""
+    """Cancels the unfinished exports of `bundled` registrations of other keys or another
+    descriptor (`instance.is_stale`): the worker can no longer package them."""
     stale = (
         select(Processor.id)
         .where(
@@ -194,6 +195,7 @@ async def _cancel_stale(db: AsyncSession, bundled: BundledWorker) -> None:
         .where(
             (Processor.x25519_public != bundled.x25519_public)
             | (Processor.ed25519_public != bundled.ed25519_public)
+            | (Processor.descriptor_sha256 != hashlib.sha256(bundled.descriptor_bytes).digest())
         )
     )
     cancelled = await db.execute(
@@ -224,6 +226,7 @@ async def announce_export_worker(
     row = await db.scalar(select(BundledWorker).where(BundledWorker.id == 1).with_for_update())
     keys = (body.public_keys.x25519, body.public_keys.ed25519)
     changed = row is None or (row.x25519_public, row.ed25519_public) != keys
+    upgraded = row is not None and row.descriptor_bytes != body.descriptor_bytes
     if row is None:
         row = BundledWorker(id=1, keys_since=now)
         db.add(row)
@@ -237,6 +240,7 @@ async def announce_export_worker(
     await db.flush()
     if changed:
         await audit.append(db, audit.AuditAction.EXPORT_WORKER_KEYS, actor_id=None, instance=True)
+    if changed or upgraded:
         await _cancel_stale(db, row)
     registrations = await db.scalar(
         select(func.count())
@@ -247,6 +251,7 @@ async def announce_export_worker(
             Processor.status == ProcessorStatus.ACTIVE,
             Processor.x25519_public == keys[0],
             Processor.ed25519_public == keys[1],
+            Processor.descriptor_sha256 == hashlib.sha256(body.descriptor_bytes).digest(),
         )
     )
     await db.commit()
@@ -274,6 +279,7 @@ async def _try_claim(db: AsyncSession, settings: Settings) -> BundledClaim | Non
             Processor.status == ProcessorStatus.ACTIVE,
             Processor.x25519_public == bundled.x25519_public,
             Processor.ed25519_public == bundled.ed25519_public,
+            Processor.descriptor_sha256 == hashlib.sha256(bundled.descriptor_bytes).digest(),
             Project.status.in_(RUNS_IN),
         )
         .order_by(Export.id)

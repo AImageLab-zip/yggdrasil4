@@ -2,19 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:ygg:schema:export:dataset-card:1",
   "title": "DatasetCard",
-  "description": "`dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`, spec §14): counts, modalities, de-identification profiles, the annotation protocol, the licence and the \"Yggdrasil by AImageLab\" attribution (spec §17). `dataset-card.md` says the same for people.",
+  "description": "`dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md` §6, spec §14): counts per level, modality and site, de-identification profiles, the annotation protocol, the licence, how to cite, the export's parameters and what the selection left out, and the \"Yggdrasil by AImageLab\" attribution (spec §17). `dataset-card.md` says the same for people.",
   "type": "object",
   "required": [
     "title",
     "export",
     "created",
     "project",
+    "formats",
+    "names",
     "counts",
+    "sites",
     "modalities",
     "deidentification",
     "riskFlags",
     "annotationProtocol",
     "licence",
+    "excluded",
+    "citation",
     "attribution",
     "generator"
   ],
@@ -33,7 +38,30 @@
       },
       "additionalProperties": false
     },
+    "formats": {
+      "description": "The formats the archive holds (the parameters' `formats`).",
+      "type": "array",
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    },
+    "names": {
+      "description": "How folders under `data/` are named.",
+      "enum": ["ids", "pseudonyms"]
+    },
     "counts": { "$ref": "urn:ygg:schema:export:manifest:1#/$defs/counts" },
+    "sites": {
+      "description": "Exported patients by site (the site's display name; `unknown` when the server named none).",
+      "type": "array",
+      "items": {
+        "title": "DatasetCardSite",
+        "type": "object",
+        "required": ["name", "patients"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "patients": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
     "modalities": {
       "description": "Exported series by modality plugin.",
       "type": "array",
@@ -85,6 +113,29 @@
               "task": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
               "name": { "type": "string", "maxLength": 200 },
               "type": { "type": "string", "maxLength": 200 },
+              "level": {
+                "description": "What one annotation targets.",
+                "enum": ["patient", "study", "series", "asset", "region"]
+              },
+              "readers": {
+                "description": "Independent readers per item.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "review": {
+                "description": "The review rule: none, a reviewer accepts or rejects, or an adjudicator decides between readers.",
+                "enum": ["none", "reviewer", "adjudicator"]
+              },
+              "unit": {
+                "description": "The unit of a number task (UCUM).",
+                "type": "string",
+                "maxLength": 32
+              },
+              "options": {
+                "description": "The options or levels of a classification task, in display order.",
+                "type": "array",
+                "items": { "$ref": "#/$defs/term" }
+              },
               "manifestVersions": {
                 "type": "array",
                 "items": { "$ref": "urn:ygg:schema:common:1#/$defs/manifestVersion" }
@@ -92,16 +143,7 @@
               "labels": {
                 "description": "The task's labels, restricted to those selected.",
                 "type": "array",
-                "items": {
-                  "title": "DatasetCardLabel",
-                  "type": "object",
-                  "required": ["id", "name"],
-                  "properties": {
-                    "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
-                    "name": { "type": "string", "maxLength": 200 }
-                  },
-                  "additionalProperties": false
-                }
+                "items": { "$ref": "#/$defs/term" }
               },
               "annotations": { "type": "integer", "minimum": 1 }
             },
@@ -127,8 +169,62 @@
       ]
     },
     "notes": { "type": "string", "maxLength": 200000 },
+    "excluded": {
+      "title": "DatasetCardExcluded",
+      "description": "What the selection left out: the project's tasks not exported, the labels of exported tasks not selected, and the statuses not selected.",
+      "type": "object",
+      "required": ["tasks", "labels", "statuses"],
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "title": "DatasetCardExcludedLabels",
+            "type": "object",
+            "required": ["task", "labels"],
+            "properties": {
+              "task": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+              "labels": {
+                "type": "array",
+                "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "statuses": {
+          "type": "array",
+          "items": { "enum": ["draft", "submitted", "accepted", "rejected", "proposal"] }
+        }
+      },
+      "additionalProperties": false
+    },
+    "citation": {
+      "description": "How to cite the dataset, with the attribution.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
     "attribution": { "const": "Yggdrasil by AImageLab" },
     "generator": { "$ref": "urn:ygg:schema:export:manifest:1#/$defs/generator" }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "term": {
+      "title": "DatasetCardTerm",
+      "description": "A label, option or level: its ID, name and, when the admin included them, guideline and ontology code.",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": { "type": "string", "maxLength": 200 },
+        "guideline": { "type": "string", "maxLength": 20000 },
+        "code": { "$ref": "urn:ygg:schema:common:1#/$defs/ontologyCode" }
+      },
+      "additionalProperties": false
+    }
+  }
 }

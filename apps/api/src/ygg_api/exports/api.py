@@ -51,7 +51,7 @@ from ygg_api.processors.api import (
 )
 from ygg_api.processors.models import Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, utc
-from ygg_api.projects.models import Project, ProjectStatus
+from ygg_api.projects.models import Project, ProjectStatus, Site
 from ygg_api.schema import UUID7, ApiModel
 from ygg_api.settings import Settings
 from ygg_api.storage import AppStorage
@@ -98,9 +98,17 @@ class PartLimits(ApiModel):
     """Zip entries written into one archive part before the next starts."""
 
 
+class LeaseSite(ApiModel):
+    id: uuid.UUID
+    name: str
+
+
 class LeaseProject(ApiModel):
     slug: str
     title: str
+    sites: list[LeaseSite]
+    """The project's sites (ID and display name, plaintext, spec §4), for the dataset card's
+    counts per site (WP-54g)."""
 
 
 class ExportLease(ApiModel):
@@ -176,7 +184,11 @@ router = APIRouter(prefix="/processors/{processor_id}/exports", tags=["processor
 
 
 def _lease_out(
-    export: Export, project: Project, settings: Settings, parts: list[ExportPart]
+    export: Export,
+    project: Project,
+    settings: Settings,
+    parts: list[ExportPart],
+    sites: list[Site],
 ) -> ExportLease:
     if export.lease_id is None or export.lease_expires_at is None:
         raise RuntimeError("A leased export without its lease")
@@ -201,7 +213,11 @@ def _lease_out(
             part_max_bytes=settings.export_part_max_bytes,
             part_max_entries=settings.export_part_max_entries,
         ),
-        project=LeaseProject(slug=project.slug, title=project.title),
+        project=LeaseProject(
+            slug=project.slug,
+            title=project.title,
+            sites=[LeaseSite(id=site.id, name=site.name) for site in sites],
+        ),
     )
 
 
@@ -253,8 +269,11 @@ async def lease(
         project_id=project.id,
     )
     parts = list(await db.scalars(select(ExportPart).where(ExportPart.export_id == export.id)))
+    sites = list(
+        await db.scalars(select(Site).where(Site.project_id == project.id).order_by(Site.id))
+    )
     await db.commit()
-    return _lease_out(export, project, settings, parts)
+    return _lease_out(export, project, settings, parts, sites)
 
 
 @router.post(

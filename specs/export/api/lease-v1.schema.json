@@ -81,7 +81,7 @@
       "additionalProperties": false
     },
     "project": {
-      "description": "The project's slug and title (plaintext, spec §4) for the export manifest and the dataset card (WP-54d).",
+      "description": "The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (WP-54d; `sites` WP-54g).",
       "title": "ExportProject",
       "type": "object",
       "required": ["slug", "title"],
@@ -95,6 +95,20 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "sites": {
+          "description": "The project's sites, for the dataset card's patients per site.",
+          "type": "array",
+          "items": {
+            "title": "ExportSite",
+            "type": "object",
+            "required": ["id", "name"],
+            "properties": {
+              "id": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+              "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

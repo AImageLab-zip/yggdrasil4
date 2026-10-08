@@ -33,6 +33,7 @@ import { instrumentPlaintext, leaks } from "./viewer.ts";
 const root = new URL("../../..", import.meta.url).pathname;
 const SHIPPED_DESCRIPTOR = `${root}sdk/python-processor/src/yggdrasil_processor/export/export-worker.json`;
 const BOX = "ygg.geometry.box@1";
+const SINGLE = "ygg.classification.single@1";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -58,6 +59,19 @@ const MANIFEST = JSON.stringify({
         labels: [
           { id: "tumour", name: "Tumour", color: "#E5484D" },
           { id: "edema", name: "Edema", color: "#30A46C" },
+        ],
+      },
+    },
+    {
+      id: "grade",
+      name: "Grade",
+      type: SINGLE,
+      level: "series",
+      modality: "ct",
+      config: {
+        options: [
+          { id: "low", name: "Low" },
+          { id: "high", name: "High" },
         ],
       },
     },
@@ -101,22 +115,36 @@ function storedParts(projectId: string, exportId: string): string[] {
   return JSON.parse(out.trim().split("\n").at(-1) ?? "[]") as string[];
 }
 
-/** A zip's entry names with each entry's bytes as hex SHA-256, and its manifest and card. */
+/**
+ * A zip's entry names with each entry's bytes as hex SHA-256, its manifest, its card (Markdown
+ * and JSON) and its CSV tables' rows.
+ */
 function readZip(path: string): {
   names: string[];
   sha256: Record<string, string>;
   manifest: { files: { path: string }[] } & Record<string, unknown>;
   card: string;
+  cardJson: {
+    annotationProtocol: {
+      tasks: { task: string; annotations: number; labels: { id: string }[] }[];
+    };
+    excluded: { tasks: string[]; labels: { task: string; labels: string[] }[]; statuses: string[] };
+  };
+  tables: Record<string, Record<string, string>[]>;
 } {
   const script =
-    "import hashlib, json, sys, zipfile\n" +
+    "import csv, hashlib, io, json, sys, zipfile\n" +
     "z = zipfile.ZipFile(sys.argv[1])\n" +
     "assert z.testzip() is None\n" +
     "names = z.namelist()\n" +
+    "tables = {n: list(csv.DictReader(io.StringIO(z.read(n).decode())))\n" +
+    "  for n in names if n.startswith('tables/') and n.endswith('.csv')}\n" +
     "print(json.dumps({'names': names,\n" +
     "  'sha256': {n: hashlib.sha256(z.read(n)).hexdigest() for n in names},\n" +
     "  'manifest': json.loads(z.read('manifest.json')),\n" +
-    "  'card': z.read('dataset-card.md').decode()}))\n";
+    "  'card': z.read('dataset-card.md').decode(),\n" +
+    "  'cardJson': json.loads(z.read('dataset-card.json')),\n" +
+    "  'tables': tables}))\n";
   return JSON.parse(execFileSync("python3", ["-c", script, path], { encoding: "utf8" }));
 }
 
@@ -235,6 +263,9 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await project.annotate("lesion@1", BOX, target, { body: { label: "tumour" } });
     await project.review(tumour, "accepted");
     await project.review(edema, "accepted");
+    // A classification of another task, which the export leaves out.
+    const grade = await project.annotate("grade@1", SINGLE, target, { body: { choice: "high" } });
+    await project.review(grade, "accepted");
     if (n <= 2) expected.add(tumour);
   }
 
@@ -358,8 +389,22 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     expect(archive.card).toContain("Tumour boxes");
     expect(archive.card).toContain("Yggdrasil by AImageLab");
     expect(archive.manifest.files.map((f) => f.path)).toEqual(
-      expect.arrayContaining([...annotations, "dataset-card.md"]),
+      expect.arrayContaining([...annotations, "dataset-card.md", "tables/tasks/lesion.csv"]),
     );
+    // The table and the card hold the selected task only (WP-54g).
+    expect(Object.keys(archive.tables)).toEqual(["tables/tasks/lesion.csv"]);
+    const rows = archive.tables["tables/tasks/lesion.csv"] ?? [];
+    expect(new Set(rows.map((row) => row.annotation))).toEqual(expected);
+    for (const row of rows) {
+      expect(row).toMatchObject({ task: "lesion", status: "accepted", label: "tumour" });
+      expect(row["label.name"]).toBe("Tumour");
+    }
+    const protocol = archive.cardJson.annotationProtocol;
+    expect(protocol.tasks.map((t) => [t.task, t.annotations])).toEqual([["lesion", 2]]);
+    expect(protocol.tasks[0]?.labels.map((l) => l.id)).toEqual(["tumour"]);
+    expect(archive.cardJson.excluded.tasks).toEqual(["grade"]);
+    expect(archive.cardJson.excluded.labels).toEqual([{ task: "lesion", labels: ["edema"] }]);
+    expect(archive.card).toContain("Tasks not exported: `grade`");
   });
 
   await test.step("an institution-run worker: the other wording, no operator event", async () => {

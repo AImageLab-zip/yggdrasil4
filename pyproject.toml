@@ -26,6 +26,11 @@ files = ["apps/api/src", "apps/api/tests", "sdk/python-processor/src", "sdk/pyth
 module = ["totalsegmentator", "totalsegmentator.*"]
 ignore_missing_imports = true
 
+# pyarrow ships no type information (the export worker's Parquet tables use a few calls).
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "sdk/python-processor/tests", "specs/tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
@@ -61,8 +66,9 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "ruff>=0.16.10",
     "types-jsonschema>=4.26.0.20260518",
-    # The SDK's `volumes` extra: the threshold processor and its end-to-end test use it.
-    "yggdrasil-processor[volumes]",
+    # The SDK's `volumes` extra: the threshold processor and its end-to-end test use it; its
+    # `parquet` extra: the export worker's Parquet tables and their tests (WP-54g).
+    "yggdrasil-processor[volumes,parquet]",
 ]
 
 [tool.uv.sources]

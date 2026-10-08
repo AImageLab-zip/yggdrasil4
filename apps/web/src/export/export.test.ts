@@ -2,6 +2,7 @@ import { validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation } from "../annotate/api.ts";
 import { ProjectIndex } from "../data/projectIndex.ts";
+import { exportTexts } from "../wizard/text.ts";
 import { newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
 import { checkedParameters, InvalidParameters } from "./create.ts";
 import { decodeForm, EMPTY_FORM, formDraftId, parametersOf } from "./form.ts";
@@ -181,20 +182,69 @@ describe("the form", () => {
         includeProtocol: true,
       },
       "The protocol.",
+      { "0192f0c4-0040-7a51-9b3e-5c2a1f0e0040": "Tumour" },
     );
     expect(parameters).toEqual({
-      formats: ["ygg-native"],
+      formats: ["ygg-native", "tables-csv", "nifti-labelmaps"],
       names: "ids",
       tasks: [{ task: "mask", labels: ["tumour"] }, { task: "lesion" }],
       statuses: ["accepted"],
       licence: { name: "CC BY 4.0", spdx: "CC-BY-4.0" },
       card: { title: "Lesions", protocol: "The protocol." },
+      texts: { "0192f0c4-0040-7a51-9b3e-5c2a1f0e0040": "Tumour" },
     });
     expect(validate("urn:ygg:schema:export:parameters:1", parameters).ok).toBe(true);
-    expect(parametersOf(EMPTY_FORM, null)).toEqual({ formats: ["ygg-native"], names: "ids" });
+    expect(parametersOf(EMPTY_FORM, null)).toEqual({
+      formats: ["ygg-native", "tables-csv", "nifti-labelmaps"],
+      names: "ids",
+    });
     expect(() =>
       checkedParameters({ ...parametersOf(EMPTY_FORM, null), formats: [] as never }),
     ).toThrow(InvalidParameters);
+  });
+
+  it("gives the worker the opened texts of the selected tasks and the form", () => {
+    const sealed = (id: string) => ({ enc: "AAAA", id, epoch: 1 });
+    const ids = (n: number) => `0192f0c4-00${n}0-7a51-9b3e-5c2a1f0e0040`;
+    const raw = {
+      manifestVersion: 1,
+      structure: {
+        clinicalForm: [{ id: "age", name: sealed(ids(1)), type: "ygg.value.number@1" }],
+      },
+      tasks: [
+        {
+          id: "mask",
+          name: "Mask",
+          type: "ygg.segmentation.labelmap@1",
+          level: "series",
+          config: {
+            labels: [
+              { id: "tumour", name: sealed(ids(2)), color: "#000000", guideline: sealed(ids(3)) },
+              { id: "organ", name: sealed(ids(4)), color: "#000000" },
+            ],
+          },
+        },
+        { id: "other", name: sealed(ids(5)), type: "ygg.value.text@1", level: "patient" },
+      ],
+    };
+    const opened = JSON.parse(
+      JSON.stringify(raw)
+        .replace(JSON.stringify(sealed(ids(1))), '"Age"')
+        .replace(JSON.stringify(sealed(ids(2))), '"Tumour"')
+        .replace(JSON.stringify(sealed(ids(3))), '"Enhancing."')
+        .replace(JSON.stringify(sealed(ids(5))), '"Other"'),
+    );
+    const text = JSON.stringify(raw);
+    // The organ's name stayed encrypted (no key): left out. The other task is not selected.
+    expect(exportTexts(text, opened, new Set(["mask"]), false)).toEqual({
+      [ids(1)]: "Age",
+      [ids(2)]: "Tumour",
+    });
+    expect(exportTexts(text, opened, new Set(["mask"]), true)).toEqual({
+      [ids(1)]: "Age",
+      [ids(2)]: "Tumour",
+      [ids(3)]: "Enhancing.",
+    });
   });
 
   it("reads a stored draft leniently and keys it apart from the project", () => {

@@ -1,6 +1,6 @@
 # Yggdrasil Native Export v1
 
-Status: v1, added in the minor release after `specs-v1.1.0` (WP-54d). Schemas: [`manifest-v1`](manifest-v1.schema.json) (`urn:ygg:schema:export:manifest:1`), [`dataset-card-v1`](dataset-card-v1.schema.json) (`urn:ygg:schema:export:dataset-card:1`) and the export's parameters, [`parameters-v1`](parameters-v1.schema.json) (`urn:ygg:schema:export:parameters:1`). The reference writer is the SDK's export worker (`ygg-export-worker`, `sdk/python-processor`).
+Status: v1, added in the minor release after `specs-v1.1.0` (WP-54d; tables, NIfTI labelmaps and the full dataset card WP-54g). Schemas: [`manifest-v1`](manifest-v1.schema.json) (`urn:ygg:schema:export:manifest:1`), [`dataset-card-v1`](dataset-card-v1.schema.json) (`urn:ygg:schema:export:dataset-card:1`) and the export's parameters, [`parameters-v1`](parameters-v1.schema.json) (`urn:ygg:schema:export:parameters:1`). The reference writer is the SDK's export worker (`ygg-export-worker`, `sdk/python-processor`).
 
 The Yggdrasil Native Export is what an export worker (`specs/export/api-v1.md`) writes for the format `ygg-native`: the de-identified originals an admin selected, their decrypted metadata, the selected annotations as W3C Web Annotation-shaped JSON with the files they reference, the project manifests they were made under, and a dataset card (spec §14, §17). It is a **plain zip** (architecture §18): nothing in it is encrypted. The key words MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -10,20 +10,21 @@ An export's parameters are the plaintext of its `export-parameters` small object
 
 | Member | Meaning |
 | --- | --- |
-| `formats` | What to write; `ygg-native` here. A worker MUST fail an export that asks for a format its descriptor does not list. |
+| `formats` | What to write: `ygg-native` (this layout), which every export holds and the list MUST name, and optionally `tables-csv`, `tables-jsonl` and `tables-parquet` (§7) and `nifti-labelmaps` (§8). A worker MUST fail an export that asks for a format its descriptor does not list, or that leaves out `ygg-native`. |
 | `names` | `ids` (default) or `pseudonyms`: how folders under `data/` are named (§3). |
 | `tasks` | The tasks the admin selected, each with the labels selected (all when absent). |
 | `statuses` | The annotation statuses selected (all when empty). |
 | `licence` | `name`, optionally `spdx` and `url`: the licence the dataset card states. |
 | `card` | Optional texts for the dataset card: `title`, `summary`, `protocol` (the annotation protocol, when the admin includes it), `notes`. |
+| `texts` | Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and their guidelines when the admin includes the protocol. A worker cannot open manifest text itself (it holds no epoch secret); a name it is not given appears as its ID. |
 
 The **inputs** are what the admin's client selected and granted: patients, studies, series and assets, and annotations by task, label and status with the derived assets they reference (labels live inside encrypted bodies, so the client filters them). The worker exports exactly the inputs; `tasks` and `statuses` describe the selection in the manifest and the card.
 
 ## 2. Archive parts
 
-An export is one or more **archive parts** `part-0001.zip` … `part-NNNN.zip`, each a complete zip. Entries use ZIP64 fields and data descriptors and UTF-8 names; originals are stored, generated JSON and Markdown deflated. Every entry carries the same modification time, the export's creation time (the time its UUIDv7 ID carries), so the same inputs give the same bytes.
+An export is one or more **archive parts** `part-0001.zip` … `part-NNNN.zip`, each a complete zip. Entries use ZIP64 fields and data descriptors and UTF-8 names; originals, masks, NIfTI labelmaps and Parquet tables are stored, generated JSON, Markdown, CSV and JSON Lines deflated. Every entry carries the same modification time, the export's creation time (the time its UUIDv7 ID carries), so the same inputs give the same bytes.
 
-Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata. **Part 1** also holds `project/`, the dataset card and `manifest.json`, which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
+Objects are assigned to parts by a pure function of the ordered inputs and the lease's limits (`partMaxBytes` of asset ciphertext, `partMaxEntries` zip entries): the inputs are taken by kind (patients, studies, series, annotations, assets), each kind in object ID order, and a part ends before the object that would take it past either limit. A patient, study, series or annotation is one entry; an asset is one, plus one for its metadata, plus two for each NIfTI labelmap made from it (§8). **Part 1** also holds `project/`, the tables (§7), the dataset card and `manifest.json` (not counted), which lists every file of every part: a worker writes parts 2 to n first and part 1 last. A worker that resumes an export under a new lease keeps the parts the lease lists, writes each of them again without uploading it to recover its files' digests for the manifest, and MUST fail the export if one does not come out byte for byte the same.
 
 ## 3. Layout
 
@@ -38,6 +39,10 @@ data/{patient}/{study}/{series}/{asset id}{suffix}    a de-identified original
 data/{patient}/{study}/{series}/{asset id}.json       its metadata
 annotations/{task id}/{annotation id}.json     an annotation (§5)
 annotations/assets/{asset id}{suffix}          a file annotations reference (a mask), and its .json metadata when it has some
+tables/tasks/{task id}.{csv,jsonl,parquet}     a task's answers or shapes (§7), part 1
+tables/clinical-form.{csv,jsonl,parquet}       the exported patients' clinical form answers (§7), part 1
+labelmaps/{task id}/{annotation id}.nii.gz     a labelmap restricted to the selected labels (§8)
+labelmaps/{task id}/{annotation id}.json       its sidecar
 ```
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
@@ -46,7 +51,7 @@ annotations/assets/{asset id}{suffix}          a file annotations reference (a m
 
 ## 4. The export manifest
 
-`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
+`manifest.json` (`manifest-v1`): `format` (`yggdrasil-native-export`), `formatVersion` (1), the export's ID and creation time, the `generator` (the worker descriptor's ID and version, and its registration ID), the `project` (ID, slug, title), the `manifestVersions` in `project/`, the `selection` (`names`, `tasks`, `statuses` as the parameters state them, and `counts` of patients, studies, series, originals, annotations and derived files) and `parts`, the number of parts. `files` lists every other file of every part, part 1's first, each with its `path`, `part`, `size`, `sha256` (of the file, not of its zip entry) and `role` (`original`, `derived`, `metadata`, `annotation`, `project-manifest`, `dataset-card`, `table`, `labelmap`). The parts' own sizes and SHA-256 values are the host's (the link's index) or the worker's (`complete`).
 
 ## 5. Annotations
 
@@ -86,7 +91,52 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 - `body.value` is the decrypted body, valid against the type's body schema (`conformsTo`); the selector, if any, is the target's `selector`.
 - `target.source` is the archive path of the target (an entity's folder, an asset's file, or another exported annotation's document), absent when the target is not in the export.
 - `task`, `status`, `revision` and `provenance` are the envelope's; `assets` maps the files the body references to their archive paths.
+- **Labels left out.** When the parameters select some of a labelmap task's labels, its documents list only the segments of those labels, and the native copy of its mask (`annotations/assets/`) has every other voxel value set to 0 (written as §8 writes labelmaps). A mask whose labels are all selected is copied as stored, byte for byte. Geometry annotations of labels left out are not inputs at all: the admin's client does not select them.
 
 ## 6. The dataset card
 
-`dataset-card.json` (`dataset-card-v1`) and `dataset-card.md`, its text for people, in part 1: the title (the parameters' `card.title`, else the project's title) and summary; the export, its creation time and the project; the `counts`; the `modalities` (series by modality plugin); the `deidentification` profiles, one per distinct receipt of the exported series (profile, options, tool, standard; their risk flags are counted apart in `riskFlags`); the `annotationProtocol` (each exported task with its name, type, manifest versions, labels restricted to those selected and annotation count; the statuses; the protocol text when the parameters include it); the `licence` (or null); `notes`; the attribution **"Yggdrasil by AImageLab"** (spec §17), which every card MUST carry; and the `generator`.
+`dataset-card.json` (`dataset-card-v1`) and `dataset-card.md`, the same facts for people, in part 1:
+
+- the title (the parameters' `card.title`, else the project's title) and summary; the export, its creation time and the project;
+- the `formats` and how folders are named (`names`);
+- the `counts` per level (patients, studies, series, originals, annotations, derived files), the `sites` (exported patients per site, by the site's display name, which the lease names) and the `modalities` (series by modality plugin);
+- the `deidentification` profiles, one per distinct receipt of the exported series (profile, options, tool and its version, standard edition); their risk flags are counted apart in `riskFlags`;
+- the `annotationProtocol`: each exported task with its name, type, level, readers per item, review rule, unit, options or levels, manifest versions, labels (restricted to those selected) and annotation count, the labels and options with their names, ontology codes and, when the worker was given them, guidelines; the statuses exported; the protocol text when the parameters include it;
+- the `licence` (or null) and `notes`;
+- `excluded`, what the selection left out: the manifest's tasks with no exported annotation, the labels of exported tasks that were not selected, and the statuses not selected;
+- `citation`, how to cite the dataset, ending with the attribution;
+- the attribution **"Yggdrasil by AImageLab"** (spec §17), which every card MUST carry; and the `generator`.
+
+## 7. Tables
+
+With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value or geometry type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
+
+- **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text.
+- **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
+- **Parquet** (zstd): columns typed `string`, `int64`, `double` or `bool`; JSON values as strings.
+
+A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `target_kind`, `target`, the `patient`, `study`, `series` and `asset` the target lies in (as far as the export holds them), `reader_kind` (`user` or `processor`), `reader` (the user or processor ID), `status`, `revision`, `created`, `modified`, then its answer columns:
+
+| Type | Answer columns |
+| --- | --- |
+| `ygg.classification.single` | `choice` (the option ID), `choice.name` |
+| `ygg.classification.ordinal` | `level`, `level.name`, `level.rank` (1 for the lowest level) |
+| `ygg.classification.multi` | `choice.{option id}` per option of the task (then any other option an answer holds): `true` when chosen |
+| `ygg.classification.boolean` | `value` |
+| `ygg.value.number` | `value`, and `value.unit` when the task has a unit |
+| `ygg.value.text` | `text` |
+| `ygg.geometry.point`, `.box`, `.polygon` | `label`, `label.name`, `space`, `frame`, `shape`, `coordinates`, `lps` |
+| other types | `body` (the body as JSON) |
+
+**Shapes** are in volume coordinates (`specs/geometry/volume-v1.md` §1): `coordinates` holds voxel indices of the target series' canonical geometry (`space: voxel`; a `patient-LPS` selector on the series' frame of reference is converted when the series' geometry is known) or pixels of a 2D asset (`space: pixel`, with `frame`); `lps` holds the same positions in patient millimetres when the geometry is known. A point is `[x, y(, z)]`, a box `[min, max]`, a polygon its rings.
+
+The **clinical form's table** has `patient`, `pseudonym` and `site` (its name), then each form field's answer columns, named by the field's ID in place of the type's word (`age`, `sex`, `sex.name`, `history.dm`, …). Option, level and label names come from the manifest version of the task (the latest exported one) or, when encrypted, from the parameters' `texts`; otherwise the ID stands in.
+
+## 8. NIfTI labelmaps
+
+With `nifti-labelmaps`, each exported `ygg.segmentation.labelmap` annotation also gives:
+
+- `labelmaps/{task id}/{annotation id}.nii.gz`: its mask on the series' canonical geometry, as `specs/geometry/volume-v1.md` §6 writes labelmaps (gzipped NIfTI-1, sform and qform the geometry's RAS affine, `uint8` or `uint16` as stored), keeping only the voxel values of the segments whose labels are selected (every other value 0). The geometry is the target series' (its metadata's `geometry`; the mask MUST lie on it within §6's tolerances, or the export fails), else the mask's own.
+- `labelmaps/{task id}/{annotation id}.json`, its sidecar: `annotation`, `task` (the task ref), `target` (`kind`, `id` and, when exported, `source`), `mask` (the native copy's path), `datatype`, `geometry` (the canonical geometry) and `labels`, the values left with their label IDs and names (`[{"value": 2, "label": "tumour", "name": "Tumour"}]`).
+
+A labelmap is written right after its mask, in the same part; a worker maps it in windows, so memory holds the compressed mask and its compressed result, never the inflated volume.

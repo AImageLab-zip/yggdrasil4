@@ -15,6 +15,7 @@ Yggdrasil 4 is pre-release software. Until an external review of its cryptograph
 - [Privacy and security model](/docs/privacy-security/): what is encrypted, who holds the keys, and what the operator can still see.
 - [Specifications](/docs/specs/): the public contracts for manifests, annotations, plugins, processors and the YGG1 encryption format.
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
+- [Exporting data](/docs/export/): choose what to export, who decrypts it, and how to download and check the archive.
 
 ## Two ways to run it
 
@@ -31,4 +32,5 @@ Yggdrasil 4 is pre-release software. Until an external review of its cryptograph
 | Member | A person with a role in a project: admin, annotator or viewer. Annotators may also be allowed to upload or review. |
 | Site | A contributing centre inside a project. Members can be limited to their own site's patients. |
 | Processor | An external program that claims jobs, decrypts its inputs and posts results. |
+| Export worker | A program a project trusts to decrypt and package exports: this server's, or one the project's institution runs. |
 | Superadmin | An operator of the instance. Superadmins manage projects and accounts but cannot read project data. |

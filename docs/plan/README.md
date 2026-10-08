@@ -161,7 +161,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [54d](wp-54d-export-worker.md) | Export III: the streaming export worker and the native archive | 54c | M | done-with-followups |
 | [54e](wp-54e-export-deployments.md) | Export IV: the hosting server's export worker and institution-run workers | 54d | M | done-with-followups |
 | [54f](wp-54f-export-ui.md) | Export V: Export page, selection and grants, export list, link page; E2E and smoke | 54e | M | done-with-followups |
-| [54g](wp-54g-export-formats.md) | Export VI: tables, NIfTI labelmaps, the full dataset card, guides and legal texts | 54f | M | todo |
+| [54g](wp-54g-export-formats.md) | Export VI: tables, NIfTI labelmaps, the full dataset card, guides and legal texts | 54f | M | done-with-followups |
 
 #### 4. Phase 1 follow-ups (themed batches: annotation, processors, viewer and formats, ingest and de-identification, keys, console, deployment, UX, close-out)
 
@@ -203,7 +203,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
 - **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).
-- **The hosted service's export worker:** decided (owner, after WP-54f): the hosted service runs the bundled export worker, which is on by default in `deploy/compose.yml`. Still to do: say so in the terms of use (the operator can see exports while they are packaged; WP-54g drafts the text), and check that the off-site backups exclude the bucket's `exports/` prefix.
+- **The hosted service's export worker:** decided (owner, after WP-54f): the hosted service runs the bundled export worker, which is on by default in `deploy/compose.yml`. The terms of use and privacy notice drafts say so (WP-54g: the operator can see exports while they are packaged; the admin is responsible for the exported data and for whom they give the link); still to do: review that text with the drafts, and check that the off-site backups exclude the bucket's `exports/` prefix.
 
 ## Session protocol
 

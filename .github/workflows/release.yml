@@ -143,7 +143,9 @@ jobs:
             echo "Upgrading: run deploy/init-env.sh --missing before 'up' (it adds secret files a"
             echo "newer release needs, such as export_worker_token). The hosting server's export"
             echo "worker runs by default; set YGG_EXPORT_WORKER_REPLICAS=0 in deploy/.env to keep it"
-            echo "off (install guide, \"Export worker\")."
+            echo "off (install guide, \"Export worker\"). When the export worker's descriptor changed"
+            echo "(new formats), project admins register it again: the Export page shows the old"
+            echo "registration as stale, and institution-run workers need the new descriptor too."
           } > release/notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file release/notes.md \

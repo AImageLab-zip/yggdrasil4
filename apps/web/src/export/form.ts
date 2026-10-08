@@ -48,7 +48,7 @@ export const EMPTY_FORM: ExportForm = {
   destination: "host",
   days: DEFAULT_DAYS,
   protectLink: false,
-  formats: ["ygg-native"],
+  formats: ["ygg-native", "tables-csv", "nifti-labelmaps"],
   names: "ids",
   title: "",
   summary: "",
@@ -129,8 +129,15 @@ export function choiceOf(form: ExportForm): AnnotationChoice {
 
 const trimmed = (text: string) => text.trim() || undefined;
 
-/** The export's parameters (`specs/export/parameters-v1`), with the protocol when taken. */
-export function parametersOf(form: ExportForm, protocol: string | null): ExportParameters {
+/**
+ * The export's parameters (`specs/export/parameters-v1`), with the protocol when taken and the
+ * opened manifest texts the worker needs (`texts`, by `EncryptedText` ID).
+ */
+export function parametersOf(
+  form: ExportForm,
+  protocol: string | null,
+  texts: Readonly<Record<string, string>> = {},
+): ExportParameters {
   const tasks = Object.entries(form.tasks).map(([task, labels]) =>
     labels === null ? { task } : { task, labels: [...labels] },
   );
@@ -156,5 +163,6 @@ export function parametersOf(form: ExportForm, protocol: string | null): ExportP
     ...(Object.values(card).some((v) => v !== undefined) && {
       card: Object.fromEntries(Object.entries(card).filter(([, v]) => v !== undefined)),
     }),
+    ...(Object.keys(texts).length > 0 && { texts: { ...texts } }),
   };
 }

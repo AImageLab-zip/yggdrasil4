@@ -641,11 +641,19 @@ export interface ExportPartLimits {
   partMaxEntries: number;
 }
 /**
- * The project's slug and title (plaintext, spec §4) for the export manifest and the dataset card (WP-54d).
+ * The project's slug, title and sites (plaintext, spec §4) for the export manifest and the dataset card (WP-54d; `sites` WP-54g).
  */
 export interface ExportProject {
   slug: string;
   title: string;
+  /**
+   * The project's sites, for the dataset card's patients per site.
+   */
+  sites?: ExportSite[];
+}
+export interface ExportSite {
+  id: Uuid;
+  name: string;
 }
 /**
  * `POST /v1/processors/{processorId}/exports/{exportId}:complete` (WP-54c): the export is `ready`, its expiry fixed. Answered with the export.
@@ -773,6 +781,10 @@ export interface EntityObject {
    * Modality plugin of a series.
    */
   modality?: PluginRef;
+  /**
+   * The site the row belongs to (plaintext, spec §4). Added for export workers' dataset cards, which count patients per site (WP-54g).
+   */
+  site?: Uuid;
   /**
    * A series' de-identification receipt (plaintext, spec §4). Added for export workers' dataset cards (WP-54d); absent for patients and studies, and for series without one.
    */
@@ -1182,7 +1194,7 @@ export interface ExportWorkerPublicKeys {
   ed25519: PublicKey;
 }
 /**
- * `dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md`, spec §14): counts, modalities, de-identification profiles, the annotation protocol, the licence and the "Yggdrasil by AImageLab" attribution (spec §17). `dataset-card.md` says the same for people.
+ * `dataset-card.json` of a Yggdrasil Native Export (`specs/export/native-v1.md` §6, spec §14): counts per level, modality and site, de-identification profiles, the annotation protocol, the licence, how to cite, the export's parameters and what the selection left out, and the "Yggdrasil by AImageLab" attribution (spec §17). `dataset-card.md` says the same for people.
  */
 export interface DatasetCard {
   title: string;
@@ -1190,7 +1202,19 @@ export interface DatasetCard {
   export: Uuid;
   created: Timestamp;
   project: DatasetCardProject;
+  /**
+   * The formats the archive holds (the parameters' `formats`).
+   */
+  formats: LocalId[];
+  /**
+   * How folders under `data/` are named.
+   */
+  names: "ids" | "pseudonyms";
   counts: ExportCounts;
+  /**
+   * Exported patients by site (the site's display name; `unknown` when the server named none).
+   */
+  sites: DatasetCardSite[];
   /**
    * Exported series by modality plugin.
    */
@@ -1208,6 +1232,11 @@ export interface DatasetCard {
   annotationProtocol: DatasetCardProtocol;
   licence: ExportLicence | null;
   notes?: string;
+  excluded: DatasetCardExcluded;
+  /**
+   * How to cite the dataset, with the attribution.
+   */
+  citation: string;
   attribution: "Yggdrasil by AImageLab";
   generator: ExportGenerator;
 }
@@ -1228,6 +1257,10 @@ export interface ExportCounts {
    * Assets exported annotations reference (masks).
    */
   derivedAssets: number;
+}
+export interface DatasetCardSite {
+  name: string;
+  patients: number;
 }
 export interface DatasetCardModality {
   plugin: string;
@@ -1257,16 +1290,41 @@ export interface DatasetCardTask {
   task: LocalId;
   name: string;
   type: string;
+  /**
+   * What one annotation targets.
+   */
+  level?: "patient" | "study" | "series" | "asset" | "region";
+  /**
+   * Independent readers per item.
+   */
+  readers?: number;
+  /**
+   * The review rule: none, a reviewer accepts or rejects, or an adjudicator decides between readers.
+   */
+  review?: "none" | "reviewer" | "adjudicator";
+  /**
+   * The unit of a number task (UCUM).
+   */
+  unit?: string;
+  /**
+   * The options or levels of a classification task, in display order.
+   */
+  options?: DatasetCardTerm[];
   manifestVersions: ManifestVersion[];
   /**
    * The task's labels, restricted to those selected.
    */
-  labels: DatasetCardLabel[];
+  labels: DatasetCardTerm[];
   annotations: number;
 }
-export interface DatasetCardLabel {
+/**
+ * A label, option or level: its ID, name and, when the admin included them, guideline and ontology code.
+ */
+export interface DatasetCardTerm {
   id: LocalId;
   name: string;
+  guideline?: string;
+  code?: OntologyCode;
 }
 /**
  * The licence the dataset card states.
@@ -1278,6 +1336,18 @@ export interface ExportLicence {
    */
   spdx?: string;
   url?: string;
+}
+/**
+ * What the selection left out: the project's tasks not exported, the labels of exported tasks not selected, and the statuses not selected.
+ */
+export interface DatasetCardExcluded {
+  tasks: LocalId[];
+  labels: DatasetCardExcludedLabels[];
+  statuses: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
+}
+export interface DatasetCardExcludedLabels {
+  task: LocalId;
+  labels: LocalId[];
 }
 /**
  * The export worker: its descriptor's ID and version, and its registration ID.
@@ -1344,16 +1414,24 @@ export interface ExportManifestFile {
   size: number;
   sha256: Sha256;
   /**
-   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`.
+   * `original`: a de-identified original; `derived`: a file an annotation references (a mask); `metadata`: an entity's decrypted metadata; `annotation`: an annotation document; `project-manifest`; `dataset-card`; `table`: a table of answers or shapes (native-v1 §7); `labelmap`: a NIfTI labelmap restricted to the selected labels, or its sidecar (§8).
    */
-  role: "original" | "derived" | "metadata" | "annotation" | "project-manifest" | "dataset-card";
+  role:
+    | "original"
+    | "derived"
+    | "metadata"
+    | "annotation"
+    | "project-manifest"
+    | "dataset-card"
+    | "table"
+    | "labelmap";
 }
 /**
  * Plaintext of an export's `export-parameters` small object (specs/ygg1 §4), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).
  */
 export interface ExportParameters {
   /**
-   * What to write: `ygg-native` (the Yggdrasil Native Export); later formats are added by WP-54g and exporter plugins. A worker refuses a format its descriptor does not list.
+   * What to write (`specs/export/native-v1.md` §1): `ygg-native` (the Yggdrasil Native Export, always included) and optionally `tables-csv`, `tables-jsonl`, `tables-parquet` (§7) and `nifti-labelmaps` (§8); exporter plugins add others. A worker refuses a format its descriptor does not list.
    *
    * @minItems 1
    */
@@ -1374,6 +1452,12 @@ export interface ExportParameters {
   statuses?: ("draft" | "submitted" | "accepted" | "rejected" | "proposal")[];
   licence?: ExportLicence;
   card?: ExportCardText;
+  /**
+   * Encrypted manifest texts the admin's client opened for the worker, by `EncryptedText` ID: the names of the selected tasks, their options and labels and the clinical form's fields, and, when the admin includes the protocol, their guidelines (WP-54g). The worker uses them in the tables and the dataset card; a text it is not given appears as its ID.
+   */
+  texts?: {
+    [k: string]: string | undefined;
+  };
 }
 /**
  * Texts for the dataset card.

@@ -53,6 +53,16 @@ class FakeExportApi(FakeApi):
     part_limits: dict[str, int] = field(
         default_factory=lambda: {"partMaxBytes": 50 << 30, "partMaxEntries": 100_000}
     )
+    sites: list[dict[str, str]] = field(default_factory=list)
+    """The project's sites, as leases name them."""
+    manifest_document: dict[str, Any] | None = None
+    """The current manifest (version 3), in place of the processor fake's."""
+
+    def context(self) -> dict[str, Any]:
+        context = super().context()
+        if self.manifest_document is not None:
+            context["manifest"] = {"version": 3, "document": self.manifest_document}
+        return context
 
     # --- A project ----------------------------------------------------------------------------
 
@@ -236,7 +246,7 @@ class FakeExportApi(FakeApi):
             "totals": state["totals"],
             "progress": state["progress"],
             "limits": dict(self.part_limits),
-            "project": {"slug": "fake", "title": "Fake project"},
+            "project": {"slug": "fake", "title": "Fake project", "sites": self.sites},
         }
         stored = self.parts.get(export, {})
         if stored and state["destination"] == "host":

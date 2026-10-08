@@ -1,5 +1,5 @@
 {
-  "formats": ["ygg-native"],
+  "formats": ["ygg-native", "tables-csv", "tables-parquet", "nifti-labelmaps"],
   "names": "pseudonyms",
   "tasks": [
     {
@@ -21,5 +21,8 @@
     "summary": "Two patients with tumour masks.",
     "protocol": "Outline every tumour on T1.",
     "notes": "Synthetic data."
+  },
+  "texts": {
+    "0192f0c4-0040-7a51-9b3e-5c2a1f0e0040": "Tumour grade"
   }
 }

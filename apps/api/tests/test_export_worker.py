@@ -720,6 +720,10 @@ async def test_selective_export(rig: Rig) -> None:
     assert card["title"] == "Selective test"
     assert card["counts"] == manifest["selection"]["counts"]
     assert card["modalities"] == [{"plugin": "ygg.volume@1", "series": 2}]
+    # Sites by name: the lease names the project's sites, the inputs each row's (WP-54g).
+    (site,) = card["sites"]
+    assert site["patients"] == 2 and site["name"] != "unknown"
+    assert card["excluded"]["labels"] and card["citation"].endswith("Yggdrasil by AImageLab.")
     assert card["deidentification"] == [
         {**{k: v for k, v in RECEIPT.items() if k != "riskFlags"}, "series": 2}
     ]
@@ -733,6 +737,15 @@ async def test_selective_export(rig: Rig) -> None:
     markdown = archive.files["dataset-card.md"].decode()
     assert "Yggdrasil by AImageLab" in markdown and "Outline every tumour." in markdown
     assert archive.json(f"project/manifest-v{VERSION}.json")["manifestVersion"] == VERSION
+
+
+def layout(part: bytes) -> list[tuple[str, int, int, int, int, bytes]]:
+    """A zip's entries: name, CRC, sizes, offset and content."""
+    with zipfile.ZipFile(io.BytesIO(part)) as archive:
+        return [
+            (i.filename, i.CRC, i.file_size, i.compress_size, i.header_offset, archive.read(i))
+            for i in archive.infolist()
+        ]
 
 
 async def test_parts_recovery_after_a_lost_lease(
@@ -817,7 +830,13 @@ async def test_parts_recovery_after_a_lost_lease(
 
     archive = await rig.download(export_id)
     assert len(archive.parts) == 3
-    assert archive.parts[1] == reference.parts[1] and archive.parts[2] == reference.parts[2]
+    # The same entries at the same offsets with the same bytes. Not byte for byte: every entry's
+    # time is its export's creation time, in DOS's two-second steps, and the two exports may be
+    # created on either side of a step (the worker's own check compares a kept part with what it
+    # writes again for the same export, byte for byte).
+    for n in (1, 2):
+        assert len(archive.parts[n]) == len(reference.parts[n])
+        assert layout(archive.parts[n]) == layout(reference.parts[n])
     ids = {export_id: "<export>", reference_id: "<export>"}
 
     def neutral(content: bytes) -> bytes:

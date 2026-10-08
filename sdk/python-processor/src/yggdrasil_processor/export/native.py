@@ -29,6 +29,7 @@ __all__ = [
     "annotation_document",
     "asset_references",
     "card_markdown",
+    "citation",
     "dumps",
     "uuid7_time",
 ]
@@ -36,10 +37,15 @@ __all__ = [
 FORMAT = "yggdrasil-native-export"
 FORMAT_VERSION = 1
 ATTRIBUTION = "Yggdrasil by AImageLab"
-SUPPORTED_FORMATS = frozenset({"ygg-native"})
-"""The formats this worker writes (WP-54g adds tables and NIfTI labelmaps)."""
+NATIVE = "ygg-native"
+LABELMAPS = "nifti-labelmaps"
+SUPPORTED_FORMATS = frozenset({NATIVE, "tables-csv", "tables-jsonl", "tables-parquet", LABELMAPS})
+"""The formats this worker writes (native-v1 §1): the native layout, always, and optionally
+tables (§7) and NIfTI labelmaps restricted to the selected labels (§8)."""
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 
-_STATUSES = ("draft", "submitted", "accepted", "rejected", "proposal")
+STATUSES = ("draft", "submitted", "accepted", "rejected", "proposal")
+_STATUSES = STATUSES
 _LOCAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
 _MAX_SEGMENT = 64
@@ -95,12 +101,30 @@ class Parameters:
     statuses: list[str] = field(default_factory=list)
     licence: dict[str, str] | None = None
     card: dict[str, str] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)
+    """Encrypted manifest texts the admin's client opened, by ``EncryptedText`` ID."""
+
+    def labels_of(self, task: str) -> set[str] | None:
+        """The labels selected for ``task``; None when every label is."""
+        for item in self.tasks:
+            if item["task"] == task:
+                return set(item["labels"]) if "labels" in item else None
+        return None
+
+    def text(self, value: Any) -> str | None:
+        """A manifest ``Name`` or ``Text``: plaintext as it is, an ``EncryptedText`` from
+        ``texts`` (None when the client did not open it)."""
+        if isinstance(value, str):
+            return value
+        if isinstance(value, dict) and isinstance(value.get("id"), str):
+            return self.texts.get(value["id"])
+        return None
 
     @classmethod
     def parse(cls, raw: Any) -> Parameters:
         if not isinstance(raw, dict):
             raise ParameterError("the parameters are a JSON object")
-        known = {"formats", "names", "tasks", "statuses", "licence", "card"}
+        known = {"formats", "names", "tasks", "statuses", "licence", "card", "texts"}
         if unknown := sorted(set(raw) - known):
             raise ParameterError(f"unknown parameters: {', '.join(unknown)}")
         formats = _local_ids(raw.get("formats"), "formats")
@@ -137,7 +161,14 @@ class Parameters:
         if not isinstance(card, dict) or set(card) - set(limits):
             raise ParameterError(f"card holds {', '.join(limits)}")
         card = {key: _text(value, f"card.{key}", limits[key]) for key, value in card.items()}
-        return cls(formats, names, tasks, list(statuses), licence, card)
+        texts = raw.get("texts", {})
+        if not isinstance(texts, dict) or len(texts) > 20_000:
+            raise ParameterError("texts is an object of at most 20,000 texts")
+        for key, value in texts.items():
+            if not isinstance(key, str) or not _UUID.match(key):
+                raise ParameterError("texts are keyed by EncryptedText IDs")
+            _text(value, "a text", 20_000)
+        return cls(formats, names, tasks, list(statuses), licence, card, dict(texts))
 
 
 def safe_segment(text: Any) -> str | None:
@@ -211,6 +242,11 @@ class Names:
 
     def kind(self, entity_id: str) -> str | None:
         return self._kinds.get(entity_id)
+
+    def parent(self, entity_id: str) -> str | None:
+        """The parent ID an exported entity names (its parent need not be exported)."""
+        node = self._nodes.get(entity_id)
+        return node.parent if node is not None else None
 
     def folder(self, entity_id: str) -> str:
         """``data/<patient>[/<study>[/<series>]]``. An entity whose parent is not exported sits
@@ -323,8 +359,26 @@ def annotation_document(
     return document
 
 
+_FORMAT_NAMES = {
+    NATIVE: "Yggdrasil Native Export (originals, metadata, annotations, project manifests)",
+    "tables-csv": "Tables as CSV (`tables/`)",
+    "tables-jsonl": "Tables as JSON Lines (`tables/`)",
+    "tables-parquet": "Tables as Parquet (`tables/`)",
+    LABELMAPS: "NIfTI labelmaps restricted to the selected labels (`labelmaps/`)",
+}
+
+
+def _term(term: Mapping[str, Any]) -> str:
+    line = f"{term['name']} (`{term['id']}`)"
+    if code := term.get("code"):
+        line += f", {code.get('system')} `{code.get('code')}`"
+    if guideline := term.get("guideline"):
+        line += f": {guideline}"
+    return line
+
+
 def card_markdown(card: Mapping[str, Any]) -> bytes:
-    """``dataset-card.md`` from the card's JSON document."""
+    """``dataset-card.md`` from the card's JSON document: the same facts, for people."""
     counts = card["counts"]
     lines = [f"# {card['title']}", ""]
     if summary := card.get("summary"):
@@ -347,6 +401,14 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
         ("derivedAssets", "Annotation files (masks)"),
     ):
         lines.append(f"| {label} | {counts[key]} |")
+    lines += ["", "Formats:", ""]
+    lines += [f"- `{f}`: {_FORMAT_NAMES.get(f, f)}" for f in card["formats"]]
+    names = "pseudonym codes and labels" if card["names"] == "pseudonyms" else "IDs"
+    lines += ["", f"Folders under `data/` are named by {names}."]
+    lines += ["", "## Sites", ""]
+    lines += [f"- {site['name']}: {site['patients']} patients" for site in card["sites"]] or [
+        "- None"
+    ]
     lines += ["", "## Modalities", ""]
     lines += [f"- `{m['plugin']}`: {m['series']} series" for m in card["modalities"]] or ["- None"]
     lines += ["", "## De-identification", ""]
@@ -371,18 +433,42 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
     lines += ["", "## Annotation protocol", ""]
     if protocol["tasks"]:
         for task in protocol["tasks"]:
-            labels = ", ".join(f"{label['name']} (`{label['id']}`)" for label in task["labels"])
-            line = f"- **{task['name']}** (`{task['task']}`, `{task['type']}`): "
-            line += f"{task['annotations']} annotations"
-            if labels:
-                line += f"; labels: {labels}"
-            lines.append(line)
+            line = f"### {task['name']} (`{task['task']}`)"
+            lines += [line, ""]
+            facts = [f"Type `{task['type']}`"]
+            if level := task.get("level"):
+                facts.append(f"level {level}")
+            if readers := task.get("readers"):
+                facts.append(f"{readers} reader{'s' if readers != 1 else ''} per item")
+            if review := task.get("review"):
+                facts.append(f"review: {review}")
+            if unit := task.get("unit"):
+                facts.append(f"unit `{unit}`")
+            versions = ", ".join(str(v) for v in task["manifestVersions"])
+            facts.append(f"manifest versions {versions}")
+            lines += ["; ".join(facts) + f". {task['annotations']} annotations.", ""]
+            if task.get("options"):
+                lines += ["Options:", ""] + [f"- {_term(o)}" for o in task["options"]] + [""]
+            if task["labels"]:
+                lines += ["Labels:", ""] + [f"- {_term(label)}" for label in task["labels"]]
+                lines.append("")
     else:
-        lines.append("- No annotations exported.")
+        lines += ["- No annotations exported.", ""]
     if protocol["statuses"]:
-        lines += ["", "Statuses: " + ", ".join(f"`{s}`" for s in protocol["statuses"]) + "."]
+        lines += ["Statuses: " + ", ".join(f"`{s}`" for s in protocol["statuses"]) + ".", ""]
     if text := protocol.get("text"):
-        lines += ["", "### Protocol", "", text]
+        lines += ["### Protocol", "", text, ""]
+    excluded = card["excluded"]
+    lines += ["## Left out", ""]
+    left = []
+    if excluded["tasks"]:
+        left.append("Tasks not exported: " + ", ".join(f"`{t}`" for t in excluded["tasks"]))
+    for item in excluded["labels"]:
+        labels = ", ".join(f"`{label}`" for label in item["labels"])
+        left.append(f"Labels of `{item['task']}` not selected: {labels}")
+    if excluded["statuses"]:
+        left.append("Annotations with status " + ", ".join(f"`{s}`" for s in excluded["statuses"]))
+    lines += [f"- {item}" for item in left] or ["- Nothing beyond the selection of data."]
     lines += ["", "## Licence", ""]
     licence = card.get("licence")
     if licence:
@@ -396,8 +482,22 @@ def card_markdown(card: Mapping[str, Any]) -> bytes:
         lines.append("Not stated.")
     if notes := card.get("notes"):
         lines += ["", "## Notes", "", notes]
+    lines += ["", "## How to cite", "", card["citation"]]
     lines += ["", "---", "", card["attribution"], ""]
     return "\n".join(lines).encode("utf-8")
+
+
+def citation(card: Mapping[str, Any]) -> str:
+    """The card's "how to cite" text, ending with the attribution (spec §17)."""
+    project = card["project"]
+    text = (
+        f"{card['title']}. Dataset exported on {str(card['created'])[:10]} from the project "
+        f'"{project["title"]}" ({project["slug"]}), export {card["export"]}.'
+    )
+    licence = card.get("licence")
+    if licence:
+        text += f" Licence: {licence.get('spdx') or licence['name']}."
+    return f"{text} Made with {ATTRIBUTION}."
 
 
 def modalities(counts: Mapping[str, int]) -> list[dict[str, Any]]:

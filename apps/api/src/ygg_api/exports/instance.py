@@ -42,17 +42,29 @@ def holds_keys(worker: Processor, bundled: BundledWorker | None) -> bool:
     )
 
 
+def runs_descriptor(worker: Processor, bundled: BundledWorker | None) -> bool:
+    """Whether the bundled worker runs with the descriptor the registration signed: a new
+    version of the worker (other formats, WP-54g) announces other descriptor bytes, and its
+    trust check refuses a record that commits to the old ones."""
+    return (
+        bundled is not None
+        and worker.descriptor_sha256 == hashlib.sha256(bundled.descriptor_bytes).digest()
+    )
+
+
 def is_stale(worker: Processor, bundled: BundledWorker | None) -> bool:
     """A `bundled` registration whose keys the bundled worker no longer announces (it lost its
-    volume and made new ones): nothing can package its exports until an admin registers the
-    worker again."""
-    return worker.deployment is Deployment.BUNDLED and not holds_keys(worker, bundled)
+    volume and made new ones), or whose descriptor it no longer runs (it was upgraded): nothing
+    can package its exports until an admin registers the worker again."""
+    return worker.deployment is Deployment.BUNDLED and not (
+        holds_keys(worker, bundled) and runs_descriptor(worker, bundled)
+    )
 
 
 def stale_problem() -> ProblemError:
     return ProblemError(
         409,
         "export-worker-stale",
-        "The hosting server's export worker has new keys since this registration: an admin must "
-        "register it again.",
+        "The hosting server's export worker has new keys or a new version since this "
+        "registration: an admin must register it again.",
     )

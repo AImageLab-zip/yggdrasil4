@@ -471,10 +471,10 @@ Starter templates: brain tumour MRI segmentation, dental CBCT and intraoral scan
 | Dataset layouts | nnU-Net (`imagesTr`/`labelsTr` + `dataset.json`), BIDS, MONAI datalist, COCO, Hugging Face datasets |
 | Lossless native | Yggdrasil Native Export: manifest + W3C Web Annotation-shaped JSON + assets, re-importable |
 
-The first release of export (Phase 1b) writes the Yggdrasil Native Export, CSV (optionally Parquet and JSON) for classifications and forms, NIfTI labelmaps and the dataset card. The standard formats (DICOM SEG/SR, nnU-Net, BIDS, MONAI, COCO, Hugging Face) follow in Phase 2 as exporter plugins of the export worker.
+The first release of export (Phase 1b, built in WP-54g) writes the Yggdrasil Native Export in every export, and as the admin chooses: tables of classifications, values, shapes (points, boxes, polygons, in volume coordinates) and clinical form answers as CSV, JSON Lines and Parquet, with one column per option of a multiple choice; and NIfTI labelmaps on their series' geometry, restricted to the selected labels, each with a sidecar naming its labels. Labels left out are left out of the native masks too. Every export carries the dataset card (`specs/export/native-v1.md`). The standard formats (DICOM SEG/SR, nnU-Net, BIDS, MONAI, COCO, Hugging Face) follow in Phase 2 as exporter plugins of the export worker.
 
 - **Snapshots**: a project admin freezes a release ("v1.0"), applying the consensus rules, so a published dataset can always be rebuilt exactly. Zenodo DOIs can be added later.
-- Every export includes an auto-generated dataset card: counts, modalities, de-identification profile, annotation protocol and licence, with the "Yggdrasil by AImageLab" attribution (section 17).
+- Every export includes an auto-generated dataset card, as Markdown and JSON: counts per level, modality and site, the de-identification profiles with their tool versions, the annotation protocol (tasks, labels and options with their descriptions, guidelines when the admin includes them, review rules, the statuses exported), the licence, what the selection left out, how to cite it, and the "Yggdrasil by AImageLab" attribution (section 17).
 - Read-only DICOMweb and FHIR ImagingStudy endpoints are a later option for hospital integration, served by a local gateway that holds the keys.
 
 ## 15. Tech stack

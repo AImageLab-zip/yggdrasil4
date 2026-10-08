@@ -79,7 +79,9 @@ async def clean_announcement(rig: Rig) -> AsyncIterator[None]:
         await db.commit()
 
 
-async def bundled_worker(rig: Rig, state: Path, token: str = INSTANCE_TOKEN) -> BundledWorker:
+async def bundled_worker(
+    rig: Rig, state: Path, token: str = INSTANCE_TOKEN, descriptor: bytes | None = None
+) -> BundledWorker:
     await asyncio.to_thread(state.mkdir, exist_ok=True)
     api = await rig.stack.enter_async_context(rig.make_client(origin=None))
     storage = await rig.stack.enter_async_context(httpx2.AsyncClient(timeout=120))
@@ -89,6 +91,7 @@ async def bundled_worker(rig: Rig, state: Path, token: str = INSTANCE_TOKEN) -> 
         api=api,
         storage=storage,
         wait=0,
+        descriptor=descriptor,
         settings=WorkerSettings(chunk_bytes=5 * MIB),
     )
 
@@ -281,6 +284,41 @@ async def test_lost_keys_make_registrations_stale(
     rig.worker_id, rig.keys = again["id"], second.keys
     export_id = await rig.start(entity_items(rig, root, item), {"formats": ["ygg-native"]})
     await second.run(max_exports=1)
+    assert (await rig.detail(export_id))["status"] == "ready"
+
+
+async def test_an_upgraded_worker_makes_registrations_stale(
+    rig: Rig, instance_token: str, clean_announcement: None, tmp_path: Path
+) -> None:
+    """A new version of the bundled worker (other formats: WP-54g) announces other descriptor
+    bytes with the same keys: registrations of the old bytes are stale (its trust check would
+    refuse their records), their queued exports are cancelled, and registering again works."""
+    old = json.loads(BUNDLED_BYTES)
+    old.update(version="0.1.0", formats=["ygg-native"])
+    old_bytes = json.dumps(old, indent=2).encode() + b"\n"
+    before = await bundled_worker(rig, tmp_path / "state", descriptor=old_bytes)
+    await before.announce()
+    registered = await register(rig, before.keys, old_bytes)
+    item = await patient_with(rig, "S-1", assets=1)
+    rig.worker_id, rig.keys = registered["id"], before.keys
+    root = await rig.root()
+    queued = await rig.start(entity_items(rig, root, item), {"formats": ["ygg-native"]})
+
+    after = await bundled_worker(rig, tmp_path / "state")  # same volume, same keys
+    assert after.keys.public_keys() == before.keys.public_keys()
+    assert await after.announce() == {"changed": False, "registrations": 0}
+    worker = (await rig.admin.get(f"{rig.url}/export-workers/{registered['id']}")).json()
+    assert worker["stale"] is True
+    assert (await rig.detail(queued))["status"] == "cancelled"
+    with pytest.raises(AssertionError, match="export-worker-stale"):
+        await rig.start(entity_items(rig, root, item), {"formats": ["ygg-native"]})
+
+    again = await register(rig, after.keys, BUNDLED_BYTES)
+    rig.worker_id = again["id"]
+    export_id = await rig.start(
+        entity_items(rig, root, item), {"formats": ["ygg-native", "tables-csv"]}
+    )
+    await after.run(max_exports=1)
     assert (await rig.detail(export_id))["status"] == "ready"
 
 

@@ -65,7 +65,7 @@ const messages = defineMessages({
   stale: {
     id: "export.workers.stale",
     defaultMessage:
-      "This server's export worker has new keys: this registration no longer works. Register the worker again.",
+      "This server's export worker has new keys or a new version: this registration no longer works. Register the worker again.",
   },
   registerAgain: { id: "export.workers.registerAgain", defaultMessage: "Register again" },
   mismatch: {

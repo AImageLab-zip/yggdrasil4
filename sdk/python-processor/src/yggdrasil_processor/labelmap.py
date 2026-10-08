@@ -23,7 +23,11 @@ __all__ = [
     "Geometry",
     "Labelmap",
     "LabelmapError",
+    "LabelmapHeader",
     "eps_mm",
+    "header_limit",
+    "nifti_header",
+    "read_header",
     "read_labelmap",
     "write_labelmap",
 ]
@@ -304,25 +308,41 @@ def _size(data: bytes, e: str) -> tuple[list[int], Datatype]:
     return size, datatype
 
 
-def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
-    """Reads a labelmap's plaintext (``.nii.gz`` or ``.nii``) with the §4 reading of its affine
-    (sform, else qform, else pixdim). With ``target``, the file must lie on that geometry (§6).
-    A gzipped mask is inflated no further than its header (and the target) allow."""
-    if data[:2] == b"\x1f\x8b":
+@dataclass(frozen=True)
+class LabelmapHeader:
+    """What a labelmap's NIfTI-1 header declares (§4): its geometry, datatype, where its voxels
+    start and its byte order (``<`` or ``>``)."""
 
-        def limit(head: bytes) -> int:
-            e = _endian(head)
-            size, datatype = _size(head, e)
-            if target is not None and tuple(size) != target.dimensions:
-                raise LabelmapError(
-                    "geometry", "the labelmap does not lie on the target's geometry"
-                )
-            vox_offset = struct.unpack_from(f"{e}f", head, 108)[0]
-            start = int(vox_offset) if math.isfinite(vox_offset) else _VOX_OFFSET
-            width = 2 if datatype == "uint16" else 1
-            return max(start, _VOX_OFFSET) + size[0] * size[1] * size[2] * width + _INFLATE_SLACK
+    geometry: Geometry
+    datatype: Datatype
+    offset: int
+    endian: str
 
-        data = _gunzip(data, limit, _HEADER)
+    @property
+    def width(self) -> int:
+        return 2 if self.datatype == "uint16" else 1
+
+    @property
+    def end(self) -> int:
+        """Where the voxels end: the inflated size the header declares."""
+        return self.offset + self.geometry.voxels * self.width
+
+
+def header_limit(head: bytes, target: Geometry | None = None) -> int:
+    """The inflated size a gzipped labelmap may reach, read from its first 348 bytes (L4)."""
+    e = _endian(head)
+    size, datatype = _size(head, e)
+    if target is not None and tuple(size) != target.dimensions:
+        raise LabelmapError("geometry", "the labelmap does not lie on the target's geometry")
+    vox_offset = struct.unpack_from(f"{e}f", head, 108)[0]
+    start = int(vox_offset) if math.isfinite(vox_offset) else _VOX_OFFSET
+    width = 2 if datatype == "uint16" else 1
+    return max(start, _VOX_OFFSET) + size[0] * size[1] * size[2] * width + _INFLATE_SLACK
+
+
+def read_header(data: bytes) -> LabelmapHeader:
+    """Reads an inflated labelmap's header (at least its first 348 bytes) with the §4 reading of
+    its affine: sform, else qform, else pixdim."""
     e = _endian(data)
     size, datatype = _size(data, e)
     finite = [
@@ -381,17 +401,32 @@ def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
             dot = sum(geometry.direction[a][i] * geometry.direction[b_][i] for i in range(3))
             if abs(dot - (1.0 if a == b_ else 0.0)) > EPS_DIR:
                 raise LabelmapError("geometry", "the affine is not orthonormal")
-    width = 2 if datatype == "uint16" else 1
     start = int(vox_offset) if vox_offset >= _VOX_OFFSET else _VOX_OFFSET
-    end = start + geometry.voxels * width
-    if len(data) < end:
+    return LabelmapHeader(geometry, datatype, start, e)
+
+
+def nifti_header(geometry: Geometry, datatype: Datatype = "uint8") -> bytes:
+    """The header (and the 4 bytes of extension flags before the voxels) :func:`write_labelmap`
+    writes for ``geometry``: what a streamed labelmap starts with."""
+    return _nifti(geometry, b"", datatype)
+
+
+def read_labelmap(data: bytes, target: Geometry | None = None) -> Labelmap:
+    """Reads a labelmap's plaintext (``.nii.gz`` or ``.nii``) with the §4 reading of its affine
+    (sform, else qform, else pixdim). With ``target``, the file must lie on that geometry (§6).
+    A gzipped mask is inflated no further than its header (and the target) allow."""
+    if data[:2] == b"\x1f\x8b":
+        data = _gunzip(data, lambda head: header_limit(head, target), _HEADER)
+    header = read_header(data)
+    geometry = header.geometry
+    if len(data) < header.end:
         raise LabelmapError("format", "the file holds fewer voxels than its dimensions")
-    voxels = data[start:end]
-    if e == ">" and width == 2:
+    voxels = data[header.offset : header.end]
+    if header.endian == ">" and header.width == 2:
         count = geometry.voxels
         voxels = struct.pack(f"<{count}H", *struct.unpack(f">{count}H", voxels))
     if target is not None:
         if not target.same_as(geometry):
             raise LabelmapError("geometry", "the labelmap does not lie on the target's geometry")
         geometry = target
-    return Labelmap(geometry, datatype, bytes(voxels))
+    return Labelmap(geometry, header.datatype, bytes(voxels))

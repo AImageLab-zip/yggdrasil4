@@ -43,6 +43,8 @@ import {
   projectKeysQuery,
   sitesQuery,
 } from "../projects/data.ts";
+import { manifestQuery } from "../wizard/setup.ts";
+import { exportTexts } from "../wizard/text.ts";
 import {
   cancelExport,
   type ExportRow,
@@ -131,6 +133,11 @@ const messages = defineMessages({
   draft: { id: "export.status.draft", defaultMessage: "Draft" },
   options: { id: "export.new.options", defaultMessage: "Options" },
   formats: { id: "export.new.formats", defaultMessage: "Formats" },
+  formatsHelp: {
+    id: "export.new.formatsHelp",
+    defaultMessage:
+      "Every export holds the native layout. Tables list the answers, shapes and clinical form; labelmaps keep only the selected labels.",
+  },
   destination: { id: "export.new.destination", defaultMessage: "Destination" },
   host: { id: "export.new.host", defaultMessage: "This server's export storage, behind a link" },
   workerStorage: { id: "export.new.workerStorage", defaultMessage: "The export worker's storage" },
@@ -159,7 +166,7 @@ const messages = defineMessages({
   cardNotes: { id: "export.new.cardNotes", defaultMessage: "Notes" },
   includeProtocol: {
     id: "export.new.includeProtocol",
-    defaultMessage: "Include the project's protocol",
+    defaultMessage: "Include the project's protocol and the labels' guidelines",
   },
   licence: { id: "export.new.licence", defaultMessage: "Licence" },
   licenceSpdx: { id: "export.new.licenceSpdx", defaultMessage: "SPDX identifier" },
@@ -270,6 +277,29 @@ const studyName = defineMessage<{ ordinal: number }>({
 });
 
 /** A manifest name as shown: its text, or the ID for a name kept encrypted. */
+const formatNames = defineMessages({
+  "ygg-native": {
+    id: "export.format.native",
+    defaultMessage: "Native layout: originals, metadata, annotations, dataset card (always)",
+  },
+  "tables-csv": { id: "export.format.tablesCsv", defaultMessage: "Tables as CSV" },
+  "tables-jsonl": { id: "export.format.tablesJsonl", defaultMessage: "Tables as JSON Lines" },
+  "tables-parquet": { id: "export.format.tablesParquet", defaultMessage: "Tables as Parquet" },
+  "nifti-labelmaps": {
+    id: "export.format.niftiLabelmaps",
+    defaultMessage: "NIfTI labelmaps with the selected labels",
+  },
+});
+
+/** The native layout: every export holds it (`specs/export/native-v1.md` §1). */
+const NATIVE = "ygg-native";
+
+function formatName(format: string): (typeof formatNames)[keyof typeof formatNames] | null {
+  return Object.hasOwn(formatNames, format)
+    ? formatNames[format as keyof typeof formatNames]
+    : null;
+}
+
 function plain(name: unknown, fallback: string): string {
   return typeof name === "string" ? name : fallback;
 }
@@ -751,7 +781,7 @@ export function NewExport({
     ? form.destination
     : (destinations[0] ?? "host");
   const formats = descriptor
-    ? form.formats.filter((f) => descriptor.formats.includes(f))
+    ? descriptor.formats.filter((f) => f === NATIVE || form.formats.includes(f))
     : form.formats;
 
   const tasks = useMemo(() => tasksOf(manifest), [manifest]);
@@ -787,6 +817,24 @@ export function NewExport({
     ...openedQuery(project.id, project.protocol ?? { id: "", epoch: 0, enc: "" }, "project-text"),
     enabled: form.includeProtocol && project.protocol !== null,
   });
+  // The encrypted names (and, with the protocol, guidelines) the worker needs for the tables and
+  // the card: the published text has the IDs, the opened manifest the texts.
+  const published = useQuery({
+    ...manifestQuery(project.id, project.manifestVersion ?? 0),
+    enabled: (project.manifestVersion ?? 0) > 0,
+  });
+  const texts = useMemo(
+    () =>
+      published.data && manifest
+        ? exportTexts(
+            published.data.manifest,
+            manifest,
+            new Set(Object.keys(form.tasks)),
+            form.includeProtocol,
+          )
+        : {},
+    [published.data, manifest, form.tasks, form.includeProtocol],
+  );
 
   const pendingRow: ExportRow | undefined = form.pending
     ? exports.data?.items.find((row) => row.id === form.pending && row.status === "draft")
@@ -799,7 +847,11 @@ export function NewExport({
       destination,
       days: form.days,
       protectLink: destination === "host" && form.protectLink,
-      parameters: parametersOf({ ...form, formats }, protocol.data ? asText(protocol.data) : null),
+      parameters: parametersOf(
+        { ...form, formats },
+        protocol.data ? asText(protocol.data) : null,
+        texts,
+      ),
     };
   };
   const start = useMutation({
@@ -986,14 +1038,18 @@ export function NewExport({
           <CheckboxGroup
             label={intl.formatMessage(messages.formats)}
             value={[...formats]}
-            onChange={(next) => update({ formats: next })}
+            onChange={(next) => update({ formats: [NATIVE, ...next.filter((f) => f !== NATIVE)] })}
+            description={intl.formatMessage(messages.formatsHelp)}
             data-guide="export-formats"
           >
-            {descriptor.formats.map((format) => (
-              <Checkbox key={format} value={format}>
-                {format}
-              </Checkbox>
-            ))}
+            {descriptor.formats.map((format) => {
+              const name = formatName(format);
+              return (
+                <Checkbox key={format} value={format} isDisabled={format === NATIVE}>
+                  {name ? intl.formatMessage(name) : format}
+                </Checkbox>
+              );
+            })}
           </CheckboxGroup>
         )}
         {destinations.length > 0 && (

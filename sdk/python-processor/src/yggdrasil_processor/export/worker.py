@@ -60,12 +60,15 @@ from ..crypto import (
     uuid7,
 )
 from ..keys import ProcessorKeys
+from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
 from ..trust import TrustError
-from . import native
+from . import native, tables
 from .api import ExportApi
-from .native import Names, Parameters, dumps
+from .labelmaps import restrict
+from .native import LABELMAPS, NATIVE, Names, Parameters, dumps
 from .sinks import DirectorySink, HashSink, HostSink, Sink
+from .tables import Column, Spool, Table
 from .zipstream import ZipStream
 
 __all__ = ["DESCRIPTOR", "ExportFailure", "ExportWorker", "WorkerSettings"]
@@ -200,6 +203,23 @@ class _Plan:
     task_versions: dict[str, set[int]] = field(default_factory=dict)
     statuses: Counter[str] = field(default_factory=Counter)
     manifests: dict[int, dict[str, Any]] = field(default_factory=dict)
+    table_formats: list[str] = field(default_factory=list)
+    """File extensions of the table formats asked for (§7)."""
+    tables: dict[str, Spool] = field(default_factory=dict)
+    """Per task, the annotations its table lists, as spooled records."""
+    patients: Spool = field(default_factory=Spool)
+    """The exported patients' clinical form answers, for the form's table."""
+    seen_options: dict[str, set[str]] = field(default_factory=dict)
+    """Options multiple-choice answers hold, per task (or ``form:<field>``)."""
+    geometries: dict[str, Geometry] = field(default_factory=dict)
+    """Series' canonical geometries, from their metadata."""
+    sites: Counter[str] = field(default_factory=Counter)
+    """Exported patients per site ID."""
+    asset_series: dict[str, str] = field(default_factory=dict)
+    """The series of each asset an annotation targets."""
+    annotation_targets: dict[str, tuple[str, str]] = field(default_factory=dict)
+    labelmaps: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    """Per mask asset, the labelmap annotations that reference it (task, target, segments)."""
 
 
 class _Export:
@@ -336,9 +356,16 @@ class _Export:
             params = Parameters.parse(json.loads(plaintext))
         except (ValueError, native.ParameterError) as error:
             raise ExportFailure(f"invalid export parameters: {error}") from None
-        unsupported = sorted(set(params.formats) - native.SUPPORTED_FORMATS)
+        offered = native.SUPPORTED_FORMATS & set(self.worker.runner.descriptor.get("formats") or ())
+        unsupported = sorted(set(params.formats) - offered)
         if unsupported:
             raise ExportFailure(f"this worker does not write {', '.join(unsupported)}")
+        if NATIVE not in params.formats:
+            raise ExportFailure(f"the formats must include {NATIVE}, which every export holds")
+        if "tables-parquet" in params.formats and not tables.parquet_available():
+            raise ExportFailure(
+                "Parquet tables need pyarrow: install yggdrasil-processor[export,parquet]"
+            )
         return params
 
     def meta(self, key: bytes, obj: dict[str, Any]) -> dict[str, Any] | None:
@@ -419,6 +446,11 @@ class _Export:
 
     async def plan(self, params: Parameters) -> _Plan:
         plan = _Plan(params, Names(params.names))
+        plan.table_formats = [
+            extension
+            for format_id, extension in tables.TABLE_FORMATS.items()
+            if format_id in params.formats
+        ]
         for phase, kind in enumerate(PHASES):
             async for obj, before in self.objects(phase, None):
                 entries, size = await self.survey(plan, kind, obj)
@@ -459,11 +491,15 @@ class _Export:
             plan.task_counts[task_id] += 1
             plan.task_versions.setdefault(task_id, set()).add(int(version))
             plan.statuses[str(envelope["status"])] += 1
-            plan.annotation_tasks[str(envelope["id"])] = task_id
+            annotation_id = str(envelope["id"])
+            plan.annotation_tasks[annotation_id] = task_id
+            target = envelope["target"]
+            plan.annotation_targets[annotation_id] = (str(target["kind"]), str(target["id"]))
             for asset, encoding in native.asset_references(payload["body"]).items():
                 plan.derived.setdefault(asset, encoding)
-            if envelope["target"]["kind"] == "asset":
-                plan.targeted_assets.add(str(envelope["target"]["id"]))
+            if target["kind"] == "asset":
+                plan.targeted_assets.add(str(target["id"]))
+            self.note_annotation(plan, envelope, payload)
             return 1, 0
         key = self.open_grant(str(obj["id"]), obj["key"])
         meta = self.meta(key, obj)
@@ -475,11 +511,38 @@ class _Export:
                 plan.counts["assets"] += 1
             if asset_id in plan.derived or asset_id in plan.targeted_assets:
                 plan.asset_paths[asset_id] = self.asset_path(plan, obj, meta)
-            return 1 + (1 if meta is not None else 0), int(obj["size"])
+            if asset_id in plan.targeted_assets:
+                plan.asset_series[asset_id] = str(obj["parent"])
+            entries = 1 + (1 if meta is not None else 0)
+            if LABELMAPS in plan.params.formats and asset_id in plan.derived:
+                entries += 2 * len(plan.labelmaps.get(asset_id, ()))
+            return entries, int(obj["size"])
         if meta is None:
             raise TrustError(f"{kind} {obj['id']} has no metadata")
         plan.names.add(kind, str(obj["id"]), obj.get("parent"), meta)
         plan.counts[{"patient": "patients", "study": "studies", "series": "series"}[kind]] += 1
+        if kind == "patient":
+            plan.sites[str(obj.get("site") or "")] += 1
+            if plan.table_formats:
+                found = meta.get("form")
+                form: dict[str, Any] = found if isinstance(found, dict) else {}
+                for field_id, answer in form.items():
+                    if isinstance(answer, dict) and isinstance(answer.get("choices"), list):
+                        seen = plan.seen_options.setdefault(f"form:{field_id}", set())
+                        seen.update(str(c) for c in answer["choices"])
+                plan.patients.add(
+                    {
+                        "id": str(obj["id"]),
+                        "pseudonym": meta.get("pseudonym"),
+                        "site": obj.get("site"),
+                        "form": form,
+                    }
+                )
+        if kind == "series" and isinstance(meta.get("geometry"), dict):
+            try:
+                plan.geometries[str(obj["id"])] = Geometry.from_json(meta["geometry"])
+            except (KeyError, TypeError, ValueError):
+                log.warning("series %s: its geometry does not parse", obj["id"])
         if kind == "series":
             plan.modalities[str(obj.get("modality") or "unknown")] += 1
             receipt = obj.get("deidReceipt")
@@ -493,6 +556,52 @@ class _Export:
                 for flag in receipt.get("riskFlags") or []:
                     plan.risk_flags[str(flag)] += 1
         return 1, 0
+
+    def note_annotation(
+        self, plan: _Plan, envelope: dict[str, Any], payload: dict[str, Any]
+    ) -> None:
+        """What the tables and the labelmaps need of an annotation (§7, §8)."""
+        type_ref = str(envelope["type"])
+        family = type_ref.split("@")[0]
+        task_id = str(envelope["task"]).partition("@")[0]
+        body = payload["body"]
+        if family == "ygg.segmentation.labelmap":
+            mask = body.get("mask")
+            if isinstance(mask, dict) and isinstance(mask.get("asset"), str):
+                segments = [
+                    {"value": int(s["value"]), "label": str(s["label"])}
+                    for s in body.get("segments") or []
+                    if isinstance(s, dict) and isinstance(s.get("value"), int) and "label" in s
+                ]
+                plan.labelmaps.setdefault(mask["asset"], []).append(
+                    {
+                        "annotation": str(envelope["id"]),
+                        "task": str(envelope["task"]),
+                        "target": dict(envelope["target"]),
+                        "segments": segments,
+                    }
+                )
+            return
+        if not plan.table_formats:
+            return
+        if family == "ygg.classification.multi" and isinstance(body.get("choices"), list):
+            plan.seen_options.setdefault(task_id, set()).update(str(c) for c in body["choices"])
+        actor = envelope["provenance"]["actor"]
+        plan.tables.setdefault(task_id, Spool()).add(
+            {
+                "id": str(envelope["id"]),
+                "task": str(envelope["task"]),
+                "type": type_ref,
+                "target": [str(envelope["target"]["kind"]), str(envelope["target"]["id"])],
+                "actor": [str(actor.get("kind")), str(actor.get("id"))],
+                "status": envelope["status"],
+                "revision": envelope["revision"],
+                "created": envelope.get("created"),
+                "modified": envelope.get("modified"),
+                "body": body,
+                "selector": payload.get("selector"),
+            }
+        )
 
     async def load_manifests(self, plan: _Plan) -> None:
         context = self.worker.runner.context
@@ -613,6 +722,7 @@ class _Export:
         if kind == "annotation":
             envelope, payload = self.payload(obj)
             task_id = str(envelope["task"]).partition("@")[0]
+            payload = self.selected_segments(plan, envelope, payload)
             path = f"annotations/{task_id}/{envelope['id']}.json"
             assets = {
                 asset: plan.asset_paths[asset]
@@ -646,8 +756,13 @@ class _Export:
             return
         path = self.asset_path(plan, obj, meta)
         role = "derived" if str(obj["id"]) in plan.derived else "original"
-        size, digest = await self.write_asset(stream, sink, path, key, obj, before)
-        records.add(path, number, size, digest, role)
+        if self.labelmap_work(plan, str(obj["id"])):
+            await self.write_labelmap_asset(
+                plan, number, stream, sink, records, path, key, obj, before
+            )
+        else:
+            size, digest = await self.write_asset(stream, sink, path, key, obj, before)
+            records.add(path, number, size, digest, role)
         if meta is not None:
             meta_path = path.rsplit("/", 1)[0] + f"/{obj['id']}.json"
             described = {"id": obj["id"], "kind": "asset", "series": obj["parent"], "meta": meta}
@@ -664,6 +779,381 @@ class _Export:
             return plan.asset_paths.get(target_id)
         task = plan.annotation_tasks.get(target_id)
         return f"annotations/{task}/{target_id}.json" if task is not None else None
+
+    # --- Labelmaps (§8) ------------------------------------------------------------------------
+
+    @staticmethod
+    def kept_values(plan: _Plan, use: dict[str, Any]) -> set[int]:
+        """The voxel values of a labelmap annotation whose labels were selected."""
+        selected = plan.params.labels_of(str(use["task"]).partition("@")[0])
+        return {s["value"] for s in use["segments"] if selected is None or s["label"] in selected}
+
+    def native_filter(self, plan: _Plan, asset_id: str) -> set[int] | None:
+        """The values the native copy of a mask keeps, or None when it is copied as stored: a
+        mask is filtered only when the selection leaves some of its labels out."""
+        uses = plan.labelmaps.get(asset_id) or []
+        every = {s["value"] for use in uses for s in use["segments"]}
+        kept: set[int] = set()
+        for use in uses:
+            kept |= self.kept_values(plan, use)
+        return kept if kept != every else None
+
+    def labelmap_work(self, plan: _Plan, asset_id: str) -> bool:
+        if asset_id not in plan.labelmaps:
+            return False
+        return LABELMAPS in plan.params.formats or self.native_filter(plan, asset_id) is not None
+
+    def selected_segments(
+        self, plan: _Plan, envelope: dict[str, Any], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A labelmap payload whose segments are those of the selected labels (the native copy
+        of its mask is filtered to match); other payloads as they are."""
+        if not str(envelope["type"]).startswith("ygg.segmentation.labelmap@"):
+            return payload
+        selected = plan.params.labels_of(str(envelope["task"]).partition("@")[0])
+        segments = payload["body"].get("segments")
+        if selected is None or not isinstance(segments, list):
+            return payload
+        kept = [s for s in segments if isinstance(s, dict) and s.get("label") in selected]
+        if len(kept) == len(segments):
+            return payload
+        return {**payload, "body": {**payload["body"], "segments": kept}}
+
+    def labelmap_geometry(self, plan: _Plan, target: dict[str, Any]) -> Geometry | None:
+        if target.get("kind") == "series":
+            return plan.geometries.get(str(target.get("id")))
+        return None
+
+    def label_names(self, plan: _Plan, task_id: str) -> dict[str, str]:
+        return {
+            term["id"]: term["name"]
+            for term in self.terms(plan, self.definition(plan, task_id), "labels")
+        }
+
+    async def decrypted(self, key: bytes, obj: dict[str, Any], before: str | None) -> bytes:
+        """A (small) asset's whole plaintext: a mask, compressed."""
+        access = obj["key"]
+
+        def header_ok(header: AssetHeader) -> None:
+            if header.epoch != int(access["epoch"]):
+                raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+
+        decryptor = AssetDecryptor(
+            key, str(obj["id"]), length=int(obj["size"]), on_header=header_ok
+        )
+        digest = hashlib.sha256()
+        out = bytearray()
+
+        def push(data: bytes) -> None:
+            digest.update(data)
+            for block in decryptor.update(data):
+                out.extend(block)
+
+        try:
+            async for data in self.ciphertext(obj, before):
+                await asyncio.to_thread(push, data)
+            decryptor.finish()
+        except Ygg1Error as error:
+            raise ExportFailure(
+                f"asset {obj['id']} does not decrypt ({error.code}): its ciphertext is damaged"
+            ) from None
+        if digest.hexdigest() != obj["sha256"]:
+            raise ExportFailure(f"asset {obj['id']} does not have the SHA-256 the inputs state")
+        return bytes(out)
+
+    async def write_labelmap_asset(
+        self,
+        plan: _Plan,
+        number: int,
+        stream: ZipStream,
+        sink: Sink,
+        records: _Records,
+        path: str,
+        key: bytes,
+        obj: dict[str, Any],
+        before: str | None,
+    ) -> None:
+        """A mask: its native copy (filtered when the selection leaves labels out) and, for the
+        ``nifti-labelmaps`` format, one NIfTI per annotation with its sidecar (§8). The mask's
+        plaintext is held (it is compressed); the volume is mapped in windows."""
+        asset_id = str(obj["id"])
+        plaintext = await self.decrypted(key, obj, before)
+        uses = sorted(plan.labelmaps[asset_id], key=lambda use: str(use["annotation"]))
+        keep = self.native_filter(plan, asset_id)
+
+        def restricted(values: set[int], geometry: Geometry | None) -> Any:
+            try:
+                return restrict(plaintext, values, geometry)
+            except LabelmapError as error:
+                raise ExportFailure(
+                    f"the mask {asset_id} is not a valid labelmap: {error}"
+                ) from None
+
+        native_copy = plaintext
+        if keep is not None:
+            geometry = self.labelmap_geometry(plan, uses[0]["target"])
+            native_copy = (await asyncio.to_thread(restricted, keep, geometry)).data
+        size, digest = stream.add(path, native_copy, compress=False)
+        records.add(path, number, size, digest, "derived")
+        await sink.pump()
+        if LABELMAPS in plan.params.formats:
+            for use in uses:
+                task_ref = str(use["task"])
+                task_id = task_ref.partition("@")[0]
+                geometry = self.labelmap_geometry(plan, use["target"])
+                values = self.kept_values(plan, use)
+                result = await asyncio.to_thread(restricted, values, geometry)
+                base = f"labelmaps/{task_id}/{use['annotation']}"
+                size, digest = stream.add(f"{base}.nii.gz", result.data, compress=False)
+                records.add(f"{base}.nii.gz", number, size, digest, "labelmap")
+                names = self.label_names(plan, task_id)
+                target = use["target"]
+                sidecar: dict[str, Any] = {
+                    "annotation": use["annotation"],
+                    "task": task_ref,
+                    "target": {"kind": target["kind"], "id": target["id"]},
+                }
+                source = self.target_path(plan, {"target": target})
+                if source is not None:
+                    sidecar["target"]["source"] = source
+                sidecar.update(
+                    {
+                        "mask": path,
+                        "datatype": result.datatype,
+                        "geometry": result.geometry.to_json(),
+                        "labels": [
+                            {
+                                "value": s["value"],
+                                "label": s["label"],
+                                "name": names.get(s["label"], s["label"]),
+                            }
+                            for s in sorted(use["segments"], key=lambda s: int(s["value"]))
+                            if s["value"] in values
+                        ],
+                    }
+                )
+                size, digest = stream.add(f"{base}.json", dumps(sidecar))
+                records.add(f"{base}.json", number, size, digest, "labelmap")
+                await sink.pump()
+        if obj.get("meta"):
+            meta = self.meta(key, obj)
+            meta_path = path.rsplit("/", 1)[0] + f"/{obj['id']}.json"
+            described = {"id": obj["id"], "kind": "asset", "series": obj["parent"], "meta": meta}
+            size, digest = stream.add(meta_path, dumps(described))
+            records.add(meta_path, number, size, digest, "metadata")
+            await sink.pump()
+
+    # --- Tables (§7) ----------------------------------------------------------------------------
+
+    def ancestry(self, plan: _Plan, kind: str | None, object_id: str | None) -> dict[str, Any]:
+        """The patient, study, series and asset a target lies in, as far as the export knows."""
+        out: dict[str, Any] = {"patient": None, "study": None, "series": None, "asset": None}
+        for _ in range(16):
+            if kind is None or object_id is None:
+                break
+            if kind == "annotation":
+                kind, object_id = plan.annotation_targets.get(object_id, (None, None))
+                continue
+            if kind == "asset":
+                out["asset"] = object_id
+                parent = plan.asset_series.get(object_id)
+                kind, object_id = ("series", parent) if parent else (None, None)
+                continue
+            if kind not in out:
+                break
+            out[kind] = object_id
+            object_id = plan.names.parent(object_id)
+            kind = {"series": "study", "study": "patient"}.get(kind)
+        return out
+
+    def tables(self, plan: _Plan) -> list[Table]:
+        if not plan.table_formats:
+            return []
+        found = [self.task_table(plan, task_id) for task_id in sorted(plan.tables)]
+        form = self.form_table(plan)
+        if form is not None:
+            found.append(form)
+        return found
+
+    def option_names(self, plan: _Plan, task_id: str, fields: str) -> dict[str, str]:
+        """Names of a task's options, levels or labels across the exported manifest versions
+        (later versions win)."""
+        names: dict[str, str] = {}
+        for version in sorted(plan.task_versions.get(task_id, ())):
+            definition = self.task_in(plan.manifests.get(version, {}), task_id)
+            if definition is not None:
+                for term in self.terms(plan, definition, fields):
+                    names[term["id"]] = term["name"]
+        latest = self.definition(plan, task_id)
+        for term in self.terms(plan, latest, fields):
+            names.setdefault(term["id"], term["name"])
+        return names
+
+    def task_table(self, plan: _Plan, task_id: str) -> Table:
+        definition = self.definition(plan, task_id)
+        type_ref = str(definition.get("type") or "")
+        config = definition.get("config") or {}
+        spool = plan.tables[task_id]
+        common = [
+            Column("annotation", "string"),
+            Column("task", "string"),
+            Column("manifest_version", "integer"),
+            Column("type", "string"),
+            Column("target_kind", "string"),
+            Column("target", "string"),
+            Column("patient", "string"),
+            Column("study", "string"),
+            Column("series", "string"),
+            Column("asset", "string"),
+            Column("reader_kind", "string"),
+            Column("reader", "string"),
+            Column("status", "string"),
+            Column("revision", "integer"),
+            Column("created", "string"),
+            Column("modified", "string"),
+        ]
+        first = next(iter(spool), None)
+        type_ref = type_ref or (str(first["type"]) if first else "")
+        geometry = type_ref.startswith("ygg.geometry.")
+        if geometry:
+            answers = list(tables.GEOMETRY_COLUMNS)
+            names = self.option_names(plan, task_id, "labels")
+        else:
+            answers = tables.answer_columns(
+                None, type_ref, config, plan.seen_options.get(task_id, ())
+            )
+            fields = "scale" if type_ref.startswith("ygg.classification.ordinal") else "options"
+            names = self.option_names(plan, task_id, fields)
+        columns = common + answers
+
+        def rows() -> Iterator[dict[str, Any]]:
+            for record in spool:
+                target_kind, target_id = record["target"]
+                row: dict[str, Any] = {
+                    "annotation": record["id"],
+                    "task": task_id,
+                    "manifest_version": int(str(record["task"]).partition("@")[2] or 0),
+                    "type": record["type"],
+                    "target_kind": target_kind,
+                    "target": target_id,
+                    **self.ancestry(plan, target_kind, target_id),
+                    "reader_kind": record["actor"][0],
+                    "reader": record["actor"][1],
+                    "status": record["status"],
+                    "revision": record["revision"],
+                    "created": record["created"],
+                    "modified": record["modified"],
+                }
+                if geometry:
+                    series = row["series"] if target_kind == "series" else None
+                    values = tables.geometry_values(
+                        record["body"],
+                        record["selector"],
+                        plan.geometries.get(series) if series else None,
+                        names,
+                    )
+                else:
+                    values = tables.answer_values(None, type_ref, config, record["body"], names)
+                yield {**row, **tables.finish_values(values, answers)}
+
+        return Table(f"tables/tasks/{task_id}", columns, rows)
+
+    def form_table(self, plan: _Plan) -> Table | None:
+        if plan.patients.count == 0:
+            return None
+        latest = plan.manifests.get(max(plan.manifests)) if plan.manifests else None
+        fields = [
+            f
+            for f in ((latest or {}).get("structure") or {}).get("clinicalForm") or []
+            if isinstance(f, dict) and "id" in f and "type" in f
+        ]
+        if not fields:
+            return None
+        site_names = self.site_names()
+        columns = [
+            Column("patient", "string"),
+            Column("pseudonym", "string"),
+            Column("site", "string"),
+        ]
+        parts = []
+        for field_def in fields:
+            field_id = str(field_def["id"])
+            type_ref = str(field_def["type"])
+            config = field_def.get("config") or {}
+            answer = tables.answer_columns(
+                field_id, type_ref, config, plan.seen_options.get(f"form:{field_id}", ())
+            )
+            key = "scale" if type_ref.startswith("ygg.classification.ordinal") else "options"
+            names = {term["id"]: term["name"] for term in self.terms(plan, field_def, key)}
+            parts.append((field_id, type_ref, config, answer, names))
+            columns += answer
+
+        def rows() -> Iterator[dict[str, Any]]:
+            for record in plan.patients:
+                row: dict[str, Any] = {
+                    "patient": record["id"],
+                    "pseudonym": record["pseudonym"],
+                    "site": site_names.get(str(record["site"] or "")),
+                }
+                form = record["form"] or {}
+                for field_id, type_ref, config, answer, names in parts:
+                    body = form.get(field_id)
+                    values = tables.answer_values(
+                        field_id, type_ref, config, body if isinstance(body, dict) else None, names
+                    )
+                    row.update(tables.finish_values(values, answer))
+                yield row
+
+        return Table("tables/clinical-form", columns, rows)
+
+    def site_names(self) -> dict[str, str]:
+        given = (self.lease.get("project") or {}).get("sites") or []
+        return {str(site["id"]): str(site["name"]) for site in given if isinstance(site, dict)}
+
+    # --- Manifest definitions -------------------------------------------------------------------
+
+    @staticmethod
+    def task_in(manifest: dict[str, Any], task_id: str) -> dict[str, Any] | None:
+        return next(
+            (
+                t
+                for t in manifest.get("tasks", [])
+                if isinstance(t, dict) and t.get("id") == task_id
+            ),
+            None,
+        )
+
+    def definition(self, plan: _Plan, task_id: str) -> dict[str, Any]:
+        """A task's definition in the latest manifest version its exported annotations name
+        (else in the latest manifest), or an empty one."""
+        for version in sorted(plan.task_versions.get(task_id, ()), reverse=True):
+            found = self.task_in(plan.manifests.get(version, {}), task_id)
+            if found is not None:
+                return found
+        for version in sorted(plan.manifests, reverse=True):
+            found = self.task_in(plan.manifests[version], task_id)
+            if found is not None:
+                return found
+        return {}
+
+    def terms(self, plan: _Plan, definition: dict[str, Any], key: str) -> list[dict[str, Any]]:
+        """A definition's labels, options or levels for the card: names opened from the texts
+        the client gave (else the ID), guidelines when opened, codes."""
+        out = []
+        for item in (definition.get("config") or {}).get(key) or []:
+            if not isinstance(item, dict) or "id" not in item:
+                continue
+            term: dict[str, Any] = {
+                "id": item["id"],
+                "name": plan.params.text(item.get("name")) or str(item["id"]),
+            }
+            guideline = plan.params.text(item.get("guideline"))
+            if guideline:
+                term["guideline"] = guideline
+            if isinstance(item.get("code"), dict):
+                term["code"] = item["code"]
+            out.append(term)
+        return out
 
     async def fresh(self, obj: dict[str, Any], before: str | None) -> dict[str, Any]:
         """The asset's input again, for a presigned GET that does not expire in the next
@@ -753,6 +1243,17 @@ class _Export:
             path = f"project/manifest-v{version}.json"
             size, digest = stream.add(path, dumps(plan.manifests[version]))
             records.add(path, 1, size, digest, "project-manifest")
+        await sink.pump()
+        for table in self.tables(plan):
+            for extension in plan.table_formats:
+                path = f"{table.path}.{extension}"
+                entry = stream.open(path, compress=extension != "parquet")
+                for _ in tables.write_table(entry, table, extension):
+                    await sink.pump()
+                    self.check()
+                size, digest = entry.close()
+                records.add(path, 1, size, digest, "table")
+                await sink.pump()
         card = self.card(plan)
         for path, data in (
             ("dataset-card.md", native.card_markdown(card)),
@@ -779,47 +1280,48 @@ class _Export:
         params = plan.params
         project = self.project_info()
         tasks = []
-        selected: dict[str, list[str]] = {
-            item["task"]: list(item.get("labels") or []) for item in params.tasks
-        }
         for task_id in sorted(plan.task_counts):
             versions = sorted(plan.task_versions[task_id])
-            definition: dict[str, Any] = {}
-            for version in reversed(versions):
-                found = next(
-                    (
-                        t
-                        for t in plan.manifests.get(version, {}).get("tasks", [])
-                        if t.get("id") == task_id
-                    ),
-                    None,
-                )
-                if found is not None:
-                    definition = found
-                    break
-            labels = [
-                {"id": label["id"], "name": label.get("name", label["id"])}
-                for label in (definition.get("config") or {}).get("labels", [])
-                if isinstance(label, dict) and "id" in label
-            ]
-            if selected.get(task_id):
-                labels = [label for label in labels if label["id"] in selected[task_id]]
-            tasks.append(
+            definition = self.definition(plan, task_id)
+            type_ref = str(definition.get("type", ""))
+            labels = self.terms(plan, definition, "labels")
+            selected = params.labels_of(task_id)
+            if selected is not None:
+                labels = [label for label in labels if label["id"] in selected]
+            entry: dict[str, Any] = {
+                "task": task_id,
+                "name": params.text(definition.get("name")) or task_id,
+                "type": type_ref,
+            }
+            if definition.get("level") in ("patient", "study", "series", "asset", "region"):
+                entry["level"] = definition["level"]
+            entry["readers"] = int(definition.get("readers", 1))
+            entry["review"] = str(definition.get("review", "none"))
+            config = definition.get("config") or {}
+            if isinstance(config.get("unit"), str):
+                entry["unit"] = config["unit"]
+            key = "scale" if type_ref.startswith("ygg.classification.ordinal") else "options"
+            options = self.terms(plan, definition, key)
+            if options:
+                entry["options"] = options
+            entry.update(
                 {
-                    "task": task_id,
-                    "name": definition.get("name", task_id),
-                    "type": definition.get("type", ""),
                     "manifestVersions": versions,
                     "labels": labels,
                     "annotations": plan.task_counts[task_id],
                 }
             )
+            tasks.append(entry)
         protocol: dict[str, Any] = {
             "tasks": tasks,
             "statuses": params.statuses or sorted(plan.statuses),
         }
         if "protocol" in params.card:
             protocol["text"] = params.card["protocol"]
+        site_names = self.site_names()
+        sites = Counter[str]()
+        for site_id, patients in plan.sites.items():
+            sites[site_names.get(site_id, "unknown")] += patients
         card: dict[str, Any] = {
             "title": params.card.get("title", project["title"]),
         }
@@ -830,7 +1332,10 @@ class _Export:
                 "export": self.export_id,
                 "created": _iso(self.created),
                 "project": {"slug": project["slug"], "title": project["title"]},
+                "formats": list(params.formats),
+                "names": params.names,
                 "counts": self.counts(plan),
+                "sites": [{"name": name, "patients": sites[name]} for name in sorted(sites)],
                 "modalities": native.modalities(plan.modalities),
                 "deidentification": native.deid_profiles(plan.receipts.items()),
                 "riskFlags": dict(sorted(plan.risk_flags.items())),
@@ -840,9 +1345,38 @@ class _Export:
         )
         if "notes" in params.card:
             card["notes"] = params.card["notes"]
+        card["excluded"] = self.excluded(plan)
+        card["citation"] = native.citation(card)
         card["attribution"] = native.ATTRIBUTION
         card["generator"] = self.generator()
         return card
+
+    def excluded(self, plan: _Plan) -> dict[str, Any]:
+        """What the selection left out: tasks, labels of exported tasks, statuses."""
+        params = plan.params
+        latest = plan.manifests.get(max(plan.manifests)) if plan.manifests else {}
+        defined = [
+            str(t["id"])
+            for t in (latest or {}).get("tasks", [])
+            if isinstance(t, dict) and "id" in t
+        ]
+        labels = []
+        for task_id in sorted(plan.task_counts):
+            selected = params.labels_of(task_id)
+            if selected is None:
+                continue
+            every = [t["id"] for t in self.terms(plan, self.definition(plan, task_id), "labels")]
+            left = [label for label in every if label not in selected]
+            if left:
+                labels.append({"task": task_id, "labels": left})
+        statuses = (
+            [s for s in native.STATUSES if s not in params.statuses] if params.statuses else []
+        )
+        return {
+            "tasks": sorted(t for t in defined if t not in plan.task_counts),
+            "labels": labels,
+            "statuses": statuses,
+        }
 
     def generator(self) -> dict[str, str]:
         descriptor = self.worker.runner.descriptor

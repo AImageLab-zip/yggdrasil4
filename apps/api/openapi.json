@@ -2469,6 +2469,19 @@
             ],
             "description": "The patient of a study, the study of a series.",
             "title": "Parent"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The site the row belongs to (plaintext, spec \u00a74): the dataset card counts per site.",
+            "title": "Site"
           }
         },
         "required": [
@@ -4789,6 +4802,14 @@
       "LeaseProject": {
         "additionalProperties": false,
         "properties": {
+          "sites": {
+            "description": "The project's sites (ID and display name, plaintext, spec \u00a74), for the dataset card's\ncounts per site (WP-54g).",
+            "items": {
+              "$ref": "#/components/schemas/LeaseSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -4800,9 +4821,30 @@
         },
         "required": [
           "slug",
-          "title"
+          "title",
+          "sites"
         ],
         "title": "LeaseProject",
+        "type": "object"
+      },
+      "LeaseSite": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LeaseSite",
         "type": "object"
       },
       "LinkIndex": {

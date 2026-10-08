@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 #
 # The export worker image (`yggdrasil-export-worker`, WP-54e): the processor SDK with its `export`
-# extra and nothing else. It runs as the hosting server's export worker (the optional
-# `export-worker` service of deploy/compose.yml: `ygg-export-worker bundled`), or on an
-# institution's machine (`ygg-export-worker run`, the SDK README). Build from the repository root:
+# and `parquet` extras (pyarrow, for Parquet tables: WP-54g) and nothing else. It runs as the
+# hosting server's export worker (the `export-worker` service of deploy/compose.yml:
+# `ygg-export-worker bundled`), or on an institution's machine (`ygg-export-worker run`, the SDK
+# README). Build from the repository root:
 #
 #   docker build -f deploy/docker/export-worker.Dockerfile -t yggdrasil-export-worker .
 #
@@ -28,11 +29,11 @@ COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --no-install-workspace
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-install-workspace
 COPY sdk/python-processor/src sdk/python-processor/src
 # A regular install (not editable): the runtime image holds the virtual environment only.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --no-editable
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-editable
 
 FROM ${PYTHON_IMAGE}
 ENV PATH=/app/.venv/bin:$PATH \
@@ -42,6 +43,7 @@ ENV PATH=/app/.venv/bin:$PATH \
 COPY --from=build /app/.venv /app/.venv
 RUN install -d -o 10004 -g 10004 -m 0700 /state \
     && ygg-export-worker descriptor > /dev/null \
+    && python -c "import pyarrow.parquet" \
     && python -c "from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR; BUNDLED_DESCRIPTOR.read_bytes()"
 USER 10004:10004
 VOLUME ["/state"]

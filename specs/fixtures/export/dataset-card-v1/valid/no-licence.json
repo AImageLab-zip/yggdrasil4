@@ -6,6 +6,8 @@
     "slug": "brain-mri",
     "title": "Brain MRI"
   },
+  "formats": ["ygg-native"],
+  "names": "ids",
   "counts": {
     "patients": 1,
     "studies": 1,
@@ -14,6 +16,12 @@
     "annotations": 1,
     "derivedAssets": 1
   },
+  "sites": [
+    {
+      "name": "Modena",
+      "patients": 1
+    }
+  ],
   "modalities": [
     {
       "plugin": "ygg.volume@1",
@@ -27,6 +35,12 @@
     "statuses": []
   },
   "licence": null,
+  "excluded": {
+    "tasks": [],
+    "labels": [],
+    "statuses": []
+  },
+  "citation": "Brain MRI, release 1. Dataset exported on 2026-10-08 from the Yggdrasil project Brain MRI (brain-mri), export 0192f0c4-0010-7a51-9b3e-5c2a1f0e0010. Yggdrasil by AImageLab.",
   "attribution": "Yggdrasil by AImageLab",
   "generator": {
     "id": "ygg.export-worker",

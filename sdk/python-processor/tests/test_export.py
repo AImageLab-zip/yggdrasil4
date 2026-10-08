@@ -169,7 +169,8 @@ def test_parameters() -> None:
     for name in ("minimal", "full"):
         raw = json.loads((SPECS / f"fixtures/export/parameters-v1/valid/{name}.json").read_text())
         parsed = native.Parameters.parse(raw)
-        assert parsed.formats == ["ygg-native"]
+        assert parsed.formats[0] == "ygg-native"
+        assert set(parsed.formats) <= native.SUPPORTED_FORMATS
     for path in (SPECS / "fixtures/export/parameters-v1/invalid").glob("*.json"):
         raw = json.loads(path.read_text())
         assert list(validator.iter_errors(raw))

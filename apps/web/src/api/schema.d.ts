@@ -3743,6 +3743,11 @@ export interface components {
              * @description The patient of a study, the study of a series.
              */
             parent?: string | null;
+            /**
+             * Site
+             * @description The site the row belongs to (plaintext, spec §4): the dataset card counts per site.
+             */
+            site?: string | null;
         };
         /**
          * Envelope
@@ -4871,10 +4876,26 @@ export interface components {
         };
         /** LeaseProject */
         LeaseProject: {
+            /**
+             * Sites
+             * @description The project's sites (ID and display name, plaintext, spec §4), for the dataset card's
+             *     counts per site (WP-54g).
+             */
+            sites: components["schemas"]["LeaseSite"][];
             /** Slug */
             slug: string;
             /** Title */
             title: string;
+        };
+        /** LeaseSite */
+        LeaseSite: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * LinkIndex

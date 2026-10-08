@@ -1,0 +1,6 @@
+{
+  "formats": ["ygg-native"],
+  "texts": {
+    "grade": "Tumour grade"
+  }
+}

@@ -22,6 +22,11 @@ volumes = [
 # `ygg-export-worker`: the export worker (specs/export/api-v1.md). Standard library only beyond
 # the SDK's own dependencies; the extra names the feature for installers and images.
 export = []
+# The export worker's Parquet tables (`tables-parquet`, WP-54g): a separate extra, since pyarrow
+# is large and CSV and JSON Lines need nothing. The export worker's image installs it.
+parquet = [
+    "pyarrow>=21",
+]
 
 [project.scripts]
 ygg-processor = "yggdrasil_processor.cli:main"
