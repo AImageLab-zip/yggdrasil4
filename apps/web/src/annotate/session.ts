@@ -12,6 +12,10 @@
  * Their value is the whole payload (body and selector); clearing one deletes the annotation and
  * the slot.
  *
+ * Region-level answers (WP-55) are slots on an annotation (`target.kind` `annotation`): a shape
+ * or a mask of the reader's. Their first save waits until the parent is on the server, and they
+ * leave the session with it (the server tombstones them when it deletes the parent).
+ *
  * Before the keys lock (Lock, sign-out, an ended session, a Lock in another tab) the page calls
  * `keepLocal`, so every unsaved value is on the device while the worker can still seal it, then
  * `close`: server saves resume from the device drafts once the reader is back (WP-51). A device
@@ -90,6 +94,11 @@ export interface SlotState {
   readonly recovered?: boolean;
   /** Annotations the value was made from (an edited processor proposal), for its provenance. */
   readonly derivedFrom?: readonly string[];
+  /**
+   * A region-level answer whose annotation (a shape, a mask) is not on the server yet: its first
+   * save waits for the parent's create (WP-55); the device draft keeps it meanwhile.
+   */
+  readonly waiting?: boolean;
 }
 
 /** What the session needs from the API and the crypto worker. */
@@ -392,6 +401,78 @@ export class AnnotationSession {
     this.slots = new Map(this.slots).set(key, state);
     this.snapshot = this.slots;
     for (const listener of this.listeners) listener();
+    if (state.server && state.server.id === state.id) this.release(state.id);
+  }
+
+  /** The slot of annotation `id` other than region answers on it: a region's parent. */
+  private parentOf(id: string): SlotState | undefined {
+    for (const state of this.slots.values()) {
+      if (state.id === id && state.info.target.kind !== "annotation") return state;
+    }
+    return undefined;
+  }
+
+  /** The keys of the region answers on annotation `parentId`. */
+  private regionKeys(parentId: string): string[] {
+    return [...this.slots]
+      .filter(([, s]) => s.info.target.kind === "annotation" && s.info.target.id === parentId)
+      .map(([key]) => key);
+  }
+
+  /** Annotation `parentId` reached the server: the region answers waiting for it are saved. */
+  private release(parentId: string): void {
+    for (const key of this.regionKeys(parentId)) {
+      const child = this.slots.get(key);
+      if (!child?.waiting) continue;
+      this.slots = new Map(this.slots).set(key, { ...child, waiting: false });
+      this.snapshot = this.slots;
+      void this.saveServer(key);
+    }
+  }
+
+  /** Forgets the region answers on annotation `parentId` (it was deleted) and their drafts. */
+  private dropRegions(parentId: string): void {
+    for (const key of this.regionKeys(parentId)) {
+      const child = this.slots.get(key);
+      if (child) this.drop(key, child.id);
+    }
+  }
+
+  /** The region answers on annotation `parentId` that hold a value, to draw it again (undo). */
+  regionsOf(parentId: string): { readonly info: SlotInfo; readonly value: unknown }[] {
+    return this.regionKeys(parentId).flatMap((key) => {
+      const state = this.slots.get(key);
+      return state && state.value !== undefined ? [{ info: state.info, value: state.value }] : [];
+    });
+  }
+
+  /**
+   * Gives annotation `parentId` the region answers `regions` (taken from a deleted shape the reader
+   * drew again): new slots on it, saved like any change once the parent is on the server.
+   */
+  adopt(
+    parentId: string,
+    regions: readonly { readonly info: SlotInfo; readonly value: unknown }[],
+  ): void {
+    for (const { info, value } of regions) {
+      const moved: SlotInfo = { ...info, target: { kind: "annotation", id: parentId } };
+      const key = keyOfSlot(moved);
+      if (this.slots.has(key)) {
+        this.change(key, value);
+        continue;
+      }
+      this.set(key, {
+        info: moved,
+        id: uuidv7(),
+        value,
+        server: null,
+        dirty: true,
+        local: false,
+        saving: false,
+      });
+      this.scheduleLocal(key);
+      this.scheduleServer(key);
+    }
   }
 
   private update(key: string, change: Partial<SlotState>): SlotState | undefined {
@@ -522,6 +603,7 @@ export class AnnotationSession {
     this.snapshot = slots;
     for (const listener of this.listeners) listener();
     void this.deleteLocal(id).catch(() => {});
+    this.dropRegions(id);
   }
 
   /**
@@ -650,13 +732,25 @@ export class AnnotationSession {
     const resubmit = status === "submitted" && state.server?.status === "rejected";
     if (!state.dirty && !resubmit) return;
     const { value, info } = state;
-    this.update(key, { saving: true });
+    if (!state.server && info.target.kind === "annotation" && isPayload(value)) {
+      // A region answer on a shape or mask that has not reached the server: its create would be
+      // refused (unknown target), so it waits for the parent's (`release`).
+      const parent = this.parentOf(info.target.id);
+      if (parent && parent.server?.id !== info.target.id) {
+        this.update(key, { saving: false, waiting: true });
+        return;
+      }
+    }
+    this.update(key, { saving: true, waiting: false });
     try {
       let server: ServerAnnotation | null;
       let id = state.id;
-      if (value === undefined || value === null || typeof value !== "object") {
-        if (state.server && !FINAL.has(state.server.status))
+      if (!isPayload(value)) {
+        if (state.server && !FINAL.has(state.server.status)) {
           await this.backend.remove(state.server);
+          // The server tombstoned the region answers on it.
+          this.dropRegions(state.server.id);
+        }
         if (info.shape !== undefined) {
           // A deleted shape leaves the session, unless the reader drew it back meanwhile.
           const now = this.slots.get(key);
@@ -801,13 +895,16 @@ export class AnnotationSession {
         await this.saveServer(key, "submitted");
         const after = this.slots.get(key);
         if (after?.error) throw new SaveError(after.error, `saving ${key} failed`);
-        continue;
+        if (after?.waiting) throw new SaveError("waiting", `${key} waits for its annotation`);
+        // A draft save in flight took the value first: submit that draft.
+        if (after?.server?.status !== "draft" || after.dirty) continue;
       }
-      if (state.server?.status === "draft") {
+      const current = this.slots.get(key) ?? state;
+      if (current.server?.status === "draft") {
         this.update(key, { saving: true });
         try {
-          const server = await this.backend.submit(state.server);
-          const now = this.slots.get(key) ?? state;
+          const server = await this.backend.submit(current.server);
+          const now = this.slots.get(key) ?? current;
           this.set(key, { ...now, server, saving: false, error: undefined });
         } catch (error) {
           await this.failed(key, error);
@@ -990,6 +1087,11 @@ export class AnnotationSession {
     for (const timer of this.serverTimers.values()) clearTimeout(timer);
     this.serverTimers.clear();
   }
+}
+
+/** Whether a value is an answer to save (an object), not a cleared one. */
+function isPayload(value: unknown): value is object {
+  return value !== undefined && value !== null && typeof value === "object";
 }
 
 function newest(drafts: readonly LocalDraft[]): LocalDraft | undefined {

@@ -31,7 +31,7 @@ import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { DraftSync } from "../annotate/sync.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
-import { hasAssetTasks, sectionsOf } from "../annotate/tasks.ts";
+import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
@@ -485,6 +485,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  const openPath = useMemo(() => pathOf(open), [open]);
   const shapes = useWorkspaceShapes({
     session,
     manifest,
@@ -497,6 +498,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     image: series ? asset : undefined,
     onImage,
     undo,
+    path: openPath,
   });
   // Labelmaps: the reader's masks on the open series, painted in the volume viewer.
   const labelmaps = useWorkspaceLabelmaps({

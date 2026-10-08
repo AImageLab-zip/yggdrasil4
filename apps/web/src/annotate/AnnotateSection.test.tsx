@@ -137,6 +137,7 @@ const noShapes: WorkspaceShapes = {
   disarm: () => {},
   remove: () => {},
   select: () => {},
+  pending: new Set(),
 };
 
 function renderSection(

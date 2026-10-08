@@ -25,6 +25,8 @@ export interface Shape {
   readonly editable: boolean;
   /** The reader's own, as opposed to another reader's. */
   readonly own: boolean;
+  /** It still needs answers to required region-level tasks: viewers mark it. */
+  readonly pending?: boolean;
 }
 
 /**

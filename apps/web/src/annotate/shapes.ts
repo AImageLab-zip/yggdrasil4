@@ -5,7 +5,12 @@
  * patient's annotations, shown in review mode. Adding, moving and deleting go on the undo stack.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
-import type { AnnotationTypePlugin, PluginRegistry, ShapeLabel } from "@yggdrasil/plugin-api";
+import type {
+  AnnotationTypePlugin,
+  PluginRegistry,
+  ShapeLabel,
+  TargetPath,
+} from "@yggdrasil/plugin-api";
 import type { AnnotationPayload, Manifest, Name, Selector, Target, Task } from "@yggdrasil/specs";
 import type {
   DrawingTool,
@@ -17,8 +22,9 @@ import type {
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
+import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
-import { newShapeInfo } from "./tasks.ts";
+import { newShapeInfo, regionTasksOf } from "./tasks.ts";
 
 const addMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.add",
@@ -88,6 +94,8 @@ export interface WorkspaceShapes {
   /** Deletes a shape of the reader's, on the undo stack. */
   remove(key: string): void;
   select(key: string | null): void;
+  /** The reader's shapes (slot keys) still missing a required region-level answer (WP-55). */
+  readonly pending: ReadonlySet<string>;
 }
 
 export interface ShapesOptions {
@@ -106,6 +114,8 @@ export interface ShapesOptions {
   readonly image: string | undefined;
   readonly onImage: (seriesId: string, assetId: string) => void;
   readonly undo: UndoStack;
+  /** The open item's path, for the show-if conditions of region-level tasks. */
+  readonly path?: TargetPath;
 }
 
 export function useWorkspaceShapes({
@@ -120,6 +130,7 @@ export function useWorkspaceShapes({
   image,
   onImage,
   undo,
+  path,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -143,6 +154,22 @@ export function useWorkspaceShapes({
     return { color: label?.color ?? "#ffffff", name: label ? name(label.name) : (labelId ?? "") };
   };
 
+  // Shapes whose required region tasks are not all answered: marked in the list and the viewer.
+  const pending = useMemo((): ReadonlySet<string> => {
+    if (!manifest?.tasks.some((task) => task.level === "region")) return new Set();
+    const parents = regionParents(slots).filter((parent) => tasks.has(parent.taskId));
+    const context = {
+      items: manifest.tasks,
+      path: path ?? {},
+      answer: slotAnswers(manifest, registry, slots),
+    };
+    const tasksOf = (taskId: string) =>
+      regionTasksOf(manifest, taskId).filter((task) => isRegionField(task, registry));
+    return new Set(
+      missingRegions(tasksOf, registry, slots, parents, context).map(({ parent }) => parent.key),
+    );
+  }, [manifest, registry, slots, tasks, path]);
+
   const shapes = useMemo((): Shape[] => {
     const list: Shape[] = [];
     const held = new Set<string>();
@@ -163,6 +190,7 @@ export function useWorkspaceShapes({
         label: label.name,
         editable: drawing && editable(state),
         own: true,
+        ...(drawing && pending.has(key) && { pending: true }),
       });
     }
     for (const opened of annotations ?? []) {
@@ -188,7 +216,7 @@ export function useWorkspaceShapes({
       });
     }
     return list;
-  }, [slots, annotations, tasks, userId, review, drawing]);
+  }, [slots, annotations, tasks, userId, review, drawing, pending]);
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.
@@ -223,15 +251,25 @@ export function useWorkspaceShapes({
     return handle;
   };
   const stateOf = (handle: { key: string }): SlotState | undefined => session.get(handle.key);
-  /** Draws a shape again (undoing a deletion): a new annotation, under the same handle. */
-  const redraw = (handle: { key: string }, info: SlotState["info"], value: unknown) => {
+  /**
+   * Draws a shape again (undoing a deletion): a new annotation, under the same handle, with the
+   * region answers the deleted one had.
+   */
+  const redraw = (
+    handle: { key: string },
+    info: SlotState["info"],
+    value: unknown,
+    regions: ReturnType<AnnotationSession["regionsOf"]> = [],
+  ) => {
     if (!manifest) return;
     const entry = tasks.get(info.taskId);
     if (!entry) return;
+    const id = uuidv7();
     const key = session.add(
-      newShapeInfo(manifest, entry.task, info.target as Target, uuidv7()),
+      newShapeInfo(manifest, entry.task, info.target as Target, id),
       value as object,
     );
+    session.adopt(id, regions);
     handles.delete(handle.key);
     handle.key = key;
     handles.set(key, handle);
@@ -246,11 +284,13 @@ export function useWorkspaceShapes({
     if (!state || state.value === undefined || !editable(state)) return;
     const { info, value } = state;
     const handle = handleOf(key);
+    // The server deletes its region answers with it; undo draws both again.
+    const regions = session.regionsOf(state.id);
     session.change(key, undefined);
     if (selected === key) setSelected(null);
     undo.push({
       label: intl.formatMessage(removeMessage, { label: labelText(state) }),
-      undo: () => redraw(handle, info, value),
+      undo: () => redraw(handle, info, value, regions),
       redo: () => {
         const now = stateOf(handle);
         if (now) session.change(handle.key, undefined);
@@ -311,12 +351,18 @@ export function useWorkspaceShapes({
       const key = session.add(newShapeInfo(manifest, entry.task, target, id), payload);
       const handle = handleOf(key);
       setSelected(key);
+      // Region answers given meanwhile go and come back with the shape.
+      let regions: ReturnType<AnnotationSession["regionsOf"]> = [];
       undo.push({
         label: intl.formatMessage(addMessage, { label: labelInfo(entry, tool.labelId).name }),
         undo: () => {
-          if (stateOf(handle)) session.change(handle.key, undefined);
+          const now = stateOf(handle);
+          if (!now) return;
+          regions = session.regionsOf(now.id);
+          session.change(handle.key, undefined);
         },
-        redo: () => redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload),
+        redo: () =>
+          redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
     change: (key, selector) => {
@@ -350,5 +396,6 @@ export function useWorkspaceShapes({
     disarm: () => setTool(null),
     remove,
     select: setSelected,
+    pending,
   };
 }

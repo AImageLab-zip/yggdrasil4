@@ -621,6 +621,7 @@ function Overlay({
               data-geometry={item.view.geometry}
               data-label={shape.label}
               data-selected={selected || undefined}
+              data-pending={shape.pending || undefined}
               data-points={item.view.handles.map((p) => toCanvas(p).join(",")).join(" ")}
               data-selector={testing ? JSON.stringify(shape.selector) : undefined}
             >
@@ -653,6 +654,7 @@ function Overlay({
                   />
                 ))
               )}
+              {shape.pending && <PendingMark at={item.view.rings.flat().map(toCanvas)} />}
               {selected &&
                 shape.editable &&
                 item.view.geometry !== "Point" &&
@@ -689,6 +691,30 @@ function Overlay({
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * The mark of a shape still missing required region-level answers: a small warning dot above its
+ * topmost point (the task panel's shape list says the same in words).
+ */
+function PendingMark({ at }: { at: readonly [number, number][] }) {
+  const top = at.reduce<[number, number] | undefined>(
+    (best, point) => (!best || point[1] < best[1] ? point : best),
+    undefined,
+  );
+  if (!top) return null;
+  return (
+    <circle
+      cx={top[0]}
+      cy={top[1] - 10}
+      r={4}
+      fill="var(--color-warn, #ffb224)"
+      stroke="black"
+      strokeWidth={1}
+      data-guide="shape-pending"
+      style={{ pointerEvents: "none" }}
+    />
   );
 }
 

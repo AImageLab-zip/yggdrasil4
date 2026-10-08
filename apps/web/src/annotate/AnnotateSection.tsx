@@ -18,12 +18,13 @@ import { LabelmapTaskField } from "./LabelmapTaskField.tsx";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import { Proposals, processorProposals } from "./Proposals.tsx";
 import type { OnVerdict } from "./ReviewSection.tsx";
+import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import type { ReviewDrafts } from "./reviews.ts";
-import { ShapeTaskField } from "./ShapeTaskField.tsx";
-import { type AnnotationSession, editable, type SlotState } from "./session.ts";
+import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
+import { type AnnotationSession, editable, type SlotState, slotKey } from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import { statusMessages, statusTones } from "./status.ts";
-import { keyOf, type Section } from "./tasks.ts";
+import { keyOf, type RegionParent, type RegionSection, type Section } from "./tasks.ts";
 
 const messages = defineMessages({
   saving: { id: "annotate.saving", defaultMessage: "Saving…" },
@@ -72,6 +73,15 @@ const messages = defineMessages({
 
 /** Manifest text as shown here: opened names, or a placeholder for one that could not be opened. */
 const shown = (name: Name | Text) => (typeof name === "string" ? name : "…");
+
+const missingRegion = defineMessage<{ task: string; shape: string }>({
+  id: "annotate.missingRegion",
+  defaultMessage: "Answer {task} for {shape} first.",
+});
+const regionHeading = defineMessage<{ name: string }>({
+  id: "annotate.regionHeading",
+  defaultMessage: "{name}: region tasks",
+});
 
 const saveError = defineMessage<{ code: string }>({
   id: "annotate.saveError",
@@ -218,6 +228,10 @@ export interface AnnotateSectionProps {
   guidelines?: Readonly<Record<string, Text | undefined>>;
   /** Rendered between the heading and the tasks (the image choice of an asset section). */
   children?: ReactNode;
+  /** The reader's shapes and saved masks on the section's target (WP-55). */
+  parents?: readonly RegionParent[];
+  /** The region-level tasks the panel renders for a geometry or labelmap task. */
+  regionTasks?: (taskId: string) => readonly Task[];
 }
 
 export function AnnotateSection({
@@ -244,6 +258,8 @@ export function AnnotateSection({
   annotations,
   guidelines,
   children,
+  parents = [],
+  regionTasks = () => [],
 }: AnnotateSectionProps) {
   const intl = useIntl();
   const [showMissing, setShowMissing] = useState(false);
@@ -280,7 +296,21 @@ export function AnnotateSection({
     const state = slots.get(key);
     return state ? [[key, state]] : [];
   };
-  const states = section.tasks.flatMap((task) => slotsOfTask(task).map(([, state]) => state));
+  // Region answers on the reader's shapes and masks here, of the tasks they show (show-if).
+  const regionSlots = parents.flatMap((parent) =>
+    regionFields(regionTasks(parent.taskId), slots, parent.id, registry, context)
+      .filter(({ visible }) => visible)
+      .flatMap(({ field }): (readonly [string, SlotState])[] => {
+        const key = slotKey(field.id, parent.id);
+        const state = slots.get(key);
+        return state ? [[key, state]] : [];
+      }),
+  );
+  const missing = missingRegions(regionTasks, registry, slots, parents, context);
+  const states = [
+    ...section.tasks.flatMap((task) => slotsOfTask(task).map(([, state]) => state)),
+    ...regionSlots.map(([, state]) => state),
+  ];
   // A geometry task is answered once it has a shape: its first one stands for it.
   const values = Object.fromEntries(
     section.tasks.map((task) => [
@@ -292,14 +322,16 @@ export function AnnotateSection({
   );
   const resolved = resolveFields(section.tasks, values, registry, context);
   const visible = resolved.filter((field) => field.visible);
-  const toSubmit = visible
-    .flatMap(({ field }) => slotsOfTask(field as Task))
-    .filter(
-      ([, state]) =>
-        state.value !== undefined &&
-        editable(state) &&
-        (state.dirty || state.server?.status === "draft" || state.server?.status === "rejected"),
-    );
+  // Shapes and masks first: a region answer's annotation must be on the server before it.
+  const toSubmit = [
+    ...visible.flatMap(({ field }) => slotsOfTask(field as Task)),
+    ...regionSlots,
+  ].filter(
+    ([, state]) =>
+      state.value !== undefined &&
+      editable(state) &&
+      (state.dirty || state.server?.status === "draft" || state.server?.status === "rejected"),
+  );
   const recovered = states.some((state) => state.recovered);
   const done = (state: SlotState | undefined) =>
     state?.server?.status === "submitted" || state?.server?.status === "accepted";
@@ -310,7 +342,22 @@ export function AnnotateSection({
       if (!isShape(task)) return done(slots.get(keyOf(section, task)));
       return shapesOf(task).every(([, state]) => done(state));
     }) &&
+    missing.length === 0 &&
+    regionSlots.every(([, state]) => state.value === undefined || done(state)) &&
     states.some((state) => done(state));
+
+  /** What the reader calls a shape or mask: its list name ("Lesion 2"), or its task's name. */
+  const parentNames = new Map<string, string>();
+  for (const task of section.tasks) {
+    const entry = shapes.tasks.get(task.id);
+    if (entry) {
+      for (const [key, name] of shapeNames(intl, entry, shapesOf(task), shown)) {
+        parentNames.set(key, name);
+      }
+    } else if (labelmaps.tasks.has(task.id)) {
+      parentNames.set(keyOf(section, task), taskName(task));
+    }
+  }
 
   const submit = async () => {
     setSubmitError(null);
@@ -323,6 +370,19 @@ export function AnnotateSection({
     if (visible.some(({ problem }) => problem)) {
       setShowMissing(true);
       setSubmitError(intl.formatMessage(messages.missing));
+      return;
+    }
+    const [first] = missing;
+    if (first) {
+      // Named, and its shape selected so its region tasks show.
+      setShowMissing(true);
+      if (shapes.tasks.has(first.parent.taskId)) shapes.select(first.parent.key);
+      setSubmitError(
+        intl.formatMessage(missingRegion, {
+          task: taskName(first.task),
+          shape: parentNames.get(first.parent.key) ?? "",
+        }),
+      );
       return;
     }
     setSubmitting(true);
@@ -347,6 +407,107 @@ export function AnnotateSection({
       void submit();
     }
   }, [queued, masks, maskError]);
+
+  /** A task answered as a field: its value, status, review, proposals and conflict. */
+  const fieldBlock = (
+    key: string,
+    task: Task,
+    values: Readonly<Record<string, unknown>>,
+    context: FieldContext,
+    targetId: string,
+  ): ReactNode => {
+    const state = slots.get(key);
+    const status = state?.server?.status;
+    const row = state?.server ? mine.get(state.server.id) : undefined;
+    const hasKeys = registry.annotationType(task.type)?.numberKeys !== undefined;
+    return (
+      <div
+        key={key}
+        className={cn(
+          "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+          active === key ? "border-ash-500" : "border-transparent",
+        )}
+        data-guide={`task-${task.id}`}
+        data-active={active === key || undefined}
+        onFocusCapture={() => hasKeys && onActivate(key)}
+      >
+        <FieldRenderer
+          fields={[task]}
+          values={values}
+          onChange={(_, value) => onChange(key, task, value)}
+          registry={registry}
+          context={context}
+          showMissing={showMissing}
+          disabled={!canWrite || !state || !editable(state)}
+          density="compact"
+        />
+        <GuidelineCards
+          task={task}
+          registry={registry}
+          guideline={guidelines?.[task.id]}
+          text={shown}
+        />
+        {status && (
+          <div className="flex items-center gap-2">
+            <Badge tone={statusTones[status]} data-guide="annotation-status">
+              {intl.formatMessage(statusMessages[status])}
+            </Badge>
+          </div>
+        )}
+        {status === "rejected" && row && <ReviewReason projectId={projectId} row={row.row} />}
+        <Proposals
+          task={task}
+          proposals={processorProposals(annotations, task.id, targetId)}
+          registry={registry}
+          withBodies
+          canReview={canReview}
+          canWrite={canWrite && !!state && editable(state)}
+          taskName={taskName(task)}
+          onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
+          onVerdict={onVerdict}
+          reviews={reviews}
+        />
+        {state?.conflict && (
+          <ConflictCard
+            state={state}
+            task={task}
+            registry={registry}
+            onResolve={(choice) => session.resolve(key, choice)}
+          />
+        )}
+      </div>
+    );
+  };
+
+  /** A shape's or mask's region-level tasks, under it (WP-55). */
+  const regionBlock = (region: RegionSection | undefined): ReactNode => {
+    if (!region) return null;
+    const tasks = regionTasks(region.parent.taskId);
+    if (tasks.length === 0) return null;
+    const { id } = region.parent;
+    const regionValues = Object.fromEntries(
+      tasks.map((task) => [task.id, slots.get(slotKey(task.id, id))?.value]),
+    );
+    const inner = regionContext(context, id);
+    const name = parentNames.get(region.parent.key) ?? "";
+    return (
+      <section
+        className="flex flex-col gap-2 border-t border-line pt-2"
+        aria-label={intl.formatMessage(regionHeading, { name })}
+        data-guide="region-tasks"
+        data-parent={id}
+      >
+        <h4 className="text-xs font-semibold">{intl.formatMessage(regionHeading, { name })}</h4>
+        {resolveFields(tasks, regionValues, registry, inner)
+          .filter((field) => field.visible)
+          .map(({ field }) =>
+            fieldBlock(slotKey(field.id, id), field as Task, regionValues, inner, id),
+          )}
+      </section>
+    );
+  };
+  const regionOfTask = (task: Task) =>
+    section.regions?.find((region) => region.parent.taskId === task.id);
 
   return (
     <section
@@ -393,6 +554,7 @@ export function AnnotateSection({
                 toolKey={toolKeys.get(task.id)}
                 active={active === key}
                 text={(name) => (typeof name === "string" ? name : "…")}
+                region={regionBlock(regionOfTask(task))}
               />
               <GuidelineCards
                 task={task}
@@ -453,70 +615,11 @@ export function AnnotateSection({
               {maskRow?.row.status === "rejected" && (
                 <ReviewReason projectId={projectId} row={maskRow.row} />
               )}
+              {regionBlock(regionOfTask(task))}
             </div>
           );
         }
-        const state = slots.get(key);
-        const status = state?.server?.status;
-        const row = state?.server ? mine.get(state.server.id) : undefined;
-        const hasKeys = registry.annotationType(task.type)?.numberKeys !== undefined;
-        return (
-          <div
-            key={key}
-            className={cn(
-              "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-              active === key ? "border-ash-500" : "border-transparent",
-            )}
-            data-guide={`task-${task.id}`}
-            data-active={active === key || undefined}
-            onFocusCapture={() => hasKeys && onActivate(key)}
-          >
-            <FieldRenderer
-              fields={[task]}
-              values={values}
-              onChange={(_, value) => onChange(key, task, value)}
-              registry={registry}
-              context={context}
-              showMissing={showMissing}
-              disabled={!canWrite || !state || !editable(state)}
-              density="compact"
-            />
-            <GuidelineCards
-              task={task}
-              registry={registry}
-              guideline={guidelines?.[task.id]}
-              text={shown}
-            />
-            {status && (
-              <div className="flex items-center gap-2">
-                <Badge tone={statusTones[status]} data-guide="annotation-status">
-                  {intl.formatMessage(statusMessages[status])}
-                </Badge>
-              </div>
-            )}
-            {status === "rejected" && row && <ReviewReason projectId={projectId} row={row.row} />}
-            <Proposals
-              task={task}
-              proposals={processorProposals(annotations, task.id, section.target.id)}
-              registry={registry}
-              withBodies
-              canReview={canReview}
-              canWrite={canWrite && !!state && editable(state)}
-              taskName={taskName(task)}
-              onAdopt={(proposal) => onChange(key, task, proposal.body, [proposal.row.id])}
-              onVerdict={onVerdict}
-              reviews={reviews}
-            />
-            {state?.conflict && (
-              <ConflictCard
-                state={state}
-                task={task}
-                registry={registry}
-                onResolve={(choice) => session.resolve(key, choice)}
-              />
-            )}
-          </div>
-        );
+        return fieldBlock(key, task, values, context, section.target.id);
       })}
       {canWrite && (
         <div className="flex flex-wrap items-center justify-between gap-2">

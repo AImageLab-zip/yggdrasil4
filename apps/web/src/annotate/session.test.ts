@@ -33,6 +33,8 @@ class FakeBackend implements Backend {
   server = new Map<string, ServerAnnotation>();
   /** The task of each annotation on the server. */
   tasks = new Map<string, string>();
+  /** The target ID of each annotation on the server. */
+  targets = new Map<string, string>();
   local = new Map<string, string>();
   offline = false;
   calls: string[] = [];
@@ -48,13 +50,18 @@ class FakeBackend implements Backend {
   async create(slot: SlotInfo, id: string, body: object, status: "draft" | "submitted") {
     this.calls.push(`create ${status}`);
     this.check();
+    // A region answer's annotation must be on the server (`unknown-target` otherwise).
+    if (slot.target.kind === "annotation" && !this.server.has(slot.target.id)) {
+      throw new SaveError("unknown-target", "no such annotation", true);
+    }
     // Shapes: one annotation each, several per reader.
-    if (slot.shape === undefined && this.mine(slot.taskId)) {
+    if (slot.shape === undefined && slot.target.kind !== "annotation" && this.mine(slot.taskId)) {
       throw new SaveError("conflict", "annotation-exists");
     }
     const created = { id, revision: 1, status, body, updatedAt: stamp() };
     this.server.set(id, created);
     this.tasks.set(id, slot.taskId);
+    this.targets.set(id, slot.target.id);
     return created;
   }
 
@@ -90,6 +97,8 @@ class FakeBackend implements Backend {
     this.calls.push("remove");
     this.check();
     this.server.delete(base.id);
+    // Region answers on it are tombstoned with it.
+    for (const [id, target] of this.targets) if (target === base.id) this.server.delete(id);
   }
 
   async fetchMine(slot: SlotInfo, id: string) {
@@ -514,6 +523,125 @@ describe("shapes", () => {
     expect(session.get(key)).toMatchObject({ recovered: true, dirty: true, value: payload(3) });
     await vi.advanceTimersByTimeAsync(150);
     expect(backend.server.get(id)?.body).toEqual(payload(3));
+  });
+});
+
+describe("region answers (WP-55)", () => {
+  const series = { kind: "series" as const, id: uuidv7() };
+  const box = (id: string): SlotInfo & { shape: string } => ({
+    taskId: "extent",
+    taskRef: "extent@1",
+    type: "ygg.geometry.box@1",
+    target: series,
+    shape: id,
+  });
+  const region = (parent: string): SlotInfo => ({
+    taskId: "kind",
+    taskRef: "kind@1",
+    type: "ygg.classification.single@1",
+    target: { kind: "annotation", id: parent },
+  });
+  const payload = {
+    body: { label: "lesion" },
+    selector: {
+      space: "patient-LPS",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [0, 0, 0], max: [1, 1, 0] },
+    },
+  };
+
+  it("waits for its shape's create before its first save", async () => {
+    const parent = uuidv7();
+    backend.offline = true;
+    session.add(box(parent), payload);
+    session.load([region(parent)], new Map(), []);
+    const key = slotKey("kind", parent);
+    session.change(key, { choice: "cyst" });
+    await vi.advanceTimersByTimeAsync(150);
+    // The shape's create failed: the answer is on the device, not sent.
+    expect(session.get(key)).toMatchObject({ waiting: true, dirty: true, local: true });
+    expect(backend.calls).toEqual(["create draft"]);
+    expect(
+      decodeDraft(session.get(key)?.id ?? "", backend.local.get(session.get(key)?.id ?? "") ?? ""),
+    ).toMatchObject({ taskId: "kind", target: { kind: "annotation", id: parent } });
+
+    backend.offline = false;
+    await vi.advanceTimersByTimeAsync(1100);
+    // Shape first, then its region answer.
+    expect(backend.calls).toEqual(["create draft", "create draft", "create draft"]);
+    expect(backend.targets.get(session.get(key)?.id ?? "")).toBe(parent);
+    expect(session.get(key)).toMatchObject({ waiting: false, dirty: false, local: false });
+    expect(backend.local.size).toBe(0);
+  });
+
+  it("recovers a region answer drafted with a shape that never reached the server", async () => {
+    const parent = uuidv7();
+    const answer = uuidv7();
+    const drafts: LocalDraft[] = [
+      { id: parent, taskId: "extent", target: series, base: 0, body: payload, savedAt: stamp() },
+      {
+        id: answer,
+        taskId: "kind",
+        target: { kind: "annotation", id: parent },
+        base: 0,
+        body: { choice: "cyst" },
+        savedAt: stamp(),
+      },
+    ];
+    // The region slot loads first: it still waits for the shape.
+    session.load([region(parent), box(parent)], new Map(), drafts);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(backend.server.get(parent)?.body).toEqual(payload);
+    expect(backend.server.get(answer)?.body).toEqual({ choice: "cyst" });
+    expect(backend.calls.filter((call) => call.startsWith("create"))).toHaveLength(2);
+  });
+
+  it("leaves with its shape, and comes back with it on undo", async () => {
+    const parent = uuidv7();
+    const shapeKey_ = session.add(box(parent), payload);
+    session.load([region(parent)], new Map(), []);
+    const key = slotKey("kind", parent);
+    session.change(key, { choice: "cyst" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(backend.server.size).toBe(2);
+
+    const kept = session.regionsOf(parent);
+    expect(kept.map(({ value }) => value)).toEqual([{ choice: "cyst" }]);
+    session.change(shapeKey_, undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(backend.server.size).toBe(0);
+    expect(session.get(key)).toBeUndefined();
+
+    // Drawn again (a new annotation): its region answers move to it.
+    const again = uuidv7();
+    session.add(box(again), payload);
+    session.adopt(again, kept);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(session.get(slotKey("kind", again))).toMatchObject({ dirty: false });
+    const answers = [...backend.server.values()].filter((a) => backend.tasks.get(a.id) === "kind");
+    expect(answers.map((a) => [backend.targets.get(a.id), a.body])).toEqual([
+      [again, { choice: "cyst" }],
+    ]);
+  });
+
+  it("submits a shape before its region answers", async () => {
+    const parent = uuidv7();
+    const shape = session.add(box(parent), payload);
+    session.load([region(parent)], new Map(), []);
+    const key = slotKey("kind", parent);
+    session.change(key, { choice: "cyst" });
+    await session.submit([shape, key]);
+    expect(backend.server.get(parent)?.status).toBe("submitted");
+    expect(backend.mine("kind")?.status).toBe("submitted");
+  });
+
+  it("submits a draft whose save was in flight when Submit was pressed", async () => {
+    session.load([info], new Map(), []);
+    session.change(KEY, { choice: "lesion" });
+    const saving = session.saveServer(KEY);
+    const submitting = session.submit([KEY]);
+    await Promise.all([saving, submitting]);
+    expect(backend.mine()?.status).toBe("submitted");
   });
 });
 

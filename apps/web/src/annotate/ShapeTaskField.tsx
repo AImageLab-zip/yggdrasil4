@@ -6,7 +6,8 @@
 import type { Name, Task } from "@yggdrasil/specs";
 import { Badge, Button, cn, IconButton, Kbd, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { Trash2 } from "lucide-react";
-import { defineMessage, defineMessages, useIntl } from "react-intl";
+import type { ReactNode } from "react";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import type { AnnotationSession, SlotState } from "./session.ts";
 import { editable } from "./session.ts";
 import { labelOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
@@ -33,6 +34,7 @@ const messages = defineMessages({
   },
   keepMine: { id: "shapes.keepMine", defaultMessage: "Keep mine" },
   useSaved: { id: "shapes.useSaved", defaultMessage: "Use the saved one" },
+  pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
 });
 const shapeName = defineMessage<{ label: string; n: number }>({
   id: "shapes.item",
@@ -42,6 +44,25 @@ const deleteShape = defineMessage<{ name: string }>({
   id: "shapes.deleteItem",
   defaultMessage: "Delete {name}",
 });
+
+/** The names the list gives a task's shapes ("Lesion 2"), by slot key. */
+export function shapeNames(
+  intl: IntlShape,
+  entry: ShapeTask,
+  states: readonly (readonly [string, SlotState])[],
+  text: (name: Name) => string,
+): Map<string, string> {
+  const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  return new Map(
+    states.map(([key, state], n) => {
+      const label = labels.get(labelOf(entry, state.value) ?? "");
+      return [
+        key,
+        intl.formatMessage(shapeName, { label: label ? text(label.name) : "?", n: n + 1 }),
+      ];
+    }),
+  );
+}
 
 /** Number keys reach ten labels: 1–9, then 0. */
 const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? "0" : undefined);
@@ -62,6 +83,8 @@ export interface ShapeTaskFieldProps {
   /** Digits pick this task's labels. */
   active: boolean;
   text: (name: Name) => string;
+  /** The selected shape's region-level tasks, shown under it (WP-55). */
+  region?: ReactNode;
 }
 
 export function ShapeTaskField({
@@ -76,11 +99,13 @@ export function ShapeTaskField({
   toolKey,
   active,
   text,
+  region,
 }: ShapeTaskFieldProps) {
   const intl = useIntl();
   const armed = shapes.tool?.taskId === task.id ? shapes.tool.labelId : null;
   const selected = shapes.layer.selected;
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
+  const names = shapeNames(intl, entry, states, text);
   return (
     <div className="flex flex-col gap-2">
       <ToggleButtonGroup
@@ -128,14 +153,12 @@ export function ShapeTaskField({
         <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
       ) : (
         <ul className="flex flex-col gap-1" data-guide="shape-list">
-          {states.map(([key, state], n) => {
+          {states.map(([key, state]) => {
             const label = labels.get(labelOf(entry, state.value) ?? "");
-            const name = intl.formatMessage(shapeName, {
-              label: label ? text(label.name) : "?",
-              n: n + 1,
-            });
+            const name = names.get(key) ?? "";
             const status = state.server?.status;
             const isSelected = selected === key;
+            const pending = canWrite && shapes.pending.has(key);
             return (
               <li
                 key={key}
@@ -144,7 +167,9 @@ export function ShapeTaskField({
                   isSelected ? "border-ash-500" : "border-line",
                 )}
                 data-guide="shape-item"
+                data-annotation={state.id}
                 data-selected={isSelected || undefined}
+                data-pending={pending || undefined}
               >
                 <div className="flex items-center gap-2">
                   <button
@@ -161,6 +186,11 @@ export function ShapeTaskField({
                     />
                     <span className="truncate">{name}</span>
                   </button>
+                  {pending && (
+                    <Badge tone="warn" data-guide="shape-pending">
+                      {intl.formatMessage(messages.pending)}
+                    </Badge>
+                  )}
                   {status && (
                     <Badge tone={statusTones[status]} data-guide="annotation-status">
                       {intl.formatMessage(statusMessages[status])}
@@ -198,6 +228,7 @@ export function ShapeTaskField({
                     </div>
                   </div>
                 )}
+                {isSelected && region}
               </li>
             );
           })}

@@ -2,7 +2,8 @@
  * Which tasks the panel shows (spec §12): for the open item, the tasks of each level on its path
  * (patient, study, series, and an image of the series), in manifest order, series- and
  * asset-level tasks only for the series' modality entry. Region-level tasks annotate what a
- * reader draws, so they come with the drawing tools, not here.
+ * reader draws (WP-55): a section lists those of the shapes and masks it is asked to show (the
+ * selected shape, saved masks) under them, and every shape and mask of the reader's has their slots.
  *
  * Geometry tasks (types with a `shape`) have one slot per shape the reader drew, from the server
  * and from drafts kept on the device; other tasks have one slot per target.
@@ -15,11 +16,32 @@ import { type LocalDraft, type SlotInfo, shapeKey, slotKey } from "./session.ts"
 
 export type SectionLevel = "patient" | "study" | "series" | "asset";
 
+/** A shape or a mask of the reader's, which region-level tasks annotate. */
+export interface RegionParent {
+  /** Its slot key in the annotation session. */
+  readonly key: string;
+  /** The geometry or labelmap task it answers. */
+  readonly taskId: string;
+  /** Its annotation ID: the region answers' target. */
+  readonly id: string;
+  /** What it lies on: the section's target. */
+  readonly targetId: string;
+}
+
+/** The region-level tasks of one shape or mask, shown under it. */
+export interface RegionSection {
+  readonly parent: RegionParent;
+  readonly target: Target;
+  readonly tasks: readonly Task[];
+}
+
 /** One target of the open item and its tasks. */
 export interface Section {
   readonly level: SectionLevel;
   readonly target: Target;
   readonly tasks: readonly Task[];
+  /** The region-level tasks of the shapes and masks shown on this target. */
+  readonly regions?: readonly RegionSection[];
 }
 
 /** The open item's path, with the image chosen in its series. */
@@ -36,8 +58,20 @@ export function pathOf(item: OpenItem): TargetPath {
   };
 }
 
-/** The sections of the open item that have tasks, from the patient down. */
-export function sectionsOf(manifest: Manifest, item: OpenItem): Section[] {
+/** The region-level tasks whose `regionOf` names `taskId`, in manifest order. */
+export function regionTasksOf(manifest: Manifest, taskId: string): Task[] {
+  return manifest.tasks.filter((task) => task.level === "region" && task.regionOf === taskId);
+}
+
+/**
+ * The sections of the open item that have tasks, from the patient down. A section that holds a
+ * parent of `shown` (the selected shape, a saved mask) lists that parent's region-level tasks.
+ */
+export function sectionsOf(
+  manifest: Manifest,
+  item: OpenItem,
+  shown: readonly RegionParent[] = [],
+): Section[] {
   const modality = item.series?.modality;
   const of = (level: SectionLevel) =>
     manifest.tasks.filter(
@@ -48,7 +82,23 @@ export function sectionsOf(manifest: Manifest, item: OpenItem): Section[] {
   const sections: Section[] = [];
   const add = (level: SectionLevel, id: string | undefined) => {
     const tasks = of(level);
-    if (id && tasks.length > 0) sections.push({ level, target: { kind: level, id }, tasks });
+    if (!id || tasks.length === 0) return;
+    const regions = shown
+      .filter((parent) => parent.targetId === id && tasks.some((task) => task.id === parent.taskId))
+      .map(
+        (parent): RegionSection => ({
+          parent,
+          target: { kind: "annotation", id: parent.id },
+          tasks: regionTasksOf(manifest, parent.taskId),
+        }),
+      )
+      .filter((region) => region.tasks.length > 0);
+    sections.push({
+      level,
+      target: { kind: level, id },
+      tasks,
+      ...(regions.length > 0 && { regions }),
+    });
   };
   add("patient", item.patient?.id);
   add("study", item.study?.id);
@@ -94,6 +144,22 @@ export function slotsOf(
     section.tasks
       .filter((task) => !isShape(task))
       .map((task) => infoOf(manifest, task, section.target, undefined, selectorOf(task))),
+  );
+}
+
+/**
+ * The slots of the region-level tasks of `parents` (every shape and mask of the reader's on the
+ * open item): one per task and parent, for the tasks `answerable` renders as fields.
+ */
+export function regionSlotsOf(
+  manifest: Manifest,
+  parents: readonly RegionParent[],
+  answerable: (task: Task) => boolean = () => true,
+): SlotInfo[] {
+  return parents.flatMap((parent) =>
+    regionTasksOf(manifest, parent.taskId)
+      .filter(answerable)
+      .map((task) => infoOf(manifest, task, { kind: "annotation", id: parent.id })),
   );
 }
 

@@ -6,7 +6,7 @@
  * completion. Digits pick the options of the active task.
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AnswerLookup, ConditionValue, PluginRegistry } from "@yggdrasil/plugin-api";
+import type { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   Button,
@@ -41,6 +41,7 @@ import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
+import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import {
   type AnnotationSession,
@@ -60,6 +61,8 @@ import {
   keyOf,
   type OpenItem,
   pathOf,
+  type RegionParent,
+  regionSlotsOf,
   type Section,
   type SectionLevel,
   type ShapeRef,
@@ -321,7 +324,46 @@ export function TaskPanel({
     [opened, only],
   );
 
-  const sections = useMemo(() => (manifest ? sectionsOf(manifest, item) : []), [manifest, item]);
+  const slots = useSyncExternalStore(
+    (listener) => session.subscribe(listener),
+    () => session.getSnapshot(),
+  );
+  const shapeTasks = shapes.tasks;
+  const maskTasks = labelmaps.tasks;
+  // Region-level tasks (WP-55): the reader's shapes and saved masks on the item's targets have
+  // their slots; the selected shape and the masks show them in their section.
+  const regionTasks = useMemo(() => {
+    const byParent = new Map<string, Task[]>();
+    for (const task of manifest?.tasks ?? []) {
+      if (task.level !== "region" || !task.regionOf || !isRegionField(task, registry)) continue;
+      byParent.set(task.regionOf, [...(byParent.get(task.regionOf) ?? []), task]);
+    }
+    return byParent;
+  }, [manifest, registry]);
+  const targetIds = useMemo(
+    () => new Set(manifest ? sectionsOf(manifest, item).map((section) => section.target.id) : []),
+    [manifest, item],
+  );
+  const parentList = regionParents(slots, (taskId) => maskTasks.has(taskId)).filter(
+    (parent) => targetIds.has(parent.targetId) && regionTasks.has(parent.taskId),
+  );
+  const parentsKey = parentList.map((p) => `${p.key}>${p.id}`).join(",");
+  const parents = useMemo((): RegionParent[] => parentList, [parentsKey]);
+  const selectedShape = shapes.layer.selected;
+  const shown = useMemo(
+    () => parents.filter((parent) => parent.key === selectedShape || maskTasks.has(parent.taskId)),
+    [parents, selectedShape, maskTasks],
+  );
+  const sections = useMemo(
+    () => (manifest ? sectionsOf(manifest, item, shown) : []),
+    [manifest, item, shown],
+  );
+  const regionTasksFor = useMemo(
+    () =>
+      (taskId: string): readonly Task[] =>
+        regionTasks.get(taskId) ?? [],
+    [regionTasks],
+  );
   const annotations = useQuery({
     ...patientAnnotationsQuery(project.id, patientId ?? ""),
     enabled: patientId !== undefined,
@@ -337,8 +379,6 @@ export function TaskPanel({
   });
 
   // The reader's own annotations, by slot and by ID; shapes have a slot each.
-  const shapeTasks = shapes.tasks;
-  const maskTasks = labelmaps.tasks;
   const mine = useMemo(() => {
     const bySlot = new Map<string, ServerAnnotation>();
     const byId = new Map<string, OpenedAnnotation>();
@@ -366,8 +406,9 @@ export function TaskPanel({
     return [
       ...slotsOf(manifest, sections, isShape, selectorOf),
       ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data?.answers ?? []),
+      ...regionSlotsOf(manifest, parents, (task) => isRegionField(task, registry)),
     ];
-  }, [manifest, sections, shapeTasks, maskTasks, mine, drafts.data]);
+  }, [manifest, sections, shapeTasks, maskTasks, mine, drafts.data, parents, registry]);
 
   const ready = annotations.isSuccess && (drafts.isSuccess || !canWrite);
   useEffect(() => {
@@ -376,35 +417,34 @@ export function TaskPanel({
     session.restoreSketches(drafts.data?.sketches ?? []);
   }, [ready, session, slotInfos, mine, drafts.data]);
 
-  const slots = useSyncExternalStore(
-    (listener) => session.subscribe(listener),
-    () => session.getSnapshot(),
-  );
-
   // Show-if across levels: the reader's current answers anywhere on the path.
   const types = useMemo(
     () =>
       new Map((manifest?.tasks ?? []).map((task) => [task.id, registry.annotationType(task.type)])),
     [manifest, registry],
   );
-  const context = useMemo((): FieldContext => {
-    const answer: AnswerLookup = (id, target): ConditionValue | undefined => {
-      const type = types.get(id);
-      const value = slots.get(slotKey(id, target.id))?.value;
-      if (!type?.conditionValue || value === undefined) return undefined;
-      const body = type.body.validate(value);
-      return body.ok ? type.conditionValue(body.value) : undefined;
-    };
-    return { items: manifest?.tasks ?? [], path: pathOf(item), answer };
-  }, [types, slots, manifest, item]);
+  const context = useMemo(
+    (): FieldContext => ({
+      items: manifest?.tasks ?? [],
+      path: pathOf(item),
+      answer: slotAnswers(manifest, registry, slots),
+    }),
+    [registry, slots, manifest, item],
+  );
 
   // The task number keys go to: the one last focused, else the first unanswered choice task.
   const [focused, setFocused] = useState<string | undefined>();
-  const keyTasks = sections.flatMap((section) =>
-    section.tasks
+  const keyTasks = sections.flatMap((section) => [
+    ...section.tasks
       .filter((task) => types.get(task.id)?.numberKeys)
       .map((task) => ({ key: keyOf(section, task), task })),
-  );
+    // The shown region tasks too (the selected shape's).
+    ...(section.regions ?? []).flatMap((region) =>
+      regionTasksFor(region.parent.taskId)
+        .filter((task) => types.get(task.id)?.numberKeys)
+        .map((task) => ({ key: slotKey(task.id, region.parent.id), task })),
+    ),
+  ]);
   const usable = keyTasks.filter(({ key }) => {
     const state = slots.get(key);
     return state !== undefined && editable(state);
@@ -659,8 +699,11 @@ export function TaskPanel({
   const unsaved = useMemo((): UnsavedEntry[] => {
     if (!canWrite) return [];
     const onScreen = new Set(slotInfos.map(keyOfSlot));
+    // An image or a region answer is not an item of the worklist.
     const openOf = (target: { kind: string; id: string }) =>
-      target.kind === "asset" ? undefined : () => onOpenItem(target.id);
+      target.kind === "asset" || target.kind === "annotation"
+        ? undefined
+        : () => onOpenItem(target.id);
     const entries: UnsavedEntry[] = syncState.problems
       .filter((problem) => !(problem.kind === "mask" && problem.target.id === series?.id))
       .map((problem) =>
@@ -853,6 +896,8 @@ export function TaskPanel({
             labelmaps={labelmaps}
             annotations={annotations.data ?? []}
             guidelines={manifest?.guides?.tasks}
+            parents={parents.filter((parent) => parent.targetId === section.target.id)}
+            regionTasks={regionTasksFor}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>

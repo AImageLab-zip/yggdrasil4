@@ -122,7 +122,9 @@ function reasonText(reason: UnsavedEntry["reason"]): MessageDescriptor {
 function Entry({ entry }: { entry: UnsavedEntry }) {
   const intl = useIntl();
   const [copied, setCopied] = useState(false);
-  const level = entry.target?.kind as keyof typeof messages | undefined;
+  // A region answer's target is an annotation (a shape or a mask).
+  const kind = entry.target?.kind === "annotation" ? "region" : entry.target?.kind;
+  const level = kind as keyof typeof messages | undefined;
   const code = "code" in entry.reason ? entry.reason.code : "";
   const copy = async () => {
     if (entry.text === undefined) return;
