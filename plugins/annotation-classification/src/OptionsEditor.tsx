@@ -21,9 +21,14 @@ const messages = defineMessages({
     defaultMessage: "This ID is already used.",
   },
   add: { id: "classification.addOption", defaultMessage: "Add" },
+  codeDisplay: { id: "classification.codeDisplay", defaultMessage: "Code display" },
 });
 
 const rowMessages = {
+  code: defineMessage<{ system: string; code: string }>({
+    id: "classification.optionCode",
+    defaultMessage: "Code {code} of {system}",
+  }),
   moveUp: defineMessage<{ name: string }>({
     id: "classification.moveOptionUp",
     defaultMessage: "Move {name} up",
@@ -60,8 +65,9 @@ export interface OptionsEditorProps {
 }
 
 /**
- * Edits an ordered option list: name and ID per row, reordering, adding and removing. Fields it
- * does not edit (ontology code, guideline) are kept. The wizard also edits timepoints and
+ * Edits an ordered option list: name and ID per row, reordering, adding and removing; the
+ * `display` of an option's ontology code, when it has one. Fields it does not edit (the code's
+ * system and code, the guideline) are kept. The wizard also edits timepoints and
  * sequences with it, which are the same `{ id, name }` rows. IDs are checked here so mistakes show at the
  * row; the host still validates the whole config.
  */
@@ -77,6 +83,14 @@ export function OptionsEditor({
   const intl = useIntl();
   const update = (index: number, change: Partial<Option>) =>
     onChange(options.map((option, i) => (i === index ? { ...option, ...change } : option)));
+  const setDisplay = (index: number, display: string) =>
+    onChange(
+      options.map((option, i) => {
+        if (i !== index || !option.code) return option;
+        const { display: _, ...code } = option.code;
+        return { ...option, code: display ? { ...code, display } : code };
+      }),
+    );
   const move = (from: number, to: number) => {
     const next = [...options];
     const [option] = next.splice(from, 1);
@@ -147,6 +161,19 @@ export function OptionsEditor({
                   onPress={() => onChange(options.filter((_, i) => i !== index))}
                 />
               </div>
+              {option.code && (
+                <TextField
+                  label={intl.formatMessage(messages.codeDisplay)}
+                  description={intl.formatMessage(rowMessages.code, {
+                    code: option.code.code,
+                    system: option.code.system,
+                  })}
+                  value={option.code.display ?? ""}
+                  onChange={(display) => setDisplay(index, display)}
+                  maxLength={256}
+                  className="w-full"
+                />
+              )}
             </li>
           );
         })}

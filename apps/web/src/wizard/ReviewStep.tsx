@@ -5,8 +5,9 @@
  * whether the project is active yet.
  *
  * A draft of the next version (WP-16b) also shows its changes from the published version, and
- * publishing it first counts the uses of the options, levels and labels it removes (rule 6):
- * while annotations use any, nothing is sent and a dialog lists the counts.
+ * publishing it first counts the uses of the options, levels, labels and clinical form fields it
+ * removes (rule 6): while annotations or patients' forms use any, nothing is sent and a dialog
+ * lists the counts.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -97,7 +98,7 @@ const messages = defineMessages({
   blockedText: {
     id: "wizard.review.blockedText",
     defaultMessage:
-      "Annotations use these options, levels or labels, which the draft removes. Keep them in the manifest; nothing was published.",
+      "Annotations or patients' clinical forms use what the draft removes or changes below. Keep it in the manifest; nothing was published.",
   },
   close: { id: "wizard.review.close", defaultMessage: "Close" },
   noChanges: { id: "wizard.review.noChanges", defaultMessage: "No changes yet." },
@@ -143,6 +144,36 @@ const unreadableUsesMessage = defineMessage<{ count: number }>({
   id: "wizard.review.unreadableUses",
   defaultMessage:
     "{count, plural, one {# annotation could not be read} other {# annotations could not be read}} and might use them",
+});
+
+const formItemUsesMessage = defineMessage<{ name: string; id: string; count: number }>({
+  id: "wizard.review.formItemUses",
+  defaultMessage:
+    "{name} ({id}): {count, plural, one {answered by # patient} other {answered by # patients}}",
+});
+
+const fieldUsesMessage = defineMessage<{ count: number }>({
+  id: "wizard.review.fieldUses",
+  defaultMessage:
+    "{count, plural, one {Answered by # patient} other {Answered by # patients}}: the field cannot be removed or change its type",
+});
+
+const unknownUsesMessage = defineMessage<{ type: string; count: number }>({
+  id: "wizard.review.unknownUses",
+  defaultMessage:
+    "This app cannot read the type {type}; {count, plural, one {# annotation uses} other {# annotations use}} the task, so its configuration cannot change",
+});
+
+const formUnknownUsesMessage = defineMessage<{ type: string; count: number }>({
+  id: "wizard.review.formUnknownUses",
+  defaultMessage:
+    "This app cannot read the type {type}; {count, plural, one {# patient answered} other {# patients answered}} the field, so its configuration cannot change",
+});
+
+const formUnreadableUsesMessage = defineMessage<{ count: number }>({
+  id: "wizard.review.formUnreadableUses",
+  defaultMessage:
+    "{count, plural, one {# patient's clinical form could not be read} other {# patients' clinical forms could not be read}} and might use them",
 });
 
 const changeMessages: Readonly<Record<Change, MessageDescriptor>> = defineMessages({
@@ -405,6 +436,10 @@ function BlockedDialog({
   const tasks = Array.isArray(published?.tasks)
     ? (published.tasks as Record<string, unknown>[])
     : [];
+  const structure = published?.structure as { clinicalForm?: unknown } | undefined;
+  const fields = Array.isArray(structure?.clinicalForm)
+    ? (structure.clinicalForm as Record<string, unknown>[])
+    : [];
   return (
     <Modal isOpen onOpenChange={(open) => !open && close()} data-guide="orphan-dialog">
       <Dialog title={intl.formatMessage(messages.blockedTitle)} role="alertdialog">
@@ -412,19 +447,21 @@ function BlockedDialog({
           <FormattedMessage {...messages.blockedText} />
         </p>
         <ul className="flex flex-col gap-2 text-sm" data-guide="orphan-uses">
-          {blocked.map(({ removal, counts, unreadable }) => {
-            const task = tasks.find((t) => t.id === removal.taskId);
-            const items = configItems(task?.config);
-            const taskName = task?.name === undefined ? "" : text(task.name as Name);
+          {blocked.map(({ removal, counts, total, unreadable }) => {
+            const field = removal.holder === "field";
+            const holder = (field ? fields : tasks).find((t) => t.id === removal.id);
+            const items = configItems(holder?.config);
+            const holderName = holder?.name === undefined ? "" : text(holder.name as Name);
+            const values = { type: removal.type, count: total };
             return (
-              <li key={removal.taskId} className="flex flex-col gap-1">
-                <span className="font-medium">{taskName || removal.taskId}</span>
+              <li key={`${removal.holder} ${removal.id}`} className="flex flex-col gap-1">
+                <span className="font-medium">{holderName || removal.id}</span>
                 <ul className="flex flex-col gap-0.5 ps-4">
                   {[...counts].map(([id, count]) => {
                     const name = items.get(id)?.name;
                     return (
                       <li key={id}>
-                        {intl.formatMessage(itemUsesMessage, {
+                        {intl.formatMessage(field ? formItemUsesMessage : itemUsesMessage, {
                           name: (name === undefined ? "" : text(name as Name)) || id,
                           id,
                           count,
@@ -432,8 +469,23 @@ function BlockedDialog({
                       </li>
                     );
                   })}
+                  {total > 0 && (
+                    <li>
+                      {removal.kind === "unknown"
+                        ? intl.formatMessage(
+                            field ? formUnknownUsesMessage : unknownUsesMessage,
+                            values,
+                          )
+                        : intl.formatMessage(fieldUsesMessage, { count: total })}
+                    </li>
+                  )}
                   {unreadable > 0 && (
-                    <li>{intl.formatMessage(unreadableUsesMessage, { count: unreadable })}</li>
+                    <li>
+                      {intl.formatMessage(
+                        field ? formUnreadableUsesMessage : unreadableUsesMessage,
+                        { count: unreadable },
+                      )}
+                    </li>
                   )}
                 </ul>
               </li>
@@ -459,7 +511,7 @@ function Publish({ wizard }: { wizard: WizardState }) {
   const send = useMutation({
     mutationFn: async (): Promise<Outcome> => {
       if (wizard.base !== undefined) {
-        // Rule 6 for what only clients can read: options, levels and labels in use.
+        // Rule 6 for what only clients can read: options, levels, labels and form fields in use.
         const removals = removedReferences(wizard.base, wizard.text, registry);
         const uses = await countUses(queryClient, project.id, removals, registry);
         if (uses.length > 0) return { blocked: uses };

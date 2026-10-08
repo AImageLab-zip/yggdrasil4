@@ -339,6 +339,11 @@ export function editable(state: SlotState): boolean {
   return !(state.server && FINAL.has(state.server.status)) && state.conflict === undefined;
 }
 
+/** Whether a slot holds only a draft of the reader's (on the device or the server). */
+export function withdrawable(state: SlotState): boolean {
+  return editable(state) && (!state.server || state.server.status === "draft");
+}
+
 export class AnnotationSession {
   private slots = new Map<string, SlotState>();
   private snapshot: ReadonlyMap<string, SlotState> = this.slots;
@@ -925,6 +930,22 @@ export class AnnotationSession {
           throw error;
         }
       }
+    }
+  }
+
+  /**
+   * Deletes the reader's drafts of these slots, on the server and the device (tasks hidden by
+   * show-if when their section is submitted). Slots holding more than a draft are left alone.
+   * Throws the first failure.
+   */
+  async withdraw(keys: readonly string[]): Promise<void> {
+    for (const key of keys) {
+      const state = this.slots.get(key);
+      if (!state || state.value === undefined || !withdrawable(state)) continue;
+      this.change(key, undefined);
+      await this.saveServer(key);
+      const after = this.slots.get(key);
+      if (after?.error) throw new SaveError(after.error, `withdrawing ${key} failed`);
     }
   }
 

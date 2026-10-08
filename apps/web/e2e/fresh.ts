@@ -323,13 +323,14 @@ export class FreshProject {
 
   /**
    * A patient in `siteId` with one study and one series of the manifest entry `modality` (of
-   * `plugin`), without assets. Returns their IDs.
+   * `plugin`), without assets, and the patient's clinical form values `form`. Returns their IDs.
    */
   async createSeries(
     siteId: string,
     pseudonym: string,
     modality: string,
     plugin: string,
+    form?: Readonly<Record<string, unknown>>,
   ): Promise<{ patient: string; study: string; series: string }> {
     const { api } = this.admin.session;
     const [patient, study, series] = [uuidv7(), uuidv7(), uuidv7()];
@@ -339,7 +340,11 @@ export class FreshProject {
         body: {
           id: patient,
           siteId,
-          encMeta: await this.meta(patient, { kind: "patient", pseudonym }, null),
+          encMeta: await this.meta(
+            patient,
+            { kind: "patient", pseudonym, ...(form && { form }) },
+            null,
+          ),
         },
       }),
       `creating patient ${pseudonym}`,

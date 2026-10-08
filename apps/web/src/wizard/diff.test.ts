@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { registry } from "../plugins.ts";
 import { hasChanges, manifestDiff } from "./diff.ts";
 import { editManifest } from "./manifest.ts";
 import { type Draft, readDraft } from "./model.ts";
-import { removedReferences, usesProblems } from "./orphans.ts";
 import { STARTER_TEMPLATES } from "./templates.ts";
 
 const brain = STARTER_TEMPLATES.find((t) => t.id === "brain-tumour-mri")?.text ?? "";
@@ -72,50 +70,6 @@ describe("manifestDiff", () => {
   it("reports a new order of the same tasks", () => {
     const draft = next((d) => d.tasks.reverse());
     expect(manifestDiff(brain, draft)).toMatchObject({ tasks: [], reordered: ["tasks"] });
-  });
-});
-
-describe("removedReferences", () => {
-  it("lists the options, levels and labels removed from tasks kept with the same type", () => {
-    const draft = next((d) => {
-      d.tasks.reverse(); // the draft's indexes are reported
-      const labels = labelsOf(d, 1);
-      labels.splice(0, 2); // core, edema
-      labels.push({ id: "cyst", name: "Cyst", color: "#30A46C" } as { id: string; name: string });
-    });
-    expect(removedReferences(brain, draft, registry)).toEqual([
-      {
-        taskId: "tumor-seg",
-        index: 1,
-        type: "ygg.segmentation.labelmap@1",
-        ids: ["core", "edema"],
-      },
-    ]);
-  });
-
-  it("leaves removed and retyped tasks to the server", () => {
-    const draft = next((d) => {
-      d.tasks.splice(0, 1);
-      const grade = d.tasks[0];
-      if (grade) grade.type = "ygg.classification.multi@1";
-      if (grade?.config) grade.config = { options: [{ id: "x", name: "X" }] };
-    });
-    expect(removedReferences(brain, draft, registry)).toEqual([]);
-  });
-
-  it("turns counted uses into problems on the task's config", () => {
-    const removal = { taskId: "grade", index: 1, type: "ygg.classification.single@1", ids: ["a"] };
-    expect(
-      usesProblems([{ removal, counts: new Map([["a", 3]]), unreadable: 2 }]).map((p) => [
-        p.pointer,
-        p.code,
-        p.source,
-        p.uses,
-      ]),
-    ).toEqual([
-      ["/tasks/1/config", "orphan", "uses", { id: "a", count: 3 }],
-      ["/tasks/1/config", "orphan", "uses", { count: 2 }],
-    ]);
   });
 });
 

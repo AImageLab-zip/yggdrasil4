@@ -39,7 +39,7 @@ const isHolder = (value: unknown): value is Holder =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** JSON with object members sorted, so member order is not a change. */
-function stable(value: unknown): string {
+export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (isHolder(value)) {
     return `{${Object.keys(value)

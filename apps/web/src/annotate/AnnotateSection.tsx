@@ -21,7 +21,13 @@ import type { OnVerdict } from "./ReviewSection.tsx";
 import { missingRegions, regionContext, regionFields } from "./regions.ts";
 import type { ReviewDrafts } from "./reviews.ts";
 import { ShapeTaskField, shapeNames } from "./ShapeTaskField.tsx";
-import { type AnnotationSession, editable, type SlotState, slotKey } from "./session.ts";
+import {
+  type AnnotationSession,
+  editable,
+  type SlotState,
+  slotKey,
+  withdrawable,
+} from "./session.ts";
 import type { WorkspaceShapes } from "./shapes.ts";
 import { statusMessages, statusTones } from "./status.ts";
 import { keyOf, type RegionParent, type RegionSection, type Section } from "./tasks.ts";
@@ -306,6 +312,16 @@ export function AnnotateSection({
         return state ? [[key, state]] : [];
       }),
   );
+  // Region answers hidden by show-if: their drafts are withdrawn when the section is submitted.
+  const hiddenRegionSlots = parents.flatMap((parent) =>
+    regionFields(regionTasks(parent.taskId), slots, parent.id, registry, context)
+      .filter(({ visible }) => !visible)
+      .flatMap(({ field }): (readonly [string, SlotState])[] => {
+        const key = slotKey(field.id, parent.id);
+        const state = slots.get(key);
+        return state ? [[key, state]] : [];
+      }),
+  );
   const missing = missingRegions(regionTasks, registry, slots, parents, context);
   const states = [
     ...section.tasks.flatMap((task) => slotsOfTask(task).map(([, state]) => state)),
@@ -332,6 +348,17 @@ export function AnnotateSection({
       editable(state) &&
       (state.dirty || state.server?.status === "draft" || state.server?.status === "rejected"),
   );
+  // Drafts of tasks hidden by show-if (spec §6: hidden tasks are unanswered): submitting the
+  // section deletes them, so no draft of a question the reader was not asked stays behind.
+  // Submitted and reviewed annotations stay; masks stay with their labelmap store.
+  const toWithdraw = [
+    ...resolved
+      .filter(({ visible, field }) => !visible && !labelmaps.tasks.has(field.id))
+      .flatMap(({ field }) => slotsOfTask(field as Task)),
+    ...hiddenRegionSlots,
+  ]
+    .filter(([, state]) => state.value !== undefined && withdrawable(state))
+    .map(([key]) => key);
   const recovered = states.some((state) => state.recovered);
   const done = (state: SlotState | undefined) =>
     state?.server?.status === "submitted" || state?.server?.status === "accepted";
@@ -388,6 +415,7 @@ export function AnnotateSection({
     setSubmitting(true);
     try {
       await session.submit(toSubmit.map(([key]) => key));
+      await session.withdraw(toWithdraw);
       onSubmitted();
     } catch (error) {
       const code = error instanceof Error && "kind" in error ? String(error.kind) : "error";

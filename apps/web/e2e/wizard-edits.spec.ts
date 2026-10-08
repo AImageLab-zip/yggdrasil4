@@ -169,3 +169,155 @@ test("published manifests are edited as the next version and checked for orphans
     page.locator('[data-guide="wizard-task-list"] > [data-guide="manifest-problems"]'),
   ).toContainText("task 'finding'; it cannot be removed.");
 });
+
+// WP-62: clinical form answers are counted like annotations, a code's display and an unused
+// task's type are editable, and the server refuses retyping a task that annotations use.
+const SNOMED = "http://snomed.info/sct";
+const FORMS = `${JSON.stringify(
+  {
+    manifestVersion: 1,
+    modalities: [{ id: "ct", plugin: "ygg.volume@1", name: "CT" }],
+    structure: {
+      clinicalForm: [
+        {
+          id: "idh",
+          name: "IDH status",
+          type: "ygg.classification.single@1",
+          config: {
+            options: [
+              { id: "wildtype", name: "Wild type" },
+              { id: "mutant", name: "Mutant" },
+              { id: "unknown", name: "Unknown" },
+            ],
+          },
+        },
+      ],
+    },
+    tasks: [
+      {
+        id: "finding",
+        name: "Finding",
+        type: "ygg.classification.single@1",
+        level: "patient",
+        config: {
+          options: [
+            {
+              id: "present",
+              name: "Present",
+              code: { system: SNOMED, code: "52101004", display: "Present" },
+            },
+            { id: "absent", name: "Absent" },
+          ],
+        },
+      },
+      { id: "notes", name: "Notes", type: "ygg.value.text@1", level: "patient", config: {} },
+      { id: "size", name: "Size", type: "ygg.value.text@1", level: "patient", config: {} },
+    ],
+  },
+  null,
+  2,
+)}\n`;
+
+async function pickType(page: Page, task: string, type: string): Promise<void> {
+  await card(page, task).locator('[data-guide="task-type"] button').click();
+  await page.getByRole("option", { name: type, exact: true }).click();
+}
+
+async function publishedVersion(project: FreshProject, version: number) {
+  const published = await project.admin.session.api.GET(
+    "/v1/projects/{project_id}/manifests/{version}",
+    { params: { path: { project_id: project.id, version } } },
+  );
+  return JSON.parse(published.data?.manifest ?? "{}") as {
+    tasks: { id: string; type: string; config: { options?: { code?: { display?: string } }[] } }[];
+  };
+}
+
+test("form answers block removals; code displays and unused task types are editable", async ({
+  browser,
+}) => {
+  const { project, sites } = await FreshProject.createActive("form-edits", FORMS, ["Modena"]);
+  const rows = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "E2E-FORM-1",
+    "ct",
+    "ygg.volume@1",
+    { idh: { choice: "unknown" } },
+  );
+  await project.annotate(
+    "finding@1",
+    "ygg.classification.single@1",
+    { kind: "patient", id: rows.patient },
+    { body: { choice: "present" } },
+  );
+
+  const page = await (await browser.newContext()).newPage();
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await openManifest(page, project);
+
+  // Removing a form option a patient answered is blocked with its count.
+  await goToStep(page, "structure", "Data structure");
+  await startEditing(page);
+  const idh = page.locator('[data-guide="form-field-0"]');
+  await idh.getByRole("button", { name: "Remove Unknown" }).click();
+  await goToStep(page, "review", "Review and publish");
+  await page.locator('[data-guide="manifest-publish"]').click();
+  const dialog = page.getByRole("alertdialog", { name: "Removal blocked" });
+  await expect(dialog.locator('[data-guide="orphan-uses"]')).toContainText("IDH status");
+  await expect(dialog.locator('[data-guide="orphan-uses"]')).toContainText(
+    "Unknown (unknown): answered by 1 patient",
+  );
+  await expectNoViolations(page);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await goToStep(page, "structure", "Data structure");
+  await expect(idh.locator('[data-guide="manifest-problems"]')).toContainText(
+    "1 patient answered unknown, so it cannot be removed.",
+  );
+  await page.locator('[data-guide="manifest-discard"]').click();
+
+  // A code's display, and the type of a task no annotation uses, publish as version 2; the
+  // type of a task in use cannot be picked.
+  await startEditing(page);
+  await goToStep(page, "tasks", "Annotation tasks");
+  const display = card(page, "Finding").getByRole("textbox", { name: "Code display" });
+  await display.fill("Finding present");
+  await expect(card(page, "Finding").locator('[data-guide="task-type"] button')).toBeDisabled();
+  await expect(card(page, "Finding")).toContainText(
+    "Annotations use this task, so its type cannot change.",
+  );
+  await pickType(page, "Notes", "Number");
+  await expectNoViolations(page);
+  await goToStep(page, "review", "Review and publish");
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 2 of the manifest is published and signed.",
+  );
+  const v2 = await publishedVersion(project, 2);
+  expect(v2.tasks[0]?.config.options?.[0]?.code?.display).toBe("Finding present");
+  expect(v2.tasks.map((t) => t.type)).toEqual([
+    "ygg.classification.single@1",
+    "ygg.value.number@1",
+    "ygg.value.text@1",
+  ]);
+
+  // A task retyped while unused, then annotated before publishing: the server refuses it.
+  await startEditing(page);
+  await goToStep(page, "tasks", "Annotation tasks");
+  await pickType(page, "Size", "Number");
+  await project.annotate(
+    "size@2",
+    "ygg.value.text@1",
+    { kind: "patient", id: rows.patient },
+    { body: { text: "small" } },
+  );
+  await goToStep(page, "review", "Review and publish");
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(page.locator('[data-guide="wizard-publish"]')).toContainText(
+    "Refused by the server: 1 annotation use task 'size'; its type cannot change.",
+  );
+  await goToStep(page, "tasks", "Annotation tasks");
+  await expect(card(page, "Size").locator('[data-guide="task-type"]')).toContainText(
+    "its type cannot change.",
+  );
+});

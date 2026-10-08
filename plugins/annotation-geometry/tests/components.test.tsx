@@ -60,6 +60,17 @@ describe("labels editor", () => {
       display: "Right",
     });
 
+    // The display is edited too; an empty one is left out.
+    const display = screen.getAllByRole("textbox", { name: "Code display" })[1] as HTMLElement;
+    expect((display as HTMLInputElement).value).toBe("Right");
+    await user.type(display, " lung");
+    expect(onChange.mock.lastCall?.[0].labels[1]?.code?.display).toBe("Right lung");
+    await user.clear(display);
+    expect(onChange.mock.lastCall?.[0].labels[1]?.code).toEqual({
+      system: "http://snomed.info/sct",
+      code: "",
+    });
+
     // IDs are checked at the row; at least one label stays.
     const ids = screen.getAllByRole("textbox", { name: "ID" });
     await user.clear(ids[2] as HTMLElement);

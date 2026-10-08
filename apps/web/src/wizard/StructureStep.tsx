@@ -415,6 +415,11 @@ function FormFields({ wizard }: { wizard: WizardState }) {
             })}
           </ol>
         )}
+        <ProblemList
+          problems={problemsAt(wizard.problems, "/structure/clinicalForm").filter(
+            (p) => !/^\/structure\/clinicalForm\/[0-9]/.test(p.pointer),
+          )}
+        />
         <div className="flex flex-wrap items-end gap-2" data-guide="add-field">
           <FieldTypeSelect
             label={intl.formatMessage(messages.fieldType)}

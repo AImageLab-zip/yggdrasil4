@@ -12,6 +12,7 @@ const messages = defineMessages({
   colorInvalid: { id: "labels.colorInvalid", defaultMessage: "A colour such as #E5484D." },
   system: { id: "labels.system", defaultMessage: "Code system" },
   code: { id: "labels.code", defaultMessage: "Code" },
+  display: { id: "labels.display", defaultMessage: "Code display" },
   codeHelp: {
     id: "labels.codeHelp",
     defaultMessage:
@@ -59,23 +60,24 @@ export interface LabelsEditorProps {
 /**
  * Edits the labels of a geometry or segmentation task (spec §6, §17): name, ID, colour and an
  * optional ontology code per row, reordering, adding and removing (at least one stays). A new
- * label takes the next palette colour the others do not use; any colour may replace it. Fields it
- * does not edit (a code's `display`, the guideline) are kept.
+ * label takes the next palette colour the others do not use; any colour may replace it. The code's
+ * `display` is edited too (an empty one is left out); the guideline is kept.
  */
 export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
   const intl = useIntl();
   const update = (index: number, change: Partial<Label>) =>
     onChange(labels.map((label, i) => (i === index ? { ...label, ...change } : label)));
-  const setCode = (index: number, change: { system?: string; code?: string }) => {
+  const setCode = (index: number, change: { system?: string; code?: string; display?: string }) => {
     const label = labels[index];
     if (!label) return;
-    const next = { system: "", code: "", ...label.code, ...change };
+    const { display, ...parts } = { system: "", code: "", ...label.code, ...change };
+    const next = display ? { ...parts, display } : parts;
     const { code: _, ...rest } = label;
     onChange(
       labels.map((item, i) => {
         if (i !== index) return item;
         // Both parts empty: the label has no code.
-        return next.system === "" && next.code === "" && next.display === undefined
+        return next.system === "" && next.code === "" && !("display" in next)
           ? rest
           : { ...rest, code: next };
       }),
@@ -197,6 +199,13 @@ export function LabelsEditor({ labels, onChange, text }: LabelsEditorProps) {
                   mono
                   maxLength={128}
                   className="min-w-24 flex-1"
+                />
+                <TextField
+                  label={intl.formatMessage(messages.display)}
+                  value={label.code?.display ?? ""}
+                  onChange={(display) => setCode(index, { display })}
+                  maxLength={256}
+                  className="min-w-32 flex-[2]"
                 />
               </div>
             </li>

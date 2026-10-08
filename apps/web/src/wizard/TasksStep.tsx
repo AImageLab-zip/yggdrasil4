@@ -3,7 +3,12 @@
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
  * readers, review workflow, auto-accept, show-if; and the task's written guideline.
+ *
+ * A task's type can change (WP-62) until annotations use it: then the server's rule 6 refuses
+ * it, and the type select of a published task with live annotations is disabled.
  */
+
+import { useQuery } from "@tanstack/react-query";
 import type { AnnotationTypePlugin, TaskLevel } from "@yggdrasil/plugin-api";
 import { pluginRef } from "@yggdrasil/plugin-api";
 import {
@@ -17,13 +22,8 @@ import {
 } from "@yggdrasil/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import {
-  defineMessage,
-  defineMessages,
-  FormattedMessage,
-  type MessageDescriptor,
-  useIntl,
-} from "react-intl";
+import { defineMessages, FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { api, unwrap } from "../api/client.ts";
 import { registry } from "../plugins.ts";
 import {
   ConfigField,
@@ -38,7 +38,7 @@ import {
   typeName,
   useText,
 } from "./items.tsx";
-import { problemsAt } from "./manifest.ts";
+import { parseManifest, problemsAt } from "./manifest.ts";
 import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
@@ -85,9 +85,16 @@ const messages = defineMessages({
   addTask: { id: "wizard.tasks.addTask", defaultMessage: "Add task" },
 });
 
-const typeMessage = defineMessage<{ type: string }>({
-  id: "wizard.tasks.type",
-  defaultMessage: "Type: {type}",
+const typeMessages = defineMessages({
+  type: { id: "wizard.tasks.type", defaultMessage: "Type" },
+  typeText: {
+    id: "wizard.tasks.typeText",
+    defaultMessage: "Changing the type resets the configuration.",
+  },
+  typeUsed: {
+    id: "wizard.tasks.typeUsed",
+    defaultMessage: "Annotations use this task, so its type cannot change.",
+  },
 });
 
 const levelMessages: Readonly<Record<TaskLevel, MessageDescriptor>> = defineMessages({
@@ -173,7 +180,88 @@ function firstLevel(draft: Draft, type: AnnotationTypePlugin, ref: string): Task
 }
 
 /** The task members whose problems show on their own field (server orphan refusals among them). */
-const FIELDS = ["level", "modality", "regionOf"] as const;
+const FIELDS = ["type", "level", "modality", "regionOf"] as const;
+
+/** Gives `task` another type: its config starts again, and its level stays if the type has it. */
+function retype(draft: Draft, task: DraftTask, ref: string): void {
+  const plugin = registry.annotationType(ref);
+  if (!plugin || task.type === ref) return;
+  task.type = ref;
+  const config = initialConfig(ref);
+  if (config) task.config = config;
+  else delete task.config;
+  bind(
+    draft,
+    task,
+    plugin.levels.includes(task.level) ? task.level : firstLevel(draft, plugin, ref),
+  );
+}
+
+/** IDs of the published version's tasks. */
+function publishedTasks(base: string | undefined): ReadonlySet<string> {
+  const tasks = base === undefined ? undefined : parseManifest(base)?.tasks;
+  return new Set(
+    Array.isArray(tasks)
+      ? tasks.flatMap((task: { id?: unknown }) => (typeof task.id === "string" ? [task.id] : []))
+      : [],
+  );
+}
+
+/** Whether live annotations use a published task (one is enough). */
+const taskUsedQuery = (projectId: string, taskId: string) => ({
+  queryKey: ["projects", projectId, "task-used", taskId],
+  queryFn: async () =>
+    unwrap(
+      await api.GET("/v1/projects/{project_id}/annotations", {
+        params: { path: { project_id: projectId }, query: { task: taskId, limit: 1 } },
+      }),
+    ).items.length > 0,
+  staleTime: 0,
+});
+
+function TypeField({
+  wizard,
+  task,
+  error,
+  onChange,
+}: {
+  wizard: WizardState;
+  task: DraftTask;
+  error: { isInvalid?: boolean; errorMessage?: string };
+  onChange: (ref: string) => void;
+}) {
+  const intl = useIntl();
+  const published = wizard.editing && publishedTasks(wizard.base).has(task.id);
+  const used = useQuery({
+    ...taskUsedQuery(wizard.project.id, task.id),
+    enabled: published,
+  });
+  const locked = published && used.data !== false;
+  const known = TYPES.some(({ ref }) => ref === task.type);
+  return (
+    <Select
+      label={intl.formatMessage(typeMessages.type)}
+      description={intl.formatMessage(
+        published && used.data === true ? typeMessages.typeUsed : typeMessages.typeText,
+      )}
+      value={task.type}
+      onChange={(key) => key !== null && onChange(String(key))}
+      isDisabled={wizard.readOnly || locked}
+      {...error}
+      className="min-w-48"
+      data-guide="task-type"
+    >
+      {[
+        ...(known ? [] : [{ ref: task.type, name: typeName(task.type) }]),
+        ...TYPES.map(({ ref, type }) => ({ ref, name: type.name })),
+      ].map(({ ref, name }) => (
+        <SelectItem key={ref} id={ref}>
+          {name}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
 
 const fieldPointer = (index: number, member: string) => `/tasks/${index}/${member}`;
 
@@ -234,9 +322,12 @@ function TaskFields({
           }
         />
       </div>
-      <p className="text-sm text-fg-muted">
-        {intl.formatMessage(typeMessage, { type: typeName(task.type) })}
-      </p>
+      <TypeField
+        wizard={wizard}
+        task={task}
+        error={fieldErrors("type")}
+        onChange={(ref) => update((t, d) => retype(d, t, ref))}
+      />
       <div className="flex flex-wrap items-start gap-3" data-guide="task-binding">
         <Select
           label={intl.formatMessage(messages.level)}

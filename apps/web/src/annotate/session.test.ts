@@ -441,6 +441,43 @@ describe("submit", () => {
   });
 });
 
+describe("withdraw (WP-62)", () => {
+  it("deletes drafts on the server and the device, and leaves submitted work", async () => {
+    const other: SlotInfo = { ...info, taskId: "notes", taskRef: "notes@1" };
+    const otherKey = slotKey("notes", info.target.id);
+    const third: SlotInfo = { ...info, taskId: "size", taskRef: "size@1" };
+    const thirdKey = slotKey("size", info.target.id);
+    const submitted: ServerAnnotation = {
+      id: uuidv7(),
+      revision: 1,
+      status: "submitted",
+      body: { value: 3 },
+      updatedAt: stamp(),
+    };
+    backend.server.set(submitted.id, submitted);
+    backend.tasks.set(submitted.id, "size");
+    session.load([info, other, third], new Map([[thirdKey, submitted]]), []);
+    // A draft on the server, and one only on the device (offline).
+    session.change(KEY, { choice: "lesion" });
+    await vi.advanceTimersByTimeAsync(200);
+    backend.offline = true;
+    session.change(otherKey, { text: "hyperdense" });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(backend.local.size).toBe(1);
+    backend.offline = false;
+    backend.calls = [];
+    await session.withdraw([KEY, otherKey, thirdKey]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(backend.calls).toEqual(["remove"]);
+    expect(backend.server.has(submitted.id)).toBe(true);
+    expect(backend.server.size).toBe(1);
+    expect(backend.local.size).toBe(0);
+    expect(state().value).toBeUndefined();
+    expect(session.get(otherKey)?.value).toBeUndefined();
+    expect(session.get(thirdKey)?.value).toEqual({ value: 3 });
+  });
+});
+
 it("encodes drafts and compares values structurally", () => {
   const draft: LocalDraft = {
     id: uuidv7(),

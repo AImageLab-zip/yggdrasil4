@@ -26,14 +26,28 @@ export interface DraftProblem {
   /** `json`, a JSON Schema keyword, or a manifest rule code. */
   readonly code: string;
   /**
-   * `server`: found by the server when publishing (rules 3 and 6 included); `uses`: options,
-   * levels or labels in use that the draft removes, counted before publishing (rule 6).
+   * `server`: found by the server when publishing (rules 3 and 6 included); `uses`: removals in
+   * use (options, levels, labels, form fields), counted before publishing (rule 6).
    */
   readonly source: "json" | "schema" | "rule" | "server" | "uses";
   /** English detail from the validator. */
   readonly detail: string;
-  /** For `uses`: the ID in use (absent for annotations that could not be read) and how often. */
-  readonly uses?: { readonly id?: string; readonly count: number };
+  /** For `uses`: what is used, how often, and by what. */
+  readonly uses?: DraftUses;
+}
+
+/**
+ * A removal in use (`orphans.ts`): `holder` says whether annotations of a task or patients'
+ * clinical form values use it. `items`: an option, level or label (`id`); `unknown`: a config
+ * change to a task or field (`id`) whose `type` this app cannot read; `whole`: a clinical form
+ * field (`id`) removed or retyped; `unreadable`: uses that could not be read.
+ */
+export interface DraftUses {
+  readonly holder: "task" | "field";
+  readonly kind: "items" | "unknown" | "whole" | "unreadable";
+  readonly id?: string;
+  readonly type?: string;
+  readonly count: number;
 }
 
 /** Whether a problem keeps the draft from being published as it is (refusals do not). */

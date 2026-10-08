@@ -6,7 +6,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
-import type { DraftProblem } from "./manifest.ts";
+import type { DraftProblem, DraftUses } from "./manifest.ts";
 
 const ruleMessages: Readonly<Record<string, MessageDescriptor>> = defineMessages({
   "duplicate-id": { id: "wizard.problem.duplicateId", defaultMessage: "This ID is used twice." },
@@ -69,15 +69,56 @@ const unreadableMessage = defineMessage<{ count: number }>({
     "{count, plural, one {# annotation of this task could not be read} other {# annotations of this task could not be read}}, so none of its options, levels or labels can be removed.",
 });
 
+const unknownMessage = defineMessage<{ count: number; type: string }>({
+  id: "wizard.problem.unknownType",
+  defaultMessage:
+    "This app cannot read the type {type}, so the configuration cannot change while {count, plural, one {# annotation uses} other {# annotations use}} the task.",
+});
+
+const formUsesMessage = defineMessage<{ count: number; id: string }>({
+  id: "wizard.problem.formUses",
+  defaultMessage:
+    "{count, plural, one {# patient answered} other {# patients answered}} {id}, so it cannot be removed.",
+});
+
+const formFieldMessage = defineMessage<{ count: number; id: string }>({
+  id: "wizard.problem.formField",
+  defaultMessage:
+    "{count, plural, one {# patient answered} other {# patients answered}} the field {id}, so it cannot be removed or change its type.",
+});
+
+const formUnreadableMessage = defineMessage<{ count: number }>({
+  id: "wizard.problem.formUnreadable",
+  defaultMessage:
+    "{count, plural, one {# patient's clinical form could not be read} other {# patients' clinical forms could not be read}}, so no field, option or level of the form can be removed.",
+});
+
+const formUnknownMessage = defineMessage<{ count: number; type: string }>({
+  id: "wizard.problem.formUnknownType",
+  defaultMessage:
+    "This app cannot read the type {type}, so the configuration cannot change while {count, plural, one {# patient has} other {# patients have}} answered the field.",
+});
+
+/** A removal in use, in words. */
+function describeUses(intl: ReturnType<typeof useIntl>, uses: DraftUses): string {
+  const { count } = uses;
+  const id = uses.id ?? "";
+  const type = uses.type ?? "";
+  if (uses.holder === "field") {
+    if (uses.kind === "items") return intl.formatMessage(formUsesMessage, { count, id });
+    if (uses.kind === "whole") return intl.formatMessage(formFieldMessage, { count, id });
+    if (uses.kind === "unknown") return intl.formatMessage(formUnknownMessage, { count, type });
+    return intl.formatMessage(formUnreadableMessage, { count });
+  }
+  if (uses.kind === "unknown") return intl.formatMessage(unknownMessage, { count, type });
+  if (uses.kind === "unreadable") return intl.formatMessage(unreadableMessage, { count });
+  return intl.formatMessage(usesMessage, { count, id });
+}
+
 /** A problem in words, for a list or a field's error message. */
 export function describeProblem(intl: ReturnType<typeof useIntl>, problem: DraftProblem): string {
   if (problem.source === "json") return intl.formatMessage(messages.json);
-  if (problem.source === "uses" && problem.uses) {
-    const { id, count } = problem.uses;
-    return id === undefined
-      ? intl.formatMessage(unreadableMessage, { count })
-      : intl.formatMessage(usesMessage, { count, id });
-  }
+  if (problem.source === "uses" && problem.uses) return describeUses(intl, problem.uses);
   const rule = problem.source === "schema" ? undefined : ruleMessages[problem.code];
   if (rule) return intl.formatMessage(rule);
   if (problem.source === "server")
@@ -96,7 +137,7 @@ export function ProblemList({ problems }: { problems: readonly DraftProblem[] })
     >
       {problems.map((problem) => (
         <li
-          key={`${problem.pointer} ${problem.code} ${problem.uses?.id ?? problem.detail}`}
+          key={`${problem.pointer} ${problem.code} ${problem.uses?.kind ?? ""} ${problem.uses?.id ?? problem.detail}`}
           className="flex flex-wrap gap-x-2"
         >
           <code className="font-mono text-xs">

@@ -137,6 +137,25 @@ describe("options editor", () => {
     await expectNoAxeViolations();
   });
 
+  test("edits the display of an option's code, and only of options with one", async () => {
+    const user = userEvent.setup();
+    const code = { system: "http://snomed.info/sct", code: "372244006" };
+    const onChange = renderEditor(singleChoice, {
+      options: [{ ...options[0], code: { ...code, display: "Melanoma" } }, options[1]],
+    });
+    const displays = screen.getAllByRole("textbox", { name: "Code display" });
+    expect(displays).toHaveLength(1);
+    expect(screen.getByText("Code 372244006 of http://snomed.info/sct")).toBeTruthy();
+    await user.type(displays[0] as HTMLElement, " (malignant)");
+    expect(onChange.mock.lastCall?.[0].options[0].code).toEqual({
+      ...code,
+      display: "Melanoma (malignant)",
+    });
+    await user.clear(displays[0] as HTMLElement);
+    expect(onChange.mock.lastCall?.[0].options[0].code).toEqual(code);
+    await expectNoAxeViolations();
+  });
+
   test("multiple choice bounds are optional numbers", async () => {
     const user = userEvent.setup();
     const onChange = renderEditor(multipleChoice, { options: [...options], maxSelected: 2 });
