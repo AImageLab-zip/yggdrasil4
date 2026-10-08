@@ -113,6 +113,7 @@ const modeMessages = defineMessages({
   brush: { id: "tasks.mode.brush", defaultMessage: "Paint brush" },
   threshold: { id: "tasks.mode.threshold", defaultMessage: "Threshold brush" },
   eraser: { id: "tasks.mode.eraser", defaultMessage: "Eraser" },
+  grow: { id: "tasks.mode.grow", defaultMessage: "Region grow" },
 });
 
 const toolMessages = defineMessages({
@@ -592,7 +593,7 @@ export function TaskPanel({
         }
       : null,
   );
-  // The brush: B, T and E arm the labelmap task on screen (the armed one, else the first) in that
+  // The brush: B, T, E and L arm the labelmap task on screen (the armed one, else the first) in that
   // mode, and put it down when pressed again in the same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
     ? (maskTargets.find(({ task }) => task.id === labelmaps.tool?.taskId) ?? maskTargets[0])
@@ -616,6 +617,7 @@ export function TaskPanel({
   useShortcut(brushShortcut("brush"));
   useShortcut(brushShortcut("threshold"));
   useShortcut(brushShortcut("eraser"));
+  useShortcut(brushShortcut("grow"));
   const segmentation = intl.formatMessage(messages.segmentationGroup);
   // Interpolation fills slices: volume masks only.
   const interpolates =

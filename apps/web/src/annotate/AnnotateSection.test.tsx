@@ -73,7 +73,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   },
   tasks: new Map(),
   tool: null,
-  brush: { mode: "brush", size: 10, range: {} },
+  brush: { mode: "brush", size: 10, range: {}, grow3d: false },
   geometry: undefined,
   geometryOf: () => undefined,
   millimetres: () => true,

@@ -3,6 +3,19 @@ import { useSyncExternalStore } from "react";
 /** The phone layout: below Tailwind's `md` breakpoint. */
 export const COMPACT_QUERY = "(max-width: 47.99rem)";
 
+/**
+ * Below Tailwind's `lg` breakpoint (tablets in portrait): the desktop layout, whose worklist
+ * starts hidden so the viewer keeps most of the width.
+ */
+export const NARROW_QUERY = "(max-width: 63.99rem)";
+
+/** Whether a media query matches now (false where `matchMedia` does not exist). */
+export function matchesNow(query: string): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(query).matches
+    : false;
+}
+
 /** Whether a media query matches, kept current. False where `matchMedia` does not exist. */
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(

@@ -1,6 +1,7 @@
 /**
  * A labelmap task in the task panel (spec §6, §12): its labels arm the brush (digits pick them,
- * B arms the task), the brush's mode, its diameter in millimetres and the threshold range, slice
+ * B arms the task), the brush's mode (paint, threshold, erase, grow), its diameter in millimetres
+ * and the value range of the threshold brush and of region growing, slice
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
  * be shown in the viewer and taken as the start of the reader's own mask. The mask itself is
  * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57) and are
@@ -9,7 +10,15 @@
  * and sets how opaque masks are drawn.
  */
 import type { Name, Task } from "@yggdrasil/specs";
-import { Badge, Button, Kbd, NumberField, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Kbd,
+  NumberField,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
 import { useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
@@ -29,12 +38,23 @@ const messages = defineMessages({
   brush: { id: "labelmap.mode.brush", defaultMessage: "Paint" },
   threshold: { id: "labelmap.mode.threshold", defaultMessage: "Threshold" },
   eraser: { id: "labelmap.mode.eraser", defaultMessage: "Erase" },
+  grow: { id: "labelmap.mode.grow", defaultMessage: "Grow" },
   size: { id: "labelmap.size", defaultMessage: "Brush diameter" },
   from: { id: "labelmap.from", defaultMessage: "From value" },
   to: { id: "labelmap.to", defaultMessage: "To value" },
   thresholdHelp: {
     id: "labelmap.thresholdHelp",
     defaultMessage: "Paints only where the image's value lies in this range.",
+  },
+  growHelp: {
+    id: "labelmap.growHelp",
+    defaultMessage:
+      "A press fills the region connected to that point whose values lie in this range.",
+  },
+  grow3d: { id: "labelmap.grow3d", defaultMessage: "Grow in 3D, within the brush diameter" },
+  growSlice: {
+    id: "labelmap.growSlice",
+    defaultMessage: "Otherwise the region grows in the slice pressed.",
   },
   interpolate: { id: "labelmap.interpolate", defaultMessage: "Interpolate slices" },
   nothingToInterpolate: {
@@ -289,13 +309,13 @@ export function LabelmapTaskField({
             selectedKeys={[brush.mode]}
             onSelectionChange={(keys) => {
               const [key] = [...keys];
-              if (key === "brush" || key === "threshold" || key === "eraser") {
+              if (key === "brush" || key === "threshold" || key === "eraser" || key === "grow") {
                 labelmaps.setBrush({ mode: key });
               }
             }}
             data-guide="labelmap-mode"
           >
-            {(["brush", "threshold", "eraser"] as const).map((mode) => (
+            {(["brush", "threshold", "eraser", "grow"] as const).map((mode) => (
               <ToggleButton
                 key={mode}
                 id={mode}
@@ -325,7 +345,7 @@ export function LabelmapTaskField({
               {intl.formatMessage(messages.sizePixels)}
             </p>
           )}
-          {brush.mode === "threshold" && (
+          {(brush.mode === "threshold" || brush.mode === "grow") && (
             <div className="grid grid-cols-2 gap-2" data-guide="labelmap-range">
               <NumberField
                 label={intl.formatMessage(messages.from)}
@@ -344,8 +364,21 @@ export function LabelmapTaskField({
                 data-guide="labelmap-to"
               />
               <p className="col-span-2 text-xs text-fg-muted">
-                {intl.formatMessage(messages.thresholdHelp)}
+                {intl.formatMessage(
+                  brush.mode === "grow" ? messages.growHelp : messages.thresholdHelp,
+                )}
               </p>
+            </div>
+          )}
+          {brush.mode === "grow" && onSeries && (
+            <div className="flex flex-col gap-1" data-guide="labelmap-grow3d">
+              <Checkbox
+                isSelected={brush.grow3d}
+                onChange={(grow3d) => labelmaps.setBrush({ grow3d })}
+              >
+                {intl.formatMessage(messages.grow3d)}
+              </Checkbox>
+              <p className="text-xs text-fg-muted">{intl.formatMessage(messages.growSlice)}</p>
             </div>
           )}
           {onSeries && (

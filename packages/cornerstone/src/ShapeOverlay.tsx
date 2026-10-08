@@ -51,6 +51,7 @@ import {
   type ViewShape,
   viewShape,
 } from "./shapes.ts";
+import { useTouchGuard } from "./touch.ts";
 
 const messages = defineMessages({
   group: { id: "shapes.group", defaultMessage: "Drawing" },
@@ -110,6 +111,12 @@ const messages = defineMessages({
 const CLOSE_PX = 8;
 /** A drag shorter than this is a click. */
 const DRAG_PX = 3;
+/** The same for a finger, which lands less precisely and slides a little on a tap. */
+const TOUCH_CLOSE_PX = 20;
+const TOUCH_DRAG_PX = 10;
+const closePx = (event: PointerEvent) =>
+  event.pointerType === "touch" ? TOUCH_CLOSE_PX : CLOSE_PX;
+const dragPx = (event: PointerEvent) => (event.pointerType === "touch" ? TOUCH_DRAG_PX : DRAG_PX);
 
 /** The image a stack view shows, with its pixel frame. */
 export interface ViewImage {
@@ -635,12 +642,62 @@ function Overlay({
   useEffect(() => layer.placers?.join(() => handle.place()), [layer.placers, handle]);
 
   // Drawing takes the primary button before Cornerstone's tools see it; the other buttons and
-  // the wheel stay theirs, so the reader can pan, zoom and scroll while drawing.
+  // the wheel stay theirs, so the reader can pan, zoom and scroll while drawing. A finger draws as
+  // the primary button does, except that a polygon's vertex and a box's second corner go down when
+  // it lifts: a second finger first makes the touch Cornerstone's pinch (pan and zoom) instead.
+  useTouchGuard(element, () => current.current.armed !== null || current.current.pick !== null);
   useEffect(() => {
     let pressed: { start: [number, number]; from: Vec3 } | null = null;
-    const down = (event: PointerEvent) => {
+    /** A finger's press that places a vertex or a corner when it lifts. */
+    let tap: { start: [number, number]; from: Vec3; event: PointerEvent } | null = null;
+    const touches = new Set<number>();
+    let gesture = false;
+    /** A polygon's vertex or a box's second corner at `world`; false if the press does neither. */
+    const place = (world: Vec3, start: [number, number], event: PointerEvent): boolean => {
       const { armed: now, draft: inProgress, layer: shapes, toCanvas: project } = current.current;
-      if (event.button !== 0) return;
+      if (!now) return false;
+      const geometry = now.hole ? "Polygon" : shapes.tool?.geometry;
+      if (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending) {
+        // The second click of a box drawn without dragging: its opposite corner.
+        const [x, y] = project(inProgress.from);
+        const plane = planeOf(view);
+        if (Math.hypot(x - start[0], y - start[1]) < dragPx(event) || !plane) return true;
+        setHover(null);
+        shapes.add(now.target, drawBox(now.space, plane, inProgress.from, world));
+        return true;
+      }
+      if (geometry === "Polygon") {
+        const vertices = inProgress?.kind === "polygon" ? inProgress.vertices : [];
+        const first = vertices[0];
+        const near = (point: Vec3 | undefined, px: number) => {
+          if (!point) return false;
+          const [x, y] = project(point);
+          return Math.hypot(x - start[0], y - start[1]) <= px;
+        };
+        if (vertices.length >= 3 && near(first, closePx(event))) {
+          finishPolygon(vertices);
+          return true;
+        }
+        if (near(vertices.at(-1), dragPx(event))) return true;
+        shapes.sketch(now.target, "Polygon", [...vertices, world]);
+        return true;
+      }
+      return false;
+    };
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        touches.add(event.pointerId);
+        if (touches.size > 1) {
+          // A second finger: the gesture is Cornerstone's pinch; the first one's press is dropped.
+          gesture = true;
+          tap = null;
+          pressed = null;
+          setBoxDrag(null);
+          return;
+        }
+      }
+      const { armed: now, draft: inProgress, layer: shapes } = current.current;
+      if (event.button !== 0 || event.isPrimary === false || gesture) return;
       if (!now) {
         // A picked handle goes where the image is clicked (the single-pointer move).
         if (current.current.pick) {
@@ -659,51 +716,55 @@ function Overlay({
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
       const geometry = now.hole ? "Polygon" : shapes.tool?.geometry;
-      if (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending) {
-        // The second click of a box drawn without dragging: its opposite corner.
-        const [x, y] = project(inProgress.from);
-        const plane = planeOf(view);
-        if (Math.hypot(x - start[0], y - start[1]) < DRAG_PX || !plane) return;
-        setHover(null);
-        shapes.add(now.target, drawBox(now.space, plane, inProgress.from, world));
-        return;
-      }
-      if (geometry === "Polygon") {
-        const vertices = inProgress?.kind === "polygon" ? inProgress.vertices : [];
-        const first = vertices[0];
-        const near = (point: Vec3 | undefined, px: number) => {
-          if (!point) return false;
-          const [x, y] = project(point);
-          return Math.hypot(x - start[0], y - start[1]) <= px;
-        };
-        if (vertices.length >= 3 && near(first, CLOSE_PX)) {
-          finishPolygon(vertices);
-          return;
-        }
-        if (near(vertices.at(-1), DRAG_PX)) return;
-        shapes.sketch(now.target, "Polygon", [...vertices, world]);
+      const placing =
+        geometry === "Polygon" ||
+        (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending);
+      if (placing) {
+        if (event.pointerType === "touch") tap = { start, from: world, event };
+        else place(world, start, event);
         return;
       }
       pressed = { start, from: world };
       if (geometry === "Box") setBoxDrag({ from: world, to: world });
     };
     const move = (event: PointerEvent) => {
+      if (event.isPrimary === false || gesture) return;
       const { draft: inProgress } = current.current;
       if (inProgress?.kind === "box" && pressed) {
         setBoxDrag({ from: inProgress.from, to: current.current.worldAt(event) });
-      } else if (inProgress) {
+      } else if (inProgress && event.pointerType !== "touch") {
         setHover(current.current.worldAt(event));
       }
     };
     const up = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        touches.delete(event.pointerId);
+        if (touches.size === 0) gesture = false;
+      }
+      if (event.isPrimary === false) return;
+      if (event.type === "pointercancel") {
+        // A press the browser took over (a system gesture) places nothing.
+        tap = null;
+        pressed = null;
+        setBoxDrag(null);
+        return;
+      }
+      if (event.button !== 0) return;
+      if (tap) {
+        const { start, from, event: press } = tap;
+        tap = null;
+        event.stopPropagation();
+        place(from, start, press);
+        return;
+      }
       const { armed: now, layer: shapes } = current.current;
-      if (!pressed || event.button !== 0) return;
+      if (!pressed) return;
       const { start, from } = pressed;
       pressed = null;
       if (!now) return;
       event.stopPropagation();
       const end = canvasPoint(event);
-      const far = Math.hypot(end[0] - start[0], end[1] - start[1]) >= DRAG_PX;
+      const far = Math.hypot(end[0] - start[0], end[1] - start[1]) >= dragPx(event);
       if (shapes.tool?.geometry === "Point") {
         shapes.add(now.target, drawPoint(now.space, from));
       } else if (shapes.tool?.geometry === "Box") {
@@ -728,11 +789,13 @@ function Overlay({
     element.addEventListener("pointerdown", down, { capture: true });
     element.addEventListener("pointermove", move);
     element.addEventListener("pointerup", up, { capture: true });
+    element.addEventListener("pointercancel", up, { capture: true });
     element.addEventListener("dblclick", double);
     return () => {
       element.removeEventListener("pointerdown", down, { capture: true });
       element.removeEventListener("pointermove", move);
       element.removeEventListener("pointerup", up, { capture: true });
+      element.removeEventListener("pointercancel", up, { capture: true });
       element.removeEventListener("dblclick", double);
     };
   }, [element, view]);

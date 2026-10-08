@@ -121,6 +121,89 @@ export class LabelmapEdit {
     });
     return diff;
   }
+
+  /** Puts back every voxel the edit changed (a gesture abandoned, such as a pinch's first touch). */
+  cancel(): void {
+    const { voxels } = this.labelmap;
+    for (const [index, old] of this.before) voxels[index] = old;
+    this.before.clear();
+  }
+}
+
+// --- Region growing -----------------------------------------------------------------------------
+
+/** An index box of a mask, both corners included. */
+export interface IndexBox {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
+/** The most voxels one region growing visits, so a click cannot freeze the page. */
+export const GROW_LIMIT = 4_000_000;
+
+/**
+ * Region growing (spec §12): from voxel `seed`, sets to `value` the seed and every voxel connected
+ * to it through faces (6-connected; 4-connected in a box one voxel thick) within `box` for which
+ * `inside(i, j, k)` holds, typically "the image's value lies in the range". Nothing when the seed
+ * is outside the box or not inside. The box is clipped to the mask and to `GROW_LIMIT` voxels
+ * around the seed. Returns how many voxels the region holds; the edit makes it one undo step.
+ */
+export function regionGrow(
+  edit: LabelmapEdit,
+  seed: readonly [number, number, number],
+  value: number,
+  inside: (i: number, j: number, k: number) => boolean,
+  box: IndexBox,
+): number {
+  const [I, J, K] = edit.labelmap.geometry.dimensions;
+  const clip = (a: 0 | 1 | 2, extent: number): [number, number] => [
+    Math.max(0, Math.ceil(box.min[a])),
+    Math.min(extent - 1, Math.floor(box.max[a])),
+  ];
+  let [x0, x1] = clip(0, I);
+  let [y0, y1] = clip(1, J);
+  let [z0, z1] = clip(2, K);
+  // A box too large for the limit shrinks around the seed; axes one voxel thick stay.
+  const halve = (from: number, to: number, at: number): [number, number] =>
+    to - from < 2 ? [from, to] : [Math.ceil((from + at) / 2), Math.floor((to + at) / 2)];
+  const volume = () =>
+    Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) * Math.max(0, z1 - z0 + 1);
+  while (volume() > GROW_LIMIT) {
+    [x0, x1] = halve(x0, x1, seed[0]);
+    [y0, y1] = halve(y0, y1, seed[1]);
+    [z0, z1] = halve(z0, z1, seed[2]);
+  }
+  const [si, sj, sk] = seed;
+  if (si < x0 || sj < y0 || sk < z0 || si > x1 || sj > y1 || sk > z1) return 0;
+  if (!inside(si, sj, sk)) return 0;
+  const W = x1 - x0 + 1;
+  const H = y1 - y0 + 1;
+  const seen = new Uint8Array(volume());
+  const local = (i: number, j: number, k: number) => i - x0 + W * (j - y0 + H * (k - z0));
+  const queue = [si, sj, sk];
+  seen[local(si, sj, sk)] = 1;
+  let count = 0;
+  const visit = (i: number, j: number, k: number) => {
+    if (i < x0 || j < y0 || k < z0 || i > x1 || j > y1 || k > z1) return;
+    const n = local(i, j, k);
+    if (seen[n]) return;
+    seen[n] = 1;
+    if (inside(i, j, k)) queue.push(i, j, k);
+  };
+  for (let head = 0; head < queue.length; head += 3) {
+    const i = queue[head] ?? 0;
+    const j = queue[head + 1] ?? 0;
+    const k = queue[head + 2] ?? 0;
+    edit.set(i + I * (j + J * k), value);
+    count++;
+    visit(i - 1, j, k);
+    visit(i + 1, j, k);
+    visit(i, j - 1, k);
+    visit(i, j + 1, k);
+    visit(i, j, k - 1);
+    visit(i, j, k + 1);
+  }
+  return count;
 }
 
 /** Puts a diff's `before` or `after` values back (undo, redo) and tells the views. */
@@ -306,8 +389,11 @@ export interface ShownLabelmap {
   readonly own: boolean;
 }
 
-/** What the brush does: paint the label, paint it only within a value range, or erase. */
-export type BrushMode = "brush" | "threshold" | "eraser";
+/**
+ * What the brush does: paint the label, paint it only within a value range, erase, or grow the
+ * label from the clicked voxel over the connected voxels whose value lies in the range.
+ */
+export type BrushMode = "brush" | "threshold" | "eraser" | "grow";
 
 /** The segmentation tool the reader armed in the task panel. */
 export interface SegmentationTool {
@@ -320,8 +406,13 @@ export interface SegmentationTool {
   readonly mode: BrushMode;
   /** The brush's diameter in millimetres. */
   readonly size: number;
-  /** In `threshold` mode, the image values painted (either bound may be open). */
+  /** In `threshold` and `grow` modes, the image values painted (either bound may be open). */
   readonly range: { readonly lower?: number; readonly upper?: number };
+  /**
+   * In `grow` mode on a volume, the region grows in 3D within a cube of the brush's diameter
+   * around the clicked voxel; otherwise within the slice clicked (the whole slice).
+   */
+  readonly grow3d?: boolean;
 }
 
 export interface LabelmapLayer {

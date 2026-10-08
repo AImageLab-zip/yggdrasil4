@@ -24,7 +24,7 @@ import { Group, Toolbar } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { CheatSheet } from "./CheatSheet.tsx";
 import { ShellContext, type ShellContextValue, useShell, useShortcut, useUndo } from "./context.ts";
-import { COMPACT_QUERY, useMediaQuery } from "./media.ts";
+import { COMPACT_QUERY, matchesNow, NARROW_QUERY, useMediaQuery } from "./media.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
 import { UndoStack } from "./undo.ts";
 
@@ -160,7 +160,8 @@ export function WorkspaceShell({
   const [ownUndo] = useState(() => new UndoStack());
   const undo = pageUndo ?? ownUndo;
   const [focusMode, setFocusMode] = useState(false);
-  const [worklistOpen, setWorklistOpen] = useState(true);
+  // On a tablet in portrait the worklist starts hidden: the viewer needs the width.
+  const [worklistOpen, setWorklistOpen] = useState(() => !matchesNow(NARROW_QUERY));
   const [tasksOpen, setTasksOpen] = useState(true);
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const [cheatSheet, setCheatSheet] = useState(false);

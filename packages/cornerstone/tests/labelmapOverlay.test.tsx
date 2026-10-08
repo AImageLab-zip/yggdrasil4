@@ -15,9 +15,11 @@ import {
   maskAlpha,
   maskPixels,
   type PixelSampler,
+  type Sampler,
 } from "../src/LabelmapOverlay.tsx";
 import type { ShapeView } from "../src/ShapeOverlay.tsx";
 import { pixelFrame } from "../src/shapes.ts";
+import { MIN_PRESSURE_SCALE, StrokePressure } from "../src/touch.ts";
 
 // The overlay listens to two Cornerstone events; nothing else of Cornerstone runs here.
 vi.mock("@cornerstonejs/core", () => ({
@@ -59,7 +61,13 @@ function view(element: HTMLDivElement): ShapeView {
   } as unknown as ShapeView;
 }
 
-function pointer(type: string, x: number, y: number, button: number): Event {
+function pointer(
+  type: string,
+  x: number,
+  y: number,
+  button: number,
+  extra: { pointerId?: number; pointerType?: string; isPrimary?: boolean; pressure?: number } = {},
+): Event {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -67,7 +75,16 @@ function pointer(type: string, x: number, y: number, button: number): Event {
     clientY: y,
     button,
   });
-  Object.defineProperty(event, "pointerId", { value: 1 });
+  const { pointerId = 1, ...rest } = extra;
+  Object.defineProperty(event, "pointerId", { value: pointerId });
+  for (const [name, value] of Object.entries(rest)) Object.defineProperty(event, name, { value });
+  return event;
+}
+
+/** A touch event of `fingers` touches, which bubbles. */
+function touch(type: string, fingers: number): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "touches", { value: { length: fingers } });
   return event;
 }
 
@@ -119,6 +136,141 @@ describe("LabelmapOverlay", () => {
     expect(strokes).toHaveLength(1);
     expect(strokes[0]?.key).toBe("mine");
     expect(labelmap.voxels[4 + 8 * 3]).toBe(1);
+  });
+  /** An 8 × 8 mask (1 mm voxels) over a view of canvas pixel = 1 mm, with `tool` armed. */
+  const armedVolume = (tool: Partial<SegmentationTool> = {}, sample: Sampler | null = null) => {
+    const labelmap = Labelmap.empty(geometry, 2);
+    const strokes: LabelmapDiff[] = [];
+    const layer: LabelmapLayer = {
+      labelmaps: [
+        { key: "mine", seriesId: "s", labelmap, segments: [], editable: true, own: true },
+      ],
+      tool: {
+        key: "mine",
+        value: 1,
+        color: "#E5484D",
+        label: "Core",
+        mode: "brush",
+        size: 1,
+        range: {},
+        ...tool,
+      },
+      opacity: 0.55,
+      geometry: () => {},
+      stroke: (_key, diff) => strokes.push(diff),
+      disarm: () => {},
+    };
+    const element = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    element.append(canvas);
+    document.body.append(element);
+    render(
+      <LabelmapLayerContext.Provider value={layer}>
+        <LabelmapOverlay view={view(element)} seriesId="s" sample={sample} />
+      </LabelmapLayerContext.Provider>,
+    );
+    const painted = (value = 1) => [...labelmap.voxels].filter((v) => v === value).length;
+    return { element, canvas, labelmap, strokes, painted };
+  };
+
+  it("keeps one finger's touches from Cornerstone while armed; two fingers reach it", () => {
+    const { element, canvas } = armedVolume();
+    const seen: number[] = [];
+    // Cornerstone listens on the viewport element, after the overlay's capture-phase guard.
+    element.addEventListener("touchstart", (event) =>
+      seen.push((event as unknown as { touches: { length: number } }).touches.length),
+    );
+    element.addEventListener("touchmove", () => seen.push(-1));
+    act(() => {
+      canvas.dispatchEvent(touch("touchstart", 1));
+      canvas.dispatchEvent(touch("touchmove", 1));
+      canvas.dispatchEvent(touch("touchstart", 2));
+      canvas.dispatchEvent(touch("touchmove", 2));
+    });
+    expect(seen).toEqual([2, -1]);
+  });
+
+  it("paints with one finger, and drops the stroke when a second finger starts a pinch", () => {
+    const { element, painted, strokes } = armedVolume({ size: 3 });
+    const finger = { pointerType: "touch", isPrimary: true, pointerId: 7 };
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 2, 2, 0, finger));
+      element.dispatchEvent(pointer("pointermove", 4, 2, -1, finger));
+    });
+    expect(painted()).toBeGreaterThan(0);
+    act(() => {
+      element.dispatchEvent(
+        pointer("pointerdown", 6, 6, 0, { pointerType: "touch", isPrimary: false, pointerId: 8 }),
+      );
+      element.dispatchEvent(pointer("pointermove", 5, 2, -1, finger));
+      element.dispatchEvent(pointer("pointerup", 5, 2, 0, finger));
+      element.dispatchEvent(
+        pointer("pointerup", 6, 6, 0, { pointerType: "touch", isPrimary: false, pointerId: 8 }),
+      );
+    });
+    expect(painted()).toBe(0);
+    expect(strokes).toHaveLength(0);
+    // Once both fingers are up, one finger paints again.
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 2, 2, 0, finger));
+      element.dispatchEvent(pointer("pointerup", 2, 2, 0, finger));
+    });
+    expect(strokes).toHaveLength(1);
+  });
+
+  it("scales the disc with a pen's pressure, within the set diameter", () => {
+    const press = (pressure: number) => {
+      const { element, painted } = armedVolume({ size: 6 });
+      act(() => {
+        element.dispatchEvent(pointer("pointerdown", 4, 4, 0, { pointerType: "pen", pressure }));
+        element.dispatchEvent(pointer("pointerup", 4, 4, 0, { pointerType: "pen", pressure }));
+      });
+      cleanup();
+      return painted();
+    };
+    const full = press(1);
+    const light = press(0.1);
+    // A pen without pressure (0.5 throughout) paints the set diameter, as a mouse does.
+    expect(press(0.5)).toBe(full);
+    expect(light).toBeGreaterThan(0);
+    expect(light).toBeLessThan(full / 4);
+  });
+
+  it("grows the label from the voxel pressed over its connected range, one stroke", () => {
+    // The image: 100 in columns 0–2 and 6–7, 0 in columns 3–5.
+    const sample: Sampler = ([x]) => (x <= 2 || x >= 6 ? 100 : 0);
+    const { element, labelmap, painted, strokes } = armedVolume(
+      { mode: "grow", range: { lower: 50 } },
+      sample,
+    );
+    act(() => {
+      element.dispatchEvent(pointer("pointerdown", 1, 4, 0));
+      element.dispatchEvent(pointer("pointermove", 7, 4, -1));
+      element.dispatchEvent(pointer("pointerup", 7, 4, 0));
+    });
+    expect(painted()).toBe(3 * 8);
+    expect(labelmap.voxels[2 + 8 * 7]).toBe(1);
+    expect(labelmap.voxels[6]).toBe(0);
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]?.indices.length).toBe(24);
+  });
+});
+
+describe("stroke pressure", () => {
+  it("maps a pen's pressure to a share of the set diameter; others paint it whole", () => {
+    expect(new StrokePressure().scale({ pointerType: "mouse", pressure: 0.2 })).toBe(1);
+    expect(new StrokePressure().scale({ pointerType: "touch", pressure: 0.9 })).toBe(1);
+    const pen = new StrokePressure();
+    // Pressure unknown so far (0.5): the set diameter.
+    expect(pen.scale({ pointerType: "pen", pressure: 0.5 })).toBe(1);
+    expect(pen.scale({ pointerType: "pen", pressure: 0 })).toBe(1);
+    expect(pen.scale({ pointerType: "pen", pressure: 1 })).toBe(1);
+    // Now it reports pressure: linear from MIN_PRESSURE_SCALE, 0.5 included.
+    expect(pen.scale({ pointerType: "pen", pressure: 0.5 })).toBeCloseTo(
+      MIN_PRESSURE_SCALE + (1 - MIN_PRESSURE_SCALE) / 2,
+    );
+    expect(pen.scale({ pointerType: "pen", pressure: 0 })).toBeCloseTo(MIN_PRESSURE_SCALE);
+    expect(pen.scale({ pointerType: "pen", pressure: 3 })).toBe(1);
   });
 });
 
@@ -319,6 +471,24 @@ describe("painting 2D masks over a stack view", () => {
       [2, 1],
       [2, 2],
     ]);
+  });
+
+  it("grows the label over the image's connected pixels in the range", () => {
+    // Columns 0 and 2 hold 100, column 1 holds 0: from pixel [0, 1], only column 0 fills.
+    const sample: PixelSampler = ([i]) => (i === 1 ? 0 : 100);
+    const { painted, strokes } = paint(
+      { mode: "grow", range: { lower: 50, upper: 150 } },
+      [[1, 3]],
+      {
+        sample,
+      },
+    );
+    expect(painted(1)).toEqual([
+      [0, 0],
+      [0, 1],
+      [0, 2],
+    ]);
+    expect(strokes).toHaveLength(1);
   });
 
   it("leaves the pointer to the viewer when the armed mask is not the image's on screen", () => {

@@ -1,6 +1,13 @@
 import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
-import { applyDiff, interpolateSlices, Labelmap, LabelmapEdit } from "../src/labelmaps.ts";
+import {
+  applyDiff,
+  GROW_LIMIT,
+  interpolateSlices,
+  Labelmap,
+  LabelmapEdit,
+  regionGrow,
+} from "../src/labelmaps.ts";
 
 const geometry = (dimensions: [number, number, number], spacing: [number, number, number]) =>
   ({
@@ -104,5 +111,108 @@ describe("interpolateSlices", () => {
     expect(map.voxels[index([4, 4, 4], [I, J])]).toBe(1);
     expect(map.voxels[index([4, 1, 1], [I, J])]).toBe(0);
     expect(interpolateSlices(map, 3, 0)).toBeNull();
+  });
+});
+
+describe("region growing", () => {
+  const dims: [number, number, number] = [20, 20, 10];
+  const at = (i: number, j: number, k: number) => i + 20 * (j + 20 * k);
+  /** A synthetic image: two balls of value 100 (radius 3) apart, and a rim of 150 round one. */
+  const image = new Float32Array(20 * 20 * 10);
+  const ball = (cx: number, cy: number, cz: number, r: number, value: number) => {
+    for (let k = 0; k < 10; k++)
+      for (let j = 0; j < 20; j++)
+        for (let i = 0; i < 20; i++)
+          if ((i - cx) ** 2 + (j - cy) ** 2 + (k - cz) ** 2 <= r * r) image[at(i, j, k)] = value;
+  };
+  ball(5, 5, 5, 4, 150);
+  ball(5, 5, 5, 3, 100);
+  ball(14, 14, 5, 3, 100);
+  const inRange = (i: number, j: number, k: number) => {
+    const value = image[at(i, j, k)] ?? 0;
+    return value >= 90 && value <= 110;
+  };
+  const whole = { min: [0, 0, 0], max: [19, 19, 9] } as const;
+  const expected = (keep: (i: number, j: number, k: number) => boolean) => {
+    const out: number[] = [];
+    for (let n = 0; n < image.length; n++) {
+      const [i, j, k] = [n % 20, Math.floor(n / 20) % 20, Math.floor(n / 400)];
+      if (keep(i, j, k)) out.push(n);
+    }
+    return out;
+  };
+  const painted = (map: Labelmap, value: number) =>
+    [...map.voxels.keys()].filter((n) => map.voxels[n] === value);
+  const firstBall = (i: number, j: number, k: number) =>
+    (i - 5) ** 2 + (j - 5) ** 2 + (k - 5) ** 2 <= 9;
+
+  it("fills exactly the connected voxels in range in 3D, and is undone in one step", () => {
+    const map = Labelmap.empty(geometry(dims, [1, 1, 1]));
+    // Another label already inside the ball, and one outside it: painting overwrites the first.
+    map.voxels[at(5, 5, 5)] = 2;
+    map.voxels[at(0, 0, 0)] = 2;
+    const before = new Uint8Array(map.voxels);
+    const edit = new LabelmapEdit(map);
+    const count = regionGrow(edit, [5, 6, 5], 1, inRange, whole);
+    const diff = edit.finish();
+    const ball = expected(firstBall);
+    expect(count).toBe(ball.length);
+    expect(painted(map, 1)).toEqual(ball);
+    // The other ball (same values, not connected) and the rim (out of range) stay as they were.
+    expect(map.voxels[at(14, 14, 5)]).toBe(0);
+    expect(map.voxels[at(5, 5, 9)]).toBe(0);
+    expect(diff?.indices.length).toBe(ball.length);
+    if (!diff) throw new Error("no diff");
+    applyDiff(map, diff, "before");
+    expect(map.voxels).toEqual(before);
+    applyDiff(map, diff, "after");
+    expect(painted(map, 1)).toEqual(ball);
+  });
+
+  it("keeps to one slice when the box is one voxel thick, and to a bounded box", () => {
+    const map = Labelmap.empty(geometry(dims, [1, 1, 1]));
+    const slice = regionGrow(new LabelmapEdit(map), [5, 5, 5], 1, inRange, {
+      min: [0, 0, 5],
+      max: [19, 19, 5],
+    });
+    expect(painted(map, 1)).toEqual(expected((i, j, k) => k === 5 && firstBall(i, j, k)));
+    expect(slice).toBe(29);
+    const other = Labelmap.empty(geometry(dims, [1, 1, 1]));
+    regionGrow(new LabelmapEdit(other), [5, 5, 5], 3, inRange, {
+      min: [4, 4, 4],
+      max: [6, 6, 6],
+    });
+    expect(painted(other, 3)).toEqual(
+      expected((i, j, k) => firstBall(i, j, k) && [i, j, k].every((c) => c >= 4 && c <= 6)),
+    );
+  });
+
+  it("fills nothing from a seed out of range or outside the box", () => {
+    const map = Labelmap.empty(geometry(dims, [1, 1, 1]));
+    const edit = new LabelmapEdit(map);
+    expect(regionGrow(edit, [0, 0, 0], 1, inRange, whole)).toBe(0);
+    expect(regionGrow(edit, [5, 5, 5], 1, inRange, { min: [0, 0, 0], max: [3, 3, 3] })).toBe(0);
+    expect(edit.finish()).toBeNull();
+  });
+
+  it("visits at most GROW_LIMIT voxels around the seed", () => {
+    const big = Labelmap.empty(geometry([400, 400, 40], [1, 1, 1]));
+    const count = regionGrow(new LabelmapEdit(big), [200, 200, 20], 1, () => true, {
+      min: [0, 0, 0],
+      max: [399, 399, 39],
+    });
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(GROW_LIMIT);
+  });
+
+  it("an edit cancelled puts every voxel back", () => {
+    const map = Labelmap.empty(geometry(dims, [1, 1, 1]));
+    map.voxels[at(5, 5, 5)] = 2;
+    const edit = new LabelmapEdit(map);
+    regionGrow(edit, [5, 5, 5], 1, inRange, whole);
+    edit.cancel();
+    expect(painted(map, 2)).toEqual([at(5, 5, 5)]);
+    expect(painted(map, 1)).toEqual([]);
+    expect(edit.finish()).toBeNull();
   });
 });

@@ -30,6 +30,12 @@ export interface ViewerHook {
   clientPointOfImage(pixel: [number, number]): [number, number];
   /** Red, green, blue and alpha of the 2D mask layer at the centre of pixel `[column, row]`. */
   labelmapImage(pixel: [number, number]): [number, number, number, number];
+  /** The camera's focal point and parallel scale (smaller: zoomed in), and the window. */
+  view(): {
+    focalPoint: [number, number, number];
+    parallelScale: number;
+    voi: { lower: number; upper: number } | undefined;
+  };
 }
 
 /** The hooks of a volume viewer: one entry per viewport, by its plane key. */
@@ -152,6 +158,15 @@ export function exposeViewer(
         1,
       ).data;
       return [r, g, b, a];
+    },
+    view() {
+      const { focalPoint = [0, 0, 0], parallelScale = 0 } = viewport.getCamera();
+      const range = viewport.getProperties().voiRange;
+      return {
+        focalPoint: [...focalPoint] as [number, number, number],
+        parallelScale,
+        voi: range ? { lower: range.lower, upper: range.upper } : undefined,
+      };
     },
   };
 }

@@ -220,7 +220,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         bindings: [{ mouseButton: MouseBindings.Primary }],
       });
       toolGroup.setToolActive("Pan", { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
-      toolGroup.setToolActive("Zoom", { bindings: [{ mouseButton: MouseBindings.Secondary }] });
+      // Two fingers pinch to zoom and move to pan (Cornerstone's Zoom tool pans with them).
+      toolGroup.setToolActive("Zoom", {
+        bindings: [{ mouseButton: MouseBindings.Secondary }, { numTouchPoints: 2 }],
+      });
       toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
 
       /** EXIF orientation of the current image, as a camera turn, when it changes. */

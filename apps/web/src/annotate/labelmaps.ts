@@ -73,6 +73,10 @@ const paintMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.paint",
   defaultMessage: "Paint {label}",
 });
+const growMessage = defineMessage<{ label: string }>({
+  id: "labelmaps.undo.grow",
+  defaultMessage: "Grow {label}",
+});
 const interpolateMessage = defineMessage<{ label: string }>({
   id: "labelmaps.undo.interpolate",
   defaultMessage: "Interpolate {label}",
@@ -877,6 +881,8 @@ export interface BrushSettings {
   readonly mode: BrushMode;
   readonly size: number;
   readonly range: { readonly lower?: number; readonly upper?: number };
+  /** Region growing on volumes in 3D, within the brush diameter (otherwise in the slice). */
+  readonly grow3d: boolean;
 }
 
 export interface WorkspaceLabelmaps {
@@ -944,11 +950,19 @@ const BRUSH_KEY = "ygg-brush";
 
 /** The brush settings this device used last, or the defaults. */
 export function storedBrush(): BrushSettings {
-  const defaults: BrushSettings = { mode: "brush", size: BRUSH_SIZES.initial, range: {} };
+  const defaults: BrushSettings = {
+    mode: "brush",
+    size: BRUSH_SIZES.initial,
+    range: {},
+    grow3d: false,
+  };
   try {
     const value = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? "null") as Partial<BrushSettings>;
     const mode =
-      value?.mode === "brush" || value?.mode === "threshold" || value?.mode === "eraser"
+      value?.mode === "brush" ||
+      value?.mode === "threshold" ||
+      value?.mode === "eraser" ||
+      value?.mode === "grow"
         ? value.mode
         : defaults.mode;
     const size =
@@ -964,6 +978,7 @@ export function storedBrush(): BrushSettings {
       mode,
       size,
       range: { ...(lower !== undefined && { lower }), ...(upper !== undefined && { upper }) },
+      grow3d: value?.grow3d === true,
     };
   } catch {
     return defaults;
@@ -1201,6 +1216,7 @@ export function useWorkspaceLabelmaps({
       mode: brush.mode,
       size: brush.size,
       range: brush.range,
+      grow3d: brush.grow3d,
     };
   }, [tool, armed, armedKey, painting, brush]);
 
@@ -1239,7 +1255,9 @@ export function useWorkspaceLabelmaps({
       const label =
         now?.mode === "eraser"
           ? intl.formatMessage(messages.erase)
-          : intl.formatMessage(paintMessage, { label: now?.label ?? "" });
+          : intl.formatMessage(now?.mode === "grow" ? growMessage : paintMessage, {
+              label: now?.label ?? "",
+            });
       record(key, label, diff);
     },
     disarm: () => setTool(null),

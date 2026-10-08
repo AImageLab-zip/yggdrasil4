@@ -11,7 +11,12 @@ export const TOOL_KEYS = { Point: "p", Box: "o", Polygon: "g" } as const;
 export const HOLE_KEY = "shift+g";
 
 /** The brush modes of labelmap tasks. */
-export const MODE_KEYS: Record<BrushMode, string> = { brush: "b", threshold: "t", eraser: "e" };
+export const MODE_KEYS: Record<BrushMode, string> = {
+  brush: "b",
+  threshold: "t",
+  eraser: "e",
+  grow: "l",
+};
 
 /** Slice interpolation of the armed labelmap. */
 export const INTERPOLATE_KEY = "i";

@@ -534,7 +534,7 @@ const generated = defineMessages({
   "guide.task.brushModes": {
     id: "guide.task.brushModes",
     defaultMessage:
-      "Paint ({brush}), paint only within an intensity range ({threshold}), or erase ({eraser}).",
+      "Paint ({brush}), paint only within an intensity range ({threshold}), erase ({eraser}), or grow a region within the range from the point you press ({grow}).",
   },
   "guide.task.brushSize": {
     id: "guide.task.brushSize",

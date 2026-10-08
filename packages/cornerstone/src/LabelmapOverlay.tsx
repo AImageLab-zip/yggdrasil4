@@ -13,9 +13,11 @@
  */
 import { Enums, type Types } from "@cornerstonejs/core";
 import {
+  type IndexBox,
   type Labelmap,
   LabelmapEdit,
   type LabelmapLayer,
+  regionGrow,
   type SegmentationTool,
   type ShownLabelmap,
   useLabelmapLayer,
@@ -24,6 +26,7 @@ import { type RefObject, useEffect, useRef } from "react";
 import { add, dot, indexToWorld, norm, scaled, sub, type Vec3, worldToIndex } from "./geometry.ts";
 import type { ShapeView, ViewImage } from "./ShapeOverlay.tsx";
 import { exposeLabelmapCanvas } from "./testHooks.ts";
+import { StrokePressure, useTouchGuard } from "./touch.ts";
 
 /** Others' masks (review, proposals) are drawn this much less opaque than the reader's own. */
 const OTHERS = 0.8;
@@ -217,8 +220,10 @@ interface Brush {
   readonly tool: SegmentationTool;
   readonly target: ShownLabelmap & { readonly labelmap: Labelmap };
   readonly layer: LabelmapLayer;
-  /** Paints one disc of the tool centred on world position `centre`. */
-  readonly dab: (edit: LabelmapEdit, centre: Vec3) => void;
+  /** Paints one disc of the tool, of diameter `size`, centred on world position `centre`. */
+  readonly dab: (edit: LabelmapEdit, centre: Vec3, size: number) => void;
+  /** In `grow` mode: grows the region from the voxel at world position `centre`. */
+  readonly grow: (edit: LabelmapEdit, centre: Vec3) => void;
   /** A stroke starts on `labelmap`. */
   readonly begin?: (labelmap: Labelmap) => void;
 }
@@ -236,7 +241,10 @@ function axesOf(view: ShapeView) {
  * The brush over one view: with a tool armed (`brush()` is not null) the primary button paints
  * strokes, which go to the layer once finished, and the cursor circle shows the brush's diameter.
  * It takes the primary button before Cornerstone's tools see it; the other buttons and the wheel
- * stay theirs, so the reader can pan, zoom and scroll while painting.
+ * stay theirs, so the reader can pan, zoom and scroll while painting. A finger paints as the
+ * primary button does, and a second finger hands both to Cornerstone's pinch (pan and zoom),
+ * dropping what the first one painted; a pen's pressure scales the discs (`StrokePressure`). In
+ * `grow` mode a press grows the region from the voxel pressed, one stroke.
  */
 function useBrush(
   view: ShapeView,
@@ -246,8 +254,18 @@ function useBrush(
   const element = view.viewport.element;
   const current = useRef(brush);
   current.current = brush;
+  useTouchGuard(element, () => current.current() !== null);
   useEffect(() => {
-    let stroke: { edit: LabelmapEdit; last: Vec3; key: string; brush: Brush } | null = null;
+    let stroke: {
+      edit: LabelmapEdit;
+      last: Vec3;
+      key: string;
+      brush: Brush;
+      pressure: StrokePressure;
+    } | null = null;
+    /** Touch pointers down on the view, and whether they make a gesture of several fingers. */
+    const touches = new Set<number>();
+    let gesture = false;
     const canvasPoint = (event: PointerEvent): [number, number] => {
       const box = element.getBoundingClientRect();
       return [event.clientX - box.left, event.clientY - box.top];
@@ -257,7 +275,7 @@ function useBrush(
       const circle = cursor.current;
       if (!circle) return;
       const now = current.current();
-      if (!now || !event) {
+      if (!now || !event || event.pointerType === "touch") {
         circle.setAttribute("visibility", "hidden");
         return;
       }
@@ -270,15 +288,34 @@ function useBrush(
       circle.setAttribute("visibility", "visible");
     };
     /** Paints from `from` to `to`: discs at most a quarter diameter apart. */
-    const segment = (brush: Brush, edit: LabelmapEdit, from: Vec3, to: Vec3) => {
+    const segment = (brush: Brush, edit: LabelmapEdit, from: Vec3, to: Vec3, size: number) => {
       const length = norm(sub(to, from));
-      const count = Math.max(1, Math.ceil(length / Math.max(brush.tool.size / 4, 0.1)));
-      for (let s = 1; s <= count; s++) brush.dab(edit, add(from, scaled(sub(to, from), s / count)));
+      const count = Math.max(1, Math.ceil(length / Math.max(size / 4, 0.1)));
+      for (let s = 1; s <= count; s++) {
+        brush.dab(edit, add(from, scaled(sub(to, from), s / count)), size);
+      }
+    };
+    /** Drops the stroke in progress: what it painted is put back, nothing is recorded. */
+    const drop = () => {
+      if (!stroke) return;
+      stroke.edit.cancel();
+      stroke.edit.labelmap.changed();
+      stroke = null;
     };
 
     const down = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        touches.add(event.pointerId);
+        if (touches.size > 1) {
+          // A second finger: the gesture is Cornerstone's pinch.
+          gesture = true;
+          drop();
+          showCursor(null);
+          return;
+        }
+      }
       const now = current.current();
-      if (event.button !== 0 || !now) return;
+      if (event.button !== 0 || event.isPrimary === false || !now || gesture) return;
       event.preventDefault();
       event.stopPropagation();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -287,22 +324,35 @@ function useBrush(
       now.begin?.(labelmap);
       const edit = new LabelmapEdit(labelmap);
       const world = worldAt(event);
-      now.dab(edit, world);
+      const pressure = new StrokePressure();
+      if (now.tool.mode === "grow") now.grow(edit, world);
+      else now.dab(edit, world, now.tool.size * pressure.scale(event));
       labelmap.changed();
-      stroke = { edit, last: world, key: now.target.key, brush: now };
+      stroke = { edit, last: world, key: now.target.key, brush: now, pressure };
     };
     const move = (event: PointerEvent) => {
       showCursor(event);
-      if (!stroke) return;
+      if (!stroke || event.isPrimary === false || stroke.brush.tool.mode === "grow") return;
       const world = worldAt(event);
-      segment(stroke.brush, stroke.edit, stroke.last, world);
+      const { brush, edit, last, pressure } = stroke;
+      segment(brush, edit, last, world, brush.tool.size * pressure.scale(event));
       stroke.last = world;
-      stroke.edit.labelmap.changed();
+      edit.labelmap.changed();
     };
     // A cancelled pointer (a touch taken over by the browser, a pen leaving) ends the stroke too:
     // what it painted is kept, marked unsaved and undoable. Its `button` is -1.
     const up = (event: PointerEvent) => {
-      if (!stroke || (event.type === "pointerup" && event.button !== 0)) return;
+      if (event.pointerType === "touch") {
+        touches.delete(event.pointerId);
+        if (touches.size === 0) gesture = false;
+      }
+      if (
+        !stroke ||
+        event.isPrimary === false ||
+        (event.type === "pointerup" && event.button !== 0)
+      ) {
+        return;
+      }
       event.stopPropagation();
       const { edit, key, brush } = stroke;
       stroke = null;
@@ -361,6 +411,72 @@ function volumeDab(
       edit.set(index, value);
     }
   }
+}
+
+/**
+ * Grows the tool's label in a volume mask from the voxel at world position `centre` (spec §12,
+ * region grow): over the voxels connected to it whose image value lies in the tool's range,
+ * within the slice of index axis `axis` through it, or in 3D (`tool.grow3d`) within a cube of the
+ * brush's diameter around it.
+ */
+export function volumeGrow(
+  edit: LabelmapEdit,
+  centre: Vec3,
+  tool: SegmentationTool,
+  sample: Sampler | null,
+  axis: 0 | 1 | 2,
+) {
+  if (!sample) return;
+  const { geometry } = edit.labelmap;
+  const [I, J, K] = geometry.dimensions;
+  const seed = worldToIndex(geometry, centre).map(Math.round) as [number, number, number];
+  let box: IndexBox;
+  if (tool.grow3d) {
+    const reach = geometry.spacing.map((s) => Math.ceil(tool.size / 2 / (s || 1)));
+    box = {
+      min: [0, 1, 2].map((a) => (seed[a] ?? 0) - (reach[a] ?? 0)) as [number, number, number],
+      max: [0, 1, 2].map((a) => (seed[a] ?? 0) + (reach[a] ?? 0)) as [number, number, number],
+    };
+  } else {
+    const min: [number, number, number] = [0, 0, 0];
+    const max: [number, number, number] = [I - 1, J - 1, K - 1];
+    min[axis] = seed[axis];
+    max[axis] = seed[axis];
+    box = { min, max };
+  }
+  regionGrow(
+    edit,
+    seed,
+    tool.value,
+    (i, j, k) => inRange(tool, sample(indexToWorld(geometry, [i, j, k]))),
+    box,
+  );
+}
+
+/**
+ * Grows the tool's label on a 2D mask of `image` from the pixel at world position `centre`: over
+ * the pixels connected to it whose image value lies in the tool's range, in the whole image.
+ */
+export function imageGrow(
+  image: ViewImage,
+  edit: LabelmapEdit,
+  centre: Vec3,
+  tool: SegmentationTool,
+  sample: PixelSampler | null,
+) {
+  if (!sample) return;
+  const [I, J] = edit.labelmap.geometry.dimensions;
+  const [x, y] = image.pixels.fromWorld(centre);
+  regionGrow(
+    edit,
+    [Math.round(x), Math.round(y), 0],
+    tool.value,
+    (i, j) => inRange(tool, sample([i, j])),
+    {
+      min: [0, 0, 0],
+      max: [I - 1, J - 1, 0],
+    },
+  );
 }
 
 /** The value of pixel `[column, row]` of the image on screen, for the threshold brush. */
@@ -456,7 +572,8 @@ function ImageOverlay({
       tool,
       target: { ...target, labelmap: target.labelmap },
       layer,
-      dab: (edit, centre) => imageDab(image, edit, centre, tool, sample),
+      dab: (edit, centre, size) => imageDab(image, edit, centre, { ...tool, size }, sample),
+      grow: (edit, centre) => imageGrow(image, edit, centre, tool, sample),
     };
   };
   useBrush(view, brush, cursor);
@@ -545,6 +662,11 @@ function Overlay({
     return () => exposeLabelmapCanvas(seriesId, view.name, null);
   }, [seriesId, view.name]);
 
+  /** The index axis across the view: the slice a stroke paints on. */
+  const axisOf = (shown: ShownLabelmap): 0 | 1 | 2 => {
+    const normal = view.viewport.getCamera().viewPlaneNormal;
+    return normal ? axisAlong(shown, vec(normal)) : 2;
+  };
   useBrush(
     view,
     () => {
@@ -555,7 +677,8 @@ function Overlay({
         tool: now.tool,
         target: { ...now.target, labelmap },
         layer: current.current.layer,
-        dab: (edit, centre) => volumeDab(view, edit, centre, now.tool, sampler),
+        dab: (edit, centre, size) => volumeDab(view, edit, centre, { ...now.tool, size }, sampler),
+        grow: (edit, centre) => volumeGrow(edit, centre, now.tool, sampler, axisOf(now.target)),
         begin: (painted) => {
           const normal = view.viewport.getCamera().viewPlaneNormal;
           if (normal) painted.axis = axisAlong(now.target, vec(normal));

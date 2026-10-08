@@ -22,6 +22,8 @@ export {
 export {
   applyDiff,
   type BrushMode,
+  GROW_LIMIT,
+  type IndexBox,
   interpolateSlices,
   Labelmap,
   type LabelmapDiff,
@@ -30,6 +32,7 @@ export {
   LabelmapLayerContext,
   type LabelmapSegment,
   type LabelmapVoxels,
+  regionGrow,
   type SegmentationTool,
   type ShownLabelmap,
   useLabelmapLayer,
