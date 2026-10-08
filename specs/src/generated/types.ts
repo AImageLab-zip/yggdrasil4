@@ -484,6 +484,17 @@ export interface DicomAssetStructure {
    * @maxItems 2
    */
   pixelSpacing?: [number, number];
+  /**
+   * Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).
+   */
+  sliceThickness?: number;
+  /**
+   * Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).
+   *
+   * @minItems 1
+   * @maxItems 4096
+   */
+  framePositions?: [[number, number, number], ...[number, number, number][]];
 }
 /**
  * Structure of a PNG or JPEG image.

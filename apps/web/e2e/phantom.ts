@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { indexToWorld } from "../../../packages/cornerstone/src/geometry.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
-import { newUid, orientationCt } from "../../../scripts/seed/synthetic.ts";
+import { newUid, orientationCt, orientationEnhancedCt } from "../../../scripts/seed/synthetic.ts";
 import type { FreshProject } from "./fresh.ts";
 import { volumeHook } from "./viewer.ts";
 
@@ -28,20 +28,30 @@ export async function maskVoxels(file: Uint8Array) {
 
 /**
  * Uploads the orientation phantom (one axial CT series) through the upload page, as a signed-in
- * admin whose keys are unlocked, with patient pseudonym `pseudonym`.
+ * admin whose keys are unlocked, with patient pseudonym `pseudonym`: one instance per slice, or
+ * (`enhanced`) one Enhanced CT instance whose frames are the slices, out of order.
  */
 export async function uploadPhantom(
   page: Page,
   project: FreshProject,
   testInfo: TestInfo,
   pseudonym: string,
+  storage: "single-frame" | "enhanced" = "single-frame",
 ): Promise<void> {
-  const files = orientationCt("Doe^Jane", "axial", {
+  const options = {
     patientId: `MRN-${pseudonym}`,
     // Clean Descriptors scrubs the patient's name from it; the review screen shows what stays.
     description: "PHANTOM Doe",
     studyUid: newUid(),
-  }).files;
+  };
+  const files =
+    storage === "enhanced"
+      ? orientationEnhancedCt("Doe^Jane", "axial", {
+          ...options,
+          // Odd slices first, then even ones: the frames' positions place them.
+          instances: [Array.from({ length: 32 }, (_, f) => (f < 16 ? 2 * f + 1 : 2 * (f - 16)))],
+        }).files
+      : orientationCt("Doe^Jane", "axial", options).files;
   const paths = files.map((bytes, i) => {
     const path = testInfo.outputPath(`phantom-${i}.dcm`);
     writeFileSync(path, bytes);
@@ -52,7 +62,7 @@ export async function uploadPhantom(
   const chooser = page.waitForEvent("filechooser");
   await page.locator('[data-guide="upload-choose-files"]').click();
   await (await chooser).setFiles(paths);
-  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} file`);
   await page
     .locator('[data-guide="upload-patient"]')
     .getByRole("textbox", { name: "Pseudonym" })

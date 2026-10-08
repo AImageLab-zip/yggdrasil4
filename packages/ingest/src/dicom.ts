@@ -115,32 +115,115 @@ export function seriesOf(dict: Dataset): SeriesMeta {
   };
 }
 
-/** Where a de-identified instance sits in its series (`DicomAssetStructure`). */
+/** The items of a sequence element (dcmjs reads them as data sets). */
+function items(dict: Dataset | undefined, tag: string): Dataset[] {
+  const element = dict?.[tag];
+  return element?.vr === "SQ" ? ((element.Value ?? []) as Dataset[]) : [];
+}
+
+/** Functional group sequences (PS3.3 C.7.6.16) and the attributes this module reads in them. */
+const SHARED_GROUPS = "52009229";
+const PER_FRAME_GROUPS = "52009230";
+const PLANE_POSITION = "00209113";
+const PLANE_ORIENTATION = "00209116";
+const PIXEL_MEASURES = "00289110";
+const POSITION = "00200032";
+const ORIENTATION = "00200037";
+const SPACING = "00280030";
+const THICKNESS = "00180050";
+
+/** At most this many frame positions are recorded (`framePositions` in entity-meta-v1). */
+export const MAX_FRAME_POSITIONS = 4096;
+
+/** Valid values of the placement attributes, or undefined. */
+const placement = {
+  position: (values: number[]) => (values.length === 3 ? (values as Vec3) : undefined),
+  orientation: (values: number[]) =>
+    values.length === 6 && values.every((value) => Math.abs(value) <= 1)
+      ? (values as [number, number, number, number, number, number])
+      : undefined,
+  spacing: (values: number[]) =>
+    values.length === 2 && values.every((value) => value > 0)
+      ? (values as [number, number])
+      : undefined,
+  thickness: (values: number[]) =>
+    values.length === 1 && (values[0] ?? 0) > 0 ? values[0] : undefined,
+};
+
+type Vec3 = [number, number, number];
+
+/** Tolerance on direction cosines (volume-v1.md §2). */
+const EPS_DIR = 1e-4;
+const sameNumbers = (a: readonly number[] | undefined, b: readonly number[] | undefined, eps = 0) =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.length === b.length &&
+    a.every((value, i) => Math.abs(value - (b[i] ?? Number.NaN)) <= eps));
+
+/**
+ * Each frame's placement in an enhanced multi-frame instance (volume-v1.md §3): an attribute is
+ * read from the frame's Per-frame Functional Groups item, then the Shared Functional Groups, then
+ * the top-level data set, as the SDK reads them. Undefined when the instance has no functional
+ * groups, or when its frames do not share one orientation and pixel spacing.
+ */
+function framePlacement(dict: Dataset, frames: number) {
+  const shared = items(dict, SHARED_GROUPS)[0];
+  const perFrame = items(dict, PER_FRAME_GROUPS);
+  if (!shared && perFrame.length === 0) return undefined;
+  if (perFrame.length !== frames || frames > MAX_FRAME_POSITIONS) return undefined;
+  const read = (frame: Dataset | undefined, sequence: string, tag: string) => {
+    for (const groups of [frame, shared]) {
+      const element = items(groups, sequence)[0];
+      if (element?.[tag]) return numbers(element, tag);
+    }
+    return numbers(dict, tag);
+  };
+  const placed = perFrame.map((frame) => ({
+    position: placement.position(read(frame, PLANE_POSITION, POSITION)),
+    orientation: placement.orientation(read(frame, PLANE_ORIENTATION, ORIENTATION)),
+    spacing: placement.spacing(read(frame, PIXEL_MEASURES, SPACING)),
+    thickness: placement.thickness(read(frame, PIXEL_MEASURES, THICKNESS)),
+  }));
+  const [first] = placed;
+  if (!first?.orientation) return undefined;
+  const positions: Vec3[] = [];
+  for (const { position, orientation, spacing } of placed) {
+    if (!position || !sameNumbers(orientation, first.orientation, EPS_DIR)) return undefined;
+    if (!sameNumbers(spacing, first.spacing)) return undefined;
+    positions.push(position);
+  }
+  return {
+    imageOrientationPatient: first.orientation,
+    pixelSpacing: first.spacing,
+    sliceThickness: first.thickness,
+    framePositions: positions as NonNullable<DicomAssetStructure["framePositions"]>,
+  };
+}
+
+/**
+ * Where a de-identified instance sits in its series (`DicomAssetStructure`). An enhanced
+ * multi-frame instance records each frame's position, with the orientation and pixel spacing its
+ * frames share (`framePositions`, read from the functional groups).
+ */
 export function structureOf(dict: Dataset): DicomAssetStructure {
   const uid = text(dict, "00080018");
   const integer = (tag: string, minimum: number) => {
     const value = numbers(dict, tag)[0];
     return value !== undefined && Number.isInteger(value) && value >= minimum ? value : undefined;
   };
-  const position = numbers(dict, "00200032");
-  const orientation = numbers(dict, "00200037");
-  const spacing = numbers(dict, "00280030");
+  const frames = integer("00280008", 1);
   const structure: DicomAssetStructure = {
     sopInstanceUid: uid && /^[0-9]+(?:\.[0-9]+)*$/.test(uid) && uid.length <= 64 ? uid : undefined,
     instanceNumber: integer("00200013", Number.MIN_SAFE_INTEGER),
-    frames: integer("00280008", 1),
+    frames,
     rows: integer("00280010", 1),
     columns: integer("00280011", 1),
-    imagePositionPatient:
-      position.length === 3 ? (position as [number, number, number]) : undefined,
-    imageOrientationPatient:
-      orientation.length === 6 && orientation.every((value) => Math.abs(value) <= 1)
-        ? (orientation as [number, number, number, number, number, number])
-        : undefined,
-    pixelSpacing:
-      spacing.length === 2 && spacing.every((value) => value > 0)
-        ? (spacing as [number, number])
-        : undefined,
+    imagePositionPatient: placement.position(numbers(dict, POSITION)),
+    imageOrientationPatient: placement.orientation(numbers(dict, ORIENTATION)),
+    pixelSpacing: placement.spacing(numbers(dict, SPACING)),
+    sliceThickness: placement.thickness(numbers(dict, THICKNESS)),
+    ...framePlacement(dict, frames ?? 1),
   };
   return Object.fromEntries(
     Object.entries(structure).filter(([, value]) => value !== undefined),

@@ -923,6 +923,23 @@ export class FreshProject {
     );
   }
 
+  /** The opened metadata of series `seriesId` (`entity-meta-v1`), as processors read it. */
+  async seriesMeta(seriesId: string): Promise<Record<string, unknown>> {
+    const row = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/series/{series_id}", {
+        params: { path: { project_id: this.id, series_id: seriesId } },
+      }),
+      "reading a series row",
+    );
+    const key = await this.objectKey(row.id, row.encMeta.sealedKey);
+    const plaintext = openBoundObject(key, fromBase64(row.encMeta.enc), {
+      context: { type: "entity-meta", projectId: this.id, kind: "series", parentId: row.studyId },
+      objectId: row.id,
+      revision: row.encMeta.revision,
+    });
+    return JSON.parse(new TextDecoder().decode(plaintext));
+  }
+
   /** The plaintext of asset `assetId`, downloaded and decrypted. */
   async readAsset(assetId: string): Promise<Uint8Array> {
     const { api } = this.admin.session;

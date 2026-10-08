@@ -1,0 +1,20 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "sopInstanceUid": "2.25.98765432109876543210987654321",
+    "instanceNumber": 1,
+    "frames": 3,
+    "rows": 512,
+    "columns": 512,
+    "imageOrientationPatient": [1, 0, 0, 0, 1, 0],
+    "pixelSpacing": [0.7, 0.7],
+    "sliceThickness": 1.25,
+    "framePositions": [
+      [-180.0, -180.0, -391.5],
+      [-180.0, -180.0, -394.0],
+      [-180.0, -180.0, -392.75]
+    ]
+  }
+}

@@ -7062,7 +7062,7 @@ return errors === 0;
 validate235.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v51 = validate239;
-const schema101 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.","$ref":"urn:ygg:schema:geometry:volume:1"}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
+const schema101 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.","$ref":"urn:ygg:schema:geometry:volume:1"}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
 const schema102 = {"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false};
 const schema103 = {"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"};
 const pattern25 = new RegExp("^[^\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
@@ -8022,7 +8022,7 @@ return errors === 0;
 validate251.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 const schema109 = {"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false};
-const schema110 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}}},"additionalProperties":false};
+const schema110 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}}},"additionalProperties":false};
 
 function validate262(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -8036,7 +8036,7 @@ evaluated0.items = undefined;
 }
 if(data && typeof data == "object" && !Array.isArray(data)){
 for(const key0 in data){
-if(!((((((((key0 === "sopInstanceUid") || (key0 === "instanceNumber")) || (key0 === "frames")) || (key0 === "rows")) || (key0 === "columns")) || (key0 === "imagePositionPatient")) || (key0 === "imageOrientationPatient")) || (key0 === "pixelSpacing"))){
+if(!(func1.call(schema110.properties, key0))){
 const err0 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err0];
@@ -8351,14 +8351,124 @@ vErrors.push(err25);
 errors++;
 }
 }
-}
-else {
-const err26 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.sliceThickness !== undefined){
+let data11 = data.sliceThickness;
+if((typeof data11 == "number") && (isFinite(data11))){
+if(data11 <= 0 || isNaN(data11)){
+const err26 = {instancePath:instancePath+"/sliceThickness",schemaPath:"#/properties/sliceThickness/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
 if(vErrors === null){
 vErrors = [err26];
 }
 else {
 vErrors.push(err26);
+}
+errors++;
+}
+}
+else {
+const err27 = {instancePath:instancePath+"/sliceThickness",schemaPath:"#/properties/sliceThickness/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err27];
+}
+else {
+vErrors.push(err27);
+}
+errors++;
+}
+}
+if(data.framePositions !== undefined){
+let data12 = data.framePositions;
+if(Array.isArray(data12)){
+if(data12.length > 4096){
+const err28 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
+if(vErrors === null){
+vErrors = [err28];
+}
+else {
+vErrors.push(err28);
+}
+errors++;
+}
+if(data12.length < 1){
+const err29 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(vErrors === null){
+vErrors = [err29];
+}
+else {
+vErrors.push(err29);
+}
+errors++;
+}
+const len3 = data12.length;
+for(let i3=0; i3<len3; i3++){
+let data13 = data12[i3];
+if(Array.isArray(data13)){
+if(data13.length > 3){
+const err30 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+if(vErrors === null){
+vErrors = [err30];
+}
+else {
+vErrors.push(err30);
+}
+errors++;
+}
+if(data13.length < 3){
+const err31 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+if(vErrors === null){
+vErrors = [err31];
+}
+else {
+vErrors.push(err31);
+}
+errors++;
+}
+const len4 = data13.length;
+for(let i4=0; i4<len4; i4++){
+let data14 = data13[i4];
+if(!((typeof data14 == "number") && (isFinite(data14)))){
+const err32 = {instancePath:instancePath+"/framePositions/" + i3+"/" + i4,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err32];
+}
+else {
+vErrors.push(err32);
+}
+errors++;
+}
+}
+}
+else {
+const err33 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err33];
+}
+else {
+vErrors.push(err33);
+}
+errors++;
+}
+}
+}
+else {
+const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err34];
+}
+else {
+vErrors.push(err34);
+}
+errors++;
+}
+}
+}
+else {
+const err35 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err35];
+}
+else {
+vErrors.push(err35);
 }
 errors++;
 }
@@ -9337,7 +9447,7 @@ evaluated0.items = undefined;
 }
 if(data && typeof data == "object" && !Array.isArray(data)){
 for(const key0 in data){
-if(!((((((((key0 === "sopInstanceUid") || (key0 === "instanceNumber")) || (key0 === "frames")) || (key0 === "rows")) || (key0 === "columns")) || (key0 === "imagePositionPatient")) || (key0 === "imageOrientationPatient")) || (key0 === "pixelSpacing"))){
+if(!(func1.call(schema110.properties, key0))){
 const err0 = {instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"};
 if(vErrors === null){
 vErrors = [err0];
@@ -9652,14 +9762,124 @@ vErrors.push(err25);
 errors++;
 }
 }
-}
-else {
-const err26 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data.sliceThickness !== undefined){
+let data11 = data.sliceThickness;
+if((typeof data11 == "number") && (isFinite(data11))){
+if(data11 <= 0 || isNaN(data11)){
+const err26 = {instancePath:instancePath+"/sliceThickness",schemaPath:"#/properties/sliceThickness/exclusiveMinimum",keyword:"exclusiveMinimum",params:{comparison: ">", limit: 0},message:"must be > 0"};
 if(vErrors === null){
 vErrors = [err26];
 }
 else {
 vErrors.push(err26);
+}
+errors++;
+}
+}
+else {
+const err27 = {instancePath:instancePath+"/sliceThickness",schemaPath:"#/properties/sliceThickness/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err27];
+}
+else {
+vErrors.push(err27);
+}
+errors++;
+}
+}
+if(data.framePositions !== undefined){
+let data12 = data.framePositions;
+if(Array.isArray(data12)){
+if(data12.length > 4096){
+const err28 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
+if(vErrors === null){
+vErrors = [err28];
+}
+else {
+vErrors.push(err28);
+}
+errors++;
+}
+if(data12.length < 1){
+const err29 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(vErrors === null){
+vErrors = [err29];
+}
+else {
+vErrors.push(err29);
+}
+errors++;
+}
+const len3 = data12.length;
+for(let i3=0; i3<len3; i3++){
+let data13 = data12[i3];
+if(Array.isArray(data13)){
+if(data13.length > 3){
+const err30 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+if(vErrors === null){
+vErrors = [err30];
+}
+else {
+vErrors.push(err30);
+}
+errors++;
+}
+if(data13.length < 3){
+const err31 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+if(vErrors === null){
+vErrors = [err31];
+}
+else {
+vErrors.push(err31);
+}
+errors++;
+}
+const len4 = data13.length;
+for(let i4=0; i4<len4; i4++){
+let data14 = data13[i4];
+if(!((typeof data14 == "number") && (isFinite(data14)))){
+const err32 = {instancePath:instancePath+"/framePositions/" + i3+"/" + i4,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err32];
+}
+else {
+vErrors.push(err32);
+}
+errors++;
+}
+}
+}
+else {
+const err33 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err33];
+}
+else {
+vErrors.push(err33);
+}
+errors++;
+}
+}
+}
+else {
+const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err34];
+}
+else {
+vErrors.push(err34);
+}
+errors++;
+}
+}
+}
+else {
+const err35 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err35];
+}
+else {
+vErrors.push(err35);
 }
 errors++;
 }

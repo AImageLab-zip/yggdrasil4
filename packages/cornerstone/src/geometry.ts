@@ -51,7 +51,7 @@ export function worldToIndex({ origin, spacing, direction }: VolumeGeometry, wor
 export type NotAVolume =
   /** An instance lacks its position, orientation, rows or columns. */
   | "missing"
-  /** Multi-frame instances: per-frame positions are not in the asset metadata. */
+  /** A multi-frame instance without per-frame positions in its metadata (`framePositions`). */
   | "multi-frame"
   /** Rows, columns, pixel spacing or orientation differ, or the orientation is not orthogonal. */
   | "inconsistent"
@@ -60,23 +60,55 @@ export type NotAVolume =
   /** Irregular slice spacing or a gantry tilt. */
   | "irregular";
 
+/** One slice of a DICOM volume: an instance, or a frame (1-based) of a multi-frame instance. */
+export interface DicomSlice {
+  readonly assetId: string;
+  readonly frame?: number;
+}
+
 export type DicomVolume =
-  | { readonly ok: true; readonly geometry: VolumeGeometry; readonly order: readonly string[] }
+  | {
+      readonly ok: true;
+      readonly geometry: VolumeGeometry;
+      /** The asset of each slice, in slice order (k); a multi-frame instance's repeats. */
+      readonly order: readonly string[];
+      /** Each slice in slice order (k), with its frame for multi-frame instances. */
+      readonly slices: readonly DicomSlice[];
+    }
   | { readonly ok: false; readonly reason: NotAVolume };
 
 /**
- * The canonical geometry of a DICOM series from its assets' metadata (§3), with the asset IDs in
- * slice order (k), before any instance is downloaded.
+ * The canonical geometry of a DICOM series from its assets' metadata (§3), with its slices in
+ * order (k), before any instance is downloaded. The frames of enhanced multi-frame instances are
+ * slices too, placed by the positions their functional groups give (`framePositions`).
  */
 export function dicomVolume(assets: readonly ViewerAsset[]): DicomVolume {
   const fail = (reason: NotAVolume): DicomVolume => ({ ok: false, reason });
-  const placed = [];
+  type Dicom = NonNullable<ViewerAsset["meta"]["dicom"]>;
+  const placed: {
+    id: string;
+    frame: number | undefined;
+    dicom: Dicom;
+    position: Vec3;
+    iop: NonNullable<Dicom["imageOrientationPatient"]>;
+  }[] = [];
   for (const { id, meta } of assets) {
     const dicom = meta.dicom;
     const { imagePositionPatient: position, imageOrientationPatient: iop } = dicom ?? {};
-    if (!dicom || !position || !iop || !dicom.rows || !dicom.columns) return fail("missing");
-    if ((dicom.frames ?? 1) > 1) return fail("multi-frame");
-    placed.push({ id, dicom, position, iop });
+    if (!dicom) return fail("missing");
+    const frames = dicom.frames ?? 1;
+    const positions = dicom.framePositions;
+    if (!positions && frames > 1) return fail("multi-frame");
+    if (!iop || !dicom.rows || !dicom.columns) return fail("missing");
+    if (positions) {
+      if (positions.length !== frames) return fail("multi-frame");
+      positions.forEach((at, f) => {
+        placed.push({ id, frame: frames > 1 ? f + 1 : undefined, dicom, position: at, iop });
+      });
+      continue;
+    }
+    if (!position) return fail("missing");
+    placed.push({ id, frame: undefined, dicom, position, iop });
   }
   const [first] = placed;
   if (!first) return fail("missing");
@@ -112,8 +144,8 @@ export function dicomVolume(assets: readonly ViewerAsset[]): DicomVolume {
   const last = sorted.at(-1) ?? head;
   const count = sorted.length;
 
-  // 4. Slice axis.
-  let sliceSpacing = 1;
+  // 4. Slice axis: one slice is Slice Thickness thick, when its metadata has it.
+  let sliceSpacing = count === 1 ? (first.dicom.sliceThickness ?? 1) : 1;
   if (count > 1) {
     sliceSpacing = (last.along - head.along) / (count - 1);
     const eps = epsMm(sliceSpacing);
@@ -131,6 +163,9 @@ export function dicomVolume(assets: readonly ViewerAsset[]): DicomVolume {
   return {
     ok: true,
     order: sorted.map(({ id }) => id),
+    slices: sorted.map(({ id, frame }) =>
+      frame === undefined ? { assetId: id } : { assetId: id, frame },
+    ),
     geometry: {
       dimensions: [first.dicom.columns ?? 1, first.dicom.rows ?? 1, count],
       spacing: [columnSpacing, rowSpacing, sliceSpacing],

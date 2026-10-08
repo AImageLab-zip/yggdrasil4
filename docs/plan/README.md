@@ -178,7 +178,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [63](wp-63-series-geometry.md) | Series geometry for NIfTI and NRRD; SDK volume formats | 42, 49; after 54g | M | done-with-followups |
 | [64](wp-64-sdk-robustness.md) | SDK robustness and packaging | 63 | M | done-with-followups |
 | [65](wp-65-processor-ui.md) | Processor UI and reference processors | 49; after 54g | M | done-with-followups |
-| [66](wp-66-multiframe-volumes.md) | Multi-frame DICOM volumes | 63 | M | todo |
+| [66](wp-66-multiframe-volumes.md) | Multi-frame DICOM volumes | 63 | M | done-with-followups |
 | [67](wp-67-multivolume-series.md) | Multi-volume series and 4D NIfTI | 66 | M | todo |
 | [68](wp-68-formats.md) | More file formats in the viewer and ingest | 42; after 54g | M | todo |
 | [69](wp-69-decode-memory.md) | Decode paths and viewer memory | 38, 68 | M | todo |

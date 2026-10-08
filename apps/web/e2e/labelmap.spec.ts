@@ -8,7 +8,9 @@
  * - after a reload the mask is shown where it was painted;
  * - a processor proposal (written and signed as the registered processor does) can be shown,
  *   taken as the start of the reader's own mask (`derivedFrom`), and rejected or accepted in
- *   review mode.
+ *   review mode;
+ * - an Enhanced CT (one multi-frame instance, frames out of order) gets the single-frame
+ *   phantom's geometry at upload, opens in MPR with crosshairs, and is painted the same way.
  */
 import { constants, createGzip } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
@@ -360,6 +362,103 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
       "data-loaded",
       "true",
     );
+  });
+
+  expect(await leaks(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a reload", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+
+  const { project } = await FreshProject.createActive("enhanced", MANIFEST, ["Modena"]);
+  await test.step("upload one Enhanced CT instance through the real ingest", async () => {
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await uploadPhantom(page, project, testInfo, "MF-001", "enhanced");
+  });
+
+  await page.goto("/");
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  const seriesId = await openSeries(page, project);
+  const tumour = page.locator('[data-guide="task-tumour"]');
+
+  await test.step("the series has the single-frame phantom's geometry, from the frames' positions", async () => {
+    // Written by the uploading client (WP-31), for processors.
+    const { geometry } = (await project.seriesMeta(seriesId)) as { geometry?: unknown };
+    expect(geometry).toEqual({
+      dimensions: [64, 64, 32],
+      spacing: [4, 4, 5],
+      origin: [-126, -126, -80],
+      direction: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    });
+  });
+
+  await test.step("it opens in MPR, with the window of its functional groups, and crosshairs", async () => {
+    const viewer = page.locator('[data-guide="volume-viewer"]');
+    await expect(viewer).toHaveAttribute("data-layout", "mpr");
+    await expect(page.locator('[data-guide="volume-as-stack"]')).toHaveCount(0);
+    for (const plane of ["axial", "sagittal", "coronal"]) {
+      await expect(
+        page.locator(`[data-guide="volume-${plane}"] [data-guide="volume-voi"]`),
+      ).toHaveText("W 400 L 40");
+    }
+    await axialThroughCentre(page, seriesId);
+  });
+
+  await test.step("the threshold brush paints the marker; its voxels are the marker's", async () => {
+    await tumour.locator('[data-guide="labelmap-label-core"]').click();
+    await tumour.locator('[data-guide="labelmap-mode-threshold"]').click();
+    await tumour.getByRole("textbox", { name: "Brush diameter" }).fill("40");
+    // Hounsfield units: the shared rescale of the functional groups applies.
+    await tumour.getByRole("textbox", { name: "From value" }).fill("350");
+    await tumour.getByRole("textbox", { name: "To value" }).fill("450");
+    await tumour.getByRole("textbox", { name: "To value" }).press("Tab");
+    const [x, y] = await volumeHook(page, seriesId).clientPoint("axial", RIGHT);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
+    expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
+    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.", {
+      timeout: 20_000,
+    });
+    const [mine] = (await project.annotations(seriesId)).filter(
+      ({ row }) => row.task === "tumour@1",
+    );
+    if (!mine) throw new Error("no tumour annotation");
+    const body = mine.payload.body as { mask: { asset: string } };
+    const { geometry, voxels } = await maskVoxels(await project.readAsset(body.mask.asset));
+    expect(geometry.dimensions).toEqual([64, 64, 32]);
+    expect(voxels.length).toBe(16);
+    for (const { world } of voxels) {
+      expect(world[2]).toBeCloseTo(0, 3);
+      expect(orientationPhantomValue(world)).toBe(ORIENTATION_PHANTOM.right);
+    }
+  });
+
+  await test.step("after a reload the mask shows where it was painted", async () => {
+    await page.reload();
+    await unlockAgain(page, project);
+    await axialThroughCentre(page, seriesId);
+    await expect.poll(async () => (await maskAt(page, seriesId, RIGHT))[0]).toBeGreaterThan(200);
+    expect((await maskAt(page, seriesId, BESIDE))[3]).toBe(0);
+    await expect(tumour.locator('[data-guide="labelmap-save-state"]')).toHaveText("Mask saved.");
   });
 
   expect(await leaks(page)).toEqual([]);

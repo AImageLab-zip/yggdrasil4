@@ -479,6 +479,161 @@ export function orientationCt(
   });
 }
 
+const ENHANCED_CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2.1";
+
+/** A sequence of explicit-length items, each a data set. */
+function sequence(tag: number, datasets: readonly (readonly DataElement[])[]): DataElement {
+  return { tag, vr: "SQ", value: concat(datasets.map((ds) => item(0xe000, encodeElements(ds)))) };
+}
+
+export interface EnhancedCt {
+  readonly studyUid: string;
+  readonly seriesUid: string;
+  /** One Enhanced CT Image Storage file per instance. */
+  readonly files: Uint8Array[];
+  /** For each file, the slice (inferior first, as {@link ctPosition} counts) of each frame. */
+  readonly frames: number[][];
+}
+
+export interface EnhancedCtOptions
+  extends Omit<CtSeriesOptions, "encoding" | "modality" | "burnedIn"> {
+  /**
+   * The slices each instance holds, frame by frame: one instance of every slice, inferior to
+   * superior, when absent. The frames' positions are in the Per-frame Functional Groups, so any
+   * order and split still makes the same volume.
+   */
+  readonly instances?: readonly (readonly number[])[];
+  /**
+   * Puts an Image Orientation (Patient) in each frame's Per-frame Functional Groups item instead
+   * of the Shared one (the plane's): the given slice's. The positions stay the plane's.
+   */
+  readonly frameOrientation?: (slice: number) => readonly number[];
+}
+
+/**
+ * The CT phantom of {@link ctSeries} as enhanced multi-frame instances (Enhanced CT Image Storage,
+ * PS3.3 A.38): no top-level position or orientation; each frame's Image Position (Patient) is in
+ * its Per-frame Functional Groups item (Plane Position Sequence), and the orientation, pixel
+ * measures, rescale and window in the Shared Functional Groups. Pixel (x, y) of slice s lies where
+ * {@link ctPosition} says, as in the single-frame series of the same options.
+ */
+export function enhancedCt(pseudonym: string, options: EnhancedCtOptions = {}): EnhancedCt {
+  const { size = 64, slices = 16, plane = "axial" } = options;
+  const value = options.value ?? ((x, y, slice) => ctValue(x, y, slice, size, slices));
+  const instances = options.instances ?? [Array.from({ length: slices }, (_, s) => s)];
+  const studyUid = options.studyUid ?? newUid();
+  const seriesUid = newUid();
+  const frameUid = newUid();
+  const [r, c] = PLANES[plane];
+  const files = instances.map((frames, n) => {
+    const instanceUid = newUid();
+    const pixels = new Uint8Array(size * size * 2 * frames.length);
+    const view = new DataView(pixels.buffer);
+    frames.forEach((slice, f) => {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          view.setUint16(((f * size + y) * size + x) * 2, value(x, y, slice) + 1024, true);
+        }
+      }
+    });
+    const meta = encodeElements([
+      { tag: 0x0002_0001, vr: "OB", value: new Uint8Array([0, 1]) },
+      text(0x0002_0002, "UI", ENHANCED_CT_IMAGE_STORAGE),
+      text(0x0002_0003, "UI", instanceUid),
+      text(0x0002_0010, "UI", EXPLICIT_VR_LITTLE_ENDIAN),
+      text(0x0002_0012, "UI", IMPLEMENTATION_UID),
+    ]);
+    const shared = [
+      sequence(0x0028_9110, [[text(0x0018_0050, "DS", "5"), text(0x0028_0030, "DS", "4\\4")]]),
+      ...(options.frameOrientation
+        ? []
+        : [sequence(0x0020_9116, [[text(0x0020_0037, "DS", [...r, ...c].join("\\"))]])]),
+      sequence(0x0028_9145, [
+        [
+          text(0x0028_1052, "DS", "-1024"),
+          text(0x0028_1053, "DS", "1"),
+          text(0x0028_1054, "LO", "HU"),
+        ],
+      ]),
+      sequence(0x0028_9132, [[text(0x0028_1050, "DS", "40"), text(0x0028_1051, "DS", "400")]]),
+    ];
+    const perFrame = frames.map((slice) => {
+      const [ix, iy, iz] = ctPosition(0, 0, slice, { size, slices, plane });
+      return [
+        sequence(0x0020_9111, [[uint32Values(0x0020_9157, [n + 1, slice + 1])]]),
+        sequence(0x0020_9113, [[text(0x0020_0032, "DS", `${ix}\\${iy}\\${iz}`)]]),
+        ...(options.frameOrientation
+          ? [
+              sequence(0x0020_9116, [
+                [text(0x0020_0037, "DS", options.frameOrientation(slice).map(ds).join("\\"))],
+              ]),
+            ]
+          : []),
+      ];
+    });
+    const dataset = encodeElements([
+      text(0x0008_0008, "CS", "ORIGINAL\\PRIMARY\\AXIAL"),
+      text(0x0008_0016, "UI", ENHANCED_CT_IMAGE_STORAGE),
+      text(0x0008_0018, "UI", instanceUid),
+      ...(options.studyDate ? [text(0x0008_0020, "DA", options.studyDate)] : []),
+      text(0x0008_0060, "CS", "CT"),
+      text(0x0008_103e, "LO", options.description ?? "Synthetic phantom"),
+      text(0x0010_0010, "PN", pseudonym),
+      text(0x0010_0020, "LO", options.patientId ?? pseudonym),
+      text(0x0012_0062, "CS", "YES"),
+      text(0x0020_000d, "UI", studyUid),
+      text(0x0020_000e, "UI", seriesUid),
+      text(0x0020_0011, "IS", "1"),
+      text(0x0020_0013, "IS", String(n + 1)),
+      text(0x0020_0052, "UI", frameUid),
+      uint16(0x0028_0002, 1),
+      text(0x0028_0004, "CS", "MONOCHROME2"),
+      text(0x0028_0008, "IS", String(frames.length)),
+      uint16(0x0028_0010, size),
+      uint16(0x0028_0011, size),
+      uint16(0x0028_0100, 16),
+      uint16(0x0028_0101, 12),
+      uint16(0x0028_0102, 11),
+      uint16(0x0028_0103, 0),
+      sequence(0x5200_9229, [shared]),
+      sequence(0x5200_9230, perFrame),
+      { tag: 0x7fe0_0010, vr: "OW", value: pixels },
+    ]);
+    return concat([
+      new Uint8Array(128),
+      ascii("DICM"),
+      encodeElements([uint32(0x0002_0000, meta.length)]),
+      meta,
+      dataset,
+    ]);
+  });
+  return { studyUid, seriesUid, files, frames: instances.map((frames) => [...frames]) };
+}
+
+/** A DS value: at most 16 characters. */
+const ds = (value: number) => String(Number(value.toPrecision(10)));
+
+function uint32Values(tag: number, values: readonly number[]): DataElement {
+  const bytes = new Uint8Array(4 * values.length);
+  const view = new DataView(bytes.buffer);
+  for (const [i, value] of values.entries()) view.setUint32(4 * i, value, true);
+  return { tag, vr: "UL", value: bytes };
+}
+
+/** {@link orientationCt} as enhanced multi-frame instances ({@link enhancedCt}). */
+export function orientationEnhancedCt(
+  pseudonym: string,
+  plane: CtPlane = "axial",
+  options: Omit<EnhancedCtOptions, "value" | "plane" | "size" | "slices"> = {},
+): EnhancedCt {
+  const geometry = { size: 64, slices: 32, plane };
+  return enhancedCt(pseudonym, {
+    ...options,
+    ...geometry,
+    value: (x, y, slice) => orientationPhantomValue(ctPosition(x, y, slice, geometry)),
+  });
+}
+
 /**
  * A NIfTI-1 phantom defined in RAS+ millimetres (see {@link ORIENTATION_PHANTOM}), sampled on a
  * 41×37×33 grid of 3×4×5 mm voxels whose centre voxel sits at the origin. The storage differs:

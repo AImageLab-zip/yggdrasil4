@@ -9,8 +9,8 @@ and :func:`read_aligned` hand volumes to tools that read and write NIfTI files.
 
 Every reader is bounded by a geometry before it reads voxels (review finding L4): the series'
 geometry from its metadata, or, for a series that has none (uploaded before WP-63, or a
-multi-frame DICOM series), the geometry its file declares, which :func:`load_series` reports in
-the job log.
+multi-frame DICOM series uploaded before WP-66), the geometry its file declares, which
+:func:`load_series` reports in the job log.
 """
 
 from __future__ import annotations
@@ -657,8 +657,8 @@ def load_series(series: Entity, job: Job | None = None) -> Volume:
 
     The geometry comes from the series' metadata, which the uploading web app writes, and every
     file must lie on it. A series without one (uploaded before WP-63, or a multi-frame DICOM
-    series) is read on the geometry its one NIfTI or NRRD file declares, or its DICOM instances
-    make (§3); ``job``, when given, gets a warning line saying so."""
+    series uploaded before WP-66) is read on the geometry its one NIfTI or NRRD file declares,
+    or its DICOM instances make (§3); ``job``, when given, gets a warning line saying so."""
     if series.kind != "series":
         raise VolumeError("only a series is a volume")
     geometry = series.geometry

@@ -1,0 +1,9 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "frames": 2,
+    "framePositions": [[0, 0, 0], [0, 0]]
+  }
+}

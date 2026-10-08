@@ -1,7 +1,8 @@
+import { dicomVolume } from "@yggdrasil/cornerstone/geometry";
 import { readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
-import { ctSeries, newUid, niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
-import { type ManifestModality, validate } from "@yggdrasil/specs";
+import { ctSeries, enhancedCt, newUid, niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
+import { type ManifestModality, type VolumeGeometry, validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { createIngest } from "../src/pipeline.ts";
 
@@ -236,5 +237,111 @@ describe("image ingest", () => {
       mediaType: "image/png",
       image: { width: 16, height: 12 },
     });
+  });
+});
+
+describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {
+  const ct: ManifestModality = {
+    id: "ct",
+    plugin: "ygg.volume@1",
+    name: "CT",
+    formats: ["dicom"],
+    deid: { profile: "ps3.15-basic", options: [] },
+  };
+
+  /** Every asset's de-identified metadata, through scan and prepare, as an upload reads it. */
+  async function ingested(list: readonly Uint8Array[]) {
+    const pipeline = volume();
+    const entries = list.map((bytes, i) => file(`ct/${i}.dcm`, bytes));
+    const { series } = await opened(pipeline, [ct], entries);
+    expect(series).toHaveLength(1);
+    const [only] = series as [ScannedSeries];
+    return Promise.all(
+      only.assets.map(async (_, i) => {
+        const { meta } = await pipeline.prepare(only, i, context(ct));
+        expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
+        return { id: `asset-${i}`, meta };
+      }),
+    );
+  }
+
+  /** Geometries equal within volume-v1 §2's tolerances. */
+  function expectSameGeometry(actual: VolumeGeometry, expected: VolumeGeometry) {
+    expect(actual.dimensions).toEqual(expected.dimensions);
+    const close = (a: readonly number[], b: readonly number[]) => {
+      for (const [i, value] of a.entries()) expect(value).toBeCloseTo(b[i] ?? 0, 6);
+    };
+    close(actual.spacing, expected.spacing);
+    close(actual.origin, expected.origin);
+    close(actual.direction.flat(), expected.direction.flat());
+  }
+
+  for (const plane of ["axial", "coronal", "sagittal"] as const) {
+    it(`records each frame's position, and makes the single-frame series' geometry (${plane})`, async () => {
+      const options = { size: 16, slices: 6, plane, patientId: "MRN-9" } as const;
+      const single = dicomVolume(await ingested(ctSeries("Doe^Jane", options).files));
+      // Frames out of order, split over two instances: the positions place them.
+      const enhanced = enhancedCt("Doe^Jane", {
+        ...options,
+        instances: [
+          [4, 0, 2],
+          [5, 1, 3],
+        ],
+      });
+      const metas = await ingested(enhanced.files);
+      const [first] = metas;
+      expect(first?.meta.dicom).toMatchObject({
+        frames: 3,
+        rows: 16,
+        columns: 16,
+        pixelSpacing: [4, 4],
+        sliceThickness: 5,
+      });
+      expect(first?.meta.dicom?.imagePositionPatient).toBeUndefined();
+      expect(first?.meta.dicom?.framePositions).toHaveLength(3);
+      const multi = dicomVolume(metas);
+      expect(single.ok && multi.ok).toBe(true);
+      if (!single.ok || !multi.ok) return;
+      expectSameGeometry(multi.geometry, single.geometry);
+      // Slice k is the frame holding slice k of the phantom.
+      const where = new Map<string, number>(
+        enhanced.frames.flatMap((slices, n) =>
+          slices.map((slice, f) => [`asset-${n}:${f + 1}`, slice] as const),
+        ),
+      );
+      expect(multi.slices.map(({ assetId, frame }) => where.get(`${assetId}:${frame}`))).toEqual([
+        0, 1, 2, 3, 4, 5,
+      ]);
+    });
+  }
+
+  it("records no frame positions when the frames' orientations differ", async () => {
+    const enhanced = enhancedCt("Doe^Jane", {
+      size: 8,
+      slices: 2,
+      patientId: "MRN-9",
+      // Per-frame orientations; the second frame's turned by 10°.
+      frameOrientation: (slice) =>
+        slice === 0 ? [1, 0, 0, 0, 1, 0] : [1, 0, 0, 0, Math.cos(0.17), Math.sin(0.17)],
+    });
+    const metas = await ingested(enhanced.files);
+    const dicom = metas[0]?.meta.dicom;
+    expect(dicom?.framePositions).toBeUndefined();
+    expect(dicom?.frames).toBe(2);
+    expect(dicomVolume(metas)).toEqual({ ok: false, reason: "multi-frame" });
+  });
+
+  it("reads per-frame orientations that agree", async () => {
+    const enhanced = enhancedCt("Doe^Jane", {
+      size: 8,
+      slices: 3,
+      patientId: "MRN-9",
+      frameOrientation: () => [1, 0, 0, 0, 1, 0],
+    });
+    const metas = await ingested(enhanced.files);
+    expect(metas[0]?.meta.dicom?.imageOrientationPatient).toEqual([1, 0, 0, 0, 1, 0]);
+    expect(metas[0]?.meta.dicom?.framePositions).toHaveLength(3);
+    const volume = dicomVolume(metas);
+    expect(volume.ok && volume.geometry.dimensions).toEqual([8, 8, 3]);
   });
 });

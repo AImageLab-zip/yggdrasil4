@@ -206,14 +206,24 @@ function pictureImage(imageId: string, { width, height, pixels, samples }: Decod
 
 /**
  * The image plane of a DICOM instance not yet downloaded, from its asset metadata: what a volume
- * needs to sort its slices and space them (`specs/geometry/volume-v1.md` §3). Once the instance is
- * in the metadata store, its own data set answers instead.
+ * needs to sort its slices and space them (`specs/geometry/volume-v1.md` §3). A frame (`frame`,
+ * 1-based) of an enhanced multi-frame instance is placed by its `framePositions` entry. Once the
+ * instance is in the metadata store, its own data set answers instead.
  */
-function plannedPlane(assetId: string): Record<string, unknown> | undefined {
+function plannedPlane(
+  assetId: string,
+  frame: number | undefined,
+): Record<string, unknown> | undefined {
   const dicom = sources.get(assetId)?.dicom;
-  const { imagePositionPatient, imageOrientationPatient, rows, columns } = dicom ?? {};
-  if (naturalized.has(assetId) || !imagePositionPatient || !imageOrientationPatient) return;
-  const [rowSpacing = 1, columnSpacing = 1] = dicom?.pixelSpacing ?? [];
+  if (naturalized.has(assetId) || !dicom) return;
+  const { imageOrientationPatient, rows, columns, framePositions } = dicom;
+  const imagePositionPatient = framePositions
+    ? framePositions[(frame ?? 1) - 1]
+    : frame === undefined
+      ? dicom.imagePositionPatient
+      : undefined;
+  if (!imagePositionPatient || !imageOrientationPatient) return;
+  const [rowSpacing = 1, columnSpacing = 1] = dicom.pixelSpacing ?? [];
   return {
     imagePositionPatient,
     imageOrientationPatient,
@@ -227,6 +237,12 @@ function plannedPlane(assetId: string): Record<string, unknown> | undefined {
   };
 }
 
+/** The frame number of an image ID (`?frame=<n>`), undefined for an instance's only image. */
+function frameOf(imageId: string): number | undefined {
+  const match = /\?frame=(\d+)$/.exec(imageId);
+  return match ? Number(match[1]) : undefined;
+}
+
 /** Registers the scheme and the pictures' metadata provider; once per page. */
 export function registerYggLoader(): void {
   imageLoader.registerImageLoader(SCHEME, (imageId, options) => {
@@ -237,8 +253,8 @@ export function registerYggLoader(): void {
   });
   metaData.addProvider((type: string, imageId: string) => {
     if (!imageId.startsWith(`${SCHEME}:`)) return undefined;
-    if (type === Enums.MetadataModules.IMAGE_PLANE && !imageId.includes("?")) {
-      const planned = plannedPlane(assetOf(imageId));
+    if (type === Enums.MetadataModules.IMAGE_PLANE) {
+      const planned = plannedPlane(assetOf(imageId), frameOf(imageId));
       if (planned) return planned;
     }
     return pictures.get(imageId)?.[type];

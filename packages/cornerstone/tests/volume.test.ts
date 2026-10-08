@@ -301,6 +301,78 @@ describe("dicomVolume (volume-v1 §3)", () => {
     expect(reason(series("axial", (_, d) => ({ ...d, frames: 4 })))).toBe("multi-frame");
     expect(reason(series("axial", (_, { imagePositionPatient, ...d }) => d))).toBe("missing");
   });
+
+  /** The series' slices as the frames of multi-frame instances holding `instances`' slices. */
+  const multiFrame = (plane: CtPlane, instances: number[][]) => {
+    const slices = new Map(series(plane).map((asset) => [asset.id, asset.meta.dicom as Dicom]));
+    return instances.map((held, n): ViewerAsset => {
+      const { imagePositionPatient, ...shared } = slices.get(`slice-${held[0]}`) as Dicom;
+      const framePositions = held.map(
+        (slice) => slices.get(`slice-${slice}`)?.imagePositionPatient as [number, number, number],
+      );
+      return {
+        id: `instance-${n}`,
+        meta: {
+          kind: "asset",
+          format: "dicom",
+          mediaType: "application/dicom",
+          dicom: {
+            ...shared,
+            frames: held.length,
+            framePositions: framePositions as Dicom["framePositions"],
+          },
+        },
+      };
+    });
+  };
+
+  it.each(["axial", "coronal", "sagittal"] as const)(
+    "lays out the frames of multi-frame %s instances as the single-frame series",
+    (plane) => {
+      const single = dicomVolume(series(plane));
+      const multi = dicomVolume(
+        multiFrame(plane, [
+          [4, 1],
+          [5, 0, 3, 2],
+        ]),
+      );
+      if (!single.ok || !multi.ok) throw new Error("not a volume");
+      expect(multi.geometry).toEqual(single.geometry);
+      expect(multi.slices).toEqual([
+        { assetId: "instance-1", frame: 2 },
+        { assetId: "instance-0", frame: 2 },
+        { assetId: "instance-1", frame: 4 },
+        { assetId: "instance-1", frame: 3 },
+        { assetId: "instance-0", frame: 1 },
+        { assetId: "instance-1", frame: 1 },
+      ]);
+      expect(multi.order).toEqual(multi.slices.map(({ assetId }) => assetId));
+    },
+  );
+
+  it("takes a one-slice volume's spacing from its Slice Thickness", () => {
+    const [one] = multiFrame("axial", [[2]]);
+    if (!one?.meta.dicom) throw new Error("no asset");
+    const thick = {
+      ...one,
+      meta: { ...one.meta, dicom: { ...one.meta.dicom, sliceThickness: 2.5 } },
+    };
+    const volume = dicomVolume([thick]);
+    expect(volume.ok && volume.geometry.spacing).toEqual([4, 4, 2.5]);
+    expect(volume.ok && volume.slices).toEqual([{ assetId: "instance-0" }]);
+    const plain = dicomVolume(series("axial").slice(0, 1));
+    expect(plain.ok && plain.geometry.spacing).toEqual([4, 4, 1]);
+  });
+
+  it("refuses multi-frame instances whose positions do not match their frames", () => {
+    const [instance] = multiFrame("axial", [[0, 1, 2]]);
+    if (!instance?.meta.dicom) throw new Error("no asset");
+    const short = {
+      ...instance,
+      meta: { ...instance.meta, dicom: { ...instance.meta.dicom, frames: 4 } },
+    };
+    expect(dicomVolume([short])).toEqual({ ok: false, reason: "multi-frame" });
+  });
 });
 
 type Dicom = NonNullable<ViewerAsset["meta"]["dicom"]>;

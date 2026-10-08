@@ -2,9 +2,10 @@
  * Cornerstone volumes for the volume viewer (`specs/geometry/volume-v1.md`,
  * docs/architecture.md §11):
  *
- * - a DICOM series becomes a streaming volume over its `ygg:` images. Its layout comes from the
- *   assets' metadata (the loader describes the planes of instances not yet downloaded), so only
- *   the first, middle and last instances are fetched before the views appear; the others stream in.
+ * - a DICOM series becomes a streaming volume over its `ygg:` images (the frames of enhanced
+ *   multi-frame instances included). Its layout comes from the assets' metadata (the loader
+ *   describes the planes of instances not yet downloaded), so only the first, middle and last
+ *   instances are fetched before the views appear; the others stream in.
  * - a NIfTI or NRRD file is decrypted, read in `volume.worker.ts` and becomes a local volume.
  */
 import { cache, Enums, metaData, type Types, volumeLoader } from "@cornerstonejs/core";
@@ -13,6 +14,7 @@ import type { VolumeGeometry } from "@yggdrasil/specs";
 import { dicomVolume, type NotAVolume } from "./geometry.ts";
 import {
   baseImageId,
+  imageIdOf,
   prefetchInstance,
   registerSource,
   releaseAsset,
@@ -62,15 +64,19 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
   for (const { id, meta } of assets) {
     registerSource(id, { mediaType: meta.mediaType, read: () => read(id), dicom: meta.dicom });
   }
+  // A multi-frame instance's frames are slices of their own (`?frame=`).
+  const { order, slices } = layout;
+  const imageIds = slices.map(imageIdOf);
   const release = () => {
-    for (const { id } of assets) releaseAsset(id, [baseImageId(id)]);
+    for (const { id } of assets) {
+      const own = imageIds.filter((_, k) => order[k] === id);
+      releaseAsset(id, [...new Set([baseImageId(id), ...own])]);
+    }
   };
   try {
-    const { order } = layout;
     // The volume's pixel format, window and rescale come from these instances' data sets.
     const sampled = new Set([order[0], order[order.length >> 1], order.at(-1)]);
     await Promise.all([...sampled].map((id) => (id ? prefetchInstance(id) : undefined)));
-    const imageIds = order.map(baseImageId);
     const volumeId = `cornerstoneStreamingImageVolume:ygg-${++volumes}`;
     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds });
     const loaded = new Promise<void>((resolve) => {

@@ -696,6 +696,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
+      '@yggdrasil/cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
       '@yggdrasil/scripts':
         specifier: workspace:*
         version: link:../../scripts
