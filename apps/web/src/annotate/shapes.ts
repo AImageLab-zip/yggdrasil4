@@ -44,6 +44,10 @@ const relabelMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.relabel",
   defaultMessage: "Relabel as {label}",
 });
+const adoptMessage = defineMessage<{ label: string }>({
+  id: "shapes.undo.adopt",
+  defaultMessage: "Use the proposed {label}",
+});
 const holeMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.hole",
   defaultMessage: "Cut a hole in {label}",
@@ -114,6 +118,13 @@ export interface WorkspaceShapes {
   place(): boolean;
   /** The reader's shapes (slot keys) still missing a required region-level answer (WP-55). */
   readonly pending: ReadonlySet<string>;
+  /**
+   * Takes a processor's shape over as the reader's own (a new shape of its task on its target,
+   * with its label and selector, `derivedFrom` naming it), on the undo stack, selected.
+   */
+  adopt(proposal: OpenedAnnotation): void;
+  /** Proposals the reader's shapes were taken from: listed as such, no longer drawn. */
+  readonly taken: ReadonlySet<string>;
 }
 
 export interface ShapesOptions {
@@ -189,6 +200,16 @@ export function useWorkspaceShapes({
     );
   }, [manifest, registry, slots, tasks, path]);
 
+  // Proposals the reader's live shapes were taken from (in this session or saved).
+  const taken = useMemo((): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    for (const state of slots.values()) {
+      if (state.info.shape === undefined || state.value === undefined) continue;
+      for (const id of state.derivedFrom ?? []) ids.add(id);
+    }
+    return ids;
+  }, [slots]);
+
   const shapes = useMemo((): Shape[] => {
     const list: Shape[] = [];
     const held = new Set<string>();
@@ -220,8 +241,14 @@ export function useWorkspaceShapes({
       if (!entry || !selector) continue;
       const actor = row.provenance.actor;
       const own = actor.kind === "user" && actor.id === userId;
-      // Others' drafts are theirs alone; their submitted work shows to reviewers.
-      if (!own && (!review || row.status === "draft")) continue;
+      // Processors' proposals show while annotating too, until the reader takes one over or a
+      // reviewer rejects it (WP-60); they open only with their processor's signature.
+      const proposal = actor.kind === "processor";
+      const shown = proposal
+        ? review || (row.status !== "rejected" && !taken.has(row.id))
+        : // Others' drafts are theirs alone; their submitted work shows to reviewers.
+          own || (review && row.status !== "draft");
+      if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       list.push({
         key: `saved|${row.id}`,
@@ -232,10 +259,11 @@ export function useWorkspaceShapes({
         label: label.name,
         editable: false,
         own,
+        ...(proposal && { proposal: true }),
       });
     }
     return list;
-  }, [slots, annotations, tasks, userId, review, drawing, pending]);
+  }, [slots, annotations, tasks, userId, review, drawing, pending, taken]);
 
   // Shapes in progress, of tasks still in the manifest: shown wherever their target is, and
   // continued once their task's tool is armed again.
@@ -282,6 +310,7 @@ export function useWorkspaceShapes({
     info: SlotState["info"],
     value: unknown,
     regions: ReturnType<AnnotationSession["regionsOf"]> = [],
+    derivedFrom?: readonly string[],
   ) => {
     if (!manifest) return;
     const entry = tasks.get(info.taskId);
@@ -290,6 +319,7 @@ export function useWorkspaceShapes({
     const key = session.add(
       newShapeInfo(manifest, entry.task, info.target as Target, id),
       value as object,
+      derivedFrom,
     );
     session.adopt(id, regions);
     handles.delete(handle.key);
@@ -304,7 +334,7 @@ export function useWorkspaceShapes({
   const remove = (key: string) => {
     const state = session.get(key);
     if (!state || state.value === undefined || !editable(state)) return;
-    const { info, value } = state;
+    const { info, value, derivedFrom } = state;
     const handle = handleOf(key);
     // The server deletes its region answers with it; undo draws both again.
     const regions = session.regionsOf(state.id);
@@ -315,7 +345,7 @@ export function useWorkspaceShapes({
     if (selected === key) setSelected(null);
     undo.push({
       label: intl.formatMessage(removeMessage, { label: labelText(state) }),
-      undo: () => redraw(handle, info, value, regions),
+      undo: () => redraw(handle, info, value, regions, derivedFrom),
       redo: () => {
         const now = stateOf(handle);
         if (now) session.change(handle.key, undefined);
@@ -480,5 +510,40 @@ export function useWorkspaceShapes({
     },
     place: () => placers.place(),
     pending,
+    taken,
+    adopt: (proposal) => {
+      const entry = tasks.get(proposal.row.task.split("@")[0] ?? "");
+      const payload = proposal.payload;
+      if (!manifest || !entry || !drawing || !payload || !selectorOf(payload)) return;
+      const target = proposal.row.target as Target;
+      const value = { body: payload.body, selector: payload.selector };
+      const derivedFrom = [proposal.row.id];
+      const key = session.add(
+        newShapeInfo(manifest, entry.task, target, uuidv7()),
+        value,
+        derivedFrom,
+      );
+      const handle = handleOf(key);
+      setSelected(key);
+      let regions: ReturnType<AnnotationSession["regionsOf"]> = [];
+      const label = labelInfo(entry, labelOf(entry, value)).name;
+      undo.push({
+        label: intl.formatMessage(adoptMessage, { label }),
+        undo: () => {
+          const now = stateOf(handle);
+          if (!now) return;
+          regions = session.regionsOf(now.id);
+          session.change(handle.key, undefined);
+        },
+        redo: () =>
+          redraw(
+            handle,
+            newShapeInfo(manifest, entry.task, target, key),
+            value,
+            regions,
+            derivedFrom,
+          ),
+      });
+    },
   };
 }

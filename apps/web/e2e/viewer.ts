@@ -49,6 +49,8 @@ export function viewerHook(page: Page, id: string) {
   const call = hookCaller(page, id);
   return {
     render: () => call<void>("render"),
+    /** The index of the image on screen. */
+    index: () => call<number>("index"),
     interpolation: () => call<string>("interpolation"),
     setIndex: (index: number) => call<void>("setIndex", index),
     /** What is displayed at the centre of pixel `[column, row]` of the current image's file. */

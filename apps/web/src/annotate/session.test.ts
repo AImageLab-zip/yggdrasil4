@@ -38,6 +38,8 @@ class FakeBackend implements Backend {
   local = new Map<string, string>();
   offline = false;
   calls: string[] = [];
+  /** The `derivedFrom` each write carried, by annotation ID and revision. */
+  derived = new Map<string, readonly string[] | undefined>();
 
   private check(): void {
     if (this.offline) throw new SaveError("offline", "no network");
@@ -47,8 +49,15 @@ class FakeBackend implements Backend {
     return [...this.server.values()].find((a) => (this.tasks.get(a.id) ?? info.taskId) === taskId);
   }
 
-  async create(slot: SlotInfo, id: string, body: object, status: "draft" | "submitted") {
+  async create(
+    slot: SlotInfo,
+    id: string,
+    body: object,
+    status: "draft" | "submitted",
+    derivedFrom?: readonly string[],
+  ) {
     this.calls.push(`create ${status}`);
+    this.derived.set(`${id}@1`, derivedFrom);
     this.check();
     // A region answer's annotation must be on the server (`unknown-target` otherwise).
     if (slot.target.kind === "annotation" && !this.server.has(slot.target.id)) {
@@ -70,8 +79,10 @@ class FakeBackend implements Backend {
     base: ServerAnnotation,
     body: object,
     status: "draft" | "submitted",
+    derivedFrom?: readonly string[],
   ) {
     this.calls.push(`revise ${base.revision + 1} ${status}`);
+    this.derived.set(`${base.id}@${base.revision + 1}`, derivedFrom);
     this.check();
     const current = this.server.get(base.id);
     if (!current) throw new SaveError("conflict", "not-found");
@@ -483,6 +494,24 @@ describe("shapes", () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(backend.server.get(a)).toMatchObject({ revision: 2, body: payload(5) });
     expect(backend.server.get(b)?.revision).toBe(1);
+  });
+
+  it("names a proposal taken over as a shape in every revision, after a reload too", async () => {
+    const [id, proposal] = [uuidv7(), uuidv7()];
+    const key = session.add(shape(id), payload(1), [proposal]);
+    await vi.advanceTimersByTimeAsync(150);
+    session.change(key, payload(2));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.derived.get(`${id}@1`)).toEqual([proposal]);
+    expect(backend.derived.get(`${id}@2`)).toEqual([proposal]);
+    // Opened again: the server's revision names it, and so does the next one.
+    const server = { ...(backend.server.get(id) as ServerAnnotation), derivedFrom: [proposal] };
+    const again = new AnnotationSession(backend, TIMING);
+    again.load([shape(id)], new Map([[key, server]]), []);
+    again.change(key, payload(3));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(backend.derived.get(`${id}@3`)).toEqual([proposal]);
+    again.dispose();
   });
 
   it("deletes a saved shape on the server, then forgets its slot", async () => {

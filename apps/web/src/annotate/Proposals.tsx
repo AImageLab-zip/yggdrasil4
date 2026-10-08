@@ -2,8 +2,10 @@
  * Processor proposals in the task panel (spec §6, §10): what processors wrote for a task on the
  * section's target, with Accept and Reject for reviewers and, for answers a form shows, "Use
  * this answer", which makes the proposal the start of the reader's own annotation (its
- * provenance names the proposal in `derivedFrom`). Labelmap proposals are shown and edited by the
- * labelmap field; this list gives them their verdicts.
+ * provenance names the proposal in `derivedFrom`); for geometry tasks, a new shape of the
+ * reader's, while the proposal itself is drawn dashed in the viewer until taken over (WP-60).
+ * Labelmap proposals are shown and edited by the labelmap field; this list gives them their
+ * verdicts.
  *
  * A proposal opens only with its processor's output signature (YGG1 1.1 §6.2): one that does not
  * decrypt or verify (written by the server, say) is shown as such and cannot be accepted.
@@ -29,6 +31,7 @@ import { statusMessages, statusTones } from "./status.ts";
 const messages = defineMessages({
   title: { id: "proposals.title", defaultMessage: "Processor proposals" },
   adopt: { id: "proposals.adopt", defaultMessage: "Use this answer" },
+  taken: { id: "proposals.taken", defaultMessage: "Taken over as one of your shapes." },
   accept: { id: "proposals.accept", defaultMessage: "Accept" },
   reject: { id: "proposals.reject", defaultMessage: "Reject" },
   unreadable: {
@@ -50,6 +53,8 @@ export interface ProposalsProps {
   onAdopt: (proposal: OpenedAnnotation) => void;
   onVerdict: OnVerdict;
   reviews: ReviewDrafts;
+  /** Proposals the reader already took over (geometry: one shape each). */
+  taken?: ReadonlySet<string>;
 }
 
 /** Processor-written annotations of a task on one target. */
@@ -78,6 +83,7 @@ export function Proposals({
   onAdopt,
   onVerdict,
   reviews,
+  taken,
 }: ProposalsProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
@@ -125,10 +131,15 @@ export function Proposals({
                 )
               )}
               <VerdictState reviews={reviews} id={item.row.id} />
+              {taken?.has(item.row.id) && (
+                <p className="text-xs text-fg-muted" data-guide="proposal-taken">
+                  <FormattedMessage {...messages.taken} />
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {withBodies && canWrite && (
                   <Button
-                    isDisabled={item.body === undefined}
+                    isDisabled={item.body === undefined || taken?.has(item.row.id)}
                     onPress={() => onAdopt(item)}
                     data-guide="proposal-adopt"
                   >

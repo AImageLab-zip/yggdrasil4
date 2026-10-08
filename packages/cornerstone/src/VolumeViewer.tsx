@@ -25,10 +25,12 @@ import {
   Enums as ToolsEnums,
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
+import type { VolumeGeometry } from "@yggdrasil/specs";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolbarGroup,
   useLabelmapLayer,
+  useShapeLayer,
   useShortcut,
   useUndo,
   useViewerCell,
@@ -39,7 +41,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { renderingEngine, startCornerstone } from "./engine.ts";
-import { add, dicomVolume, dot, scaled, sub, type Vec3 } from "./geometry.ts";
+import {
+  add,
+  dicomVolume,
+  dot,
+  indexToWorld,
+  scaled,
+  sub,
+  type Vec3,
+  worldToIndex,
+} from "./geometry.ts";
 import { LabelmapOverlay, type Sampler } from "./LabelmapOverlay.tsx";
 import {
   Drafts,
@@ -223,6 +234,25 @@ function sliceThrough(viewport: VolumeViewport, point: WorldPoint): void {
   viewport.render();
 }
 
+/** Whether a viewport shows the slices of a geometry's acquisition (its normal along k). */
+function acquisitionView(viewport: VolumeViewport, geometry: VolumeGeometry): boolean {
+  const normal = viewport.getCamera().viewPlaneNormal;
+  return (
+    normal !== undefined && Math.abs(dot(normal as Vec3, geometry.direction[2] as Vec3)) >= 1 - 1e-3
+  );
+}
+
+/** The asset of the DICOM slice an acquisition view shows (`order` is the slices' assets). */
+function imageOf(
+  viewport: VolumeViewport,
+  geometry: VolumeGeometry,
+  order: readonly string[],
+): string | undefined {
+  const { focalPoint } = viewport.getCamera();
+  if (!focalPoint || !acquisitionView(viewport, geometry)) return undefined;
+  return order[Math.round(worldToIndex(geometry, focalPoint as Vec3)[2])];
+}
+
 function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
@@ -249,6 +279,15 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   const labelmaps = useLabelmapLayer();
   const labelmapLayer = useRef(labelmaps);
   labelmapLayer.current = labelmaps;
+  // A DICOM volume's slices are its images: the acquisition view publishes the one it shows (the
+  // task panel's image for asset-level tasks) and turns to the one the workspace asks for.
+  const shapeLayer = useShapeLayer();
+  const shapeLayerRef = useRef(shapeLayer);
+  shapeLayerRef.current = shapeLayer;
+  const order = useMemo(() => {
+    const dicom = assets[0]?.meta.format === "dicom" ? dicomVolume(assets) : undefined;
+    return dicom?.ok ? dicom.order : undefined;
+  }, [assets]);
 
   useEffect(() => {
     let closed = false;
@@ -389,6 +428,13 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       });
       leave = () => joined?.leave();
 
+      /** Tells the workspace which image (DICOM slice) of the open series is on screen. */
+      const loaded = volume;
+      const publish = (viewport: VolumeViewport) => {
+        const assetId = order && imageOf(viewport, loaded.geometry, order);
+        if (assetId) shapeLayerRef.current?.onImage?.(target.id, assetId);
+      };
+
       // The smallest voxel side, for the switch to nearest-neighbour sampling.
       const spacing = Math.min(
         ...(viewports.values().next().value?.getImageData()?.spacing ?? [1]),
@@ -445,6 +491,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         });
         listen(element, Enums.Events.CAMERA_MODIFIED, () => {
           update(key);
+          publish(viewport);
           if (following || mpr || !joined) return;
           const slice = sliceOf(viewport);
           if (Math.abs(slice - (slices.get(key) ?? slice)) > 1e-3) {
@@ -470,7 +517,9 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       for (const viewport of viewports.values()) viewport.render();
       rendering?.render();
       for (const key of viewports.keys()) update(key);
+      for (const viewport of viewports.values()) publish(viewport);
       setStatus({ kind: "ready", modality: volume.modality });
+      const { geometry } = volume;
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -480,6 +529,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
               viewport,
               image: () => null,
               patient: true,
+              volume: () => geometry,
               half: () => {
                 // A volume dropped from the cache (the keys locked) leaves the viewport no data
                 // while React still renders the overlays once more.
@@ -544,10 +594,28 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         volume?.release();
       });
     };
-  }, [target.id, assets, read, layout, link]);
+  }, [target.id, assets, read, layout, link, order]);
 
   const ready = status.kind === "ready";
   const controls = ready && active;
+
+  // The workspace asks for an image of the open series (the task panel's choice): show its slice.
+  const requested = order?.includes(shapeLayer?.image ?? "") ? shapeLayer?.image : undefined;
+  useEffect(() => {
+    const current = session.current;
+    if (!ready || !requested || !order || !current) return;
+    const { geometry } = current.volume;
+    const k = order.indexOf(requested);
+    for (const viewport of current.viewports.values()) {
+      if (
+        !acquisitionView(viewport, geometry) ||
+        imageOf(viewport, geometry, order) === requested
+      ) {
+        continue;
+      }
+      sliceThrough(viewport, [...indexToWorld(geometry, [0, 0, k])] as WorldPoint);
+    }
+  }, [ready, requested, order]);
 
   const selectTool = (next: Tool) => {
     const current = session.current;

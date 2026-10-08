@@ -26,7 +26,7 @@
  */
 import { Enums, type Types } from "@cornerstonejs/core";
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
-import type { Selector, Target } from "@yggdrasil/specs";
+import type { Selector, Target, VolumeGeometry } from "@yggdrasil/specs";
 import {
   type Shape,
   type ShapeLayer,
@@ -139,6 +139,8 @@ export interface ShapeView {
   readonly half: () => number;
   /** Whether world space here is the patient's (LPS millimetres). */
   readonly patient: boolean;
+  /** The series' canonical geometry, which voxel selectors need; none for pictures. */
+  readonly volume?: () => VolumeGeometry | null;
 }
 
 /** The shape key handlers of one view: drawing keys, and the keyboard's edits. */
@@ -435,13 +437,16 @@ function Overlay({
 
   const plane = planeOf(view);
   const image = view.image();
+  const volume = view.volume?.() ?? null;
 
   const visible: Visible[] = [];
   if (plane) {
     for (const shape of seriesShapes(layer.shapes, seriesId, assets)) {
       const selector = drag?.key === shape.key ? (dragged(drag) ?? shape.selector) : shape.selector;
-      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets));
-      if (shown) visible.push({ shape, view: shown });
+      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets), volume);
+      // A cross-section shows the shape; it is edited in a view its axes line up with.
+      if (shown)
+        visible.push({ shape: shown.fixed ? { ...shape, editable: false } : shape, view: shown });
     }
   }
 
@@ -907,6 +912,7 @@ function Overlay({
               data-label={shape.label}
               data-selected={selected || undefined}
               data-pending={shape.pending || undefined}
+              data-proposal={shape.proposal || undefined}
               data-picked={pickedHere}
               data-rings={item.view.rings.length}
               data-points={item.view.handles.map((p) => toCanvas(p).join(",")).join(" ")}

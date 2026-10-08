@@ -155,6 +155,8 @@ const noShapes: WorkspaceShapes = {
   cutHole: () => {},
   place: () => false,
   pending: new Set(),
+  taken: new Set(),
+  adopt: () => {},
 };
 
 function renderSection(

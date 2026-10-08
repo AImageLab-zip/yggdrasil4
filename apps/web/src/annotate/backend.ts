@@ -42,6 +42,7 @@ export function serverAnnotation(
     status: row.status,
     body: shape ? payload : body,
     updatedAt: row.updatedAt,
+    ...(row.provenance.derivedFrom && { derivedFrom: row.provenance.derivedFrom }),
   };
 }
 

@@ -4,19 +4,21 @@
  * drawing and editing produce. Pure, so the round trips are unit-tested; `ShapeOverlay.tsx` does
  * the screen side through the viewport.
  *
- * Two spaces: `pixel` (a stored image's column and row, `[0, 0]` the centre of the top-left pixel)
- * through the image's {@link PixelFrame}, and `patient-LPS` (millimetres), which is the viewports'
- * world space.
+ * Three spaces: `pixel` (a stored image's column and row, `[0, 0]` the centre of the top-left
+ * pixel) through the image's {@link PixelFrame}, `patient-LPS` (millimetres), which is the
+ * viewports' world space, and `voxel` (a series' indices, through its canonical geometry).
  */
 import type { GeometryType, ViewerAsset } from "@yggdrasil/plugin-api";
 import type {
+  Geometry3D,
   PatientLpsSelector,
   PixelSelector,
   Polygon2D,
   Polygon3D,
   Selector,
+  VolumeGeometry,
 } from "@yggdrasil/specs";
-import { dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
+import { add, dot, indexToWorld, norm, scaled, sub, type Vec3, worldToIndex } from "./geometry.ts";
 
 export type Vec2 = readonly [number, number];
 
@@ -68,6 +70,8 @@ export interface ViewShape {
    * crossing itself, or not inside the outer ring and apart from the other holes.
    */
   withHole(ring: readonly Vec3[]): Selector | undefined;
+  /** Shown but not edited in this view: an oblique cross-section of a box (no handles). */
+  readonly fixed?: boolean;
 }
 
 /** A handle of a shape: a vertex or corner (its index), or the centre (the whole shape). */
@@ -240,22 +244,27 @@ function lpsSelector(frameOfReference: string, geometry: PatientLpsSelector["geo
 
 /**
  * How a view shows `selector`, or undefined when it does not: a pixel selector needs the frame of
- * the image it lies on (the caller checks it is the image on screen); a patient-LPS shape shows on
- * the slice it lies in, a point within `half` of the plane, a box when the plane is perpendicular
- * to one of its axes and crosses it, a polygon when it lies in the plane.
+ * the image it lies on (the caller checks it is the image on screen); a patient-LPS or voxel shape
+ * (the latter through the series' canonical geometry `volume`) shows on the slice it lies in: a
+ * point within `half` of the plane, a box on every slice it spans (a cross-section, `fixed`, where
+ * the plane is oblique to it), a polygon when it lies in the plane.
  */
 export function viewShape(
   selector: Selector,
   plane: ViewPlane,
   pixels: PixelFrame | null,
+  volume: VolumeGeometry | null = null,
 ): ViewShape | undefined {
   if (selector.space === "pixel") {
     return pixels && selector.geometry
       ? pixelShape(selector.geometry, selector.frame ?? 0, pixels)
       : undefined;
   }
-  if (selector.space !== "patient-LPS") return undefined;
-  return lpsShape(selector, plane);
+  if (!selector.geometry) return undefined;
+  if (selector.space === "voxel") {
+    return volume ? spaceShape(selector.geometry, plane, voxelSpace(volume)) : undefined;
+  }
+  return spaceShape(selector.geometry, plane, lpsSpace(selector.frameOfReference));
 }
 
 function pixelShape(
@@ -392,107 +401,102 @@ function bounds2d(a: Vec2, b: Vec2): { min: [number, number]; max: [number, numb
   };
 }
 
-function lpsShape(selector: PatientLpsSelector, plane: ViewPlane): ViewShape | undefined {
-  const { geometry, frameOfReference } = selector;
-  const make = (g: PatientLpsSelector["geometry"]) => lpsSelector(frameOfReference, g);
-  const offset = (from: Vec3, to: Vec3) => sub(to, from);
-  const moved = (p: readonly number[], d: Vec3): number[] => [
+/**
+ * A 3D selector space and the world: patient-LPS (the identity) or a series' voxel indices
+ * (`specs/geometry/volume-v1.md`). Both are affine, so offsets map through `fromWorld` too.
+ */
+interface Space3 {
+  toWorld(point: Vec3): Vec3;
+  fromWorld(world: Vec3): Vec3;
+  /** The world offset of one unit along each axis of the space. */
+  readonly axes: readonly [Vec3, Vec3, Vec3];
+  make(geometry: Geometry3D): Selector;
+}
+
+const IDENTITY: readonly [Vec3, Vec3, Vec3] = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+
+function lpsSpace(frameOfReference: string): Space3 {
+  return {
+    toWorld: (p) => p,
+    fromWorld: (w) => w,
+    axes: IDENTITY,
+    make: (geometry) => lpsSelector(frameOfReference, geometry),
+  };
+}
+
+/** The voxel space of a series' canonical geometry. */
+function voxelSpace(volume: VolumeGeometry): Space3 {
+  const direction = volume.direction as unknown as readonly [Vec3, Vec3, Vec3];
+  const axes = direction.map((d, i) => scaled(d, volume.spacing[i] ?? 1)) as [Vec3, Vec3, Vec3];
+  return {
+    toWorld: (p) => indexToWorld(volume, p),
+    fromWorld: (w) => worldToIndex(volume, w),
+    axes,
+    make: (geometry) => ({ space: "voxel", frameOfReference: "series", geometry }),
+  };
+}
+
+const vec3 = (p: readonly number[]): Vec3 => [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0];
+const position = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]];
+
+/**
+ * How a view shows a 3D shape (patient-LPS or voxel): a point within `half` of the plane; a box
+ * on every slice it spans, as a rectangle where the plane is perpendicular to one of its axes and
+ * otherwise as its cross-section (shown, not edited: `fixed`); a polygon in its own plane.
+ */
+function spaceShape(geometry: Geometry3D, plane: ViewPlane, space: Space3): ViewShape | undefined {
+  const { make, toWorld, fromWorld } = space;
+  /** The offset from `from` to `to` (world) in the space's coordinates. */
+  const offset = (from: Vec3, to: Vec3) => sub(fromWorld(to), fromWorld(from));
+  const moved = (p: readonly number[], d: Vec3): Vec3 => [
     (p[0] ?? 0) + d[0],
     (p[1] ?? 0) + d[1],
     (p[2] ?? 0) + d[2],
   ];
   if (geometry.type === "Point") {
-    const point = geometry.coordinates as Vec3;
-    if (distance(point, plane) > plane.half) return undefined;
+    const point = vec3(geometry.coordinates);
+    const world = toWorld(point);
+    if (distance(world, plane) > plane.half) return undefined;
     return {
       geometry: "Point",
-      rings: [[point]],
-      handles: [point],
-      moveHandle: (_, to) => make({ type: "Point", coordinates: [...to] }),
+      rings: [[world]],
+      handles: [world],
+      moveHandle: (_, to) => make({ type: "Point", coordinates: position(fromWorld(to)) }),
       translate: (from, to) =>
-        make({
-          type: "Point",
-          coordinates: moved(point, offset(from, to)) as [number, number, number],
-        }),
-      centre: point,
+        make({ type: "Point", coordinates: position(moved(point, offset(from, to))) }),
+      centre: world,
       removeVertex: () => undefined,
       withHole: () => undefined,
     };
   }
-  if (geometry.type === "Box") {
-    const k = axisOf(plane.normal);
-    if (k === undefined) return undefined;
-    const { min, max } = geometry;
-    const at = plane.origin[k];
-    if (at < min[k] - plane.half || at > max[k] + plane.half) return undefined;
-    const [a, b] = ([0, 1, 2] as const).filter((axis) => axis !== k) as [0 | 1 | 2, 0 | 1 | 2];
-    const level = Math.min(Math.max(at, min[k]), max[k]);
-    const corner = (u: number, v: number): Vec3 => {
-      const p: [number, number, number] = [0, 0, 0];
-      p[a] = u;
-      p[b] = v;
-      p[k] = level;
-      return p;
-    };
-    const corners = [
-      corner(min[a], min[b]),
-      corner(max[a], min[b]),
-      corner(max[a], max[b]),
-      corner(min[a], max[b]),
-    ];
-    return {
-      geometry: "Box",
-      rings: [corners],
-      handles: corners,
-      moveHandle: (index, to) => {
-        const opposite = corners[(index + 2) % 4] as Vec3;
-        const lo = [...min] as [number, number, number];
-        const hi = [...max] as [number, number, number];
-        for (const axis of [a, b]) {
-          lo[axis] = Math.min(to[axis], opposite[axis]);
-          hi[axis] = Math.max(to[axis], opposite[axis]);
-        }
-        return make({ type: "Box", min: lo, max: hi });
-      },
-      translate: (from, to) => {
-        const d = offset(from, to);
-        return make({
-          type: "Box",
-          min: moved(min, d) as [number, number, number],
-          max: moved(max, d) as [number, number, number],
-        });
-      },
-      centre: scaled(
-        [
-          (corners[0] as Vec3)[0] + (corners[2] as Vec3)[0],
-          (corners[0] as Vec3)[1] + (corners[2] as Vec3)[1],
-          (corners[0] as Vec3)[2] + (corners[2] as Vec3)[2],
-        ],
-        0.5,
-      ),
-      removeVertex: () => undefined,
-      withHole: () => undefined,
-    };
-  }
-  const rings = geometry.coordinates.map((ring) => open(ring as readonly Vec3[]));
+  if (geometry.type === "Box")
+    return boxShape(vec3(geometry.min), vec3(geometry.max), plane, space);
+  const rings = geometry.coordinates.map((ring) => open(ring.map((p) => toWorld(vec3(p)))));
   const outer = rings[0] ?? [];
   const normal = ringNormal(outer);
   const length = norm(normal);
   if (length === 0 || Math.abs(dot(normal, plane.normal)) / length < ALIGNED) return undefined;
   if (rings.some((ring) => ring.some((p) => distance(p, plane) > plane.half))) return undefined;
+  /** A polygon from closed world rings. */
+  const polygon = (closedRings: readonly (readonly number[])[][]) =>
+    make(polygon3d(closedRings.map((ring) => ring.map((p) => [...fromWorld(vec3(p))]))));
   return {
     geometry: "Polygon",
     rings,
     handles: rings.flat(),
-    moveHandle: (index, to) => make(polygon3d(moveVertex(rings, index, to))),
+    moveHandle: (index, to) => polygon(moveVertex(rings, index, to)),
     translate: (from, to) => {
-      const d = offset(from, to);
-      return make(polygon3d(rings.map((ring) => closed(ring.map((p) => moved(p, d))))));
+      const d = sub(to, from);
+      return polygon(rings.map((ring) => closed(ring.map((p) => [...moved(p, d)]))));
     },
     centre: mean(outer),
     removeVertex: (index) => {
       const rest = withoutVertex(rings, index);
-      return rest && make(polygon3d(rest));
+      return rest && polygon(rest);
     },
     withHole: (ring) => {
       // On the polygon's own plane, in the view's screen axes.
@@ -504,13 +508,134 @@ function lpsShape(selector: PatientLpsSelector, plane: ViewPlane): ViewShape | u
       const hole = flatten(onPlane);
       if (!holeFits(rings.map(flatten), hole)) return undefined;
       const cut = wound(onPlane, hole, flatten(outer));
-      return make(
-        polygon3d([
-          ...rings.map((r) => closed(r.map((p) => [...p]))),
-          closed(cut.map((p) => [...p])),
-        ]),
-      );
+      return polygon([
+        ...rings.map((r) => closed(r.map((p) => [...p]))),
+        closed(cut.map((p) => [...p])),
+      ]);
     },
+  };
+}
+
+function boxShape(min: Vec3, max: Vec3, plane: ViewPlane, space: Space3): ViewShape | undefined {
+  const { make, toWorld, fromWorld } = space;
+  const box = (lo: Vec3, hi: Vec3) => {
+    const a = position(lo);
+    const b = position(hi);
+    for (const axis of [0, 1, 2] as const) {
+      [a[axis], b[axis]] = [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])];
+    }
+    return make({ type: "Box", min: a, max: b });
+  };
+  const translate = (from: Vec3, to: Vec3) => {
+    const d = sub(fromWorld(to), fromWorld(from));
+    return box(add(min, d), add(max, d));
+  };
+  // The box's axis along the plane's normal, if any: the slice then cuts a rectangle.
+  const k = ([0, 1, 2] as const).find((axis) => {
+    const along = space.axes[axis];
+    return Math.abs(dot(along, plane.normal)) / norm(along) >= ALIGNED;
+  });
+  if (k === undefined) return boxSection(min, max, plane, space, translate);
+  const at = fromWorld(plane.origin)[k];
+  const half = plane.half / norm(space.axes[k]);
+  if (at < min[k] - half || at > max[k] + half) return undefined;
+  const [a, b] = ([0, 1, 2] as const).filter((axis) => axis !== k) as [0 | 1 | 2, 0 | 1 | 2];
+  const level = Math.min(Math.max(at, min[k]), max[k]);
+  const corner = (u: number, v: number): Vec3 => {
+    const p: [number, number, number] = [0, 0, 0];
+    p[a] = u;
+    p[b] = v;
+    p[k] = level;
+    return p;
+  };
+  const corners = [
+    corner(min[a], min[b]),
+    corner(max[a], min[b]),
+    corner(max[a], max[b]),
+    corner(min[a], max[b]),
+  ];
+  const world = corners.map(toWorld);
+  return {
+    geometry: "Box",
+    rings: [world],
+    handles: world,
+    moveHandle: (index, to) => {
+      const opposite = corners[(index + 2) % 4] as Vec3;
+      const target = fromWorld(to);
+      const lo = position(min);
+      const hi = position(max);
+      for (const axis of [a, b]) {
+        lo[axis] = Math.min(target[axis], opposite[axis]);
+        hi[axis] = Math.max(target[axis], opposite[axis]);
+      }
+      return box(lo, hi);
+    },
+    translate,
+    centre: scaled(add(world[0] as Vec3, world[2] as Vec3), 0.5),
+    removeVertex: () => undefined,
+    withHole: () => undefined,
+  };
+}
+
+/**
+ * A box cut by a plane none of its axes is perpendicular to: the convex polygon where the plane
+ * (moved into the box when it lies within `half` of it) crosses the box's edges, shown but not
+ * edited in this view.
+ */
+function boxSection(
+  min: Vec3,
+  max: Vec3,
+  plane: ViewPlane,
+  space: Space3,
+  translate: (from: Vec3, to: Vec3) => Selector,
+): ViewShape | undefined {
+  const corners: Vec3[] = [];
+  for (let bits = 0; bits < 8; bits++) {
+    corners.push(
+      space.toWorld([
+        bits & 1 ? max[0] : min[0],
+        bits & 2 ? max[1] : min[1],
+        bits & 4 ? max[2] : min[2],
+      ]),
+    );
+  }
+  const along = corners.map((p) => dot(sub(p, plane.origin), plane.normal));
+  const lo = Math.min(...along);
+  const hi = Math.max(...along);
+  if (lo > plane.half || hi < -plane.half) return undefined;
+  const level = Math.min(Math.max(0, lo), hi);
+  const found: Vec3[] = [];
+  const keep = (p: Vec3) => {
+    if (!found.some((q) => norm(sub(p, q)) < 1e-9)) found.push(p);
+  };
+  for (let from = 0; from < 8; from++) {
+    for (const bit of [1, 2, 4]) {
+      const to = from | bit;
+      if (to === from) continue;
+      const [p, q] = [corners[from] as Vec3, corners[to] as Vec3];
+      const [dp, dq] = [(along[from] ?? 0) - level, (along[to] ?? 0) - level];
+      if (dp === 0) keep(p);
+      if (dq === 0) keep(q);
+      if (dp * dq < 0) keep(add(p, scaled(sub(q, p), dp / (dp - dq))));
+    }
+  }
+  if (found.length === 0) return undefined;
+  const centre = mean(found);
+  const angle = (p: Vec3) => {
+    const d = sub(p, centre);
+    return Math.atan2(dot(d, plane.up), dot(d, plane.right));
+  };
+  const ring = [...found].sort((p, q) => angle(p) - angle(q));
+  return {
+    geometry: "Box",
+    rings: [ring],
+    handles: [],
+    moveHandle: () => translate(centre, centre),
+    translate,
+    centre,
+    removeVertex: () => undefined,
+    withHole: () => undefined,
+    fixed: true,
   };
 }
 

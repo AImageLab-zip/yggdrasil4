@@ -27,6 +27,8 @@ export interface Shape {
   readonly own: boolean;
   /** It still needs answers to required region-level tasks: viewers mark it. */
   readonly pending?: boolean;
+  /** A processor's proposal (dashed, read-only), which the reader may take over (WP-60). */
+  readonly proposal?: boolean;
 }
 
 /**

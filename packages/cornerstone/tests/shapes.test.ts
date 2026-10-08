@@ -1,5 +1,5 @@
 import { geometryProblems } from "@yggdrasil/plugin-api";
-import { type Selector, validate } from "@yggdrasil/specs";
+import { type Selector, type VolumeGeometry, validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { add, scaled, type Vec3 } from "../src/geometry.ts";
 import {
@@ -393,5 +393,200 @@ describe("edits without dragging (WP-59)", () => {
     const holed = shown(quad.withHole([at([2, 2]), at([6, 2]), at([4, 6])]) as Selector);
     expect(holed.removeVertex(5)).toBeUndefined();
     expect(holed.removeVertex(0)).toBeDefined();
+  });
+});
+
+describe("voxel selectors (WP-60)", () => {
+  // 0.5 × 0.5 × 2 mm voxels on the patient axes: i = x, j = y, k = z.
+  const volume: VolumeGeometry = {
+    dimensions: [20, 20, 8],
+    spacing: [0.5, 0.5, 2],
+    origin: [-10, -20, 30],
+    direction: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  };
+  const axial = (z: number) => plane([0, 0, z], [0, 0, -1], [1, 0, 0], [0, -1, 0], 1);
+  const sagittal = (x: number) => plane([x, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.25);
+  const coronal = (y: number) => plane([0, y, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.25);
+  const box: Selector = {
+    space: "voxel",
+    frameOfReference: "series",
+    geometry: { type: "Box", min: [2, 4, 1], max: [10, 12, 5] },
+  };
+  // In the world: x −9…−5, y −18…−14, z 32…40.
+  const outline = (shape: ReturnType<typeof viewShape>) =>
+    shape?.rings[0]?.map((p) => p.map((c) => Math.round(c * 1e6) / 1e6));
+
+  it("shows a 3D box on every axial, sagittal and coronal slice it spans", () => {
+    expect(valid(box)).toEqual([]);
+    for (const z of [32, 34, 36, 38, 40]) {
+      expect(outline(viewShape(box, axial(z), null, volume))).toEqual([
+        [-9, -18, z],
+        [-5, -18, z],
+        [-5, -14, z],
+        [-9, -14, z],
+      ]);
+    }
+    // Within half a slice of its last one: drawn on it; further away, not at all.
+    expect(outline(viewShape(box, axial(40.8), null, volume))?.[0]).toEqual([-9, -18, 40]);
+    expect(viewShape(box, axial(41.2), null, volume)).toBeUndefined();
+    expect(viewShape(box, axial(30), null, volume)).toBeUndefined();
+    expect(outline(viewShape(box, sagittal(-7), null, volume))).toEqual([
+      [-7, -18, 32],
+      [-7, -14, 32],
+      [-7, -14, 40],
+      [-7, -18, 40],
+    ]);
+    expect(outline(viewShape(box, coronal(-16), null, volume))).toEqual([
+      [-9, -16, 32],
+      [-5, -16, 32],
+      [-5, -16, 40],
+      [-9, -16, 40],
+    ]);
+    expect(viewShape(box, sagittal(-4), null, volume)).toBeUndefined();
+    // Without the series' geometry, voxel shapes cannot be placed.
+    expect(viewShape(box, axial(36), null, null)).toBeUndefined();
+  });
+
+  it("edits a voxel box in voxel space", () => {
+    const shown = viewShape(box, axial(36), null, volume);
+    if (!shown) throw new Error("not shown");
+    expect(shown.fixed).toBeUndefined();
+    // Corner 2 (max x, max y) to x = −4, y = −13: i = 12, j = 14; the slice extent is kept.
+    const grown = reload(shown.moveHandle(2, [-4, -13, 36]));
+    expect(grown).toEqual({
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [2, 4, 1], max: [12, 14, 5] },
+    });
+    expect(valid(grown)).toEqual([]);
+    // 1 mm right is two voxels along i.
+    const moved = shown.translate([0, 0, 36], [1, 0, 36]);
+    expect(moved.geometry).toEqual({ type: "Box", min: [4, 4, 1], max: [12, 12, 5] });
+  });
+
+  it("follows a volume whose axes are permuted (a sagittal acquisition)", () => {
+    // i along y, j along −z, k along −x (right-handed), 1 mm voxels.
+    const sagittalVolume: VolumeGeometry = {
+      dimensions: [10, 10, 10],
+      spacing: [1, 1, 1],
+      origin: [0, 0, 0],
+      direction: [
+        [0, 1, 0],
+        [0, 0, -1],
+        [-1, 0, 0],
+      ],
+    };
+    const cube: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [1, 2, 3], max: [4, 5, 6] },
+    };
+    // World: x −6…−3, y 1…4, z −5…−2.
+    const section = viewShape(cube, axial(-3), null, sagittalVolume);
+    expect(outline(section)?.toSorted()).toEqual(
+      [
+        [-6, 1, -3],
+        [-6, 4, -3],
+        [-3, 1, -3],
+        [-3, 4, -3],
+      ].toSorted(),
+    );
+    expect(outline(viewShape(cube, sagittal(-4), null, sagittalVolume))?.toSorted()).toEqual(
+      [
+        [-4, 1, -5],
+        [-4, 1, -2],
+        [-4, 4, -5],
+        [-4, 4, -2],
+      ].toSorted(),
+    );
+    // Dragging a corner keeps min ≤ max in voxel indices.
+    const corner = section?.handles[0] as Vec3;
+    const edited = section?.moveHandle(0, [corner[0] - 1, corner[1], corner[2]]);
+    expect(valid(edited as Selector)).toEqual([]);
+  });
+
+  it("shows the cross-section of a box an oblique plane cuts, without editing it", () => {
+    // Turned 30° about z: axial planes still cut rectangles, sagittal ones a cross-section.
+    const [c, s] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const turned: VolumeGeometry = {
+      dimensions: [20, 20, 20],
+      spacing: [1, 1, 1],
+      origin: [0, 0, 0],
+      direction: [
+        [c, s, 0],
+        [-s, c, 0],
+        [0, 0, 1],
+      ],
+    };
+    const cube: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [0, 0, 0], max: [4, 4, 4] },
+    };
+    const flat = viewShape(cube, axial(2), null, turned);
+    expect(flat?.fixed).toBeUndefined();
+    expect(flat?.handles).toHaveLength(4);
+    const cut = viewShape(cube, sagittal(1), null, turned);
+    expect(cut?.fixed).toBe(true);
+    expect(cut?.handles).toEqual([]);
+    const ring = cut?.rings[0] ?? [];
+    expect(ring).toHaveLength(4);
+    for (const p of ring) expect(p[0]).toBeCloseTo(1, 9);
+    // From z = 0 to z = 4, where x = 1 crosses the turned square.
+    expect(Math.min(...ring.map((p) => p[2]))).toBeCloseTo(0, 9);
+    expect(Math.max(...ring.map((p) => p[2]))).toBeCloseTo(4, 9);
+    expect(viewShape(cube, sagittal(-3), null, turned)).toBeUndefined();
+  });
+
+  it("shows a voxel polygon in its own plane and edits it in voxel space", () => {
+    const polygon: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [2, 4, 3],
+            [10, 4, 3],
+            [10, 12, 3],
+            [2, 4, 3],
+          ],
+        ],
+      },
+    };
+    expect(valid(polygon)).toEqual([]);
+    const shown = viewShape(polygon, axial(36), null, volume);
+    expect(outline(shown)).toEqual([
+      [-9, -18, 36],
+      [-5, -18, 36],
+      [-5, -14, 36],
+    ]);
+    expect(viewShape(polygon, axial(38), null, volume)).toBeUndefined();
+    expect(viewShape(polygon, sagittal(-7), null, volume)).toBeUndefined();
+    expect(viewShape(polygon, coronal(-16), null, volume)).toBeUndefined();
+    const moved = reload(shown?.translate([0, 0, 36], [0, 1, 36]) as Selector);
+    expect(moved.space).toBe("voxel");
+    expect((moved.geometry as { coordinates: number[][][] }).coordinates[0]).toEqual([
+      [2, 6, 3],
+      [10, 6, 3],
+      [10, 14, 3],
+      [2, 6, 3],
+    ]);
+    expect(valid(moved)).toEqual([]);
+  });
+
+  it("shows a voxel point on the slices within half a spacing", () => {
+    const point: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Point", coordinates: [4, 6, 2] },
+    };
+    expect(outline(viewShape(point, axial(34.5), null, volume))).toEqual([[-8, -17, 34]]);
+    expect(viewShape(point, axial(35.5), null, volume)).toBeUndefined();
+    expect(viewShape(point, sagittal(-8), null, volume)?.handles).toEqual([[-8, -17, 34]]);
   });
 });

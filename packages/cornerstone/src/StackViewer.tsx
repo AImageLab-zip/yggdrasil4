@@ -32,6 +32,7 @@ import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
+import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
 import {
@@ -301,10 +302,14 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       setStatus({ kind: "ready", modality });
       exposeViewer(target.id, viewport, imageIds, host);
       const half = stackHalfSpacing(assets);
+      // Voxel selectors need the series' canonical geometry: DICOM stacks that form a volume.
+      const layout = dicomVolume(assets);
+      const volume = layout.ok ? layout.geometry : null;
       setShapeView({
         name: "stack",
         viewport,
         half: () => half,
+        volume: () => volume,
         // Positions and orientations make world space the patient's; pictures have neither.
         patient: assets.every(
           ({ meta }) => meta.dicom?.imagePositionPatient && meta.dicom.imageOrientationPatient,

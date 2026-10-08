@@ -35,6 +35,8 @@ export interface ServerAnnotation {
   readonly body: unknown;
   /** When the server last changed it (ISO 8601): newer states replace older ones. */
   readonly updatedAt: string;
+  /** The annotations its current revision was made from (its provenance's `derivedFrom`). */
+  readonly derivedFrom?: readonly string[];
 }
 
 /** A task on a target: what one annotation answers. */
@@ -536,6 +538,8 @@ export class AnnotationSession {
       dirty: false,
       local: false,
       saving: false,
+      // Later revisions keep naming what the annotation was made from (an adopted proposal).
+      ...(server?.derivedFrom && { derivedFrom: server.derivedFrom }),
     };
     if (!draft || sameValue(draft.body, server?.body)) return clean;
     const mineBase =
@@ -570,9 +574,13 @@ export class AnnotationSession {
 
   /**
    * A shape the reader drew: a new slot (`info.shape` is its annotation ID) holding `payload`,
-   * saved like any change. Returns its key.
+   * saved like any change; `derivedFrom` names a proposal it was taken from. Returns its key.
    */
-  add(info: SlotInfo & { readonly shape: string }, payload: object): string {
+  add(
+    info: SlotInfo & { readonly shape: string },
+    payload: object,
+    derivedFrom?: readonly string[],
+  ): string {
     const key = keyOfSlot(info);
     // The shape in progress it finishes: its device draft is replaced by the shape's.
     if (this.sketches.has(info.shape)) {
@@ -589,6 +597,7 @@ export class AnnotationSession {
       dirty: true,
       local: false,
       saving: false,
+      ...(derivedFrom && { derivedFrom }),
     });
     this.scheduleLocal(key);
     this.scheduleServer(key);

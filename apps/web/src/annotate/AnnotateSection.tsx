@@ -562,6 +562,19 @@ export function AnnotateSection({
                 guideline={guidelines?.[task.id]}
                 text={shown}
               />
+              <Proposals
+                task={task}
+                proposals={processorProposals(annotations, task.id, section.target.id)}
+                registry={registry}
+                withBodies
+                canReview={canReview}
+                canWrite={canWrite}
+                taskName={taskName(task)}
+                onAdopt={(proposal) => shapes.adopt(proposal)}
+                onVerdict={onVerdict}
+                reviews={reviews}
+                taken={shapes.taken}
+              />
             </div>
           );
         }
