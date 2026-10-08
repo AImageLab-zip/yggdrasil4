@@ -215,7 +215,13 @@ export interface EncryptedPayload {
  * `invalid-payload` when the plaintext is not a payload document.
  */
 export type OpenedPayload =
-  | { readonly id: string; readonly revision: number; readonly payload: AnnotationPayload }
+  | {
+      readonly id: string;
+      readonly revision: number;
+      readonly payload: AnnotationPayload;
+      /** For a processor's payload, the registration whose signature verified. */
+      readonly signer?: string;
+    }
   | { readonly id: string; readonly revision: number; readonly error: string };
 
 const PAYLOAD = "urn:ygg:schema:annotation:payload:1";
@@ -245,9 +251,10 @@ export async function openPayloads(
       checkKeyMode("annotation", writer, keyMode);
       const sealed = fromBase64(payload.enc);
       const sealedBytes = sealedKey ? fromBase64(sealedKey) : null;
+      let signer: string | undefined;
       if (writer === "processor") {
         if (!sealedBytes) throw new Ygg1Error("malformed", "a sealed payload without its key");
-        verify(
+        signer = verify(
           {
             type: "annotation-payload",
             objectId: id,
@@ -282,7 +289,7 @@ export async function openPayloads(
       const result = validate(PAYLOAD, document);
       opened.push(
         result.ok
-          ? { id, revision, payload: result.value }
+          ? { id, revision, payload: result.value, ...(signer && { signer }) }
           : { id, revision, error: "invalid-payload" },
       );
     } catch (error) {

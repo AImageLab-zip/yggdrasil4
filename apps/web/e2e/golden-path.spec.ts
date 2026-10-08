@@ -455,7 +455,7 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
 
     await openSeries(requester, projectId);
     const proposal = requester.locator('[data-guide="task-bone"] [data-guide="proposal"]');
-    await expect(proposal).toContainText("Processor threshold 1.0.0", { timeout: 30_000 });
+    await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
     await proposal.locator('[data-guide="proposal-accept"]').click();
     await requester.locator('[data-guide="verdict-confirm"]').click();
     await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");

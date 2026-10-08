@@ -7,14 +7,15 @@
 #
 # CPU-only PyTorch by default. For a GPU image pass a CUDA wheel index, for example
 # `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126`, and run with `--gpus all`.
-# `--build-arg TASKS=total_fast` keeps only the 3 mm weights (the `fast` parameter's default).
+# `--build-arg TASKS=total_fast` keeps only the 3 mm weights of `total` (the `fast` parameter's default);
+# the default also has `craniofacial_structures` (descriptor-craniofacial.json).
 # README.md has the manual test.
 
 FROM python:3.12-slim
 
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 ARG TOTALSEGMENTATOR=2.18.0
-ARG TASKS="total_fast total"
+ARG TASKS="total_fast total craniofacial_structures"
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

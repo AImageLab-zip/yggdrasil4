@@ -3,8 +3,17 @@
  * worker (processors seal them to the epoch key). Open jobs are polled; their creator, or an admin,
  * can cancel them.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, type BadgeTone, Button, EmptyState, ProgressBar } from "@yggdrasil/ui";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  EmptyState,
+  ProgressBar,
+  Select,
+  SelectItem,
+  TextField,
+} from "@yggdrasil/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
@@ -15,12 +24,15 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import type { ProjectIndex } from "../data/projectIndex.ts";
+import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import {
   cancelJob,
   descriptorOf,
   type Job,
+  type JobFilters,
   type JobStatus,
   jobLogQuery,
   jobParametersQuery,
@@ -30,6 +42,9 @@ import {
   type Processor,
   processorsQuery,
 } from "./api.ts";
+import { targetParts } from "./targets.ts";
+
+type Target = Job["targets"][number];
 
 const messages = defineMessages({
   title: { id: "processors.jobs.title", defaultMessage: "Jobs" },
@@ -54,6 +69,38 @@ const messages = defineMessages({
   unknownProcessor: { id: "processors.jobs.unknownProcessor", defaultMessage: "Unknown processor" },
   parameters: { id: "processors.jobs.parameters", defaultMessage: "Parameters" },
   noParameters: { id: "processors.jobs.noParameters", defaultMessage: "None." },
+  filterStatus: { id: "processors.jobs.filterStatus", defaultMessage: "Status" },
+  anyStatus: { id: "processors.jobs.anyStatus", defaultMessage: "Any status" },
+  openStatus: { id: "processors.jobs.openStatus", defaultMessage: "Open (not ended)" },
+  filterProcessor: { id: "processors.jobs.filterProcessor", defaultMessage: "Processor" },
+  anyProcessor: { id: "processors.jobs.anyProcessor", defaultMessage: "Any processor" },
+  filterFrom: { id: "processors.jobs.filterFrom", defaultMessage: "Created from" },
+  filterTo: { id: "processors.jobs.filterTo", defaultMessage: "Created until" },
+  clearFilters: { id: "processors.jobs.clearFilters", defaultMessage: "Clear the filters" },
+  noneMatch: { id: "processors.jobs.noneMatch", defaultMessage: "No job matches the filters." },
+  noneMatchNext: {
+    id: "processors.jobs.noneMatchNext",
+    defaultMessage: "Change or clear the filters to see other jobs.",
+  },
+  older: { id: "processors.jobs.older", defaultMessage: "Show older jobs" },
+});
+
+const processorChoiceMessage = defineMessage<{ name: string; entry: string; status: string }>({
+  id: "processors.jobs.processorChoice",
+  defaultMessage: "{name} ({entry}{status, select, active {} other {, {status}}})",
+});
+const unknownTargetMessage = defineMessage<{ kind: string }>({
+  id: "processors.jobs.unknownTarget",
+  defaultMessage:
+    "{kind, select, patient {A patient} study {A study} other {A series}} not in your worklist",
+});
+const studyOrdinalMessage = defineMessage<{ ordinal: number }>({
+  id: "processors.jobs.studyOrdinal",
+  defaultMessage: "Study {ordinal}",
+});
+const moreTargetsMessage = defineMessage<{ count: number }>({
+  id: "processors.jobs.moreTargets",
+  defaultMessage: "and {count} more",
 });
 
 const parametersMismatch = defineMessage<{ count: number }>({
@@ -84,11 +131,6 @@ const statusTones: Record<JobStatus, BadgeTone> = {
   cancelled: "neutral",
 };
 
-const targetsMessage = defineMessage<{ count: number; kind: string }>({
-  id: "processors.jobs.targets",
-  defaultMessage:
-    "{count, plural, one {# {kind, select, patient {patient} study {study} other {series}}} other {# {kind, select, patient {patients} study {studies} other {series}}}}",
-});
 const inputsMessage = defineMessage<{ inputs: number; granted: number }>({
   id: "processors.jobs.inputs",
   defaultMessage: "{inputs, plural, one {# input} other {# inputs}}, {granted} granted",
@@ -252,18 +294,185 @@ function processorName(intl: ReturnType<typeof useIntl>, processor: Processor | 
   return processor ? descriptorOf(processor).name : intl.formatMessage(messages.unknownProcessor);
 }
 
+/** The targets shown on a row; the rest are counted. */
+const SHOWN_TARGETS = 2;
+
+function TargetName({ index, target }: { index: ProjectIndex | undefined; target: Target }) {
+  const intl = useIntl();
+  const parts = index && targetParts(index, target);
+  if (!parts) {
+    return (
+      <span className="text-fg-muted" data-guide="job-target" data-target={target.id}>
+        {intl.formatMessage(unknownTargetMessage, { kind: target.kind })}
+      </span>
+    );
+  }
+  const study =
+    parts.study === undefined
+      ? undefined
+      : typeof parts.study === "string"
+        ? parts.study
+        : intl.formatMessage(studyOrdinalMessage, { ordinal: parts.study.ordinal });
+  return (
+    <span className="min-w-0 truncate" data-guide="job-target" data-target={target.id}>
+      <span className="font-medium" data-guide="job-target-patient">
+        {parts.patient}
+      </span>
+      {[study, parts.series]
+        .filter((part) => part !== undefined)
+        .map((part) => (
+          <span key={part} className="text-fg-muted">
+            {" › "}
+            {part}
+          </span>
+        ))}
+    </span>
+  );
+}
+
+function JobTargets({ job, index }: { job: Job; index: ProjectIndex | undefined }) {
+  const intl = useIntl();
+  const shown = job.targets.slice(0, SHOWN_TARGETS);
+  const more = job.targets.length - shown.length;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm" data-guide="job-targets">
+      {shown.map((target) => (
+        <TargetName key={target.id} index={index} target={target} />
+      ))}
+      {more > 0 && (
+        <span className="text-fg-muted">
+          {intl.formatMessage(moreTargetsMessage, { count: more })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The status filter's choices: every state, the open ones, or one state. */
+type StatusChoice = "all" | "open" | JobStatus;
+
+const STATUS_CHOICES: readonly StatusChoice[] = [
+  "all",
+  "open",
+  "queued",
+  "claimed",
+  "running",
+  "uploading",
+  "succeeded",
+  "failed",
+  "expired",
+  "cancelled",
+];
+
+function statusFilter(choice: StatusChoice): readonly JobStatus[] | undefined {
+  if (choice === "all") return undefined;
+  return choice === "open" ? [...OPEN_JOBS] : [choice];
+}
+
+/** The instant a local calendar day (`YYYY-MM-DD`) starts, or `days` later. */
+function dayStart(day: string, days = 0): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return undefined;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export function JobsPanel({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const jobs = useQuery(jobsQuery(project.id));
+  const [status, setStatus] = useState<StatusChoice>("all");
+  const [processor, setProcessor] = useState<string>("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const filters: JobFilters = {
+    ...(statusFilter(status) && { status: statusFilter(status) }),
+    ...(processor !== "all" && { processor }),
+    ...(dayStart(from) && { createdFrom: dayStart(from) }),
+    ...(dayStart(to, 1) && { createdTo: dayStart(to, 1) }),
+  };
+  const filtered = Object.keys(filters).length > 0;
+  const jobs = useInfiniteQuery(jobsQuery(project.id, filters));
   const processors = useQuery(processorsQuery(project.id));
+  // Pseudonyms and series names come from the decrypted index, never from the server.
+  const index = useQuery(projectIndexQuery(project.id));
   const [open, setOpen] = useState<string | null>(null);
   const byId = new Map((processors.data ?? []).map((p) => [p.id, p]));
-  const items = jobs.data?.items ?? [];
+  const items = jobs.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <section className="flex flex-col gap-3" data-guide="jobs-panel">
       <h2 className="text-lg font-semibold">
         <FormattedMessage {...messages.title} />
       </h2>
+      <div className="flex flex-wrap items-end gap-3" data-guide="jobs-filters">
+        <Select
+          label={intl.formatMessage(messages.filterStatus)}
+          value={status}
+          onChange={(key) => key !== null && setStatus(String(key) as StatusChoice)}
+          className="min-w-36"
+          data-guide="jobs-filter-status"
+        >
+          {STATUS_CHOICES.map((choice) => (
+            <SelectItem key={choice} id={choice}>
+              {intl.formatMessage(
+                choice === "all"
+                  ? messages.anyStatus
+                  : choice === "open"
+                    ? messages.openStatus
+                    : statusMessages[choice],
+              )}
+            </SelectItem>
+          ))}
+        </Select>
+        <Select
+          label={intl.formatMessage(messages.filterProcessor)}
+          value={processor}
+          onChange={(key) => key !== null && setProcessor(String(key))}
+          className="min-w-44"
+          data-guide="jobs-filter-processor"
+        >
+          {[
+            <SelectItem key="all" id="all">
+              {intl.formatMessage(messages.anyProcessor)}
+            </SelectItem>,
+            ...(processors.data ?? []).map((p) => (
+              <SelectItem key={p.id} id={p.id}>
+                {intl.formatMessage(processorChoiceMessage, {
+                  name: processorName(intl, p),
+                  entry: p.processor,
+                  status: p.status,
+                })}
+              </SelectItem>
+            )),
+          ]}
+        </Select>
+        <TextField
+          type="date"
+          label={intl.formatMessage(messages.filterFrom)}
+          value={from}
+          onChange={setFrom}
+          data-guide="jobs-filter-from"
+        />
+        <TextField
+          type="date"
+          label={intl.formatMessage(messages.filterTo)}
+          value={to}
+          onChange={setTo}
+          data-guide="jobs-filter-to"
+        />
+        {filtered && (
+          <Button
+            variant="ghost"
+            onPress={() => {
+              setStatus("all");
+              setProcessor("all");
+              setFrom("");
+              setTo("");
+            }}
+            data-guide="jobs-filter-clear"
+          >
+            <FormattedMessage {...messages.clearFilters} />
+          </Button>
+        )}
+      </div>
       {jobs.isError && (
         <p role="alert" className="text-sm text-error-fg">
           {errorMessage(intl, jobs.error)}
@@ -274,17 +483,25 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
           <FormattedMessage {...messages.loading} />
         </p>
       ) : items.length === 0 ? (
-        <EmptyState
-          size="compact"
-          title={<FormattedMessage {...messages.none} />}
-          description={<FormattedMessage {...messages.noneNext} />}
-          data-guide="jobs-empty"
-        />
+        filtered ? (
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.noneMatch} />}
+            description={<FormattedMessage {...messages.noneMatchNext} />}
+            data-guide="jobs-empty"
+          />
+        ) : (
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.none} />}
+            description={<FormattedMessage {...messages.noneNext} />}
+            data-guide="jobs-empty"
+          />
+        )
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-2" data-guide="jobs-list">
           {items.map((job) => {
             const expanded = open === job.id;
-            const kind = job.targets[0]?.kind ?? "series";
             return (
               <li
                 key={job.id}
@@ -307,9 +524,7 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
                   <span className="text-sm text-fg-muted">
                     <FormattedDate value={job.created} dateStyle="medium" timeStyle="short" />
                   </span>
-                  <span className="text-sm">
-                    {intl.formatMessage(targetsMessage, { count: job.targets.length, kind })}
-                  </span>
+                  <JobTargets job={job} index={index.data} />
                   <span className="flex-1" />
                   <JobStatusBadge status={job.status} />
                 </div>
@@ -318,6 +533,16 @@ export function JobsPanel({ project, userId }: { project: Project; userId: strin
             );
           })}
         </ul>
+      )}
+      {jobs.hasNextPage && (
+        <Button
+          className="self-start"
+          onPress={() => void jobs.fetchNextPage()}
+          isPending={jobs.isFetchingNextPage}
+          data-guide="jobs-older"
+        >
+          <FormattedMessage {...messages.older} />
+        </Button>
       )}
     </section>
   );

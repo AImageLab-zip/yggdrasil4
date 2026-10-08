@@ -328,18 +328,43 @@ async def list_jobs(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
     db: Session,
     processor: Annotated[uuid.UUID | None, Query(description="Only this processor's.")] = None,
-    status: Annotated[JobStatus | None, Query(description="Only jobs in this state.")] = None,
+    status: Annotated[
+        list[JobStatus] | None, Query(description="Only jobs in one of these states.")
+    ] = None,
+    created_from: Annotated[
+        datetime | None,
+        Query(alias="createdFrom", description="Only jobs created at or after this time."),
+    ] = None,
+    created_to: Annotated[
+        datetime | None,
+        Query(alias="createdTo", description="Only jobs created before this time."),
+    ] = None,
     after: Annotated[uuid.UUID | None, Query(description="`next` of the previous page.")] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ) -> JobPage:
-    """The project's jobs, newest first."""
+    """The project's jobs, newest first, a page at a time (pass `next` back as `after`), with
+    the filters ANDed. Times without a zone are refused."""
+    for name, value in (("createdFrom", created_from), ("createdTo", created_to)):
+        if value is not None and value.tzinfo is None:
+            raise ProblemError(
+                422,
+                "validation",
+                "Times need a zone.",
+                errors=[
+                    InvalidParam(pointer=f"/query/{name}", detail="no time zone", code="naive")
+                ],
+            )
     query = select(Job).where(Job.project_id == access.project.id)
     if access.site_scope is not None:
         query = query.where(Job.site_id == access.site_scope)
     if processor is not None:
         query = query.where(Job.processor_id == processor)
-    if status is not None:
-        query = query.where(Job.status == status)
+    if status:
+        query = query.where(Job.status.in_(status))
+    if created_from is not None:
+        query = query.where(Job.created_at >= created_from)
+    if created_to is not None:
+        query = query.where(Job.created_at < created_to)
     if after is not None:
         query = query.where(Job.id < after)
     rows = list(await db.scalars(query.order_by(Job.id.desc()).limit(limit + 1)))

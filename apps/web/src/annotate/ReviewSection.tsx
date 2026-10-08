@@ -14,6 +14,7 @@ import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { useProposerName } from "../processors/names.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
@@ -53,10 +54,6 @@ const messages = defineMessages({
 const readerLabel = defineMessage<{ n: number }>({
   id: "review.reader",
   defaultMessage: "Reader {n}",
-});
-export const processorLabel = defineMessage<{ id: string; version: string }>({
-  id: "review.processor",
-  defaultMessage: "Processor {id} {version}",
 });
 const verdictTitle = defineMessage<{ verdict: string; task: string }>({
   id: "review.verdictTitle",
@@ -259,11 +256,10 @@ export function ReviewSection({
   const [pending, setPending] = useState<PendingVerdict | null>(null);
   const items = reviewable(annotations, section.tasks, section.target.id);
 
-  const author = ({ row }: OpenedAnnotation): string => {
-    const actor = row.provenance.actor;
-    if (actor.kind === "processor") {
-      return intl.formatMessage(processorLabel, { id: actor.id, version: actor.version });
-    }
+  const proposer = useProposerName();
+  const author = (item: OpenedAnnotation): string => {
+    const actor = item.row.provenance.actor;
+    if (actor.kind === "processor") return proposer(item);
     if (actor.id === userId) return intl.formatMessage(messages.you);
     return (
       emails.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })

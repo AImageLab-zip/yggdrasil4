@@ -58,17 +58,39 @@ const targetMessage = defineMessage<{ kind: string; name: string }>({
   id: "processors.run.target",
   defaultMessage: "On the {kind, select, patient {patient} study {study} other {series}} {name}",
 });
-const scopeMessage = defineMessage<{
-  patients: number;
-  studies: number;
-  series: number;
-  assets: number;
-  annotations: number;
-}>({
+const scopeMessage = defineMessage<{ parts: string }>({
   id: "processors.run.scope",
-  defaultMessage:
-    "The job receives {patients, plural, one {# patient} other {# patients}}, {studies, plural, one {# study} other {# studies}}, {series} series, {assets, plural, one {# asset} other {# assets}} and {annotations, plural, one {# annotation} other {# annotations}}.",
+  defaultMessage: "The job receives {parts}.",
 });
+const scopeNothing = defineMessage({
+  id: "processors.run.scopeNothing",
+  defaultMessage: "The job receives no inputs.",
+});
+const scopeParts = {
+  patient: defineMessage<{ count: number }>({
+    id: "processors.run.scopePatients",
+    defaultMessage: "{count, plural, one {# patient} other {# patients}}",
+  }),
+  study: defineMessage<{ count: number }>({
+    id: "processors.run.scopeStudies",
+    defaultMessage: "{count, plural, one {# study} other {# studies}}",
+  }),
+  series: defineMessage<{ count: number }>({
+    id: "processors.run.scopeSeries",
+    defaultMessage: "{count} series",
+  }),
+  asset: defineMessage<{ count: number }>({
+    id: "processors.run.scopeAssets",
+    defaultMessage: "{count, plural, one {# asset} other {# assets}}",
+  }),
+  annotation: defineMessage<{ count: number }>({
+    id: "processors.run.scopeAnnotations",
+    defaultMessage: "{count, plural, one {# annotation} other {# annotations}}",
+  }),
+};
+/** The kinds a scope counts, in the order the sentence names them. */
+const SCOPE_KINDS = ["patient", "study", "series", "asset", "annotation"] as const;
+
 const scopeLoading = defineMessage({
   id: "processors.run.scopeLoading",
   defaultMessage: "Checking what the job receives…",
@@ -84,6 +106,19 @@ const missingAnnotationMessage = defineMessage<{ type: string }>({
 });
 
 /** The processor's target among the open item and its ancestors, if it can run on them. */
+/** What a job receives, naming only the kinds it receives ("1 series and 33 assets"). */
+function scopeSentence(
+  intl: ReturnType<typeof useIntl>,
+  counts: Readonly<Record<(typeof SCOPE_KINDS)[number], number>>,
+): string {
+  const parts = SCOPE_KINDS.filter((kind) => counts[kind] > 0).map((kind) =>
+    intl.formatMessage(scopeParts[kind], { count: counts[kind] }),
+  );
+  return parts.length === 0
+    ? intl.formatMessage(scopeNothing)
+    : intl.formatMessage(scopeMessage, { parts: intl.formatList(parts, { type: "conjunction" }) });
+}
+
 export function targetOf(processor: Processor, located: Located): JobTarget | undefined {
   const { inputs } = descriptorOf(processor);
   if (inputs.level === "series") {
@@ -216,18 +251,7 @@ function RunDialog({
           {target && (
             <div className="flex flex-col gap-1 text-sm" data-guide="run-scope">
               {scope.data ? (
-                <p>
-                  <FormattedMessage
-                    {...scopeMessage}
-                    values={{
-                      patients: scope.data.counts.patient,
-                      studies: scope.data.counts.study,
-                      series: scope.data.counts.series,
-                      assets: scope.data.counts.asset,
-                      annotations: scope.data.counts.annotation,
-                    }}
-                  />
-                </p>
+                <p>{scopeSentence(intl, scope.data.counts)}</p>
               ) : scope.error ? (
                 <p role="alert" className="text-error-fg" data-guide="run-scope-error">
                   {scope.error instanceof MissingAnnotation

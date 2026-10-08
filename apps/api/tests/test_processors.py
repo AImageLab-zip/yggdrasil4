@@ -913,6 +913,73 @@ async def test_cancel_and_fail(bench: Bench, sign_in: SignIn) -> None:
     assert actions.count("job.cancel") == 2 and actions[-1] == "job.fail"
 
 
+async def test_job_list_paging_and_filters(bench: Bench) -> None:
+    """The jobs list pages newest first and filters by status, processor and creation time."""
+    proc = await bench.register()
+    other = await bench.register("full", FULL, access="full-project")
+    wrapped = await bench.admin.post(
+        f"{bench.url}/processors/{other.id}/wrap",
+        json=bench.ring.wrap(other.keys.x25519),
+    )
+    assert wrapped.status_code == 200, wrapped.text
+    series, assets = await bench.series_with_assets(1)
+    objects = [series, *assets]
+    ids = [await bench.queued(proc, [series], objects) for _ in range(5)]
+    full_job = await bench.queued(other, [series], None)
+    cancelled = await bench.admin.post(f"{bench.url}/jobs/{ids[1]}:cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    # Spread the creation times: a day apart, oldest first.
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    async with bench.sessionmaker() as db:
+        for day, job_id in enumerate([*ids, full_job]):
+            await db.execute(
+                update(Job)
+                .where(Job.id == uuid.UUID(job_id))
+                .values(created_at=start + timedelta(days=day))
+            )
+        await db.commit()
+
+    async def listed(**params: Any) -> tuple[list[str], str | None]:
+        response = await bench.admin.get(f"{bench.url}/jobs", params=params)
+        assert response.status_code == 200, response.text
+        page = response.json()
+        return [item["id"] for item in page["items"]], page["next"]
+
+    newest_first = [full_job, *reversed(ids)]
+    # Pages of two, continued with `next` until the last.
+    seen: list[str] = []
+    cursor: str | None = None
+    while True:
+        page, cursor = await listed(limit=2, **({"after": cursor} if cursor else {}))
+        seen.extend(page)
+        if cursor is None:
+            break
+    assert seen == newest_first
+    assert (await listed(processor=other.id))[0] == [full_job]
+    assert (await listed(status="cancelled"))[0] == [ids[1]]
+    both, _ = await listed(status=["cancelled", "queued"], processor=proc.id)
+    assert both == list(reversed(ids))
+    # Filters and paging together: queued jobs of `proc`, one a page.
+    first, cursor = await listed(status="queued", processor=proc.id, limit=1)
+    assert first == [ids[4]] and cursor is not None
+    second, _ = await listed(status="queued", processor=proc.id, limit=1, after=cursor)
+    assert second == [ids[3]]
+    # `createdFrom` includes its time, `createdTo` excludes its own.
+    window, _ = await listed(
+        createdFrom=(start + timedelta(days=1)).isoformat(),
+        createdTo=(start + timedelta(days=3)).isoformat(),
+    )
+    assert window == [ids[2], ids[1]]
+    assert (await listed(createdFrom=(start + timedelta(days=9)).isoformat()))[0] == []
+    naive = await bench.admin.get(
+        f"{bench.url}/jobs", params={"createdFrom": "2026-01-01T00:00:00"}
+    )
+    assert (naive.status_code, problem_type(naive)) == (422, "validation")
+    assert naive.json()["errors"][0]["pointer"] == "/query/createdFrom"
+    unknown = await bench.admin.get(f"{bench.url}/jobs", params={"status": "sleeping"})
+    assert unknown.status_code == 422
+
+
 # --- Removal ----------------------------------------------------------------------------------
 
 

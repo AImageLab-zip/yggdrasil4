@@ -1856,7 +1856,8 @@ export interface paths {
         };
         /**
          * List Jobs
-         * @description The project's jobs, newest first.
+         * @description The project's jobs, newest first, a page at a time (pass `next` back as `after`), with
+         *     the filters ANDed. Times without a zone are refused.
          */
         get: operations["jobs_list_jobs"];
         put?: never;
@@ -11473,8 +11474,12 @@ export interface operations {
             query?: {
                 /** @description Only this processor's. */
                 processor?: string | null;
-                /** @description Only jobs in this state. */
-                status?: components["schemas"]["JobStatus"] | null;
+                /** @description Only jobs in one of these states. */
+                status?: components["schemas"]["JobStatus"][] | null;
+                /** @description Only jobs created at or after this time. */
+                createdFrom?: string | null;
+                /** @description Only jobs created before this time. */
+                createdTo?: string | null;
                 /** @description `next` of the previous page. */
                 after?: string | null;
                 limit?: number;

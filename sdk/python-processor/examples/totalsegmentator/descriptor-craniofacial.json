@@ -1,0 +1,38 @@
+{
+  "id": "ygg.totalsegmentator.craniofacial",
+  "version": "1.0.0",
+  "name": "TotalSegmentator craniofacial structures",
+  "description": "Segments craniofacial structures in CT and CBCT with TotalSegmentator's craniofacial_structures task (nnU-Net): mandible, teeth_lower, teeth_upper, skull, head, sinus_maxillary, sinus_frontal. Writes those the bound task defines as labels.",
+  "homepage": "https://github.com/wasserth/TotalSegmentator",
+  "inputs": { "level": "series", "modalities": ["ygg.volume@1"] },
+  "outputs": [
+    {
+      "id": "structures",
+      "type": "ygg.segmentation.labelmap@1",
+      "labels": [
+        "mandible",
+        "teeth_lower",
+        "teeth_upper",
+        "skull",
+        "head",
+        "sinus_maxillary",
+        "sinus_frontal"
+      ],
+      "description": "One labelmap of the structures found"
+    }
+  ],
+  "parameters": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "device": {
+        "enum": ["gpu", "cpu"],
+        "default": "gpu",
+        "description": "gpu falls back to the CPU when there is none"
+      }
+    },
+    "additionalProperties": false
+  },
+  "triggers": ["manual", "on-upload"],
+  "access": "per-job"
+}

@@ -260,7 +260,7 @@ test("a processor's 3D box shows on each slice it spans while annotating, and is
   // Listed in the task, with "Use this answer".
   const task = page.locator('[data-guide="task-extent"]');
   const item = task.locator('[data-guide="proposal"]');
-  await expect(item).toContainText("Processor detector 1.0.0");
+  await expect(item).toContainText("Detector 1.0.0");
   await expect(item.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
   await expectNoViolations(page);
   await item.locator('[data-guide="proposal-adopt"]').click();

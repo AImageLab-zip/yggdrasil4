@@ -17,11 +17,11 @@ import { Cpu } from "lucide-react";
 import { useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
+import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation } from "./api.ts";
 import {
   type OnVerdict,
   type PendingVerdict,
-  processorLabel,
   VerdictDialog,
   VerdictState,
 } from "./ReviewSection.tsx";
@@ -87,6 +87,7 @@ export function Proposals({
 }: ProposalsProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
+  const proposer = useProposerName();
   if (proposals.length === 0) return null;
   return (
     <section className="flex flex-col gap-1.5" data-guide="proposals">
@@ -106,9 +107,7 @@ export function Proposals({
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate" data-guide="proposal-author">
-                  {actor.kind === "processor"
-                    ? intl.formatMessage(processorLabel, { id: actor.id, version: actor.version })
-                    : null}
+                  {actor.kind === "processor" ? proposer(item) : null}
                 </span>
                 <Badge tone={statusTones[item.row.status]} data-guide="proposal-status">
                   {intl.formatMessage(statusMessages[item.row.status])}

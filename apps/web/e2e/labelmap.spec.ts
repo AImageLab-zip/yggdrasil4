@@ -268,7 +268,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await unlockAgain(page, project);
     await axialThroughCentre(page, seriesId);
     const item = organ.locator('[data-guide="labelmap-proposal"]');
-    await expect(item).toContainText("Processor threshold 1.0.0");
+    await expect(item).toContainText("Threshold 1.0.0");
     expect((await maskAt(page, seriesId, ANTERIOR))[3]).toBe(0);
     await item.locator('[data-guide="labelmap-proposal-show"]').click();
     await expect.poll(async () => (await maskAt(page, seriesId, ANTERIOR))[1]).toBeGreaterThan(150);
@@ -303,7 +303,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await page.locator('[data-guide="task-mode"]').getByRole("radio", { name: "Review" }).click();
     const review = page
       .locator('[data-guide="review-item"]')
-      .filter({ hasText: "Processor threshold 1.0.0" });
+      .filter({ hasText: "Threshold 1.0.0" });
     await expect(review.locator('[data-guide="annotation-status"]')).toHaveText("Proposal");
     await expect(review.locator('[data-guide="review-show-mask"]')).toHaveAttribute(
       "aria-pressed",

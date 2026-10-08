@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
+import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
+import type { OpenedAnnotation } from "../annotate/api.ts";
+import { ProjectIndex, type SeriesEntry } from "../data/projectIndex.ts";
 import type { Processor } from "./api.ts";
 import {
   entryIdOf,
@@ -12,7 +15,10 @@ import {
   parsePublicKeys,
   sha256,
 } from "./descriptor.ts";
+import { keptDescriptorsId, keptFor } from "./keptDescriptors.ts";
+import { proposerName } from "./names.tsx";
 import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
+import { targetParts } from "./targets.ts";
 import { onUploadProcessors, uploadTargets } from "./trigger.ts";
 
 const THRESHOLD = new URL(
@@ -195,5 +201,89 @@ describe("on-upload trigger", () => {
     expect(uploadTargets(processor("p5", "threshold", "patient"), uploaded)).toEqual([
       { kind: "patient", id: "a" },
     ]);
+  });
+});
+
+describe("job targets and proposal names (WP-65)", () => {
+  const base = { siteId: "s", createdAt: "", updatedAt: "", revision: 1 };
+
+  it("names a target by pseudonym, study and series from the index", () => {
+    const index = new ProjectIndex();
+    index.patients.set("p", {
+      ...base,
+      id: "p",
+      completion: {},
+      meta: { kind: "patient", pseudonym: "PAT-1" },
+    });
+    index.studies.set("t", {
+      ...base,
+      id: "t",
+      patientId: "p",
+      ordinal: 1,
+      meta: { kind: "study" },
+    });
+    index.studies.set("u", {
+      ...base,
+      id: "u",
+      patientId: "p",
+      ordinal: 0,
+      meta: { kind: "study", label: "Baseline" },
+    });
+    index.series.set("s", {
+      ...base,
+      id: "s",
+      studyId: "t",
+      modality: "ct",
+      plugin: "ygg.volume@1",
+      assetCount: 1,
+      totalBytes: 1,
+      deidReceipt: null,
+      meta: { kind: "series" },
+    } as SeriesEntry);
+    expect(targetParts(index, { kind: "series", id: "s" })).toEqual({
+      patient: "PAT-1",
+      study: { ordinal: 2 },
+      series: "ct",
+    });
+    expect(targetParts(index, { kind: "study", id: "u" })).toEqual({
+      patient: "PAT-1",
+      study: "Baseline",
+    });
+    expect(targetParts(index, { kind: "patient", id: "p" })).toEqual({ patient: "PAT-1" });
+    expect(targetParts(index, { kind: "series", id: "gone" })).toBeNull();
+  });
+
+  it("offers the kept descriptor of the entry, else one that fits it", async () => {
+    const parsed = await parseDescriptor(bytes(THRESHOLD));
+    const other = await parseDescriptor(bytes(TOTALSEG));
+    if (isProblem(parsed) || isProblem(other)) throw new Error("not a descriptor");
+    const kept = [
+      { ...other, entry: "totalseg" },
+      { ...parsed, entry: "renamed" },
+    ];
+    const isThreshold = (d: { descriptor: ProcessorDescriptor }) =>
+      d.descriptor.id === "ygg.threshold";
+    expect(keptFor(kept, "totalseg", () => true)?.entry).toBe("totalseg");
+    expect(keptFor(kept, "threshold", isThreshold)?.entry).toBe("renamed");
+    expect(keptFor(kept, "threshold", () => false)).toBeUndefined();
+    expect(keptDescriptorsId("01a11cb0-79c3-7358-892b-756364a9f27b")).toBe(
+      "01a11cb0-79c3-7358-892b-756364a9f247",
+    );
+  });
+
+  it("names a proposal after the verified descriptor of the registration that signed it", () => {
+    const intl = createIntl({ locale: "en", messages: {} });
+    const row = {
+      provenance: { actor: { kind: "processor", id: "threshold", version: "1.0.0" } },
+    } as unknown as OpenedAnnotation["row"];
+    const verified = new Map([["reg", { name: "Threshold segmentation" } as ProcessorDescriptor]]);
+    expect(proposerName(intl, verified, { row, signer: "reg" })).toBe(
+      "Threshold segmentation 1.0.0",
+    );
+    // Not signed by a registration whose descriptor verified: the provenance names it.
+    expect(proposerName(intl, verified, { row, signer: "other" })).toBe(
+      "Processor threshold 1.0.0",
+    );
+    expect(proposerName(intl, verified, { row })).toBe("Processor threshold 1.0.0");
   });
 });

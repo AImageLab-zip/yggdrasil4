@@ -15,7 +15,7 @@
  * the served descriptor against the signed record (`descriptorCheckQuery`), and jobs read their
  * inputs from the checked descriptor only.
  */
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
 import type { ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
@@ -71,21 +71,50 @@ export function fullProjectProcessors(processors: readonly Processor[]): Process
   return processors.filter((p) => p.status === "active" && p.access === "full-project");
 }
 
-const JOB_PAGE = 100;
+/** Jobs a page of the jobs list holds. */
+export const JOB_PAGE = 25;
 
-/** The newest jobs of the project (or of one processor), first page. */
-export const jobsQuery = (projectId: string, processor?: string) =>
-  queryOptions({
-    queryKey: ["projects", projectId, "jobs", processor ?? null],
-    queryFn: async () =>
+/** What the jobs list shows: every filter is optional, and they combine. */
+export interface JobFilters {
+  /** Only jobs in one of these states; empty or absent: every state. */
+  readonly status?: readonly JobStatus[];
+  readonly processor?: string;
+  /** Created at or after this instant (ISO 8601 with a zone). */
+  readonly createdFrom?: string;
+  /** Created before this instant. */
+  readonly createdTo?: string;
+}
+
+/**
+ * The project's jobs, newest first, a page at a time (`fetchNextPage` for older ones), filtered
+ * by the server. Polled while a job on a loaded page is open.
+ */
+export const jobsQuery = (projectId: string, filters: JobFilters = {}, pageSize = JOB_PAGE) =>
+  infiniteQueryOptions({
+    queryKey: ["projects", projectId, "jobs", "list", filters, pageSize],
+    queryFn: async ({ pageParam }) =>
       unwrap(
         await api.GET("/v1/projects/{project_id}/jobs", {
-          params: { ...path(projectId), query: { processor, limit: JOB_PAGE } },
+          params: {
+            ...path(projectId),
+            query: {
+              ...(filters.status && filters.status.length > 0 && { status: [...filters.status] }),
+              ...(filters.processor && { processor: filters.processor }),
+              ...(filters.createdFrom && { createdFrom: filters.createdFrom }),
+              ...(filters.createdTo && { createdTo: filters.createdTo }),
+              ...(pageParam && { after: pageParam }),
+              limit: pageSize,
+            },
+          },
         }),
       ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
     // Open jobs move on their own: poll while any is open.
     refetchInterval: (query) =>
-      query.state.data?.items.some((job) => OPEN_JOBS.has(job.status)) ? 3000 : false,
+      query.state.data?.pages.some((page) => page.items.some((job) => OPEN_JOBS.has(job.status)))
+        ? 3000
+        : false,
   });
 
 export const jobQuery = (projectId: string, jobId: string) =>

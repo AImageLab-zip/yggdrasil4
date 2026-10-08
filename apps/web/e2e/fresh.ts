@@ -10,12 +10,13 @@
  * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
  * member's app does (`enc_meta` and payloads under epoch 1), for tests that need data.
  * `registerProcessor` registers a processor entry of the manifest with fresh keys, and
- * `propose` writes its result as the processor API does (a payload sealed to the epoch key and
- * signed by the processor, YGG1 1.1, through `ygg-admin dev-processor-result`; its mask a derived
- * asset under a member's key); `annotation` and `readAsset` open what members wrote.
+ * `propose` has it write a result through the SDK (a job created as a member's client does, then
+ * `ygg-processor run --once` with the suite's test processor, `processor/e2e_proposals.py`);
+ * `annotation` and `readAsset` open what members wrote.
  */
+
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import {
   type BoundContext,
   createKeyBundle,
@@ -33,19 +34,63 @@ import {
   openBoundObject,
   openKey,
   type RecordBody,
-  randomObjectKey,
   ready,
   replayLog,
   sealBoundObject,
   sealKey,
-  signOutput,
+  sealSmallObject,
   signRecord,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
-import { API_URL, WEB_URL } from "./env.ts";
-import { createUser, uniqueEmail, yggAdmin } from "./helpers.ts";
+import { API_PORT, API_URL, WEB_URL } from "./env.ts";
+import { createUser, run, uniqueEmail, yggAdmin } from "./helpers.ts";
+
+/** Where the suite's test processor lives (`e2e_proposals.py`). */
+const PROCESSOR_DIR = new URL("./processor/", import.meta.url).pathname;
+
+/** What a spec's processor descriptor needs to say for `propose`. */
+export interface E2eDescriptor {
+  readonly id: string;
+  readonly version: string;
+  readonly name: string;
+  readonly outputs: readonly { readonly id: string; readonly type: string }[];
+  readonly [key: string]: unknown;
+}
+
+interface RegisteredProcessor {
+  readonly entry: string;
+  readonly id: string;
+  readonly identity: Identity;
+  readonly token: string;
+  /** The descriptor's exact bytes, which the record commits to. */
+  readonly bytes: Buffer;
+  readonly descriptor: E2eDescriptor;
+  /** The entry's output bindings in the manifest. */
+  readonly outputs: readonly { output: string; task: string }[];
+}
+
+/** One output the test processor writes (`e2e_proposals.py`'s plan). */
+interface PlannedOutput {
+  readonly output: string;
+  readonly target: { readonly kind: string; readonly id: string };
+  /** `{ body, selector? }`; `"$asset"` stands for the output's asset ID. */
+  readonly payload: unknown;
+  /** The asset's plaintext, base64, uploaded for `target`. */
+  readonly asset?: string;
+}
+
+/** `identity` as an SDK keys file (`ygg-processor keygen`'s format). */
+function processorKeys(identity: Identity) {
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  return {
+    format: "yggdrasil-processor-keys",
+    version: 1,
+    x25519: { private: b64(identity.x25519.privateKey), public: b64(identity.x25519.publicKey) },
+    ed25519: { seed: b64(identity.ed25519.privateKey), public: b64(identity.ed25519.publicKey) },
+  };
+}
 
 /** A signed-in account with identity keys set up from Node. */
 export class Account {
@@ -102,8 +147,8 @@ export class FreshProject {
   /** The key of epoch 1. */
   epoch: EpochKey | undefined;
   private state: LogState | undefined;
-  /** The processor `registerProcessor` registered: its entry, registration ID and keys. */
-  private processor: { entry: string; id: string; identity: Identity } | undefined;
+  /** The processor `registerProcessor` registered: its entry, registration ID, keys and token. */
+  private processor: RegisteredProcessor | undefined;
 
   private constructor(id: string, title: string, admin: Account) {
     this.id = id;
@@ -191,13 +236,19 @@ export class FreshProject {
    * register dialog does: the signed record, the descriptor's exact bytes and the public keys.
    * `propose` then writes as this processor.
    */
-  async registerProcessor(entry: string, descriptor: object): Promise<void> {
+  async registerProcessor(
+    entry: string,
+    descriptor: E2eDescriptor,
+    outputs?: readonly { output: string; task: string }[],
+    /** The descriptor file's exact bytes, when the processor runs with a file (an image's). */
+    file?: Buffer,
+  ): Promise<string> {
     await this.replay();
-    const bytes = Buffer.from(JSON.stringify(descriptor), "utf8");
+    const bytes = file ?? Buffer.from(JSON.stringify(descriptor), "utf8");
     const identity = generateIdentity();
     const id = uuidv7();
     const { x25519, ed25519 } = identity;
-    ok(
+    const registered = ok(
       await this.admin.session.api.POST("/v1/projects/{project_id}/processors", {
         params: this.params,
         body: {
@@ -220,7 +271,51 @@ export class FreshProject {
       `registering processor ${entry}`,
     );
     await this.replay();
-    this.processor = { entry, id, identity };
+    const bindings = outputs ?? (await this.bindingsOf(entry));
+    this.processor = {
+      entry,
+      id,
+      identity,
+      token: registered.token,
+      bytes,
+      descriptor,
+      outputs: bindings,
+    };
+    return id;
+  }
+
+  /** The registered processor's keys and token, for a processor run outside `propose`. */
+  processorSettings(keysFile: string): { id: string; token: string; root: string } {
+    const processor = this.processor;
+    const state = this.state;
+    if (!processor || !state) throw new Error("register a processor first");
+    writeFileSync(keysFile, JSON.stringify(processorKeys(processor.identity)), { mode: 0o600 });
+    return {
+      id: processor.id,
+      token: processor.token,
+      root: Buffer.from(state.root).toString("hex"),
+    };
+  }
+
+  /** The output bindings of processor entry `entry` in the current manifest. */
+  private async bindingsOf(entry: string): Promise<{ output: string; task: string }[]> {
+    const { api } = this.admin.session;
+    const versions = ok(
+      await api.GET("/v1/projects/{project_id}/manifests", { params: this.params }),
+      "listing the manifest versions",
+    );
+    const latest = versions.at(-1)?.version;
+    if (latest === undefined) return [];
+    const current = ok(
+      await api.GET("/v1/projects/{project_id}/manifests/{version}", {
+        params: { path: { project_id: this.id, version: latest } },
+      }),
+      "reading the current manifest",
+    );
+    const manifest = JSON.parse(current.manifest) as {
+      processors?: { id: string; outputs?: { output: string; task: string }[] }[];
+    };
+    return manifest.processors?.find((p) => p.id === entry)?.outputs ?? [];
   }
 
   /** The project's root (hex), the trust anchor a processor is configured with. */
@@ -421,12 +516,10 @@ export class FreshProject {
   }
 
   /**
-   * A processor's result, as the processor API will take it: `plaintext` uploaded as a derived
-   * asset of `seriesId` (through the member routes, so under a derived key: members never write
-   * `sealed` keys) and `payload` as the annotation's, under a random key sealed to the epoch's
-   * public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path). The
-   * result targets the series, or `target` (an image of it, for a 2D mask). Returns the
-   * annotation's and the asset's IDs.
+   * A processor's result: `payload` (`$asset` in it stands for the mask's ID) of `task` on
+   * `target` (the series, or an image of it for a 2D mask), with `plaintext` as its asset, written
+   * by the registered processor through the SDK (`ygg-processor run --once`, `runPlan`). `file` is
+   * a scratch path for the plan. Returns the annotation's and the asset's IDs.
    */
   async propose(
     file: string,
@@ -437,55 +530,17 @@ export class FreshProject {
     payload: (assetId: string) => unknown,
     target: { kind: "series" | "asset"; id: string } = { kind: "series", id: seriesId },
   ): Promise<{ annotationId: string; assetId: string }> {
-    if (!this.epoch) throw new Error("the project is not keyed");
-    const { api } = this.admin.session;
-    const assetId = uuidv7();
-    const parts: Uint8Array[] = [];
-    const params = {
-      key: await this.objectKey(assetId),
-      assetId,
-      epoch: 1,
-      keyMode: "derived" as const,
-      plaintextLength: plaintext.length,
-    };
-    for await (const part of encryptAsset(params, [plaintext])) parts.push(part);
-    const container = Buffer.concat(parts);
-    const meta = { kind: "asset", format: "nifti", mediaType: "application/gzip" } as const;
-    const slots = ok(
-      await api.POST("/v1/projects/{project_id}/assets", {
-        params: this.params,
-        body: {
-          assets: [
-            {
-              id: assetId,
-              seriesId,
-              role: "derived",
-              size: container.length,
-              chunkSize: 65536,
-              sha256: createHash("sha256").update(container).digest("base64"),
-              encMeta: await this.meta(assetId, meta, seriesId),
-            },
-          ],
-        },
-      }),
-      "requesting a slot for the proposal's asset",
-    );
-    const upload = slots.slots[0]?.upload;
-    if (upload?.method !== "put") throw new Error("unexpected upload slot");
-    const put = await fetch(upload.url, {
-      method: "PUT",
-      body: container,
-      headers: upload.headers,
-    });
-    if (!put.ok) throw new Error(`uploading the proposal's asset: ${put.status}`);
-    ok(
-      await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
-        params: { path: { project_id: this.id, asset_id: assetId } },
-      }),
-      "completing the proposal's asset",
-    );
-    const annotationId = await this.result(file, task, type, target, payload(assetId), [assetId]);
-    return { annotationId, assetId };
+    const [written] = await this.runPlan(file, seriesId, [
+      {
+        output: this.outputFor(task, type),
+        target,
+        payload: payload("$asset"),
+        // Filed for the result's target, as the results route requires.
+        asset: Buffer.from(plaintext).toString("base64"),
+      },
+    ]);
+    if (!written?.assetId) throw new Error("the processor wrote no asset");
+    return { annotationId: written.annotationId, assetId: written.assetId };
   }
 
   /**
@@ -499,79 +554,191 @@ export class FreshProject {
     target: { kind: "series" | "annotation"; id: string },
     payload: unknown,
   ): Promise<string> {
-    return this.result(file, task, type, target, payload, []);
+    const seriesId = await this.seriesOf(target);
+    const [written] = await this.runPlan(file, seriesId, [
+      { output: this.outputFor(task, type), target, payload },
+    ]);
+    if (!written) throw new Error("the processor wrote nothing");
+    return written.annotationId;
   }
 
-  /** Signs and writes a processor result as the registered processor (`dev-processor-result`). */
-  private async result(
-    file: string,
-    task: string,
-    type: string,
-    target: { kind: "series" | "asset" | "annotation"; id: string },
-    payload: unknown,
-    assets: string[],
-  ): Promise<string> {
-    const epoch = this.epoch;
-    if (!epoch) throw new Error("the project is not keyed");
+  /** The descriptor output of the registered processor bound to `task` (`id@version`). */
+  private outputFor(task: string, type: string): string {
     const processor = this.processor;
-    const state = this.state;
-    if (!processor || !state) throw new Error("register a processor first");
-    const annotationId = uuidv7();
-    const key = randomObjectKey();
-    const sealedKey = toBase64(
-      await sealKey(epoch.publicKey, key, {
-        purpose: "object-key",
-        subjectId: annotationId,
-        epoch: 1,
+    if (!processor) throw new Error("register a processor first");
+    const taskId = task.split("@")[0];
+    const binding = processor.outputs.find((o) => o.task === taskId);
+    if (!binding) throw new Error(`no output of ${processor.entry} is bound to task ${taskId}`);
+    const output = processor.descriptor.outputs.find((o) => o.id === binding.output);
+    if (output?.type !== type) throw new Error(`output ${binding.output} is not a ${type}`);
+    return binding.output;
+  }
+
+  /** The series `target` lies in: itself, an image's series, or an annotation's target's. */
+  private async seriesOf(target: { kind: string; id: string }): Promise<string> {
+    const { api } = this.admin.session;
+    if (target.kind === "series") return target.id;
+    if (target.kind === "asset") {
+      const asset = ok(
+        await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
+          params: { path: { project_id: this.id, asset_id: target.id } },
+        }),
+        `reading asset ${target.id}`,
+      );
+      return asset.seriesId;
+    }
+    const annotation = ok(
+      await api.GET("/v1/projects/{project_id}/annotations/{annotation_id}", {
+        params: { path: { project_id: this.id, annotation_id: target.id } },
       }),
+      `reading annotation ${target.id}`,
     );
-    const enc = sealBoundObject(key, new TextEncoder().encode(JSON.stringify(payload)), {
-      context: {
-        type: "annotation-payload",
-        projectId: this.id,
-        targetKind: target.kind,
-        targetId: target.id,
-        task,
-      },
-      objectId: annotationId,
-      revision: 1,
-    });
-    // The processor's output signature (YGG1 1.1 §6.2), which members' clients verify.
-    const signature = signOutput(processor.identity.ed25519.privateKey, {
-      root: state.root,
-      processorId: processor.id,
-      type: "annotation-payload",
-      objectId: annotationId,
-      revision: 1,
-      epoch: 1,
-      sealedKey: fromBase64(sealedKey),
-      content: enc,
-    });
-    writeFileSync(
-      file,
-      JSON.stringify({
-        projectId: this.id,
-        annotationId,
-        processor: processor.entry,
-        processorVersion: "1.0.0",
-        jobId: uuidv7(),
-        parametersHash: createHash("sha256").update("{}").digest("hex"),
-        task,
-        type,
-        target,
-        payload: {
-          enc: toBase64(enc),
+    return this.seriesOf(annotation.target);
+  }
+
+  /**
+   * A job of the registered processor on `seriesId`, created as a member's client does: the
+   * series' and its complete source assets' keys granted, bound to the root, and `parameters`
+   * (empty by default) sealed to the processor. Returns its ID.
+   */
+  async createJob(seriesId: string, parameters: object = {}): Promise<string> {
+    const processor = this.processor;
+    const state = await this.replay();
+    if (!this.epoch) throw new Error("the project is not keyed");
+    if (!processor) throw new Error("register a processor first");
+    const { api } = this.admin.session;
+    const grant = async (objectId: string, objectEpoch: number) => {
+      if (objectEpoch !== 1) throw new Error(`${objectId} is not under epoch 1`);
+      const sealed = await sealKey(
+        processor.identity.x25519.publicKey,
+        await this.objectKey(objectId),
+        {
+          purpose: "bound-object-key-grant",
+          subjectId: objectId,
           epoch: 1,
-          keyMode: "sealed",
-          sealedKey,
-          signature: toBase64(signature),
+          root: state.root,
         },
-        assets,
+      );
+      return { object: objectId, epoch: 1, key: toBase64(sealed) };
+    };
+    const series = ok(
+      await api.GET("/v1/projects/{project_id}/series/{series_id}", {
+        params: { path: { project_id: this.id, series_id: seriesId } },
       }),
+      `reading series ${seriesId}`,
     );
-    const written = yggAdmin("dev-processor-result", file);
-    if (written !== annotationId) throw new Error(`dev-processor-result printed ${written}`);
-    return annotationId;
+    const grants = [await grant(series.id, series.encMeta.epoch)];
+    const assets = ok(
+      await api.GET("/v1/projects/{project_id}/assets", {
+        params: { path: { project_id: this.id }, query: { seriesId, limit: 1000 } },
+      }),
+      "listing the series' assets",
+    );
+    for (const asset of assets.items) {
+      if (asset.role !== "source" || asset.state !== "complete" || asset.deletedAt !== null) {
+        continue;
+      }
+      grants.push(await grant(asset.id, asset.encMeta.epoch));
+    }
+    const parametersId = uuidv7();
+    const parametersKey = await this.objectKey(parametersId);
+    const job = ok(
+      await api.POST("/v1/projects/{project_id}/jobs", {
+        params: this.params,
+        body: {
+          processor: processor.id,
+          targets: [{ kind: "series", id: seriesId }],
+          grants,
+          parameters: {
+            id: parametersId,
+            epoch: 1,
+            key: toBase64(
+              await sealKey(processor.identity.x25519.publicKey, parametersKey, {
+                purpose: "bound-object-key-grant",
+                subjectId: parametersId,
+                epoch: 1,
+                root: state.root,
+              }),
+            ),
+            ciphertext: toBase64(
+              sealSmallObject(parametersKey, new TextEncoder().encode(JSON.stringify(parameters)), {
+                type: "job-parameters",
+                objectId: parametersId,
+              }),
+            ),
+          },
+        },
+      }),
+      "creating the job",
+    );
+    return job.id;
+  }
+
+  /**
+   * Creates a job of the registered processor on `seriesId` (`createJob`), writes `outputs` as
+   * the plan of `e2e/processor/e2e_proposals.py`, and runs
+   * `ygg-processor run --once` against the suite's API, which claims the job, writes the outputs
+   * (sealed, signed, uploaded) and completes it. Returns what it wrote, in plan order.
+   */
+  private async runPlan(
+    file: string,
+    seriesId: string,
+    outputs: PlannedOutput[],
+  ): Promise<{ annotationId: string; assetId?: string }[]> {
+    const processor = this.processor;
+    if (!processor) throw new Error("register a processor first");
+    const jobId = await this.createJob(seriesId);
+    const state = this.state;
+    if (!state) throw new Error("the log was not replayed");
+    const { api } = this.admin.session;
+    writeFileSync(file, JSON.stringify({ outputs }));
+    const work = `${file}.work`;
+    mkdirSync(work, { recursive: true });
+    const keysFile = `${file}.keys.json`;
+    writeFileSync(keysFile, JSON.stringify(processorKeys(processor.identity)), { mode: 0o600 });
+    const descriptorFile = `${file}.descriptor.json`;
+    writeFileSync(descriptorFile, processor.bytes);
+    const result = await run(
+      "uv",
+      ["run", "ygg-processor", "run", "e2e_proposals:propose", "--once", "--wait", "5"],
+      {
+        cwd: PROCESSOR_DIR,
+        env: {
+          ...process.env,
+          YGG_E2E_PLAN: file,
+          YGG_PROCESSOR_URL: `http://127.0.0.1:${API_PORT}`,
+          YGG_PROCESSOR_ID: processor.id,
+          YGG_PROCESSOR_TOKEN: processor.token,
+          YGG_PROCESSOR_KEYS: keysFile,
+          YGG_PROCESSOR_DESCRIPTOR: descriptorFile,
+          YGG_PROCESSOR_ROOT: Buffer.from(state.root).toString("hex"),
+          YGG_PROCESSOR_STATE: `${file}.state.json`,
+          YGG_PROCESSOR_WORK_DIR: work,
+        },
+        timeout: 180_000,
+      },
+    );
+    writeFileSync(`${file}.log`, `${result.stdout}\n${result.stderr}`);
+    if (result.status !== 0) throw new Error(`ygg-processor run failed:\n${result.stderr}`);
+    const done = ok(
+      await api.GET("/v1/projects/{project_id}/jobs/{job_id}", {
+        params: { path: { project_id: this.id, job_id: jobId } },
+      }),
+      "reading the job",
+    );
+    if (done.status !== "succeeded") {
+      throw new Error(`the job is ${done.status}; processor log:\n${result.stderr}`);
+    }
+    // The job's outputs in the order written: each output's asset, then its annotation.
+    const written: { annotationId: string; assetId?: string }[] = [];
+    const ids = [...done.outputs];
+    for (const output of outputs) {
+      const assetId = output.asset === undefined ? undefined : ids.shift();
+      const annotationId = ids.shift();
+      if (!annotationId) throw new Error("the job has fewer outputs than planned");
+      written.push({ annotationId, ...(assetId && { assetId }) });
+    }
+    return written;
   }
 
   /** The key of an object under epoch 1: derived, or opened from its seal. */

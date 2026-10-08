@@ -6,7 +6,7 @@
  * descriptor, keys and token) needs the entry in the published manifest; the registrations of
  * a published manifest are managed below the entries.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import {
   Button,
@@ -31,6 +31,7 @@ import {
   newEntry,
   parseDescriptor,
 } from "../processors/descriptor.ts";
+import { keepDescriptor } from "../processors/keptDescriptors.ts";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { inputProblemText } from "../processors/RegisterDialog.tsx";
 import { IdField, ItemCard, initialConfig, moveItem, useText } from "./items.tsx";
@@ -239,6 +240,7 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const { draft, edit } = useDraft(wizard);
   const [notice, setNotice] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const entries = draft.processors ?? [];
   const published = useMemo(
     () => (wizard.base === undefined ? undefined : (JSON.parse(wizard.base) as Manifest)),
@@ -257,11 +259,13 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
     }
     const { descriptor } = parsed;
     let added = 0;
+    let entryId: string | undefined;
     edit((d) => {
       const id = entryIdOf(
         descriptor,
         (d.processors ?? []).map((p) => p.id),
       );
+      entryId = id;
       const entry = newEntry(descriptor, id, d.tasks) as DraftProcessor;
       const outputs = entry.outputs ?? [];
       for (const output of descriptor.outputs) {
@@ -281,6 +285,10 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
       d.processors = [...(d.processors ?? []), entry];
     });
     setNotice(intl.formatMessage(addedMessage, { name: descriptor.name, tasks: added }));
+    // The register dialog offers this exact file once the manifest is published.
+    if (entryId !== undefined) {
+      void keepDescriptor(queryClient, wizard.project.id, entryId, parsed).catch(() => undefined);
+    }
   };
 
   return (

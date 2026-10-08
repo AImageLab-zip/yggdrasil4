@@ -22,6 +22,7 @@ import {
 import { useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
+import { useProposerName } from "../processors/names.tsx";
 import type { OpenedAnnotation, Target } from "./api.ts";
 import { MODE_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
@@ -125,10 +126,6 @@ const unverifiable = defineMessage({
   id: "labelmap.proposalUnverifiable",
   defaultMessage: "This proposal cannot be decrypted or verified as its processor's.",
 });
-const processorName = defineMessage<{ id: string; version: string }>({
-  id: "labelmap.processor",
-  defaultMessage: "Processor {id} {version}",
-});
 const showProposal = defineMessage<{ name: string }>({
   id: "labelmap.showProposal",
   defaultMessage: "Show the proposal of {name}",
@@ -174,6 +171,7 @@ export function LabelmapTaskField({
   text,
 }: LabelmapTaskFieldProps) {
   const intl = useIntl();
+  const proposer = useProposerName();
   const [note, setNote] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const armed = labelmaps.tool?.taskId === task.id ? labelmaps.tool.labelId : null;
@@ -492,10 +490,7 @@ export function LabelmapTaskField({
           <ul className="flex flex-col gap-1">
             {proposals.map((proposal) => {
               const actor = proposal.row.provenance.actor;
-              const name =
-                actor.kind === "processor"
-                  ? intl.formatMessage(processorName, { id: actor.id, version: actor.version })
-                  : actor.id;
+              const name = actor.kind === "processor" ? proposer(proposal) : actor.id;
               const isShown = labelmaps.shown.has(proposal.row.id);
               return (
                 <li

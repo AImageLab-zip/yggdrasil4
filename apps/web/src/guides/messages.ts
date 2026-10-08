@@ -120,6 +120,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Jobs with their status, progress, inputs, outputs and logs. Open jobs can be cancelled.",
   },
+  "guide.processors.jobFilters": {
+    id: "guide.processors.jobFilters",
+    defaultMessage:
+      "Filter the jobs by status, processor and creation date. Targets show their pseudonym and series, decrypted on this device.",
+  },
   "guide.export.page": {
     id: "guide.export.page",
     defaultMessage:
@@ -438,7 +443,7 @@ const pageTours = defineMessages({
   "guide.setup.processors.add": {
     id: "guide.setup.processors.add",
     defaultMessage:
-      "Add an entry from a processor's descriptor file. Register it after publishing.",
+      "Add an entry from a processor's descriptor file. This device keeps the file, encrypted, so registering it after publishing does not ask for it again.",
   },
   "guide.setup.members.admins": {
     id: "guide.setup.members.admins",

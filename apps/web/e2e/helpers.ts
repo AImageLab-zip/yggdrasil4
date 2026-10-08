@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
 import { ADMIN_COMMAND, apiEnv, MAILPIT_API, SITE_URL } from "./env.ts";
@@ -20,6 +20,36 @@ export function yggAdmin(...args: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
+}
+
+/**
+ * Runs `command` without blocking the event loop, unlike `spawnSync`: a long synchronous run
+ * leaves keep-alive sockets the server closed meanwhile unnoticed, and the next request on one
+ * fails ("other side closed"). Resolves with the exit status and what it printed.
+ */
+export function run(
+  command: string,
+  args: readonly string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: options.timeout,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
 }
 
 /** Creates an account in the E2E database (`ygg-admin create-user` / `create-superadmin`). */

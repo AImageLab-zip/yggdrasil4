@@ -312,7 +312,7 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
   await unlockInPlace(page, place());
   await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
   const item = shapeItem(page, id).locator('[data-guide="region-tasks"] [data-guide="proposal"]');
-  await expect(item).toContainText("Processor classifier 1.0.0", { timeout: 30_000 });
+  await expect(item).toContainText("Classifier 1.0.0", { timeout: 30_000 });
   await expect(item.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
   await expect(kind(shapeItem(page, id), "Solid")).not.toBeChecked();
   await item.locator('[data-guide="proposal-adopt"]').click();

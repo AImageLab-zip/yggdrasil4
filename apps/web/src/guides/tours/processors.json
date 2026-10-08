@@ -32,6 +32,14 @@
           "message": "guide.processors.jobs"
         }
       ]
+    },
+    {
+      "anchor": "jobs-filters",
+      "body": [
+        {
+          "message": "guide.processors.jobFilters"
+        }
+      ]
     }
   ]
 }

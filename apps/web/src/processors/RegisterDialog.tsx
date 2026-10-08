@@ -43,6 +43,13 @@ import {
   parsePublicKeys,
   registrationProblems,
 } from "./descriptor.ts";
+import {
+  forgetDescriptor,
+  hexOf,
+  type KeptDescriptor,
+  keptDescriptorsQuery,
+  keptFor,
+} from "./keptDescriptors.ts";
 
 const messages = defineMessages({
   title: { id: "processors.register.title", defaultMessage: "Register a processor" },
@@ -123,6 +130,12 @@ const messages = defineMessages({
 const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
   id: "processors.register.invalid",
   defaultMessage: "Not a processor descriptor: {pointer} {detail}",
+});
+
+const keptMessage = defineMessage<{ sha256: string }>({
+  id: "processors.register.kept",
+  defaultMessage:
+    "The descriptor file chosen in the setup wizard, kept encrypted on this device (SHA-256 {sha256}…). Choose another file to replace it.",
 });
 
 const describedMessage = defineMessage<{ name: string; id: string; version: string }>({
@@ -270,6 +283,26 @@ export function RegisterDialog({
   const [confirmedFull, setConfirmedFull] = useState(false);
   const root = useProjectRoot(projectId);
   const tasks = (manifest.tasks ?? []).map((t) => ({ id: t.id, type: t.type }));
+  // The file chosen in the setup wizard for this entry, kept on this device: offered instead of
+  // asking for it again, until the admin chooses or edits another.
+  const kept = useQuery(keptDescriptorsQuery(projectId));
+  const chosenEntry = entries.find((e) => e.id === chosen);
+  const offered =
+    chosenEntry && kept.data
+      ? keptFor(
+          kept.data,
+          chosenEntry.id,
+          (d) => entryProblems(d.descriptor, chosenEntry, tasks).length === 0,
+        )
+      : undefined;
+  const [fromWizard, setFromWizard] = useState<KeptDescriptor | null>(null);
+  const [ownChoice, setOwnChoice] = useState(false);
+  useEffect(() => {
+    if (ownChoice || !offered || offered === fromWizard) return;
+    setFromWizard(offered);
+    setBytes(offered.bytes);
+    setText(new TextDecoder().decode(offered.bytes));
+  }, [offered, ownChoice, fromWizard]);
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -298,15 +331,20 @@ export function RegisterDialog({
     registrationProblems(descriptor.descriptor, entry, tasks, confirmedFull).length === 0;
 
   const submit = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!descriptor || !keys || isProblem(keys) || !entry) throw new Error("not ready");
-      return register(queryClient, projectId, {
+      const registered = await register(queryClient, projectId, {
         entry,
         tasks,
         descriptor,
         keys,
         confirmedFullProject: confirmedFull,
       });
+      // Registered: the device no longer needs to keep that file for this entry.
+      await forgetDescriptor(queryClient, projectId, entry.id, descriptor.sha256).catch(
+        () => undefined,
+      );
+      return registered;
     },
   });
 
@@ -314,6 +352,8 @@ export function RegisterDialog({
     const file = files?.[0];
     if (!file) return;
     const read = new Uint8Array(await file.arrayBuffer());
+    setOwnChoice(true);
+    setFromWizard(null);
     setBytes(read);
     setText(new TextDecoder().decode(read));
   };
@@ -372,6 +412,8 @@ export function RegisterDialog({
               description={intl.formatMessage(messages.descriptorHelp)}
               value={text}
               onChange={(next) => {
+                setOwnChoice(true);
+                setFromWizard(null);
                 setBytes(null);
                 setText(next);
               }}
@@ -382,6 +424,14 @@ export function RegisterDialog({
               }
               data-guide="register-descriptor"
             />
+            {fromWizard && descriptor && (
+              <p className="text-sm text-fg-muted" data-guide="register-kept">
+                <FormattedMessage
+                  {...keptMessage}
+                  values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
+                />
+              </p>
+            )}
             {descriptor && (
               <p className="text-sm" data-guide="register-described">
                 <FormattedMessage

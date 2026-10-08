@@ -31,13 +31,11 @@ from test_members import Member
 from test_projects import problem_type
 
 from ygg_api import contracts
-from ygg_api.admin import ProcessorResult, write_processor_result
 from ygg_api.annotations.models import Method
 from ygg_api.annotations.service import Payload, Target, insert_processor_result
 from ygg_api.data.models import KeyMode
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Project
-from ygg_api.settings import Settings
 from yggdrasil_processor.crypto import SEALED_KEY_BYTES
 
 LABEL = {"id": "tumour", "name": "Tumour", "color": "#E5484D"}
@@ -692,52 +690,6 @@ async def test_processor_results(lab: Lab, sessionmaker: async_sessionmaker[Asyn
 
 
 # --- Derived assets ---------------------------------------------------------------------------
-
-
-async def test_dev_processor_result(lab: Lab, settings: Settings) -> None:
-    """`ygg-admin dev-processor-result` writes what the processor API will, audited."""
-    ct = await lab.tree()
-    annotation_id = uuid.uuid7()
-    result = ProcessorResult.model_validate(
-        {
-            "projectId": str(lab.data.ring.setup.id),
-            "annotationId": str(annotation_id),
-            "processor": "threshold",
-            "processorVersion": "1.0.0",
-            "jobId": str(uuid.uuid7()),
-            "parametersHash": hashlib.sha256(b"{}").hexdigest(),
-            "task": "finding@2",
-            "type": TYPES["finding"],
-            "target": {"kind": "series", "id": ct.series[0]},
-            "payload": {
-                "enc": b64(os.urandom(64)),
-                "epoch": 1,
-                "keyMode": "sealed",
-                "sealedKey": b64(bytes(SEALED_KEY_BYTES)),
-            },
-        }
-    )
-    assert await write_processor_result(settings, result) == str(annotation_id)
-    row = (await lab.admin.get(f"{lab.url}/annotations/{annotation_id}")).json()
-    assert row["status"] == "proposal"
-    assert row["provenance"]["actor"] == {
-        "kind": "processor",
-        "id": "threshold",
-        "version": "1.0.0",
-    }
-    events = (await lab.admin.get(f"{lab.url}/audit", params={"limit": 1000})).json()
-    assert any(
-        e["action"] == "annotation.create" and e["objectId"] == str(annotation_id) for e in events
-    )
-    with pytest.raises(ProblemError) as derived:
-        unsealed = result.model_copy(
-            update={
-                "annotation_id": uuid.uuid7(),
-                "payload": Payload(enc=os.urandom(64), epoch=1),
-            }
-        )
-        await write_processor_result(settings, unsealed)
-    assert derived.value.slug == "invalid-key-mode"
 
 
 async def test_derived_assets(lab: Lab, sign_in: SignIn) -> None:

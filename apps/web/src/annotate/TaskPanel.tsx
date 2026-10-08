@@ -25,6 +25,7 @@ import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
+import { ProcessorNamesProvider } from "../processors/names.tsx";
 import { type Project, projectKeysQuery } from "../projects/data.ts";
 import { membersQuery } from "../projects/members.ts";
 import { AnnotateSection } from "./AnnotateSection.tsx";
@@ -1005,7 +1006,7 @@ export function TaskPanel({
           {queue.error}
         </p>
       )}
-      {body}
+      <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
       {progress.data && progress.data.tasks.length > 0 && (
         <ProgressList progress={progress.data.tasks} tasks={tasksById} placeholder={placeholder} />
       )}

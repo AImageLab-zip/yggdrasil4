@@ -27,6 +27,8 @@ export interface OpenedAnnotation {
   /** The whole payload: the body and, for shapes, the selector. */
   readonly payload?: AnnotationPayload;
   readonly error?: string;
+  /** For a processor's annotation, the registration whose output signature verified. */
+  readonly signer?: string;
 }
 
 const PAGE = 500;
@@ -91,7 +93,12 @@ export async function openAnnotations(
   return rows.map((row, i) => {
     const result = opened[i];
     if (!result || "error" in result) return { row, error: result?.error ?? "missing" };
-    return { row, body: result.payload.body, payload: result.payload };
+    return {
+      row,
+      body: result.payload.body,
+      payload: result.payload,
+      ...(result.signer && { signer: result.signer }),
+    };
   });
 }
 

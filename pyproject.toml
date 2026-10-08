@@ -19,7 +19,7 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
 python_version = "3.14"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["apps/api/src", "apps/api/tests", "sdk/python-processor/src", "sdk/python-processor/tests", "sdk/python-processor/examples", "specs/tests"]
+files = ["apps/api/src", "apps/api/tests", "apps/web/e2e/processor", "sdk/python-processor/src", "sdk/python-processor/tests", "sdk/python-processor/examples", "specs/tests"]
 
 # The TotalSegmentator example imports TotalSegmentator, which only its Docker image installs.
 [[tool.mypy.overrides]]

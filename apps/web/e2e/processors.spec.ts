@@ -11,11 +11,13 @@
  *   processor runs; its signed log decrypts in the jobs list and its signed proposal, accepted
  *   in the task panel, is the threshold's mask;
  * - the setup wizard's Processors step adds an entry, and a task for its output, from a
- *   descriptor;
+ *   descriptor, which the register dialog offers once published (kept on the device), and the
+ *   proposal of the processor so registered carries the descriptor's name;
  * - a NIfTI series gets its geometry at upload (WP-63), so the processor reads it on that
  *   geometry and its proposal lies on it.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
@@ -267,7 +269,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     await expect(dialog.locator('[data-guide="run-target"]')).toContainText("On the series");
     // What the job will receive, each input verified inside the series (WP-49).
     await expect(dialog.locator('[data-guide="run-scope"]')).toContainText(
-      /The job receives 0 patients, 0 studies, 1 series, \d+ assets? and 0 annotations\./,
+      /The job receives 1 series and \d+ assets?\./,
     );
     await expect(dialog.locator('[data-guide="run-scope-left-out"]')).toHaveCount(0);
     const threshold = dialog.getByRole("textbox", { name: "threshold" });
@@ -302,7 +304,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
     const bone = page.locator('[data-guide="task-bone"]');
     const proposal = bone.locator('[data-guide="proposal"]');
-    await expect(proposal).toContainText("Processor threshold 1.0.0", { timeout: 30_000 });
+    await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
     await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
     await proposal.locator('[data-guide="proposal-accept"]').click();
     await page.locator('[data-guide="verdict-confirm"]').click();
@@ -392,10 +394,10 @@ test("full-project access: every member sees the badge; removing it rotates the 
   expect(after?.epoch).toBe(2);
 });
 
-test("wizard: a processor entry and a task for its output, from the descriptor", async ({
+test("wizard: an entry and a task from the descriptor, registered without choosing it again", async ({
   page,
-}) => {
-  test.setTimeout(120_000);
+}, testInfo) => {
+  test.setTimeout(300_000);
   const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
   delete manifest.processors;
   manifest.tasks = [];
@@ -444,6 +446,71 @@ test("wizard: a processor entry and a task for its output, from the descriptor",
     },
   ]);
   expect(readFileSync(DESCRIPTOR, "utf8")).toContain('"ygg.threshold"');
+
+  // Published, the entry is registered with the file chosen above, kept encrypted on this
+  // device: the dialog offers it, hash-checked, and asks only for the keys.
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 2 of the manifest is published and signed.",
+  );
+  const keysFile = testInfo.outputPath("processor-keys.json");
+  yggProcessor(["keygen", "--keys", keysFile]);
+  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
+  await openProcessors(page, project);
+  const entry = page.locator('[data-guide="processor-entry"]');
+  await expect(entry).toContainText("Not registered");
+  await entry.locator('[data-guide="processor-entry-register"]').click();
+  const dialog = page.locator('[data-guide="register-dialog"]');
+  const bytes = readFileSync(DESCRIPTOR);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
+  await expect(dialog.locator('[data-guide="register-described"]')).toContainText(
+    "Threshold segmentation (ygg.threshold 1.0.0)",
+  );
+  await expect(dialog.getByRole("textbox", { name: "Descriptor (JSON)" })).toHaveValue(
+    bytes.toString("utf8"),
+  );
+  await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
+  await expectNoViolations(page);
+  await dialog.locator('[data-guide="register-submit"]').click();
+  const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
+  const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
+  const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
+  await dialog.locator('[data-guide="processor-token-done"]').click();
+  await expect(page.locator('[data-guide="processor-row"]')).toContainText(
+    "Threshold segmentation 1.0.0",
+  );
+
+  // Its proposal is named after the verified descriptor.
+  const files = orientationCt("Doe^John", "axial", {
+    patientId: "MRN-65",
+    description: "PHANTOM",
+    studyUid: newUid(),
+  }).files;
+  const paths = files.map((file, i) => {
+    const path = testInfo.outputPath(`wizard-phantom-${i}.dcm`);
+    writeFileSync(path, file);
+    return path;
+  });
+  await uploadPhantom(page, project, paths);
+  await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
+    "Threshold segmentation: 1 job started on the new data.",
+  );
+  const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root });
+  await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
+  const [job] =
+    (
+      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
+        params: { path: { project_id: project.id } },
+      })
+    ).data?.items ?? [];
+  expect(job?.status).toBe("succeeded");
+  await visit(page, project, `/projects/${project.id}/workspace?item=${job?.targets[0]?.id}`);
+  const proposal = page.locator('[data-guide="task-threshold-mask"] [data-guide="proposal"]');
+  await expect(proposal.locator('[data-guide="proposal-author"]')).toHaveText(
+    "Threshold segmentation 1.0.0",
+    { timeout: 30_000 },
+  );
 });
 
 test("a NIfTI series: its geometry is written at upload, the processor reads on it", async ({
@@ -509,7 +576,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
     const seriesId = job?.targets[0]?.id ?? "";
     await visit(page, project, `/projects/${project.id}/workspace?item=${seriesId}`);
     const proposal = page.locator('[data-guide="task-bone"] [data-guide="proposal"]');
-    await expect(proposal).toContainText("Processor threshold 1.0.0", { timeout: 30_000 });
+    await expect(proposal).toContainText("Threshold segmentation 1.0.0", { timeout: 30_000 });
     await proposal.locator('[data-guide="proposal-accept"]').click();
     await page.locator('[data-guide="verdict-confirm"]').click();
     await expect(proposal.locator('[data-guide="proposal-status"]')).toHaveText("Accepted");

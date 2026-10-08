@@ -16236,7 +16236,7 @@
     },
     "/v1/projects/{project_id}/jobs": {
       "get": {
-        "description": "The project's jobs, newest first.",
+        "description": "The project's jobs, newest first, a page at a time (pass `next` back as `after`), with\nthe filters ANDed. Times without a zone are refused.",
         "operationId": "jobs_list_jobs",
         "parameters": [
           {
@@ -16269,21 +16269,62 @@
             }
           },
           {
-            "description": "Only jobs in this state.",
+            "description": "Only jobs in one of these states.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/JobStatus"
+                  "items": {
+                    "$ref": "#/components/schemas/JobStatus"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Only jobs in this state.",
+              "description": "Only jobs in one of these states.",
               "title": "Status"
+            }
+          },
+          {
+            "description": "Only jobs created at or after this time.",
+            "in": "query",
+            "name": "createdFrom",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs created at or after this time.",
+              "title": "Createdfrom"
+            }
+          },
+          {
+            "description": "Only jobs created before this time.",
+            "in": "query",
+            "name": "createdTo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs created before this time.",
+              "title": "Createdto"
             }
           },
           {

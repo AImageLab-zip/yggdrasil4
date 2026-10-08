@@ -315,7 +315,8 @@ describe("annotation payloads", () => {
     const good = derived(project, uuidv7(), { revision: 3 });
 
     // A processor's payload: a random key sealed to the epoch public key, signed (§6.2).
-    const signed = await processorPayload(project, await processorOf(project));
+    const processor = await processorOf(project);
+    const signed = await processorPayload(project, processor);
     const sealedId = signed.id;
     const sealed = signed;
     // The server serves an older revision's payload as the current one.
@@ -326,7 +327,8 @@ describe("annotation payloads", () => {
       await project.keys.openAnnotations(project.projectId, [good, sealed, replayed, invalid]),
     ).toEqual([
       { id: good.id, revision: 3, payload: PAYLOAD },
-      { id: sealedId, revision: 1, payload: PAYLOAD },
+      // The registration that signed it, which names the proposal (WP-65).
+      { id: sealedId, revision: 1, payload: PAYLOAD, signer: processor.processorId },
       { id: good.id, revision: 4, error: "authentication-failed" },
       { id: invalid.id, revision: 1, error: "invalid-payload" },
     ]);
@@ -373,7 +375,7 @@ describe("annotation payloads", () => {
     const processor = await processorOf(project);
     const good = await processorPayload(project, processor);
     expect(await keys.openAnnotations(projectId, [good])).toEqual([
-      { id: good.id, revision: 1, payload: PAYLOAD },
+      { id: good.id, revision: 1, payload: PAYLOAD, signer: processor.processorId },
     ]);
 
     // The server makes a "proposal" itself: anyone can seal a key to the epoch public key.

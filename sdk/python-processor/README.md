@@ -177,7 +177,7 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 ## Examples
 
 - `examples/threshold`: labels every voxel above a threshold. It is the CPU processor that `apps/api/tests/test_processor_sdk.py` drives end to end.
-- `examples/totalsegmentator`: the reference processor. Its README has the manual test.
+- `examples/totalsegmentator`: the reference processor (descriptors for `total` and `craniofacial_structures`). Its README has the manual test and the check on a real CT.
 
 ## Development
 
