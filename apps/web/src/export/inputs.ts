@@ -1,0 +1,368 @@
+/**
+ * The exact objects an export takes, as the admin's client works them out to grant exactly those
+ * keys (spec §14, architecture §18). The browser is the only source of the selection: the server
+ * never derives inputs.
+ *
+ * Verified scope (as for jobs, WP-49): the chosen patients, studies and series come from the
+ * verified index, and each row listed by the server is opened in the worker against the parent the
+ * index holds (`enc_meta` is bound to its parent, YGG1 1.1 §4.1) before its key is granted, so a
+ * server that rewrote a parent column or added IDs cannot widen an export. A chosen series takes
+ * its complete source assets, each opened against the series. Annotations are taken by task,
+ * status and label: their payloads are opened in the worker (bound to their target, a
+ * processor's signature checked), labels read from the opened body, and an annotation is taken
+ * only when its target is one of the verified objects; the derived assets it references only when
+ * its verified payload names them. What fails is left out and reported.
+ */
+import type { AnnotationPayload } from "@yggdrasil/specs";
+import { type Annotation, type AnnotationStatus, encryptedPayload } from "../annotate/api.ts";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, keyWorker } from "../crypto/keys.ts";
+import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
+import type { Resolved } from "./selection.ts";
+
+export type InputKind = Schemas["ExportInputKind"];
+
+/** A task taken, with the labels taken (`null`: every label, or a task without labels). */
+export interface TaskChoice {
+  readonly task: string;
+  readonly labels: readonly string[] | null;
+}
+
+export interface AnnotationChoice {
+  readonly tasks: readonly TaskChoice[];
+  /** The statuses taken; `null` for every status. */
+  readonly statuses: readonly AnnotationStatus[] | null;
+}
+
+/** An object to grant: its key reference, kind and, for annotations, the revision. */
+export interface ExportInput {
+  readonly kind: InputKind;
+  readonly ref: ObjectKeyRef;
+  readonly revision?: number;
+}
+
+export interface LeftOut {
+  readonly kind: InputKind;
+  readonly id: string;
+  /** A YGG1 or worker error code, or `outside-selection`. */
+  readonly reason: string;
+}
+
+export interface ExportScope {
+  readonly inputs: readonly ExportInput[];
+  readonly counts: Readonly<Record<InputKind, number>>;
+  /** Ciphertext bytes of the assets taken. */
+  readonly bytes: number;
+  readonly leftOut: readonly LeftOut[];
+}
+
+/** The worker operations the scope needs (the crypto worker, or a test's). */
+export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations">;
+
+type Stored = { epoch: number; keyMode: "derived" | "sealed"; sealedKey?: string | null };
+
+function refOf(id: string, stored: Stored): ObjectKeyRef {
+  return {
+    id,
+    epoch: stored.epoch,
+    keyMode: stored.keyMode,
+    ...(stored.sealedKey && { sealedKey: fromBase64(stored.sealedKey) }),
+  };
+}
+
+const PAGE = 1000;
+const OPEN_BATCH = 200;
+
+async function pages<T>(
+  list: (cursor: string | undefined) => Promise<{ items: T[]; next?: string | null }>,
+): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await list(cursor);
+    items.push(...page.items);
+    cursor = page.next ?? undefined;
+  } while (cursor);
+  return items;
+}
+
+const live = <T extends { deletedAt?: string | null }>(rows: T[]) =>
+  rows.filter((row) => !row.deletedAt);
+
+/** Every string a payload holds under a key named `label`: the labels it uses. */
+export function labelsIn(value: unknown, into: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(value)) for (const item of value) labelsIn(item, into);
+  else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (key === "label" && typeof item === "string") into.add(item);
+      else labelsIn(item, into);
+    }
+  }
+  return into;
+}
+
+/** Whether `value` holds the string `id` anywhere (a payload naming an asset it references). */
+function names(value: unknown, id: string): boolean {
+  if (value === id) return true;
+  if (Array.isArray(value)) return value.some((item) => names(item, id));
+  if (value && typeof value === "object") return Object.values(value).some((v) => names(v, id));
+  return false;
+}
+
+/** The task ID of an annotation's `task@version`. */
+export function taskIdOf(task: string): string {
+  return task.split("@")[0] ?? task;
+}
+
+/** The live annotations of one task, every page. */
+export async function taskAnnotations(projectId: string, task: string): Promise<Annotation[]> {
+  return live(
+    await pages((cursor) =>
+      api
+        .GET("/v1/projects/{project_id}/annotations", {
+          params: { path: { project_id: projectId }, query: { task, cursor, limit: 500 } },
+        })
+        .then(unwrap),
+    ),
+  );
+}
+
+/** An annotation taken, with its opened payload. */
+export interface Matched {
+  readonly row: Annotation;
+  readonly payload: AnnotationPayload;
+}
+
+/**
+ * The annotations of the chosen tasks and statuses whose target lies in the chosen patients,
+ * studies and series (by the rows' columns; `collectInputs` checks the targets again against
+ * verified objects), opened in the worker and filtered by label. Those that do not open are left
+ * out.
+ */
+export async function matchAnnotations(
+  projectId: string,
+  resolved: Resolved,
+  choice: AnnotationChoice,
+  listed: (task: string) => Promise<Annotation[]>,
+  worker: ScopeWorker = keyWorker(),
+): Promise<{ matched: Matched[]; leftOut: LeftOut[] }> {
+  const patients = new Set(resolved.patients.map((p) => p.id));
+  const studies = new Set(resolved.studies.map((s) => s.id));
+  const series = new Set(resolved.series.map((s) => s.id));
+  const statuses = choice.statuses && new Set<string>(choice.statuses);
+  const matched: Matched[] = [];
+  const leftOut: LeftOut[] = [];
+  for (const { task, labels } of choice.tasks) {
+    const rows = (await listed(task)).filter((row) => {
+      if (taskIdOf(row.task) !== task) return false;
+      if (statuses && !statuses.has(row.status)) return false;
+      if (!patients.has(row.patientId)) return false;
+      const { kind, id } = row.target;
+      if (kind === "patient") return patients.has(id);
+      if (kind === "study") return studies.has(id);
+      if (kind === "series") return series.has(id);
+      if (kind === "asset") return row.seriesId !== null && series.has(row.seriesId);
+      return false;
+    });
+    const wanted = labels && new Set(labels);
+    for (let at = 0; at < rows.length; at += OPEN_BATCH) {
+      const batch = rows.slice(at, at + OPEN_BATCH);
+      const opened = await worker.openAnnotations(projectId, batch.map(encryptedPayload));
+      batch.forEach((row, i) => {
+        const result = opened[i];
+        if (!result || "error" in result) {
+          const reason = result && "error" in result ? result.error : "?";
+          leftOut.push({ kind: "annotation", id: row.id, reason });
+          return;
+        }
+        if (wanted) {
+          const used = labelsIn(result.payload.body);
+          if (![...used].some((label) => wanted.has(label))) return;
+        }
+        matched.push({ row, payload: result.payload });
+      });
+    }
+  }
+  return { matched, leftOut };
+}
+
+type Row = {
+  id: string;
+  encMeta: Stored & { enc: string; revision: number };
+  deletedAt?: string | null;
+};
+
+/**
+ * Every object of the export, each verified, with what was left out. `progress` hears how many
+ * rows were looked at, for the page's status line.
+ */
+export async function collectInputs(
+  projectId: string,
+  resolved: Resolved,
+  choice: AnnotationChoice,
+  options: {
+    readonly listed?: (task: string) => Promise<Annotation[]>;
+    readonly worker?: ScopeWorker;
+    readonly progress?: (done: number) => void;
+  } = {},
+): Promise<ExportScope> {
+  const worker = options.worker ?? keyWorker();
+  const listed = options.listed ?? ((task: string) => taskAnnotations(projectId, task));
+  const inputs = new Map<string, ExportInput>();
+  const leftOut: LeftOut[] = [];
+  let bytes = 0;
+  let looked = 0;
+  const report = (n: number) => {
+    looked += n;
+    options.progress?.(looked);
+  };
+  const project_id = projectId;
+
+  /** Opens `rows` of `kind`, each against the parent `parentOf` names; returns those that verify. */
+  async function verified<T extends Row>(
+    kind: RowKind,
+    rows: readonly T[],
+    parentOf: (row: T) => string | null,
+  ): Promise<T[]> {
+    const kept: T[] = [];
+    for (let at = 0; at < rows.length; at += OPEN_BATCH) {
+      const batch = rows.slice(at, at + OPEN_BATCH);
+      const opened = await worker.openRows(
+        projectId,
+        kind,
+        batch.map((row) => ({ id: row.id, parentId: parentOf(row), encMeta: row.encMeta })),
+      );
+      batch.forEach((row, i) => {
+        const result = opened[i];
+        if (result && "meta" in result) kept.push(row);
+        else
+          leftOut.push({
+            kind,
+            id: row.id,
+            reason: result && "error" in result ? result.error : "?",
+          });
+      });
+      report(batch.length);
+    }
+    return kept;
+  }
+
+  // Patients, studies and series: the rows the server lists for the chosen IDs, each opened
+  // against the parent the verified index holds for it.
+  const patientIds = new Set(resolved.patients.map((p) => p.id));
+  const studyParents = new Map(resolved.studies.map((s) => [s.id, s.patientId]));
+  const seriesParents = new Map(resolved.series.map((s) => [s.id, s.studyId]));
+  const listAll = async <T extends Row>(
+    list: (cursor: string | undefined) => Promise<{ items: T[]; next: string | null }>,
+  ) => live(await pages(list));
+  const patients = (
+    await listAll((cursor) =>
+      api
+        .GET("/v1/projects/{project_id}/patients", {
+          params: { path: { project_id }, query: { cursor, limit: PAGE } },
+        })
+        .then(unwrap),
+    )
+  ).filter((row) => patientIds.has(row.id));
+  for (const row of await verified("patient", patients, () => null)) {
+    inputs.set(row.id, { kind: "patient", ref: refOf(row.id, row.encMeta) });
+  }
+  const studies = (
+    await listAll((cursor) =>
+      api
+        .GET("/v1/projects/{project_id}/studies", {
+          params: { path: { project_id }, query: { cursor, limit: PAGE } },
+        })
+        .then(unwrap),
+    )
+  ).filter((row) => studyParents.has(row.id));
+  for (const row of await verified("study", studies, (r) => studyParents.get(r.id) ?? null)) {
+    inputs.set(row.id, { kind: "study", ref: refOf(row.id, row.encMeta) });
+  }
+  const seriesRows = (
+    await listAll((cursor) =>
+      api
+        .GET("/v1/projects/{project_id}/series", {
+          params: { path: { project_id }, query: { cursor, limit: PAGE } },
+        })
+        .then(unwrap),
+    )
+  ).filter((row) => seriesParents.has(row.id));
+  const keptSeries = await verified("series", seriesRows, (r) => seriesParents.get(r.id) ?? null);
+  for (const row of keptSeries) {
+    inputs.set(row.id, { kind: "series", ref: refOf(row.id, row.encMeta) });
+  }
+
+  // Each verified series' complete source assets, opened against it.
+  const assetsBySeries = new Set<string>();
+  for (const one of keptSeries) {
+    const assets = live(
+      await pages((cursor) =>
+        api
+          .GET("/v1/projects/{project_id}/assets", {
+            params: { path: { project_id }, query: { seriesId: one.id, cursor, limit: PAGE } },
+          })
+          .then(unwrap),
+      ),
+    ).filter((asset) => asset.state === "complete" && asset.role === "source");
+    for (const asset of await verified("asset", assets, () => one.id)) {
+      inputs.set(asset.id, { kind: "asset", ref: refOf(asset.id, asset.encMeta) });
+      assetsBySeries.add(asset.id);
+      bytes += asset.size ?? 0;
+    }
+  }
+
+  // Annotations: chosen by task, status and label; targets among the verified objects.
+  if (choice.tasks.length > 0) {
+    const { matched, leftOut: unopened } = await matchAnnotations(
+      projectId,
+      resolved,
+      choice,
+      listed,
+      worker,
+    );
+    leftOut.push(...unopened);
+    for (const { row, payload } of matched) {
+      const target = row.target;
+      const inside =
+        target.kind === "asset" ? assetsBySeries.has(target.id) : inputs.has(target.id);
+      if (!inside) {
+        leftOut.push({ kind: "annotation", id: row.id, reason: "outside-selection" });
+        continue;
+      }
+      inputs.set(row.id, {
+        kind: "annotation",
+        ref: refOf(row.id, row.payload),
+        revision: row.revision,
+      });
+      for (const assetId of row.assets) {
+        if (inputs.has(assetId)) continue;
+        // Only an asset the verified payload itself names: the list is a plaintext column.
+        if (!names(payload, assetId)) {
+          leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
+          continue;
+        }
+        const asset = unwrap(
+          await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
+            params: { path: { project_id, asset_id: assetId } },
+          }),
+        );
+        if (asset.state === "complete" && !asset.deletedAt) {
+          inputs.set(asset.id, { kind: "asset", ref: refOf(asset.id, asset.encMeta) });
+          bytes += asset.size ?? 0;
+        }
+      }
+      report(1);
+    }
+  }
+
+  const counts: Record<InputKind, number> = {
+    patient: 0,
+    study: 0,
+    series: 0,
+    asset: 0,
+    annotation: 0,
+  };
+  for (const { kind } of inputs.values()) counts[kind]++;
+  return { inputs: [...inputs.values()], counts, bytes, leftOut };
+}

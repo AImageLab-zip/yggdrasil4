@@ -19271,7 +19271,7 @@
     },
     "/x/{token}": {
       "get": {
-        "description": "Follow an export link, signed out: a single-part export redirects to its download, a\nmulti-part one answers its index (so does any export to `Accept: application/json` or\n`format=json`); `format=txt` answers the parts' URLs as plain text, one per line.",
+        "description": "Follow an export link, signed out: a browser is sent to the app's link page; otherwise a\nsingle-part export redirects to its download, a multi-part one answers its index (so does\nany export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'\nURLs as plain text, one per line.",
         "operationId": "links_open_link",
         "parameters": [
           {
@@ -19326,7 +19326,7 @@
             "description": "The index: JSON, or with `format=txt` one part URL per line."
           },
           "303": {
-            "description": "A single-part export: its download URL."
+            "description": "A single-part export: its download URL; a browser's navigation: the web app's link page (`/download#<token>`)."
           },
           "4XX": {
             "content": {

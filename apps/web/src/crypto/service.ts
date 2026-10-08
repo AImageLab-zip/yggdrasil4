@@ -63,11 +63,13 @@ import {
   type StoredKeys,
   safetyCode,
   sealBoundObject,
+  sealKey,
   sealUnderDeviceKey,
   signBundleUpdate,
   signRecord,
   trustStoreKey,
   unlockBundle,
+  uuidv7,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
   Ygg1Error,
@@ -1522,6 +1524,46 @@ export function createKeyService() {
       return sealParameters(entry.x25519, state.root, state.epoch, plaintext, (ref) =>
         objectKey(projectId, project, ref),
       );
+    },
+
+    /**
+     * An export's parameters (`specs/export/parameters-v1` JSON bytes) as the small object
+     * `export-parameters` (specs/ygg1 §4.1): bound to the project, under the key derived for a
+     * new object ID at the current epoch, that key granted to the export worker the verified log
+     * registered (entry `export`, per-job access) and bound to the log's root.
+     */
+    async sealExportParameters(
+      projectId: string,
+      workerId: string,
+      plaintext: Uint8Array,
+    ): Promise<GrantedParameters> {
+      const project = requireProject(projectId);
+      const { state } = project.trust;
+      const entry = processorOf(state, workerId, "per-job");
+      if (entry.entryId !== "export") {
+        throw keyError("no-processor", "the registration is not an export worker");
+      }
+      const id = uuidv7();
+      const key = deriveObjectKey(await secretOf(projectId, project, state.epoch), id);
+      try {
+        return {
+          id,
+          epoch: state.epoch,
+          key: await sealKey(entry.x25519, key, {
+            purpose: "bound-object-key-grant",
+            subjectId: id,
+            epoch: state.epoch,
+            root: state.root,
+          }),
+          ciphertext: sealBoundObject(key, plaintext, {
+            context: { type: "export-parameters", projectId },
+            objectId: id,
+            revision: 0,
+          }),
+        };
+      } finally {
+        key.fill(0);
+      }
     },
 
     /**

@@ -14,7 +14,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Cpu, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
+import { ArrowLeft, Cpu, PackageOpen, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import {
   defineMessage,
@@ -61,6 +61,7 @@ const messages = defineMessages({
   upload: { id: "project.upload", defaultMessage: "Upload data" },
   members: { id: "project.members", defaultMessage: "Members" },
   processors: { id: "project.processors", defaultMessage: "Processors" },
+  export: { id: "project.export", defaultMessage: "Export" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
   audit: { id: "project.audit", defaultMessage: "Audit" },
@@ -449,6 +450,17 @@ export function ProjectPage() {
           >
             <Cpu aria-hidden />
             <FormattedMessage {...messages.processors} />
+          </Link>
+        )}
+        {data.membership?.permissions.includes("data.export") && (
+          <Link
+            to="/projects/$projectId/export"
+            params={{ projectId }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-export"
+          >
+            <PackageOpen aria-hidden />
+            <FormattedMessage {...messages.export} />
           </Link>
         )}
         {hasData && (

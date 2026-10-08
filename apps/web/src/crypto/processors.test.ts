@@ -8,6 +8,7 @@ import {
   epochSecret,
   generateIdentity,
   NO_PARAMETERS_HASH,
+  openBoundObject,
   openEpochChain,
   openKey,
   openSmallObject,
@@ -46,13 +47,14 @@ async function adminWorker() {
 async function registered(
   { keys, log }: Awaited<ReturnType<typeof adminWorker>>,
   access: "per-job" | "full-project",
+  entryId = "threshold",
 ) {
   const identity = generateIdentity();
   const processorId = uuidv7();
   const record = await keys.signLogRecord(log.projectId, {
     type: "processor",
     processorId,
-    entryId: "threshold",
+    entryId,
     descriptorSha256: new Uint8Array(32).fill(7),
     x25519: identity.x25519.publicKey,
     ed25519: identity.ed25519.publicKey,
@@ -174,6 +176,47 @@ describe("registration and grants", () => {
         )
       ).code,
     ).toBe("no-processor");
+  });
+});
+
+describe("export workers", () => {
+  it("seals export parameters bound to the project, granted to the export worker", async () => {
+    const admin = await adminWorker();
+    const { keys, log, epoch } = admin;
+    const { processorId, identity } = await registered(admin, "per-job", "export");
+    const state = await replayLog(log.projectId, log.entries);
+    const text = new TextEncoder().encode('{"formats":["ygg-native"]}');
+    const sealed = await keys.sealExportParameters(log.projectId, processorId, text);
+    expect(sealed.epoch).toBe(1);
+    const key = await openKey(identity.x25519.privateKey, sealed.key, {
+      purpose: "bound-object-key-grant",
+      subjectId: sealed.id,
+      epoch: 1,
+      root: state.root,
+    });
+    // Derived like every member-written object, so other admins open it too.
+    expect(key).toEqual(deriveObjectKey(await epochSecret(log.projectId, epoch), sealed.id));
+    expect(
+      openBoundObject(key, sealed.ciphertext, {
+        context: { type: "export-parameters", projectId: log.projectId },
+        objectId: sealed.id,
+      }),
+    ).toEqual(text);
+    // Bound to the project: another context does not open it.
+    expect(() =>
+      openBoundObject(key, sealed.ciphertext, {
+        context: { type: "export-link", projectId: log.projectId },
+        objectId: sealed.id,
+      }),
+    ).toThrow();
+    // Only an export worker of the verified log receives them.
+    const processor = await registered(admin, "per-job");
+    expect(
+      (await rejection(keys.sealExportParameters(log.projectId, processor.processorId, text))).code,
+    ).toBe("no-processor");
+    expect((await rejection(keys.sealExportParameters(log.projectId, uuidv7(), text))).code).toBe(
+      "no-processor",
+    );
   });
 });
 

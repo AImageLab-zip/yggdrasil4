@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 /**
  * The E2E suite runs its own API, worker and web server on ports beside the dev ones, against
  * its own database (`ygg_e2e`) on the compose Postgres, so it never touches dev data or dev
@@ -43,6 +45,15 @@ export const apiEnv: Record<string, string> = {
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),
   YGG_UPLOAD_PART_SIZE_BYTES: String(5 * 2 ** 20),
 };
+
+/**
+ * The instance token of the hosting server's export worker: the one `deploy/dev.env` gives every
+ * development API, which the suite's API reads too (it runs from the repository root).
+ */
+export const EXPORT_WORKER_TOKEN =
+  /^YGG_EXPORT_WORKER_TOKEN=(.+)$/m
+    .exec(readFileSync(new URL("../../../deploy/dev.env", import.meta.url), "utf8"))?.[1]
+    ?.trim() ?? "";
 
 /** Recovery codes of the accounts `make seed` creates in the E2E database (`seed.setup.ts`). */
 export const SEED_DIR = new URL("../../../.seed/e2e", import.meta.url).pathname;

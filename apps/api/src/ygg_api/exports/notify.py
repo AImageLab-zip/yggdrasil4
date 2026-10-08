@@ -39,17 +39,17 @@ async def send_ready_email(export_id: str) -> None:
         return
     export, title, email = found
     settings = get_settings()
-    page = f"{settings.web_origins[0].rstrip('/')}/projects/{export.project_id}/exports"
+    page = f"{settings.web_origins[0].rstrip('/')}/projects/{export.project_id}/export"
     expires = export.expires_at.strftime("%Y-%m-%d %H:%M UTC") if export.expires_at else ""
     text = (
         f"The export you started in the Yggdrasil project “{title}” is ready.\n\n"
-        f"Copy its download link on the project's Exports page: {page}\n"
+        f"Copy its download link on the project's Export page: {page}\n"
         f"The archive is deleted on {expires}.\n"
     )
     body = (
         f"<p>The export you started in the Yggdrasil project <strong>{html.escape(title)}"
         "</strong> is ready.</p>"
-        f'<p>Copy its download link on the project\'s <a href="{html.escape(page)}">Exports '
+        f'<p>Copy its download link on the project\'s <a href="{html.escape(page)}">Export '
         f"page</a>.</p><p>The archive is deleted on {html.escape(expires)}.</p>"
     )
     subject = "Export ready in " + " ".join(title.split())

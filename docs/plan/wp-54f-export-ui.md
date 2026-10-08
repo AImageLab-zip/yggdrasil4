@@ -1,6 +1,6 @@
 # WP-54f · Export V: Export page, selection and grants, export list, link page; E2E and smoke
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 1b — pre-G2 hardening and completion (3b. Export)
 - **Depends on:** WP-54e
 - **Spec:** §2 (admins only), §12 (UI, guides), §14; `docs/architecture.md` §4.7, §5, §10, §12 (processor UI), §18
@@ -47,4 +47,45 @@ Tables, NIfTI labelmaps and the full card (WP-54g). Phase 2 exporter plugins.
 
 ## Handoff notes
 
-*Written by the session that executes this WP.*
+**What exists**
+
+- **Web** (`apps/web/src/export/`):
+  - `api.ts`: queries (`exportWorkersQuery`, `bundledWorkerQuery`, `exportsQuery` polled every 3 s while one is unfinished, `workerCheckQuery`, `linkQuery`, `exportErrorQuery`), registration (`registerWorker`, `bundledRegistration`, `recordPreview`, `checkWorker`: the served export-worker descriptor checked against the signed record), tokens, revocation, links (`newLinkToken`, `setLink`, `openLink`), revoke and cancel.
+  - `selection.ts` (pure): filters, the tree, choose and un-choose, `resolve`, `countOf`.
+  - `inputs.ts`: `collectInputs` (rows listed and verified in the worker against the index's parents, assets per verified series, annotations by task, status and label from opened payloads, derived assets only when the payload names them) and `matchAnnotations` (also the live count).
+  - `create.ts`: `createExport` (parameters checked against `parameters-v1`, sealed, draft, grants in batches of 1,000, inputs ≤ 10,000 per request, link, start) and `resumeExport` (skips the inputs the draft holds).
+  - `form.ts`: the form state and its device draft (`formDraftId`, `useFormAutosave`), `parametersOf`, `choiceOf`.
+  - Components: `WorkersPanel.tsx`, `NewExport.tsx` (with `Disclosure`), `ExportsList.tsx`, `LinkFields.tsx` (link and curl command, shared with the link page).
+- **Pages:** `pages/Export.tsx` (`/projects/$projectId/export`, not found without `data.export`; the Project page's "Export" entry for admins) and `pages/Download.tsx` (`/download`, signed out). `shell/RouteStates.tsx` gains `NotFoundInLayout` (the not-found page inside the layout's `main`). Tours `export.json`, `download.json`, and a Project-tour step for the entry.
+- **Crypto worker:** `sealExportParameters(projectId, workerId, plaintext)` (an `export-parameters` object under a derived key, granted to the export worker's registered key bound to the root; refused unless the registration's entry is `export` and access per-job).
+- **API:** `GET /x/{token}` answers a browser's navigation (`Accept` with `text/html`, no `format`) with 303 to `/download#<token>`; the ready email links `/projects/{id}/export`. Contract note in `specs/export/api-v1.md` §6 (Unreleased).
+- **Tests:** `src/export/export.test.ts` (selection, labels, matching, parameters, draft, curl), `src/crypto/processors.test.ts` (export parameters), `apps/api/tests/test_export_links.py` (the browser redirect); `e2e/export.spec.ts` (two tests, below), `e2e-prod/export.spec.ts` (smoke); `e2e/fresh.ts` gains `uploadAsset` (a real YGG1 container) and `review`; the E2E stack runs `ygg-export-worker bundled` (playwright.config.ts, state in `.seed/e2e/export-worker`, the token read from `deploy/dev.env`). `a11y-routes.spec.ts` lists both routes.
+
+**Verification** (this session)
+
+- `make check`: green (pytest 1244 passed, 7 skipped; web 387 with the messages check and `tours.test.ts`; specs, crypto, SDK, lint, typecheck).
+- `make gen`: the OpenAPI document and `schema.d.ts` regenerated (the link route's description) and committed; no other drift.
+- `make e2e` on a fresh `ygg_e2e`: 109 passed, 2 skipped (opt-in). `export.spec.ts`: an admin registers the bundled worker (disclosure first, then what is signed), chooses 2 of 4 patients, task Lesion with label Tumour only, accepted only (counts "2 patients · 2 studies · 2 series · 2 images · 2 annotations", axe in both themes), reads the bundled disclosure, confirms ("Export 2 patients, …"), no Blob/File/object URL leak, signs out and closes the page; the export becomes ready; a new session copies the link (curl command `-o export.zip`); signed out, `/x/<token>` opens `/download#<token>` (part, SHA-256 matching the downloaded bytes, axe); the zip (`zipfile.testzip`) holds only the two patients' `data/` folders, their originals byte for byte, exactly the two accepted tumour annotations, the dataset card (title, attribution) and the manifest; an institution-run worker registered from the shipped descriptor file and `ygg-processor public-keys` shows `YGG_EXPORT_WORKER_*` settings once, the institution wording and the worker-storage wording, and its export (cancelled) has no `export.operator-visible` (the chain has exactly one, for the bundled export, and the audit tab shows it); Revoke → the link page says revoked and `exports/{project}/{export}/` is empty; an export whose expiry was moved into the past (SQL) says expired; an unknown token says so. Second test: an annotator and a viewer get 403 on the export routes, no Export entry, and "Page not found" on the page.
+- `make smoke`: green (20 passed, `e2e-prod/export.spec.ts` included: the bundled worker registered and an export started through the UI, the link opening `/download#<token>` on the app host, its part link 303 to the storage host answering `application/octet-stream`, `attachment` and the sandbox CSP, curl through `?format=txt` saving `export-<id>-part-0001.zip` identical to it and a valid zip, then Revoke: the part link 410 and the page saying revoked; no CSP violation), with WP-54e's scripted three-part and one-part curl exports.
+
+**Deviations and decisions**
+
+- **Link page at `/download#<token>`**, not `/x/<token>`: Caddy routes `/x/*` to the API, which renders no user-facing text. The API redirects a browser's navigation there (relative, so on the app's host) with the token in the fragment, which no request or log carries; curl and other `Accept: */*` clients keep the download or the index. A single-part link opened in a browser therefore shows the page rather than downloading at once; the part link downloads.
+- **Assets are chosen per series**, not one by one: the index holds no assets, and listing every series' assets for a tree would cost a request per series. A chosen series takes all its complete source assets.
+- **The quota "warning" is a statement** that the archive counts against the storage quota: members have no usage figure to compare the estimate with (the console has it). Follow-up if wanted: a usage field on the project for admins.
+- **Labels are read from any `label` string in the decrypted body** (boxes, points, polygons, labelmap segments), for tasks whose config lists labels; masks are not filtered inside (WP-54g).
+- **Clinical-field filter** is one field and "contains" on its value as text; the worklist's own form filters come with WP-73.
+- **Form autosave** keeps the whole form, the choice included, on this device only (a draft per project and browser); nothing is editable until the draft is read, so a late read never overwrites an edit.
+- **No new API operation**, so the authz sweep is unchanged.
+
+**Follow-ups**
+
+- WP-54g: tables, labelmaps restricted to labels, project texts as inputs (the protocol travels in the parameters until then), the full card; its descriptor change means registrations must be made again (the list then shows a descriptor mismatch).
+- A draft row shows "Interrupted" with Delete while another tab is still creating it; the list could tell drafts this browser is filling apart.
+- Large projects: the grants list every patient, study and series row of the project once (pages of 1,000) and each chosen series' assets; a project of hundreds of thousands of series would want listings by ID.
+
+**Gotchas**
+
+- React Aria checkboxes in E2E: click the label text (the visual box intercepts the hidden input); tree rows select by clicking their text.
+- The form draft lives in the browser's IndexedDB: a test that signs in in a new context starts from an empty form.
+- `e2e/env.ts` reads `YGG_EXPORT_WORKER_TOKEN` from `deploy/dev.env` for the suite's export worker.

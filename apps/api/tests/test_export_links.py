@@ -423,6 +423,28 @@ async def test_multi_part_link_lists_its_parts(bench: Bench, make_client: Client
             assert followed.status_code == 303
             assert (await http.get(followed.headers["location"])).content == part
 
+        # A browser's navigation goes to the app's link page, the token in the fragment only;
+        # its part links still download, and a JSON request still gets the index.
+        browser = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        page = await anyone.get(f"/x/{token}", headers=browser)
+        assert page.status_code == 303
+        assert page.headers["location"] == f"/download#{token}"
+        assert page.headers["cache-control"] == "no-store"
+        assert page.headers["referrer-policy"] == "no-referrer"
+        assert (await anyone.get(f"/x/{token}/1", headers=browser)).status_code == 303
+        assert (
+            (await anyone.get(f"/x/{token}/1", headers=browser))
+            .headers["location"]
+            .startswith("http")
+        )
+        assert (await anyone.get(f"/x/{token}?format=json", headers=browser)).status_code == 200
+        # Any well-shaped token goes to the page, which says what the index answers.
+        unknown = new_token()
+        assert (await anyone.get(f"/x/{unknown}", headers=browser)).headers[
+            "location"
+        ] == f"/download#{unknown}"
+        assert (await anyone.get("/x/not-a-token", headers=browser)).status_code == 404
+
 
 @asynccontextmanager
 async def served(app: FastAPI) -> AsyncIterator[str]:

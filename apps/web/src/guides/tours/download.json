@@ -1,0 +1,8 @@
+{
+  "id": "download",
+  "steps": [
+    { "anchor": "download-page", "body": [{ "message": "guide.download.page" }] },
+    { "anchor": "download-parts", "body": [{ "message": "guide.download.parts" }] },
+    { "anchor": "download-curl", "body": [{ "message": "guide.download.curl" }] }
+  ]
+}

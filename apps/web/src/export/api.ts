@@ -1,0 +1,473 @@
+/**
+ * Exports from an admin's app (spec §14, architecture §18): the project's export workers, their
+ * registration and tokens, the exports list, and each export's link. Records are signed, keys
+ * granted and parameters sealed in the crypto worker, on the log it verified; the page reads the
+ * latest log into it before each change (`onLatestLog`).
+ *
+ * Trust, as for processors (WP-48): a registration is signed from the descriptor bytes the admin
+ * chose (or the hosting server announced), and the server's copy must then match the signed
+ * record; an export worker's descriptor is used only once it checks against that record
+ * (`verifiedWorkerDescriptor`), and keys are granted only to the X25519 key the verified log
+ * names (the worker's `processorOf`).
+ */
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { uuidv7 } from "@yggdrasil/crypto";
+import { type ExportWorkerDescriptor, validate } from "@yggdrasil/specs";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
+import type { OpenedLogEntry } from "../crypto/service.ts";
+import { canonicalJson, type PublicKeys, sha256 } from "../processors/descriptor.ts";
+import { projectKeysQuery } from "../projects/data.ts";
+import { onLatestLog, signed } from "../projects/members.ts";
+
+export type ExportWorker = Schemas["ExportWorkerOut"];
+export type BundledWorker = Schemas["BundledWorkerOut"];
+export type ExportRow = Schemas["ExportOut"];
+export type ExportStatus = Schemas["ExportStatus"];
+export type Destination = Schemas["Destination"];
+
+const WORKER_DESCRIPTOR = "urn:ygg:schema:export:worker-descriptor:1";
+/** The fixed entry ID of every export worker's `processor` record (architecture §18). */
+export const EXPORT_ENTRY = "export";
+
+/** Exports a worker may still be working on: the list polls while one is. */
+export const UNFINISHED: ReadonlySet<ExportStatus> = new Set([
+  "queued",
+  "claimed",
+  "running",
+  "uploading",
+]);
+/** Exports that ended: nothing changes them any more. */
+export const ENDED: ReadonlySet<ExportStatus> = new Set([
+  "expired",
+  "revoked",
+  "failed",
+  "cancelled",
+]);
+
+const path = (projectId: string) => ({ path: { project_id: projectId } });
+const workerPath = (projectId: string, workerId: string) => ({
+  path: { project_id: projectId, worker_id: workerId },
+});
+const exportPath = (projectId: string, exportId: string) => ({
+  path: { project_id: projectId, export_id: exportId },
+});
+
+/** The descriptor a worker was registered with (the server validated it against its schema). */
+export function workerDescriptorOf(worker: ExportWorker): ExportWorkerDescriptor {
+  return worker.descriptorDocument as unknown as ExportWorkerDescriptor;
+}
+
+export interface ParsedWorkerDescriptor {
+  readonly descriptor: ExportWorkerDescriptor;
+  /** The exact bytes the registration hashes. */
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly sha256: Uint8Array<ArrayBuffer>;
+}
+
+/** Why a descriptor file was refused. */
+export type DescriptorProblem =
+  | { readonly code: "not-json" }
+  | { readonly code: "invalid"; readonly pointer: string; readonly detail: string };
+
+export function isDescriptorProblem<T extends object>(
+  value: T | DescriptorProblem,
+): value is DescriptorProblem {
+  return "code" in value;
+}
+
+/** An export-worker descriptor file's bytes, parsed and validated against its schema. */
+export async function parseWorkerDescriptor(
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<ParsedWorkerDescriptor | DescriptorProblem> {
+  let document: unknown;
+  try {
+    document = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return { code: "not-json" };
+  }
+  const result = validate(WORKER_DESCRIPTOR, document);
+  if (!result.ok) {
+    const [first] = result.errors;
+    return { code: "invalid", pointer: first?.instancePath || "/", detail: first?.message ?? "" };
+  }
+  return { descriptor: result.value, bytes, sha256: await sha256(bytes) };
+}
+
+/** The project's export workers, oldest first, revoked ones included. */
+export const exportWorkersQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "export-workers"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/export-workers", { params: path(projectId) }),
+      ),
+    staleTime: 30_000,
+  });
+
+/** The hosting server's export worker, if it runs one and it announced itself. */
+export const bundledWorkerQuery = queryOptions({
+  queryKey: ["export-worker"],
+  queryFn: async () => unwrap(await api.GET("/v1/export-worker")).bundled,
+  staleTime: 60_000,
+});
+
+/** The project's exports, newest first (first page); polled while one is unfinished. */
+export const exportsQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "exports"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/exports", {
+          params: { ...path(projectId), query: { limit: 100 } },
+        }),
+      ),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((row) => UNFINISHED.has(row.status)) ? 3000 : false,
+  });
+
+export async function refreshExports(queryClient: QueryClient, projectId: string): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "export-workers"] }),
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "exports"] }),
+    queryClient.invalidateQueries({ queryKey: ["projects", projectId, "audit"] }),
+  ]);
+}
+
+/**
+ * What a worker's served descriptor says once checked against its signed `processor` record in
+ * the verified log: the exact bytes hash to the record's `descriptorSha256` and parse to the
+ * served document, the entry is `export` and the access per-job. `unverified` without bytes.
+ */
+export type WorkerCheck =
+  | { readonly status: "verified"; readonly descriptor: ExportWorkerDescriptor }
+  | { readonly status: "unverified" }
+  | { readonly status: "mismatch" };
+
+interface SignedRegistration {
+  readonly entryId: string;
+  readonly access: string;
+  readonly descriptorSha256: Uint8Array;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+export async function checkWorker(
+  served: Pick<ExportWorker, "descriptorBytes" | "descriptorDocument" | "access">,
+  record: SignedRegistration | undefined,
+): Promise<WorkerCheck> {
+  if (!record || record.entryId !== EXPORT_ENTRY || record.access !== "per-job") {
+    return { status: "mismatch" };
+  }
+  if (served.access !== "per-job") return { status: "mismatch" };
+  if (!served.descriptorBytes) return { status: "unverified" };
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = fromBase64(served.descriptorBytes);
+  } catch {
+    return { status: "mismatch" };
+  }
+  if (!sameBytes(await sha256(bytes), record.descriptorSha256)) return { status: "mismatch" };
+  const parsed = await parseWorkerDescriptor(bytes);
+  if (isDescriptorProblem(parsed)) return { status: "mismatch" };
+  if (canonicalJson(parsed.descriptor) !== canonicalJson(served.descriptorDocument)) {
+    return { status: "mismatch" };
+  }
+  return { status: "verified", descriptor: parsed.descriptor };
+}
+
+/** A worker's served descriptor checked against its record in the verified log. */
+export const workerCheckQuery = (projectId: string, worker: ExportWorker) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "export-workers", worker.id, "check", worker.descriptorBytes],
+    queryFn: async ({ client }): Promise<WorkerCheck> => {
+      const recordOf = async (fresh: boolean) => {
+        const { log } = await client.fetchQuery({
+          ...projectKeysQuery(projectId),
+          ...(fresh && { staleTime: 0 }),
+        });
+        return log && log.alert === null
+          ? log.processors.find((p) => p.id === worker.id && p.active)
+          : undefined;
+      };
+      const record = (await recordOf(false)) ?? (await recordOf(true));
+      return checkWorker(worker, record);
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+export class ExportTrustError extends Error {
+  constructor(
+    readonly code: "served-mismatch" | "descriptor-unverified" | "not-announced",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ExportTrustError";
+  }
+}
+
+/** The worker's descriptor as its signed record allows; refuses one that does not check. */
+export async function verifiedWorkerDescriptor(
+  queryClient: QueryClient,
+  projectId: string,
+  worker: ExportWorker,
+): Promise<ExportWorkerDescriptor> {
+  const check = await queryClient.fetchQuery(workerCheckQuery(projectId, worker));
+  if (check.status !== "verified") {
+    throw new ExportTrustError(
+      "descriptor-unverified",
+      "the export worker's descriptor is not the one an admin signed",
+    );
+  }
+  return check.descriptor;
+}
+
+export interface WorkerRegistration {
+  readonly descriptor: ParsedWorkerDescriptor;
+  readonly keys: PublicKeys;
+}
+
+export interface RegisteredWorker {
+  readonly worker: ExportWorker;
+  readonly token: string;
+}
+
+/** What the admin signs for an export worker, shown before anything is signed. */
+export interface WorkerRecordPreview {
+  readonly entryId: string;
+  readonly access: "per-job";
+  readonly descriptorSha256: string;
+  readonly x25519: string;
+  readonly ed25519: string;
+}
+
+export function recordPreview({ descriptor, keys }: WorkerRegistration): WorkerRecordPreview {
+  return {
+    entryId: EXPORT_ENTRY,
+    access: "per-job",
+    descriptorSha256: Array.from(descriptor.sha256, (b) => b.toString(16).padStart(2, "0")).join(
+      "",
+    ),
+    x25519: keys.x25519,
+    ed25519: keys.ed25519,
+  };
+}
+
+/** The hosting server's worker as a registration: its announced keys and descriptor bytes. */
+export async function bundledRegistration(
+  bundled: BundledWorker,
+): Promise<WorkerRegistration | DescriptorProblem> {
+  const parsed = await parseWorkerDescriptor(fromBase64(bundled.descriptorBytes));
+  if (isDescriptorProblem(parsed)) return parsed;
+  return { descriptor: parsed, keys: bundled.publicKeys };
+}
+
+/**
+ * Registers an export worker with an admin-signed `processor` record (entry `export`, per-job
+ * access, the descriptor's SHA-256 and the operator's keys; a registration ID chosen here). The
+ * server makes it `bundled` when the keys are the hosting server's announced ones. The token is
+ * in the result only. Nothing more happens unless the server's copy is the one signed.
+ */
+export async function registerWorker(
+  queryClient: QueryClient,
+  projectId: string,
+  { descriptor, keys }: WorkerRegistration,
+): Promise<RegisteredWorker> {
+  const registered = await onLatestLog(queryClient, projectId, async () => {
+    const record = await keyWorker().signLogRecord(projectId, {
+      type: "processor",
+      processorId: uuidv7(),
+      entryId: EXPORT_ENTRY,
+      descriptorSha256: descriptor.sha256,
+      x25519: fromBase64(keys.x25519),
+      ed25519: fromBase64(keys.ed25519),
+      access: "per-job",
+    });
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/export-workers", {
+        params: path(projectId),
+        body: {
+          descriptor:
+            descriptor.descriptor as unknown as Schemas["ExportWorkerRegistrationRequest"]["descriptor"],
+          descriptorBytes: toBase64(descriptor.bytes),
+          publicKeys: keys,
+          signed: signed(record),
+        },
+      }),
+    );
+  });
+  const worker = unwrap(
+    await api.GET("/v1/projects/{project_id}/export-workers/{worker_id}", {
+      params: workerPath(projectId, registered.processor.id),
+    }),
+  );
+  const served = await checkWorker(worker, {
+    entryId: EXPORT_ENTRY,
+    access: "per-job",
+    descriptorSha256: descriptor.sha256,
+  });
+  await refreshExports(queryClient, projectId);
+  if (served.status !== "verified") {
+    throw new ExportTrustError(
+      "served-mismatch",
+      "the server's copy of the registration is not the one signed",
+    );
+  }
+  return { worker, token: registered.token };
+}
+
+/** A new token for an institution-run worker; the previous one stops at once. */
+export async function rotateWorkerToken(
+  queryClient: QueryClient,
+  projectId: string,
+  workerId: string,
+): Promise<string> {
+  const { token } = unwrap(
+    await api.POST("/v1/projects/{project_id}/export-workers/{worker_id}/token", {
+      params: workerPath(projectId, workerId),
+    }),
+  );
+  await refreshExports(queryClient, projectId);
+  return token;
+}
+
+/** Revokes the worker at once: no token, its unfinished exports cancelled. Final. */
+export async function revokeWorker(
+  queryClient: QueryClient,
+  projectId: string,
+  workerId: string,
+): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/projects/{project_id}/export-workers/{worker_id}/token", {
+      params: workerPath(projectId, workerId),
+    }),
+  );
+  await refreshExports(queryClient, projectId);
+}
+
+// --- Links -------------------------------------------------------------------------------------
+
+/** A new link token: `ygx_` and 256 random bits, unpadded URL-safe base64 (WP-54c). */
+export function newLinkToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const text = toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  bytes.fill(0);
+  return `ygx_${text}`;
+}
+
+/** The link anyone downloads from, on this app's origin. */
+export function linkUrl(token: string): string {
+  return `${window.location.origin}/x/${token}`;
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * Sets (or replaces) an export's link: a new token, sent with its copy sealed for the project's
+ * admins (an `export-link` small object whose ID is the export's). Returns the link.
+ */
+export async function setLink(
+  queryClient: QueryClient,
+  projectId: string,
+  exportId: string,
+): Promise<string> {
+  const token = newLinkToken();
+  await onLatestLog(queryClient, projectId, async () => {
+    const { epoch, sealed } = await keyWorker().sealSmall(
+      projectId,
+      { context: { type: "export-link" }, objectId: exportId },
+      encoder.encode(token),
+    );
+    return unwrap(
+      await api.PUT("/v1/projects/{project_id}/exports/{export_id}/link", {
+        params: exportPath(projectId, exportId),
+        body: { token, link: { id: exportId, epoch, enc: toBase64(sealed) } },
+      }),
+    );
+  });
+  await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "exports"] });
+  return linkUrl(token);
+}
+
+/** The export's link, from the sealed copy, opened in the worker. */
+export async function openLink(projectId: string, row: ExportRow): Promise<string> {
+  if (!row.link) throw new Error("the export has no link");
+  const bytes = await keyWorker().openSmall(
+    projectId,
+    row.link.epoch,
+    { context: { type: "export-link" }, objectId: row.id },
+    fromBase64(row.link.enc),
+  );
+  return linkUrl(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
+export const linkQuery = (projectId: string, row: ExportRow) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "exports", row.id, "link", row.link?.enc ?? null],
+    queryFn: async ({ client }) => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      return openLink(projectId, row);
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Revokes a ready export: the link stops at once and its files are deleted. */
+export async function revokeExport(
+  queryClient: QueryClient,
+  projectId: string,
+  exportId: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/projects/{project_id}/exports/{export_id}:revoke", {
+      params: exportPath(projectId, exportId),
+    }),
+  );
+  await refreshExports(queryClient, projectId);
+}
+
+/** Cancels an unfinished export (or deletes a draft): its stored parts are deleted. */
+export async function cancelExport(
+  queryClient: QueryClient,
+  projectId: string,
+  exportId: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/projects/{project_id}/exports/{export_id}:cancel", {
+      params: exportPath(projectId, exportId),
+    }),
+  );
+  await refreshExports(queryClient, projectId);
+}
+
+/** A failed export's details, signed by its worker and bound to the export, opened. */
+export const exportErrorQuery = (projectId: string, row: ExportRow) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "exports", row.id, "error", row.updated],
+    queryFn: async ({ client }): Promise<OpenedLogEntry | null> => {
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      const detail = unwrap(
+        await api.GET("/v1/projects/{project_id}/exports/{export_id}", {
+          params: { ...exportPath(projectId, row.id), query: { limit: 1 } },
+        }),
+      );
+      if (!detail.error) return null;
+      const content = detail.error.content;
+      const [opened] = await keyWorker().openJobLogs(
+        projectId,
+        { id: row.id, processor: row.worker },
+        [
+          {
+            id: detail.error.id,
+            epoch: content.epoch,
+            sealedKey: fromBase64(content.sealedKey),
+            ciphertext: fromBase64(content.ciphertext),
+            signature: content.signature ? fromBase64(content.signature) : null,
+          },
+        ],
+      );
+      return opened ?? null;
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });

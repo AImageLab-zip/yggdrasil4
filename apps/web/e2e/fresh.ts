@@ -645,6 +645,80 @@ export class FreshProject {
     return url;
   }
 
+  /**
+   * Encrypts `plaintext` as a YGG1 container under the asset's derived key, uploads it as a
+   * complete source asset of `seriesId` (as the upload page does) and returns its ID.
+   */
+  async uploadAsset(
+    seriesId: string,
+    plaintext: Uint8Array,
+    meta: { kind: "asset"; format: string; mediaType: string } = {
+      kind: "asset",
+      format: "png",
+      mediaType: "image/png",
+    },
+  ): Promise<string> {
+    const { api } = this.admin.session;
+    const assetId = uuidv7();
+    const parts: Uint8Array[] = [];
+    const params = {
+      key: await this.objectKey(assetId),
+      assetId,
+      epoch: 1,
+      keyMode: "derived" as const,
+      plaintextLength: plaintext.length,
+    };
+    for await (const part of encryptAsset(params, [plaintext])) parts.push(part);
+    const container = Buffer.concat(parts);
+    const slots = ok(
+      await api.POST("/v1/projects/{project_id}/assets", {
+        params: this.params,
+        body: {
+          assets: [
+            {
+              id: assetId,
+              seriesId,
+              size: container.length,
+              chunkSize: 65536,
+              sha256: createHash("sha256").update(container).digest("base64"),
+              encMeta: await this.meta(assetId, meta, seriesId),
+            },
+          ],
+        },
+      }),
+      "requesting an upload slot",
+    );
+    const upload = slots.slots[0]?.upload;
+    if (upload?.method !== "put") throw new Error("unexpected upload slot");
+    const put = await fetch(upload.url, {
+      method: "PUT",
+      body: container,
+      headers: upload.headers,
+    });
+    if (!put.ok) throw new Error(`uploading an asset: ${put.status}`);
+    ok(
+      await api.POST("/v1/projects/{project_id}/assets/{asset_id}/complete", {
+        params: { path: { project_id: this.id, asset_id: assetId } },
+      }),
+      "completing an upload",
+    );
+    return assetId;
+  }
+
+  /** Accepts or rejects annotation `annotationId` (at revision 1) as the admin. */
+  async review(annotationId: string, status: "accepted" | "rejected"): Promise<void> {
+    ok(
+      await this.admin.session.api.POST(
+        "/v1/projects/{project_id}/annotations/{annotation_id}/status",
+        {
+          params: { path: { project_id: this.id, annotation_id: annotationId } },
+          body: { status, revision: 1 },
+        },
+      ),
+      `reviewing annotation ${annotationId}`,
+    );
+  }
+
   /** The plaintext of asset `assetId`, downloaded and decrypted. */
   async readAsset(assetId: string): Promise<Uint8Array> {
     const { api } = this.admin.session;

@@ -55,10 +55,12 @@ const MANIFEST = JSON.stringify({
 const ROUTES = [
   "sign-in",
   "request",
+  "download",
   "/",
   "projects/$projectId",
   "projects/$projectId/members",
   "projects/$projectId/processors",
+  "projects/$projectId/export",
   "projects/$projectId/workspace",
   "projects/$projectId/upload",
   "projects/$projectId/setup",
@@ -92,6 +94,12 @@ async function visit(page: Page, path: string, ready: Locator): Promise<void> {
 test("axe on every signed-out route", async ({ page }) => {
   await visit(page, "/sign-in", page.getByRole("heading", { name: "Sign in" }));
   await visit(page, "/request", page.getByRole("heading", { name: "Request a project" }));
+  // An export link's page, for a link that is not known (export.spec.ts follows real ones).
+  await visit(
+    page,
+    `/download#ygx_${"A".repeat(43)}`,
+    page.locator('[data-guide="download-state"][data-state="unknown"]'),
+  );
   // An unknown path inside the app.
   await visit(page, "/no-such-page", page.getByRole("heading", { name: "Page not found" }));
 });
@@ -121,6 +129,7 @@ test("axe on every member route, with content", async ({ page }) => {
     page.getByRole("grid", { name: "Project members" }).getByRole("row").nth(1),
   );
   await visit(page, `${base}/processors`, page.locator('[data-guide="processors-panel"]'));
+  await visit(page, `${base}/export`, page.locator('[data-guide="export-no-worker"]'));
   await visit(page, `${base}/workspace?item=${patient}`, page.locator('[data-guide="task-grade"]'));
   await visit(page, `${base}/upload`, page.locator('[data-guide="upload-choose-files"]'));
   await visit(

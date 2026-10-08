@@ -1,0 +1,238 @@
+/**
+ * Creating an export (spec §14, architecture §18): staged, since a large export carries millions
+ * of key grants. The crypto worker seals the parameters (`specs/export/parameters-v1`) as an
+ * `export-parameters` small object granted to the export worker, and the page posts the draft;
+ * then the worker grants each object's key and the page posts the inputs in batches; then, for
+ * the `host` destination, a new link token goes with its sealed copy; then the start. After the
+ * start the export no longer needs the browser.
+ *
+ * An interrupted creation leaves a draft: `resume` posts what the draft lacks (the inputs it holds
+ * are read back, so nothing is granted twice), sets the link and starts it; or the admin deletes
+ * it (`cancelExport`). A draft not started within a day is deleted by the server.
+ */
+import type { QueryClient } from "@tanstack/react-query";
+import { type ExportParameters, validate } from "@yggdrasil/specs";
+import { api, type Schemas, unwrap } from "../api/client.ts";
+import { keyWorker, toBase64 } from "../crypto/keys.ts";
+import { onLatestLog } from "../projects/members.ts";
+import { type Destination, type ExportRow, refreshExports, setLink } from "./api.ts";
+import {
+  type AnnotationChoice,
+  collectInputs,
+  type ExportInput,
+  type ExportScope,
+} from "./inputs.ts";
+import type { Resolved } from "./selection.ts";
+
+const PARAMETERS = "urn:ygg:schema:export:parameters:1";
+/** At most this many objects per `inputs` request (the server's limit). */
+export const INPUT_BATCH = 10_000;
+/** Keys granted per call to the worker, so progress moves. */
+const GRANT_BATCH = 1_000;
+
+export interface ExportOptions {
+  readonly worker: string;
+  readonly destination: Destination;
+  readonly days: number;
+  readonly parameters: ExportParameters;
+}
+
+export type Phase = "collect" | "draft" | "inputs" | "link" | "start";
+
+export interface Progress {
+  readonly phase: Phase;
+  readonly done: number;
+  readonly total: number;
+}
+
+export class InvalidParameters extends Error {
+  constructor(readonly detail: string) {
+    super(`the export parameters are not valid: ${detail}`);
+    this.name = "InvalidParameters";
+  }
+}
+
+/** The parameters as the worker reads them, checked against their schema. */
+export function checkedParameters(parameters: ExportParameters): Uint8Array {
+  const result = validate(PARAMETERS, parameters);
+  if (!result.ok) {
+    const [first] = result.errors;
+    throw new InvalidParameters(`${first?.instancePath || "/"} ${first?.message ?? ""}`);
+  }
+  return new TextEncoder().encode(JSON.stringify(parameters));
+}
+
+const exportPath = (projectId: string, exportId: string) => ({
+  path: { project_id: projectId, export_id: exportId },
+});
+
+/** The IDs a draft already holds. */
+async function heldInputs(projectId: string, exportId: string): Promise<Set<string>> {
+  const held = new Set<string>();
+  let after: string | undefined;
+  for (;;) {
+    const page = unwrap(
+      await api.GET("/v1/projects/{project_id}/exports/{export_id}", {
+        params: { ...exportPath(projectId, exportId), query: { after, limit: 1000 } },
+      }),
+    );
+    for (const input of page.inputs) held.add(input.id);
+    if (page.next === null) return held;
+    after = page.next;
+  }
+}
+
+/** Grants `inputs` to the worker and posts them, in batches. */
+async function postInputs(
+  projectId: string,
+  workerId: string,
+  exportId: string,
+  inputs: readonly ExportInput[],
+  progress: (p: Progress) => void,
+): Promise<void> {
+  const worker = keyWorker();
+  let batch: Schemas["ExportInputIn"][] = [];
+  let done = 0;
+  const flush = async () => {
+    if (batch.length === 0) return;
+    unwrap(
+      await api.POST("/v1/projects/{project_id}/exports/{export_id}/inputs", {
+        params: exportPath(projectId, exportId),
+        body: { inputs: batch },
+      }),
+    );
+    done += batch.length;
+    batch = [];
+    progress({ phase: "inputs", done, total: inputs.length });
+  };
+  progress({ phase: "inputs", done, total: inputs.length });
+  for (let at = 0; at < inputs.length; at += GRANT_BATCH) {
+    const slice = inputs.slice(at, at + GRANT_BATCH);
+    const grants = await worker.grantKeys(
+      projectId,
+      workerId,
+      slice.map((input) => input.ref),
+    );
+    slice.forEach((input, i) => {
+      const grant = grants[i];
+      if (!grant) throw new Error("a grant is missing");
+      batch.push({
+        kind: input.kind,
+        id: input.ref.id,
+        epoch: grant.epoch,
+        grant: toBase64(grant.key),
+        ...(input.revision !== undefined && { revision: input.revision }),
+      });
+    });
+    if (batch.length >= INPUT_BATCH) await flush();
+  }
+  await flush();
+}
+
+/** Sets the link (host destination) and starts the export. */
+async function finish(
+  queryClient: QueryClient,
+  projectId: string,
+  exportId: string,
+  destination: Destination,
+  progress: (p: Progress) => void,
+): Promise<{ row: ExportRow; link: string | null }> {
+  let link: string | null = null;
+  if (destination === "host") {
+    progress({ phase: "link", done: 0, total: 1 });
+    link = await setLink(queryClient, projectId, exportId);
+  }
+  progress({ phase: "start", done: 0, total: 1 });
+  const row = unwrap(
+    await api.POST("/v1/projects/{project_id}/exports/{export_id}:start", {
+      params: exportPath(projectId, exportId),
+    }),
+  );
+  await refreshExports(queryClient, projectId);
+  return { row, link };
+}
+
+export interface Creation {
+  readonly resolved: Resolved;
+  readonly choice: AnnotationChoice;
+  readonly options: ExportOptions;
+  readonly progress: (p: Progress) => void;
+  /** Called once the draft exists, so the page can resume it after an interruption. */
+  readonly onDraft: (exportId: string) => void;
+  /** The scope the admin was shown; worked out again when absent. */
+  readonly scope?: ExportScope;
+}
+
+export interface Created {
+  readonly row: ExportRow;
+  readonly link: string | null;
+  readonly scope: ExportScope;
+}
+
+/** Creates, fills and starts an export. */
+export async function createExport(
+  queryClient: QueryClient,
+  projectId: string,
+  { resolved, choice, options, progress, onDraft, scope: shown }: Creation,
+): Promise<Created> {
+  const plaintext = checkedParameters(options.parameters);
+  progress({ phase: "collect", done: 0, total: 0 });
+  const scope =
+    shown ??
+    (await collectInputs(projectId, resolved, choice, {
+      progress: (done) => progress({ phase: "collect", done, total: 0 }),
+    }));
+  progress({ phase: "draft", done: 0, total: 1 });
+  const draft = await onLatestLog(queryClient, projectId, async () => {
+    const sealed = await keyWorker().sealExportParameters(projectId, options.worker, plaintext);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/exports", {
+        params: { path: { project_id: projectId } },
+        body: {
+          worker: options.worker,
+          destination: options.destination,
+          days: options.days,
+          parameters: {
+            id: sealed.id,
+            epoch: sealed.epoch,
+            key: toBase64(sealed.key),
+            ciphertext: toBase64(sealed.ciphertext),
+          },
+        },
+      }),
+    );
+  });
+  onDraft(draft.id);
+  await postInputs(projectId, options.worker, draft.id, scope.inputs, progress);
+  const { row, link } = await finish(
+    queryClient,
+    projectId,
+    draft.id,
+    options.destination,
+    progress,
+  );
+  return { row, link, scope };
+}
+
+/**
+ * Resumes an interrupted creation of `draft` with the same selection: posts the inputs it lacks,
+ * sets the link and starts it.
+ */
+export async function resumeExport(
+  queryClient: QueryClient,
+  projectId: string,
+  draft: ExportRow,
+  resolved: Resolved,
+  choice: AnnotationChoice,
+  progress: (p: Progress) => void,
+): Promise<Created> {
+  progress({ phase: "collect", done: 0, total: 0 });
+  const scope = await collectInputs(projectId, resolved, choice, {
+    progress: (done) => progress({ phase: "collect", done, total: 0 }),
+  });
+  const held = await heldInputs(projectId, draft.id);
+  const missing = scope.inputs.filter((input) => !held.has(input.ref.id));
+  await postInputs(projectId, draft.worker, draft.id, missing, progress);
+  const { row, link } = await finish(queryClient, projectId, draft.id, draft.destination, progress);
+  return { row, link, scope };
+}

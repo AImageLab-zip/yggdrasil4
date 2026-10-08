@@ -1,0 +1,502 @@
+/**
+ * Export from the web app (WP-54f, spec §14), with the hosting server's export worker the suite
+ * runs (`ygg-export-worker bundled`, playwright.config.ts):
+ *
+ * - an admin registers the bundled worker after reading what it means, chooses 2 of 4 patients,
+ *   one task and one label, accepted only, reads the disclosure and starts the export; the page
+ *   is closed and the admin signs out; the export becomes ready; the archive, fetched signed out
+ *   through the copied link (the link page, then its part link), holds exactly the chosen
+ *   originals and annotations and the dataset card; no Blob, File or object URL held plaintext
+ *   while the export was created;
+ * - the project's audit view lists `export.operator-visible` for the bundled worker's exports;
+ *   an institution-run worker, registered from its descriptor file and public keys, shows the
+ *   other wording and its export has no such event;
+ * - Revoke: the link page then says the link was revoked and the parts are gone from storage
+ *   (listed under `exports/{project}/{export}/` only: the bucket is shared); an expired export
+ *   (its expiry moved into the past in the database) says it expired;
+ * - an annotator and a viewer see no Export entry, the Export page is not found for them, and
+ *   their API calls are refused.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import { ok } from "../../../scripts/seed/client.ts";
+import { expectNoViolations } from "./axe.ts";
+import { apiEnv, WEB_URL } from "./env.ts";
+import { Account, FreshProject } from "./fresh.ts";
+import { accountMenu, signInWithOtp, uniqueEmail, unlockWithRecoveryCode } from "./helpers.ts";
+import { instrumentPlaintext, leaks } from "./viewer.ts";
+
+const root = new URL("../../..", import.meta.url).pathname;
+const SHIPPED_DESCRIPTOR = `${root}sdk/python-processor/src/yggdrasil_processor/export/export-worker.json`;
+const BOX = "ygg.geometry.box@1";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic", options: [] },
+      layout: "mpr",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [
+    {
+      id: "lesion",
+      name: "Lesion",
+      type: BOX,
+      level: "series",
+      modality: "ct",
+      config: {
+        labels: [
+          { id: "tumour", name: "Tumour", color: "#E5484D" },
+          { id: "edema", name: "Edema", color: "#30A46C" },
+        ],
+      },
+    },
+  ],
+});
+
+/** Runs one SQL statement on the E2E database, as the operator (or a test hook) could. */
+function operatorSql(statement: string, params: readonly string[]): void {
+  const script =
+    "import json, sys, psycopg\n" +
+    "with psycopg.connect(sys.argv[1]) as db:\n" +
+    "    db.execute(sys.argv[2], json.loads(sys.argv[3]))\n";
+  execFileSync(
+    "uv",
+    [
+      "run",
+      "python",
+      "-c",
+      script,
+      apiEnv.YGG_DATABASE_URL ?? "",
+      statement,
+      JSON.stringify(params),
+    ],
+    { cwd: root, stdio: ["ignore", "ignore", "inherit"] },
+  );
+}
+
+/** The object keys under one export's prefix of the shared bucket (never the whole bucket). */
+function storedParts(projectId: string, exportId: string): string[] {
+  const script =
+    "import asyncio, json, sys\n" +
+    "from ygg_api.settings import get_settings\n" +
+    "from ygg_api.storage import Storage\n" +
+    "storage = Storage.from_settings(get_settings())\n" +
+    "print(json.dumps(asyncio.run(storage.list_keys(sys.argv[1]))))\n";
+  const out = execFileSync(
+    "uv",
+    ["run", "python", "-c", script, `exports/${projectId}/${exportId}/`],
+    { cwd: root, env: { ...process.env, ...apiEnv }, encoding: "utf8" },
+  );
+  return JSON.parse(out.trim().split("\n").at(-1) ?? "[]") as string[];
+}
+
+/** A zip's entry names with each entry's bytes as hex SHA-256, and its manifest and card. */
+function readZip(path: string): {
+  names: string[];
+  sha256: Record<string, string>;
+  manifest: { files: { path: string }[] } & Record<string, unknown>;
+  card: string;
+} {
+  const script =
+    "import hashlib, json, sys, zipfile\n" +
+    "z = zipfile.ZipFile(sys.argv[1])\n" +
+    "assert z.testzip() is None\n" +
+    "names = z.namelist()\n" +
+    "print(json.dumps({'names': names,\n" +
+    "  'sha256': {n: hashlib.sha256(z.read(n)).hexdigest() for n in names},\n" +
+    "  'manifest': json.loads(z.read('manifest.json')),\n" +
+    "  'card': z.read('dataset-card.md').decode()}))\n";
+  return JSON.parse(execFileSync("python3", ["-c", script, path], { encoding: "utf8" }));
+}
+
+function yggProcessor(args: string[]): string {
+  const run = spawnSync("uv", ["run", "ygg-processor", ...args], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  if (run.status !== 0) throw new Error(`ygg-processor ${args[0]} failed:\n${run.stderr}`);
+  return run.stdout.trim();
+}
+
+function sha256(bytes: Uint8Array): string {
+  return execFileSync("sha256sum", { input: bytes, encoding: "utf8" }).split(" ")[0] ?? "";
+}
+
+async function signIn(browser: Browser, account: Account, instrument = false): Promise<Page> {
+  const context = await browser.newContext();
+  if (instrument) await context.addInitScript(instrumentPlaintext);
+  const page = await context.newPage();
+  await signInWithOtp(page, account.email);
+  await unlockWithRecoveryCode(page, account.recoveryCode);
+  return page;
+}
+
+async function openExportPage(page: Page, project: FreshProject): Promise<void> {
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-export"]').click();
+  await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
+}
+
+async function waitForStatus(project: FreshProject, exportId: string, status: string) {
+  await expect
+    .poll(
+      async () => {
+        const row = ok(
+          await project.admin.session.api.GET("/v1/projects/{project_id}/exports/{export_id}", {
+            params: { path: { project_id: project.id, export_id: exportId }, query: { limit: 1 } },
+          }),
+          "reading the export",
+        );
+        return row.status;
+      },
+      { timeout: 120_000, intervals: [500, 1000, 2000] },
+    )
+    .toBe(status);
+}
+
+async function newestExport(project: FreshProject): Promise<string> {
+  const page = ok(
+    await project.admin.session.api.GET("/v1/projects/{project_id}/exports", {
+      params: { path: { project_id: project.id } },
+    }),
+    "listing exports",
+  );
+  const id = page.items[0]?.id;
+  if (!id) throw new Error("no export");
+  return id;
+}
+
+/** Ticks or unticks a React Aria checkbox: its label takes the click for the hidden input. */
+async function toggle(scope: Locator, name: string, checked: boolean): Promise<void> {
+  await scope.getByText(name, { exact: true }).click();
+  await expect(scope.getByRole("checkbox", { name, exact: true })).toBeChecked({ checked });
+}
+
+async function choosePatients(page: Page, pseudonyms: readonly string[]): Promise<void> {
+  await page.getByRole("button", { name: "Clear the choice" }).click();
+  for (const pseudonym of pseudonyms) {
+    await page
+      .locator('[data-guide="export-tree-patient"]')
+      .filter({ hasText: pseudonym })
+      .getByText(pseudonym)
+      .click();
+  }
+}
+
+/** Opens the Copy link dialog of `exportId` and returns the link it shows. */
+async function copyLink(page: Page, exportId: string): Promise<string> {
+  const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
+  await expect(row).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
+  await row.locator('[data-guide="export-copy-link"]').click();
+  const field = page.locator('[data-guide="export-link-value"] input');
+  await expect(field).toHaveValue(/\/x\/ygx_[A-Za-z0-9_-]{43}$/);
+  const link = await field.inputValue();
+  await expect(page.locator('[data-guide="export-link-curl"] input')).toHaveValue(
+    `curl -L -C - -o export.zip '${link}'`,
+  );
+  await page.locator('[data-guide="export-link-close"]').click();
+  return link;
+}
+
+test("export: choose, disclose, start, download signed out, revoke and expire", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(420_000);
+  const { project, sites } = await FreshProject.createActive("export", MANIFEST, ["Modena"]);
+  const site = sites.get("Modena") ?? "";
+
+  // Four patients, each with a CT series of one original; on each series a tumour box and an
+  // edema box (accepted) and a second tumour box left submitted.
+  const originals = new Map<string, { patient: string; asset: string; bytes: Uint8Array }>();
+  const expected = new Set<string>();
+  for (const n of [1, 2, 3, 4]) {
+    const pseudonym = `EXP-00${n}`;
+    const { patient, series } = await project.createSeries(site, pseudonym, "ct", "ygg.volume@1");
+    const bytes = new TextEncoder().encode(`original of ${pseudonym} ${"x".repeat(100 * n)}`);
+    const asset = await project.uploadAsset(series, bytes);
+    originals.set(pseudonym, { patient, asset, bytes });
+    const target = { kind: "series" as const, id: series };
+    const tumour = await project.annotate("lesion@1", BOX, target, { body: { label: "tumour" } });
+    const edema = await project.annotate("lesion@1", BOX, target, { body: { label: "edema" } });
+    await project.annotate("lesion@1", BOX, target, { body: { label: "tumour" } });
+    await project.review(tumour, "accepted");
+    await project.review(edema, "accepted");
+    if (n <= 2) expected.add(tumour);
+  }
+
+  const page = await signIn(browser, project.admin, true);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await test.step("register the hosting server's worker after its disclosure", async () => {
+    await openExportPage(page, project);
+    await expect(page.locator('[data-guide="export-workers-empty"]')).toBeVisible();
+    await page.locator('[data-guide="export-register-bundled-open"]').click();
+    const dialog = page.locator('[data-guide="export-register-bundled"]');
+    await expect(dialog.locator('[data-guide="export-bundled-disclosure"]')).toContainText(
+      "the operator of this server can see the exported data while it is packaged",
+    );
+    await expect(dialog.locator('[data-guide="export-register-record"]')).toContainText(
+      "Descriptor SHA-256",
+    );
+    await dialog.locator('[data-guide="export-register-submit"]').click();
+    await expect(dialog.getByRole("status")).toContainText("Registered.");
+    await dialog.locator('[data-guide="export-register-done"]').click();
+    await expect(page.locator('[data-guide="export-worker-deployment"]')).toHaveText(
+      "This server's worker",
+    );
+  });
+
+  await test.step("choose 2 of 4 patients, one task and label, accepted only", async () => {
+    await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(4, {
+      timeout: 30_000,
+    });
+    await choosePatients(page, ["EXP-001", "EXP-002"]);
+    await toggle(page.locator('[data-guide="export-task"]'), "Lesion", true);
+    await toggle(page.locator('[data-guide="export-task-labels"]'), "Edema", false);
+    await page.locator('[data-guide="export-accepted-only"]').click();
+    await expect(page.locator('[data-guide="export-counts"]')).toHaveText(
+      "2 patients · 2 studies · 2 series · 2 images · 2 annotations",
+    );
+    await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("Tumour boxes");
+    await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
+    // The form with content, in both themes (the a11y sweep sees the page without a worker).
+    await expectNoViolations(page);
+  });
+
+  await test.step("the disclosure, then Confirm naming the counts", async () => {
+    await expect(page.locator('[data-guide="export-disclosure-decrypts"]')).toHaveText(
+      "The hosting server's export worker decrypts this export. The operator of this server can see the exported data while it is packaged.",
+    );
+    await expect(page.locator('[data-guide="export-disclosure-stored"]')).toContainText(
+      "Stored unencrypted on this server until",
+    );
+    await expect(page.locator('[data-guide="export-disclosure-stored"]')).toContainText(
+      "Anyone with the link, the server's operator and anyone with access to its storage can read it until then.",
+    );
+    await page
+      .getByRole("button", {
+        name: "Export 2 patients, 2 studies, 2 series, 2 images and 2 annotations",
+      })
+      .click();
+    await expect(page.locator('[data-guide="export-started"]')).toContainText(
+      "The export continues without the browser",
+      { timeout: 60_000 },
+    );
+    expect(await leaks(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+  const first = await newestExport(project);
+
+  // The admin signs out and closes the page; the export goes on.
+  await accountMenu(page, project.admin.email, "Sign out");
+  await page.context().close();
+  await waitForStatus(project, first, "ready");
+
+  const admin = await signIn(browser, project.admin);
+  await openExportPage(admin, project);
+  const link = await copyLink(admin, first);
+  const token = link.split("/x/")[1] ?? "";
+
+  const anyone = await (await browser.newContext()).newPage();
+  await test.step("signed out, the link page shows the part, its SHA-256 and curl", async () => {
+    await anyone.goto(link.replace(/^https?:\/\/[^/]+/, WEB_URL));
+    await expect(anyone).toHaveURL(new RegExp(`/download#${token}$`));
+    await expect(anyone.locator('[data-guide="download-summary"]')).toContainText("in 1 part");
+    await expect(anyone.locator('[data-guide="download-part"]')).toHaveCount(1);
+    await expect(anyone.locator('[data-guide="download-part-link"]')).toHaveAttribute(
+      "href",
+      `/x/${token}/1`,
+    );
+    await expect(anyone.locator('[data-guide="export-link-curl"] input')).toHaveValue(
+      `curl -L -C - -o export.zip '${WEB_URL}/x/${token}'`,
+    );
+    await expectNoViolations(anyone);
+  });
+
+  await test.step("the archive holds exactly the choice and the dataset card", async () => {
+    const response = await fetch(`${WEB_URL}/x/${token}/1`, { redirect: "follow" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    const zip = new Uint8Array(await response.arrayBuffer());
+    const shown = await anyone.locator('[data-guide="download-part"]').innerText();
+    expect(shown).toContain(sha256(zip));
+    const path = testInfo.outputPath("export.zip");
+    writeFileSync(path, zip);
+    const archive = readZip(path);
+    const chosen = ["EXP-001", "EXP-002"].map((p) => originals.get(p));
+    const patients = new Set(chosen.map((o) => o?.patient));
+    for (const name of archive.names.filter((n) => n.startsWith("data/"))) {
+      expect(patients.has(name.split("/")[1])).toBe(true);
+    }
+    for (const original of chosen) {
+      const file = archive.names.find(
+        (n) => n.includes(`/${original?.asset}`) && !n.endsWith(".json"),
+      );
+      expect(file).toBeDefined();
+      expect(archive.sha256[file ?? ""]).toBe(sha256(original?.bytes ?? new Uint8Array()));
+    }
+    const annotations = archive.names.filter((n) => n.startsWith("annotations/"));
+    expect(new Set(annotations)).toEqual(
+      new Set([...expected].map((id) => `annotations/lesion/${id}.json`)),
+    );
+    expect(archive.names).toContain("dataset-card.md");
+    expect(archive.card).toContain("Tumour boxes");
+    expect(archive.card).toContain("Yggdrasil by AImageLab");
+    expect(archive.manifest.files.map((f) => f.path)).toEqual(
+      expect.arrayContaining([...annotations, "dataset-card.md"]),
+    );
+  });
+
+  await test.step("an institution-run worker: the other wording, no operator event", async () => {
+    const keysFile = testInfo.outputPath("export-worker-keys.json");
+    yggProcessor(["keygen", "--keys", keysFile]);
+    const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]);
+    await admin.locator('[data-guide="export-register-external-open"]').click();
+    const dialog = admin.locator('[data-guide="export-register-external"]');
+    const chooser = admin.waitForEvent("filechooser");
+    await dialog.locator('[data-guide="export-register-file"]').click();
+    await (await chooser).setFiles(SHIPPED_DESCRIPTOR);
+    await expect(dialog.getByRole("textbox", { name: "Descriptor (JSON)" })).toHaveValue(
+      readFileSync(SHIPPED_DESCRIPTOR, "utf8"),
+    );
+    await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
+    await dialog.locator('[data-guide="export-register-submit"]').click();
+    await expect(dialog.locator('[data-guide="export-worker-settings"] textarea')).toHaveValue(
+      /YGG_EXPORT_WORKER_ID=.*\nYGG_EXPORT_WORKER_TOKEN=yggp_.*\nYGG_EXPORT_WORKER_ROOT=[0-9a-f]{64}/,
+    );
+    await dialog.locator('[data-guide="export-register-done"]').click();
+
+    await admin.locator('[data-guide="export-worker-select"]').click();
+    await admin
+      .getByRole("option", { name: /^Yggdrasil/ })
+      .last()
+      .click();
+    await choosePatients(admin, ["EXP-003"]);
+    await admin
+      .locator('[data-guide="export-destination"]')
+      .getByText("The export worker's storage", { exact: true })
+      .click();
+    await expect(admin.locator('[data-guide="export-disclosure-decrypts"]')).toHaveText(
+      /^Export worker .+, run by your institution, decrypts this export\. This server never holds its keys\.$/,
+    );
+    await expect(admin.locator('[data-guide="export-disclosure-stored"]')).toHaveText(
+      "Stored on the export worker's own storage. This server keeps no copy.",
+    );
+    await admin.locator('[data-guide="export-confirm"]').click();
+    await expect(admin.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
+    const second = await newestExport(project);
+    const row = admin.locator(`[data-guide="export-row"][data-export="${second}"]`);
+    await expect(row.locator('[data-guide="export-operator-visible"]')).toHaveCount(0);
+    await row.locator('[data-guide="export-cancel"]').click();
+    await admin.locator('[data-guide="export-cancel-confirm"]').click();
+    await expect(row).toHaveAttribute("data-status", "cancelled");
+
+    const audit = ok(
+      await project.admin.session.api.GET("/v1/projects/{project_id}/audit", {
+        params: { path: { project_id: project.id }, query: { limit: 1000 } },
+      }),
+      "reading the audit chain",
+    );
+    const visible = audit
+      .filter((event) => event.action === "export.operator-visible")
+      .map((event) => event.objectId);
+    expect(visible).toEqual([first]);
+    expect(audit.some((e) => e.action === "export.create" && e.objectId === second)).toBe(true);
+  });
+
+  await test.step("the audit view lists the disclosure", async () => {
+    await admin.locator('[data-guide="export-page"]').waitFor();
+    await admin.getByRole("link", { name: "Back to the project" }).click();
+    await admin.locator('[data-guide="tab-audit"]').click();
+    await expect(
+      admin.locator('[data-guide="audit-table"]').getByRole("rowheader", {
+        name: "export.operator-visible",
+      }),
+    ).toHaveCount(1);
+    await admin.locator('[data-guide="project-export"]').click();
+  });
+
+  await test.step("revoke: the link page says so and the parts are gone", async () => {
+    expect(storedParts(project.id, first).length).toBe(1);
+    const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
+    await row.locator('[data-guide="export-revoke"]').click();
+    await expect(admin.locator('[data-guide="export-revoke-dialog"]')).toContainText(
+      "the archive's files are deleted",
+    );
+    await admin.locator('[data-guide="export-revoke-confirm"]').click();
+    await expect(row).toHaveAttribute("data-status", "revoked");
+    await anyone.goto(`${WEB_URL}/x/${token}`);
+    await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
+      "This link was revoked: the archive's files are deleted.",
+    );
+    await expect.poll(() => storedParts(project.id, first), { timeout: 60_000 }).toEqual([]);
+  });
+
+  await test.step("an expired export says so", async () => {
+    await admin.locator('[data-guide="export-worker-select"]').click();
+    await admin
+      .getByRole("option", { name: /^Yggdrasil/ })
+      .first()
+      .click();
+    await choosePatients(admin, ["EXP-004"]);
+    // This browser's form draft (the first export's was another browser's) takes no task.
+    await expect(
+      admin.locator('[data-guide="export-task"]').getByRole("checkbox", { name: "Lesion" }),
+    ).not.toBeChecked();
+    await admin.locator('[data-guide="export-confirm"]').click();
+    await expect(admin.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
+    const third = await newestExport(project);
+    await waitForStatus(project, third, "ready");
+    const expiring = await copyLink(admin, third);
+    operatorSql("UPDATE exports SET expires_at = now() - interval '1 minute' WHERE id = %s", [
+      third,
+    ]);
+    await anyone.goto(expiring.replace(/^https?:\/\/[^/]+/, WEB_URL));
+    await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
+      "This link expired: the archive's files are deleted.",
+    );
+    await anyone.goto(`${WEB_URL}/x/ygx_${"A".repeat(43)}`);
+    await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
+      "This link is not known. Check that it was copied whole.",
+    );
+  });
+});
+
+test("export: annotators and viewers see nothing of it", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { project } = await FreshProject.createActive("export-roles", MANIFEST, ["Modena"]);
+  for (const role of ["annotator", "viewer"]) {
+    const member = await Account.create(uniqueEmail(`export-${role}`));
+    await project.admit(member, role);
+    for (const path of [
+      "/v1/projects/{project_id}/exports",
+      "/v1/projects/{project_id}/export-workers",
+    ] as const) {
+      const refused = await member.session.api.GET(path, {
+        params: { path: { project_id: project.id } },
+      });
+      expect(refused.response.status).toBe(403);
+    }
+    const page = await signIn(browser, member);
+    await page.getByRole("link", { name: project.title }).click();
+    await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
+    await expect(page.locator('[data-guide="project-export"]')).toHaveCount(0);
+    await page.goto(`/projects/${project.id}/export`);
+    await page.getByRole("textbox", { name: "Recovery code" }).fill(member.recoveryCode);
+    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.locator('[data-guide="export-page"]')).toHaveCount(0);
+    await page.context().close();
+  }
+});

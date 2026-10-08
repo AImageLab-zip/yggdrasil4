@@ -2473,9 +2473,10 @@ export interface paths {
         };
         /**
          * Open Link
-         * @description Follow an export link, signed out: a single-part export redirects to its download, a
-         *     multi-part one answers its index (so does any export to `Accept: application/json` or
-         *     `format=json`); `format=txt` answers the parts' URLs as plain text, one per line.
+         * @description Follow an export link, signed out: a browser is sent to the app's link page; otherwise a
+         *     single-part export redirects to its download, a multi-part one answers its index (so does
+         *     any export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'
+         *     URLs as plain text, one per line.
          */
         get: operations["links_open_link"];
         put?: never;
@@ -13360,7 +13361,7 @@ export interface operations {
                     "text/plain": string;
                 };
             };
-            /** @description A single-part export: its download URL. */
+            /** @description A single-part export: its download URL; a browser's navigation: the web app's link page (`/download#<token>`). */
             303: {
                 headers: {
                     [name: string]: unknown;

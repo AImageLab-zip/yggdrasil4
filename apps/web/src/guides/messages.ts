@@ -120,6 +120,63 @@ const pageTours = defineMessages({
     defaultMessage:
       "Jobs with their status, progress, inputs, outputs and logs. Open jobs can be cancelled.",
   },
+  "guide.export.page": {
+    id: "guide.export.page",
+    defaultMessage:
+      "Export: an export worker decrypts what you choose and packages it as a plain zip archive.",
+  },
+  "guide.export.workers": {
+    id: "guide.export.workers",
+    defaultMessage:
+      "The export workers this project trusts. This server's worker lets the operator see what it packages; one your institution runs keeps its keys off this server.",
+  },
+  "guide.export.selection": {
+    id: "guide.export.selection",
+    defaultMessage:
+      "Filter the patients, then choose rows: a patient or study takes what it holds, with its parents.",
+  },
+  "guide.export.annotations": {
+    id: "guide.export.annotations",
+    defaultMessage:
+      "Choose tasks, their labels and the statuses to take. Accepted only is one click.",
+  },
+  "guide.export.options": {
+    id: "guide.export.options",
+    defaultMessage:
+      "Formats, where the archive is stored, how many days it is kept, folder names and the dataset card's texts. They autosave on this device.",
+  },
+  "guide.export.disclosure": {
+    id: "guide.export.disclosure",
+    defaultMessage: "Who decrypts the export and who can read the archive, before you confirm.",
+  },
+  "guide.export.confirm": {
+    id: "guide.export.confirm",
+    defaultMessage:
+      "Grants the chosen objects' keys to the worker and starts the export. Then you can close the browser.",
+  },
+  "guide.export.list": {
+    id: "guide.export.list",
+    defaultMessage:
+      "Exports with their progress, size and expiry. Copy a ready export's link and curl command, replace the link, or revoke it to delete the files.",
+  },
+  "guide.download.page": {
+    id: "guide.download.page",
+    defaultMessage:
+      "An export shared with you: anyone with this link can download it until it expires.",
+  },
+  "guide.download.parts": {
+    id: "guide.download.parts",
+    defaultMessage: "Each part is a complete zip archive. Compare its SHA-256 after downloading.",
+  },
+  "guide.download.curl": {
+    id: "guide.download.curl",
+    defaultMessage: "On a server, download with curl: the command resumes an interrupted download.",
+  },
+  "guide.project.export": {
+    id: "guide.project.export",
+    defaultMessage:
+      "Export: package a chosen part of the project's data for use outside the platform.",
+  },
   "guide.devices.list": {
     id: "guide.devices.list",
     defaultMessage: "The browsers trusted to unlock your keys without asking.",

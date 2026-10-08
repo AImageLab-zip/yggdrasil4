@@ -1,0 +1,748 @@
+/**
+ * The project's export workers (spec §14, architecture §18): the hosting server's worker, which
+ * an admin registers in one action after reading what it means (the operator can see the data
+ * while it is packaged), or a worker an institution runs, registered from its descriptor file and
+ * public keys. Both sign a `processor` record in the crypto worker after showing what is signed.
+ * New tokens (institution-run only: the hosting server's worker uses its instance token),
+ * revocation and removal work as for processors.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Dialog, EmptyState, Modal, TextArea } from "@yggdrasil/ui";
+import { FileUp, KeyRound, ServerCog, ShieldAlert } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { FileTrigger } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { removeProcessor } from "../processors/api.ts";
+import { type InputProblem, isProblem, parsePublicKeys } from "../processors/descriptor.ts";
+import { inputProblemText, useProjectRoot } from "../processors/RegisterDialog.tsx";
+import type { Project } from "../projects/data.ts";
+import {
+  type BundledWorker,
+  bundledRegistration,
+  bundledWorkerQuery,
+  type DescriptorProblem,
+  type ExportWorker,
+  exportWorkersQuery,
+  isDescriptorProblem,
+  type ParsedWorkerDescriptor,
+  parseWorkerDescriptor,
+  recordPreview,
+  refreshExports,
+  registerWorker,
+  revokeWorker,
+  rotateWorkerToken,
+  type WorkerRegistration,
+  workerCheckQuery,
+  workerDescriptorOf,
+} from "./api.ts";
+
+const messages = defineMessages({
+  title: { id: "export.workers.title", defaultMessage: "Export workers" },
+  intro: {
+    id: "export.workers.intro",
+    defaultMessage:
+      "An export worker decrypts and packages exports: the browser only grants it the keys of what you choose. Register the one this project trusts.",
+  },
+  none: { id: "export.workers.none", defaultMessage: "No export worker is registered." },
+  noneNext: {
+    id: "export.workers.noneNext",
+    defaultMessage:
+      "Register this server's export worker, or one your institution runs on its own machine.",
+  },
+  registerBundled: {
+    id: "export.workers.registerBundled",
+    defaultMessage: "Register this server's export worker",
+  },
+  registerExternal: {
+    id: "export.workers.registerExternal",
+    defaultMessage: "Register an institution's export worker",
+  },
+  bundled: { id: "export.workers.bundled", defaultMessage: "This server's worker" },
+  external: { id: "export.workers.external", defaultMessage: "Run by an institution" },
+  active: { id: "export.workers.active", defaultMessage: "Active" },
+  revoked: { id: "export.workers.revoked", defaultMessage: "Revoked" },
+  stale: {
+    id: "export.workers.stale",
+    defaultMessage:
+      "This server's export worker has new keys: this registration no longer works. Register the worker again.",
+  },
+  registerAgain: { id: "export.workers.registerAgain", defaultMessage: "Register again" },
+  mismatch: {
+    id: "export.workers.mismatch",
+    defaultMessage:
+      "The descriptor the server shows is not the one an admin signed for this worker. It cannot be used.",
+  },
+  newToken: { id: "export.workers.newToken", defaultMessage: "New token" },
+  revoke: { id: "export.workers.revoke", defaultMessage: "Revoke" },
+  remove: { id: "export.workers.remove", defaultMessage: "Remove" },
+  cancel: { id: "export.workers.cancel", defaultMessage: "Cancel" },
+  done: { id: "export.workers.done", defaultMessage: "Done" },
+  newTokenText: {
+    id: "export.workers.newTokenText",
+    defaultMessage: "The current token stops working at once; the worker needs the new one.",
+  },
+  revokeText: {
+    id: "export.workers.revokeText",
+    defaultMessage:
+      "The worker stops at once and its unfinished exports are cancelled. Revoking is final: register it again to use it again.",
+  },
+  removeText: {
+    id: "export.workers.removeText",
+    defaultMessage:
+      "Signs its removal from the project's history, which also revokes it. Finished exports stay listed.",
+  },
+  loading: { id: "export.workers.loading", defaultMessage: "Loading the export workers…" },
+  bundledTitle: {
+    id: "export.register.bundledTitle",
+    defaultMessage: "Register this server's export worker",
+  },
+  bundledDisclosure: {
+    id: "export.register.bundledDisclosure",
+    defaultMessage:
+      "This server's export worker is run by the operator of this server. It decrypts the exports you start with it: the operator of this server can see the exported data while it is packaged. Its archives are stored unencrypted on this server until they expire.",
+  },
+  bundledAlternative: {
+    id: "export.register.bundledAlternative",
+    defaultMessage:
+      "To keep exports out of the operator's reach, register a worker your institution runs instead.",
+  },
+  externalTitle: {
+    id: "export.register.externalTitle",
+    defaultMessage: "Register an institution's export worker",
+  },
+  externalText: {
+    id: "export.register.externalText",
+    defaultMessage:
+      "A worker your institution runs (`ygg-export-worker run`) with keys made on its own machine: this server never holds them.",
+  },
+  chooseFile: { id: "export.register.chooseFile", defaultMessage: "Choose the descriptor file" },
+  descriptor: { id: "export.register.descriptor", defaultMessage: "Descriptor (JSON)" },
+  descriptorHelp: {
+    id: "export.register.descriptorHelp",
+    defaultMessage:
+      "What `ygg-export-worker descriptor` prints. The registration commits to these exact bytes, and the worker refuses to run with a different file.",
+  },
+  keys: { id: "export.register.keys", defaultMessage: "Public keys" },
+  keysHelp: {
+    id: "export.register.keysHelp",
+    defaultMessage: "What `ygg-processor public-keys` prints on the worker's machine.",
+  },
+  signed: { id: "export.register.signed", defaultMessage: "What you sign" },
+  signedText: {
+    id: "export.register.signedText",
+    defaultMessage:
+      "A registration in the project's history: the worker may receive the keys of what an export grants it, never the project key.",
+  },
+  recordEntry: { id: "export.register.recordEntry", defaultMessage: "Entry" },
+  recordAccess: { id: "export.register.recordAccess", defaultMessage: "Access" },
+  perJob: { id: "export.register.perJob", defaultMessage: "Per export" },
+  recordDescriptor: {
+    id: "export.register.recordDescriptor",
+    defaultMessage: "Descriptor SHA-256",
+  },
+  recordX25519: { id: "export.register.recordX25519", defaultMessage: "Encryption key (X25519)" },
+  recordEd25519: { id: "export.register.recordEd25519", defaultMessage: "Signing key (Ed25519)" },
+  submit: { id: "export.register.submit", defaultMessage: "Sign and register" },
+  notJson: { id: "export.register.notJson", defaultMessage: "Not JSON text." },
+  registered: {
+    id: "export.register.registered",
+    defaultMessage: "Registered. Exports you start with this worker are packaged by this server.",
+  },
+  tokenTitle: { id: "export.token.title", defaultMessage: "Export worker settings" },
+  tokenOnce: {
+    id: "export.token.once",
+    defaultMessage:
+      "Shown once: the server keeps only the token's hash. Give these settings to the worker's operator through a channel you trust.",
+  },
+  settings: { id: "export.token.settings", defaultMessage: "Settings" },
+  copy: { id: "export.token.copy", defaultMessage: "Copy the settings" },
+  copied: { id: "export.token.copied", defaultMessage: "Copied." },
+});
+
+const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
+  id: "export.register.invalid",
+  defaultMessage: "Not an export-worker descriptor: {pointer} {detail}",
+});
+const describedMessage = defineMessage<{ name: string; version: string }>({
+  id: "export.workers.described",
+  defaultMessage: "{name} {version}",
+});
+const titleMessage = defineMessage<{ action: string; name: string }>({
+  id: "export.workers.actionTitle",
+  defaultMessage: "{action}: {name}",
+});
+
+function descriptorProblemText(
+  intl: ReturnType<typeof useIntl>,
+  problem: DescriptorProblem,
+): string {
+  return problem.code === "not-json"
+    ? intl.formatMessage(messages.notJson)
+    : intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
+}
+
+/** The settings an institution-run worker needs, shown once after registering or a new token. */
+function TokenNotice({
+  projectId,
+  workerId,
+  token,
+}: {
+  projectId: string;
+  workerId: string;
+  token: string;
+}) {
+  const intl = useIntl();
+  const root = useProjectRoot(projectId);
+  const [copied, setCopied] = useState(false);
+  const settings =
+    `YGG_EXPORT_WORKER_ID=${workerId}\nYGG_EXPORT_WORKER_TOKEN=${token}\n` +
+    (root ? `YGG_EXPORT_WORKER_ROOT=${root}\n` : "");
+  return (
+    <div className="flex flex-col gap-3" data-guide="export-worker-token">
+      <p className="text-sm">
+        <FormattedMessage {...messages.tokenOnce} />
+      </p>
+      <TextArea
+        label={intl.formatMessage(messages.settings)}
+        value={settings}
+        isReadOnly
+        rows={3}
+        className="font-mono"
+        data-guide="export-worker-settings"
+      />
+      <div className="flex items-center gap-2">
+        <Button
+          onPress={() =>
+            void navigator.clipboard?.writeText(settings).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+          }
+        >
+          <FormattedMessage {...messages.copy} />
+        </Button>
+        {copied && (
+          <span role="status" className="text-sm text-ok-fg">
+            <FormattedMessage {...messages.copied} />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What the record says, before it is signed. */
+function RecordPreview({ registration }: { registration: WorkerRegistration }) {
+  const intl = useIntl();
+  const preview = recordPreview(registration);
+  const rows: [string, string][] = [
+    [intl.formatMessage(messages.recordEntry), preview.entryId],
+    [intl.formatMessage(messages.recordAccess), intl.formatMessage(messages.perJob)],
+    [intl.formatMessage(messages.recordDescriptor), preview.descriptorSha256],
+    [intl.formatMessage(messages.recordX25519), preview.x25519],
+    [intl.formatMessage(messages.recordEd25519), preview.ed25519],
+  ];
+  return (
+    <section className="flex flex-col gap-1.5" data-guide="export-register-record">
+      <h3 className="text-sm font-semibold">
+        <FormattedMessage {...messages.signed} />
+      </h3>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.signedText} />
+      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        {rows.map(([term, value]) => (
+          <div key={term} className="contents">
+            <dt className="text-fg-muted">{term}</dt>
+            <dd className="break-all font-mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function BundledDialog({
+  project,
+  bundled,
+  onClose,
+}: {
+  project: Project;
+  bundled: BundledWorker;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [registration, setRegistration] = useState<WorkerRegistration | DescriptorProblem | null>(
+    null,
+  );
+  useEffect(() => {
+    let live = true;
+    void bundledRegistration(bundled).then((r) => live && setRegistration(r));
+    return () => {
+      live = false;
+    };
+  }, [bundled]);
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!registration || isDescriptorProblem(registration)) throw new Error("not ready");
+      return registerWorker(queryClient, project.id, registration);
+    },
+  });
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="export-register-bundled">
+      <Dialog title={intl.formatMessage(messages.bundledTitle)} className="max-w-2xl">
+        {submit.data ? (
+          <>
+            <p role="status" className="text-sm text-ok-fg">
+              <FormattedMessage {...messages.registered} />
+            </p>
+            <div className="flex justify-end">
+              <Button variant="primary" onPress={onClose} data-guide="export-register-done">
+                <FormattedMessage {...messages.done} />
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div
+              className="flex gap-2 rounded-control border border-warn bg-subtle p-3 text-sm"
+              data-guide="export-bundled-disclosure"
+            >
+              <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+              <div className="flex flex-col gap-1">
+                <p>
+                  <FormattedMessage {...messages.bundledDisclosure} />
+                </p>
+                <p className="text-fg-muted">
+                  <FormattedMessage {...messages.bundledAlternative} />
+                </p>
+              </div>
+            </div>
+            {registration && isDescriptorProblem(registration) && (
+              <p role="alert" className="text-sm text-error-fg">
+                {descriptorProblemText(intl, registration)}
+              </p>
+            )}
+            {registration && !isDescriptorProblem(registration) && (
+              <RecordPreview registration={registration} />
+            )}
+            {submit.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, submit.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+              <Button
+                variant="primary"
+                isDisabled={!registration || isDescriptorProblem(registration)}
+                isPending={submit.isPending}
+                onPress={() => submit.mutate()}
+                data-guide="export-register-submit"
+              >
+                <KeyRound aria-hidden />
+                <FormattedMessage {...messages.submit} />
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </Modal>
+  );
+}
+
+function ExternalDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const [text, setText] = useState("");
+  const [bytes, setBytes] = useState<Uint8Array<ArrayBuffer> | null>(null);
+  const [parsed, setParsed] = useState<ParsedWorkerDescriptor | DescriptorProblem | null>(null);
+  const [keysText, setKeysText] = useState("");
+  useEffect(() => {
+    const source = bytes ?? (text.trim() ? new TextEncoder().encode(text) : null);
+    if (!source) {
+      setParsed(null);
+      return;
+    }
+    let live = true;
+    void parseWorkerDescriptor(source).then((result) => live && setParsed(result));
+    return () => {
+      live = false;
+    };
+  }, [bytes, text]);
+  const descriptor = parsed && !isDescriptorProblem(parsed) ? parsed : null;
+  const keys: ReturnType<typeof parsePublicKeys> | null = keysText.trim()
+    ? parsePublicKeys(keysText)
+    : null;
+  const registration: WorkerRegistration | null =
+    descriptor && keys && !isProblem(keys) ? { descriptor, keys } : null;
+  const submit = useMutation({
+    mutationFn: () => {
+      if (!registration) throw new Error("not ready");
+      return registerWorker(queryClient, project.id, registration);
+    },
+  });
+  const pick = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const read = new Uint8Array(await file.arrayBuffer());
+    setBytes(read);
+    setText(new TextDecoder().decode(read));
+  };
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="export-register-external">
+      <Dialog
+        title={intl.formatMessage(submit.data ? messages.tokenTitle : messages.externalTitle)}
+        className="max-w-2xl"
+      >
+        {submit.data ? (
+          <>
+            <TokenNotice
+              projectId={project.id}
+              workerId={submit.data.worker.id}
+              token={submit.data.token}
+            />
+            <div className="flex justify-end">
+              <Button variant="primary" onPress={onClose} data-guide="export-register-done">
+                <FormattedMessage {...messages.done} />
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm">
+              <FormattedMessage {...messages.externalText} />
+            </p>
+            <FileTrigger
+              acceptedFileTypes={["application/json", ".json"]}
+              onSelect={(files) => void pick(files)}
+            >
+              <Button className="self-start" data-guide="export-register-file">
+                <FileUp aria-hidden />
+                <FormattedMessage {...messages.chooseFile} />
+              </Button>
+            </FileTrigger>
+            <TextArea
+              label={intl.formatMessage(messages.descriptor)}
+              description={intl.formatMessage(messages.descriptorHelp)}
+              value={text}
+              onChange={(next) => {
+                setBytes(null);
+                setText(next);
+              }}
+              rows={5}
+              isInvalid={parsed !== null && isDescriptorProblem(parsed)}
+              errorMessage={
+                parsed && isDescriptorProblem(parsed)
+                  ? descriptorProblemText(intl, parsed)
+                  : undefined
+              }
+              data-guide="export-register-descriptor"
+            />
+            <TextArea
+              label={intl.formatMessage(messages.keys)}
+              description={intl.formatMessage(messages.keysHelp)}
+              value={keysText}
+              onChange={setKeysText}
+              rows={3}
+              isInvalid={keys !== null && isProblem(keys)}
+              errorMessage={
+                keys && isProblem(keys) ? inputProblemText(intl, keys as InputProblem) : undefined
+              }
+              data-guide="export-register-keys"
+            />
+            {registration && <RecordPreview registration={registration} />}
+            {submit.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, submit.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+              <Button
+                variant="primary"
+                isDisabled={!registration}
+                isPending={submit.isPending}
+                onPress={() => submit.mutate()}
+                data-guide="export-register-submit"
+              >
+                <KeyRound aria-hidden />
+                <FormattedMessage {...messages.submit} />
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </Modal>
+  );
+}
+
+type Action = { kind: "token" | "revoke" | "remove"; worker: ExportWorker };
+
+function ActionDialog({
+  project,
+  action,
+  onClose,
+}: {
+  project: Project;
+  action: Action;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const { worker, kind } = action;
+  const run = useMutation({
+    mutationFn: async (): Promise<string | null> => {
+      if (kind === "token") return rotateWorkerToken(queryClient, project.id, worker.id);
+      if (kind === "revoke") await revokeWorker(queryClient, project.id, worker.id);
+      else {
+        await removeProcessor(queryClient, project.id, worker.id);
+        await refreshExports(queryClient, project.id);
+      }
+      return null;
+    },
+    onSuccess: (token) => {
+      if (token === null) onClose();
+    },
+  });
+  const label = { token: messages.newToken, revoke: messages.revoke, remove: messages.remove }[
+    kind
+  ];
+  const text = {
+    token: messages.newTokenText,
+    revoke: messages.revokeText,
+    remove: messages.removeText,
+  }[kind];
+  return (
+    <Modal
+      isOpen
+      onOpenChange={(open) => !open && onClose()}
+      data-guide={`export-worker-${kind}-dialog`}
+    >
+      <Dialog
+        title={intl.formatMessage(titleMessage, {
+          action: intl.formatMessage(label),
+          name: workerDescriptorOf(worker).name,
+        })}
+        role="alertdialog"
+      >
+        {typeof run.data === "string" ? (
+          <>
+            <TokenNotice projectId={project.id} workerId={worker.id} token={run.data} />
+            <div className="flex justify-end">
+              <Button variant="primary" onPress={onClose}>
+                <FormattedMessage {...messages.done} />
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">
+              <FormattedMessage {...text} />
+            </p>
+            {run.error && (
+              <p role="alert" className="text-sm text-error-fg">
+                {errorMessage(intl, run.error)}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onPress={onClose}>
+                <FormattedMessage {...messages.cancel} />
+              </Button>
+              <Button
+                variant={kind === "token" ? "primary" : "danger"}
+                onPress={() => run.mutate()}
+                isPending={run.isPending}
+                data-guide={`export-worker-${kind}-confirm`}
+              >
+                <FormattedMessage {...label} />
+              </Button>
+            </div>
+          </>
+        )}
+      </Dialog>
+    </Modal>
+  );
+}
+
+function WorkerCheck({ project, worker }: { project: Project; worker: ExportWorker }) {
+  const check = useQuery(workerCheckQuery(project.id, worker));
+  if (check.data === undefined || check.data.status === "verified") return null;
+  return (
+    <p
+      role="alert"
+      className="flex basis-full items-center gap-2 text-sm text-error-fg"
+      data-guide="export-worker-alert"
+    >
+      <ShieldAlert aria-hidden className="size-4 shrink-0" />
+      <FormattedMessage {...messages.mismatch} />
+    </p>
+  );
+}
+
+function Row({ children }: { children: ReactNode }) {
+  return (
+    <li
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3"
+      data-guide="export-worker-row"
+    >
+      {children}
+    </li>
+  );
+}
+
+export function WorkersPanel({ project }: { project: Project }) {
+  const intl = useIntl();
+  const workers = useQuery(exportWorkersQuery(project.id));
+  const bundled = useQuery(bundledWorkerQuery);
+  const [registering, setRegistering] = useState<"bundled" | "external" | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
+  const permissions = project.membership?.permissions ?? [];
+  const canManage = permissions.includes("processors.manage");
+  const canRemove = project.status === "active" && permissions.includes("members.manage");
+  const list = workers.data ?? [];
+  const bundledKeys = bundled.data?.publicKeys.x25519;
+  const hasBundled = list.some(
+    (w) => w.status === "active" && w.deployment === "bundled" && !w.stale,
+  );
+  return (
+    <section className="flex flex-col gap-3" data-guide="export-workers">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex-1 text-lg font-semibold">
+          <FormattedMessage {...messages.title} />
+        </h2>
+        {canManage && bundled.data && !hasBundled && (
+          <Button
+            onPress={() => setRegistering("bundled")}
+            data-guide="export-register-bundled-open"
+          >
+            <ServerCog aria-hidden />
+            <FormattedMessage {...messages.registerBundled} />
+          </Button>
+        )}
+        {canManage && (
+          <Button
+            onPress={() => setRegistering("external")}
+            data-guide="export-register-external-open"
+          >
+            <FormattedMessage {...messages.registerExternal} />
+          </Button>
+        )}
+      </div>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.intro} />
+      </p>
+      {workers.isError && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, workers.error)}
+        </p>
+      )}
+      {workers.isPending ? (
+        <p role="status" className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.loading} />
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {list.length === 0 && (
+            <li>
+              <EmptyState
+                size="compact"
+                title={<FormattedMessage {...messages.none} />}
+                description={<FormattedMessage {...messages.noneNext} />}
+                data-guide="export-workers-empty"
+              />
+            </li>
+          )}
+          {list.map((worker) => {
+            const descriptor = workerDescriptorOf(worker);
+            const active = worker.status === "active";
+            return (
+              <Row key={worker.id}>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="font-medium" data-guide="export-worker-name">
+                    {intl.formatMessage(describedMessage, {
+                      name: descriptor.name,
+                      version: descriptor.version,
+                    })}
+                  </span>
+                  <span className="font-mono text-xs text-fg-muted">{worker.id}</span>
+                </div>
+                <Badge
+                  tone={worker.deployment === "bundled" ? "warn" : "neutral"}
+                  data-guide="export-worker-deployment"
+                >
+                  {intl.formatMessage(
+                    worker.deployment === "bundled" ? messages.bundled : messages.external,
+                  )}
+                </Badge>
+                <Badge tone={active ? "ok" : "neutral"} data-guide="export-worker-status">
+                  {intl.formatMessage(active ? messages.active : messages.revoked)}
+                </Badge>
+                {canManage && active && (
+                  <div className="flex flex-wrap gap-2">
+                    {worker.deployment === "external" && (
+                      <Button
+                        onPress={() => setAction({ kind: "token", worker })}
+                        data-guide="export-worker-new-token"
+                      >
+                        <FormattedMessage {...messages.newToken} />
+                      </Button>
+                    )}
+                    <Button
+                      onPress={() => setAction({ kind: "revoke", worker })}
+                      data-guide="export-worker-revoke"
+                    >
+                      <FormattedMessage {...messages.revoke} />
+                    </Button>
+                    {canRemove && (
+                      <Button
+                        variant="danger"
+                        onPress={() => setAction({ kind: "remove", worker })}
+                        data-guide="export-worker-remove"
+                      >
+                        <FormattedMessage {...messages.remove} />
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {active && worker.stale && (
+                  <div
+                    role="alert"
+                    className="flex basis-full flex-wrap items-center gap-2 text-sm text-warn-fg"
+                    data-guide="export-worker-stale"
+                  >
+                    <ShieldAlert aria-hidden className="size-4 shrink-0" />
+                    <FormattedMessage {...messages.stale} />
+                    {canManage && bundled.data && bundledKeys && !hasBundled && (
+                      <Button onPress={() => setRegistering("bundled")}>
+                        <FormattedMessage {...messages.registerAgain} />
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {active && <WorkerCheck project={project} worker={worker} />}
+              </Row>
+            );
+          })}
+        </ul>
+      )}
+      {registering === "bundled" && bundled.data && (
+        <BundledDialog
+          project={project}
+          bundled={bundled.data}
+          onClose={() => setRegistering(null)}
+        />
+      )}
+      {registering === "external" && (
+        <ExternalDialog project={project} onClose={() => setRegistering(null)} />
+      )}
+      {action && <ActionDialog project={project} action={action} onClose={() => setAction(null)} />}
+    </section>
+  );
+}

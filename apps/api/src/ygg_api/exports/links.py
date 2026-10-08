@@ -23,6 +23,10 @@ apply. Every request checks, in order:
   JSON (each part's number, size, SHA-256 and link ``/x/{token}/{n}``, which answers 303). A
   single-part export answers its index too to a request that accepts ``application/json`` (or
   ``?format=json``), so a link page can show it.
+- a browser's navigation (``Accept`` naming ``text/html``, no ``format``) answers 303 to the
+  web app's **link page**, ``/download#<token>`` (WP-54f), which reads the JSON index and shows
+  the parts, their SHA-256s, the expiry and the curl commands; command-line tools (``Accept:
+  */*``) keep the redirect to the download. A part link (``/x/{token}/{n}``) always downloads.
 - ``?format=txt`` answers the **URL list**, for curl without a browser or JSON tools (owner
   decision on WP-54c): one absolute URL per line and part, ``{app}/x/{token}/{n}/{file name}``,
   so ``curl -L --remote-name-all $(curl -s '<link>?format=txt')`` saves every part under its
@@ -328,6 +332,16 @@ IndexFormat = Literal["json", "txt"]
 NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
+LINK_PAGE = "/download"
+"""The web app's link page, on the app's own host (Caddy routes only ``/x/*`` to the API)."""
+
+
+def _wants_page(request: Request) -> bool:
+    """A browser's navigation: it asks for HTML first, and not for JSON."""
+    accept = request.headers.get("accept", "")
+    return "text/html" in accept and "application/json" not in accept
+
+
 def _wants_index(request: Request, format: IndexFormat | None) -> bool:
     return format == "json" or "application/json" in request.headers.get("accept", "")
 
@@ -354,7 +368,10 @@ def _url_list(
             "content": {"text/plain": {"schema": {"type": "string"}}},
             "description": "The index: JSON, or with `format=txt` one part URL per line.",
         },
-        303: {"description": "A single-part export: its download URL."},
+        303: {
+            "description": "A single-part export: its download URL; a browser's navigation: "
+            "the web app's link page (`/download#<token>`)."
+        },
     },
 )
 async def open_link(
@@ -371,9 +388,15 @@ async def open_link(
         ),
     ] = None,
 ) -> Response | LinkIndex:
-    """Follow an export link, signed out: a single-part export redirects to its download, a
-    multi-part one answers its index (so does any export to `Accept: application/json` or
-    `format=json`); `format=txt` answers the parts' URLs as plain text, one per line."""
+    """Follow an export link, signed out: a browser is sent to the app's link page; otherwise a
+    single-part export redirects to its download, a multi-part one answers its index (so does
+    any export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'
+    URLs as plain text, one per line."""
+    if format is None and TOKEN.match(token) and _wants_page(request):
+        # A browser following the link: the app's link page shows the parts, their SHA-256s,
+        # the expiry and the curl commands. The token stays in the fragment, which browsers
+        # never send, so it reaches no server or log on the way.
+        return RedirectResponse(f"{LINK_PAGE}#{token}", status_code=303, headers=NO_STORE)
     export, parts = await _resolve(db, settings, request, token, lock=True)
     if format == "txt":
         listing = _url_list(settings, export, parts, token)

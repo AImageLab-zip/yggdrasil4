@@ -58,6 +58,14 @@
       ]
     },
     {
+      "anchor": "project-export",
+      "body": [
+        {
+          "message": "guide.project.export"
+        }
+      ]
+    },
+    {
       "anchor": "tab-overview",
       "body": [
         {

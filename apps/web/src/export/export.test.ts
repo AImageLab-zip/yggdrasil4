@@ -1,0 +1,219 @@
+import { validate } from "@yggdrasil/specs";
+import { describe, expect, it } from "vitest";
+import type { Annotation } from "../annotate/api.ts";
+import { ProjectIndex } from "../data/projectIndex.ts";
+import { checkedParameters, InvalidParameters } from "./create.ts";
+import { decodeForm, EMPTY_FORM, formDraftId, parametersOf } from "./form.ts";
+import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
+import { curlCommand } from "./LinkFields.tsx";
+import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
+
+const SITE_A = "site-a";
+const SITE_B = "site-b";
+
+/** Two patients at two sites: P1 with a CT and an MR study, P2 with one CT study. */
+function index(): ProjectIndex {
+  const at = "2026-10-08T10:00:00Z";
+  const base = { createdAt: at, updatedAt: at, revision: 1 };
+  const series = (id: string, studyId: string, modality: string, bytes: number) => ({
+    ...base,
+    id,
+    siteId: SITE_A,
+    studyId,
+    modality,
+    plugin: "ygg.volume@1",
+    assetCount: 2,
+    totalBytes: bytes,
+    deidReceipt: null,
+    meta: { kind: "series", description: id },
+  });
+  const snapshot = {
+    version: 2,
+    newest: {},
+    revisions: [],
+    patients: [
+      {
+        ...base,
+        id: "p1",
+        siteId: SITE_A,
+        completion: { grade: true },
+        meta: { kind: "patient", pseudonym: "EXP-001", form: { sex: "F" } },
+      },
+      {
+        ...base,
+        id: "p2",
+        siteId: SITE_B,
+        completion: { grade: false },
+        meta: { kind: "patient", pseudonym: "EXP-002", form: { sex: "M" } },
+      },
+    ],
+    studies: [
+      { ...base, id: "s1", siteId: SITE_A, patientId: "p1", ordinal: 0, meta: { kind: "study" } },
+      { ...base, id: "s2", siteId: SITE_A, patientId: "p1", ordinal: 1, meta: { kind: "study" } },
+      { ...base, id: "s3", siteId: SITE_B, patientId: "p2", ordinal: 0, meta: { kind: "study" } },
+    ],
+    series: [
+      series("ct1", "s1", "ct", 100),
+      series("mr1", "s2", "mr", 200),
+      series("ct3", "s3", "ct", 400),
+    ],
+    unreadable: [],
+  };
+  const built = ProjectIndex.deserialize(new TextEncoder().encode(JSON.stringify(snapshot)));
+  if (!built) throw new Error("bad snapshot");
+  return built;
+}
+
+describe("selection", () => {
+  it("filters by site, modality, completion and a clinical field", () => {
+    const idx = index();
+    const ids = (filters = NO_FILTERS) => selectionTree(idx, filters).map((node) => node.id);
+    expect(ids()).toEqual(["p1", "p2"]);
+    expect(ids({ ...NO_FILTERS, siteId: SITE_B })).toEqual(["p2"]);
+    expect(ids({ ...NO_FILTERS, completion: "done" })).toEqual(["p1"]);
+    expect(ids({ ...NO_FILTERS, field: "sex", value: "m" })).toEqual(["p2"]);
+    expect(ids({ ...NO_FILTERS, text: "002" })).toEqual(["p2"]);
+    const mr = selectionTree(idx, { ...NO_FILTERS, modality: "mr" });
+    expect(mr.map((node) => node.id)).toEqual(["p1"]);
+    expect(mr[0]?.kind === "patient" && mr[0].children.map((s) => s.id)).toEqual(["s2"]);
+  });
+
+  it("takes a row with its ancestors and the descendants the filters show", () => {
+    const idx = index();
+    const ctOnly = selectionTree(idx, { ...NO_FILTERS, modality: "ct" });
+    const chosen = choose(idx, ctOnly, new Set(), ["p1"]);
+    expect([...chosen].sort()).toEqual(["ct1", "p1", "s1"]);
+    // A series alone takes its study and patient.
+    const all = selectionTree(idx, NO_FILTERS);
+    expect([...choose(idx, all, new Set(), ["ct3"])].sort()).toEqual(["ct3", "p2", "s3"]);
+    const both = choose(idx, all, chosen, ["mr1"]);
+    expect(countOf(resolve(idx, both))).toEqual({
+      patients: 1,
+      studies: 2,
+      series: 2,
+      images: 4,
+      bytes: 300,
+    });
+    // Dropping the last series of a study drops the study, and the patient with its last study.
+    const less = unchoose(idx, both, ["mr1"]);
+    expect([...less].sort()).toEqual(["ct1", "p1", "s1"]);
+    expect([...unchoose(idx, less, ["ct1"])]).toEqual([]);
+  });
+
+  it("counts only rows the index holds, with their parents chosen", () => {
+    const idx = index();
+    const resolved = resolve(idx, new Set(["ct1", "s1", "unknown"]));
+    expect(resolved.series).toEqual([]);
+    expect(resolved.studies).toEqual([]);
+  });
+});
+
+describe("labels and annotations", () => {
+  it("reads the labels a payload uses", () => {
+    expect([...labelsIn({ label: "lesion", segments: [{ value: 1, label: "edema" }] })]).toEqual([
+      "lesion",
+      "edema",
+    ]);
+    expect([...labelsIn({ choice: "high" })]).toEqual([]);
+    expect(taskIdOf("mask@3")).toBe("mask");
+  });
+
+  it("matches by task, status, label and target, from opened payloads only", async () => {
+    const idx = index();
+    const resolved = resolve(idx, choose(idx, selectionTree(idx, NO_FILTERS), new Set(), ["p1"]));
+    const row = (id: string, status: string, target: string, patientId = "p1") =>
+      ({
+        id,
+        status,
+        task: "mask@1",
+        patientId,
+        seriesId: target,
+        target: { kind: "series", id: target },
+        revision: 1,
+        provenance: { actor: { kind: "user", id: "u" } },
+        payload: { epoch: 1, keyMode: "derived", sealedKey: null, ciphertext: "" },
+      }) as unknown as Annotation;
+    const rows = [
+      row("a1", "accepted", "ct1"),
+      row("a2", "accepted", "mr1"),
+      row("a3", "submitted", "ct1"),
+      row("a4", "accepted", "ct3", "p2"),
+      row("a5", "accepted", "ct1"),
+    ];
+    const bodies: Record<string, unknown> = {
+      a1: { segments: [{ label: "tumour" }] },
+      a2: { segments: [{ label: "edema" }] },
+      a3: { segments: [{ label: "tumour" }] },
+      a5: null,
+    };
+    const worker = {
+      openRows: async () => [],
+      openAnnotations: async (_: string, items: readonly { id: string }[]) =>
+        items.map((item) =>
+          bodies[item.id] === null
+            ? { id: item.id, revision: 1, error: "authentication-failed" }
+            : { id: item.id, revision: 1, payload: { body: bodies[item.id] } },
+        ),
+    } as unknown as ScopeWorker;
+    const { matched, leftOut } = await matchAnnotations(
+      "project",
+      resolved,
+      { tasks: [{ task: "mask", labels: ["tumour"] }], statuses: ["accepted"] },
+      async () => rows,
+      worker,
+    );
+    expect(matched.map((m) => m.row.id)).toEqual(["a1"]);
+    expect(leftOut).toEqual([{ kind: "annotation", id: "a5", reason: "authentication-failed" }]);
+  });
+});
+
+describe("the form", () => {
+  it("makes valid parameters and drops what is empty", () => {
+    const parameters = parametersOf(
+      {
+        ...EMPTY_FORM,
+        title: " Lesions ",
+        licenceName: "CC BY 4.0",
+        licenceSpdx: "CC-BY-4.0",
+        tasks: { mask: ["tumour"], lesion: null },
+        statuses: ["accepted"],
+        includeProtocol: true,
+      },
+      "The protocol.",
+    );
+    expect(parameters).toEqual({
+      formats: ["ygg-native"],
+      names: "ids",
+      tasks: [{ task: "mask", labels: ["tumour"] }, { task: "lesion" }],
+      statuses: ["accepted"],
+      licence: { name: "CC BY 4.0", spdx: "CC-BY-4.0" },
+      card: { title: "Lesions", protocol: "The protocol." },
+    });
+    expect(validate("urn:ygg:schema:export:parameters:1", parameters).ok).toBe(true);
+    expect(parametersOf(EMPTY_FORM, null)).toEqual({ formats: ["ygg-native"], names: "ids" });
+    expect(() =>
+      checkedParameters({ ...parametersOf(EMPTY_FORM, null), formats: [] as never }),
+    ).toThrow(InvalidParameters);
+  });
+
+  it("reads a stored draft leniently and keys it apart from the project", () => {
+    expect(decodeForm(null)).toBeNull();
+    expect(decodeForm("{")).toBeNull();
+    expect(decodeForm(JSON.stringify({ v: 1, days: 3, filters: { text: "x" } }))).toEqual({
+      ...EMPTY_FORM,
+      days: 3,
+      filters: { ...NO_FILTERS, text: "x" },
+    });
+    const project = "01928c4e-1234-7000-8000-0000000000ab";
+    const id = formDraftId(project);
+    expect(id).not.toBe(project);
+    expect(id.slice(0, 34)).toBe(project.slice(0, 34));
+  });
+
+  it("gives the curl command for one part and for several", () => {
+    expect(curlCommand("https://app/x/t", 1)).toBe("curl -L -C - -o export.zip 'https://app/x/t'");
+    expect(curlCommand("https://app/x/t", 3)).toBe(
+      "curl -L --remote-name-all $(curl -fsS 'https://app/x/t?format=txt')",
+    );
+  });
+});

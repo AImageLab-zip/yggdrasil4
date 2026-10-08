@@ -66,6 +66,16 @@ const requestRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/RequestProject.tsx"), "RequestProjectPage"),
 });
 
+/**
+ * An export link's page (spec §14): signed out, for anyone with the link. The API sends a
+ * browser following `/x/<token>` here, with the token in the fragment.
+ */
+const downloadRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "download",
+  component: lazyRouteComponent(() => import("./pages/Download.tsx"), "DownloadPage"),
+});
+
 /** Everything behind sign-in. A superadmin without a passkey may only register one. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -112,6 +122,13 @@ const processorsRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/processors",
   component: lazyRouteComponent(() => import("./pages/Processors.tsx"), "ProcessorsPage"),
+});
+
+/** A project's exports, for admins (spec §14). */
+const exportRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/export",
+  component: lazyRouteComponent(() => import("./pages/Export.tsx"), "ExportPage"),
 });
 
 /**
@@ -235,12 +252,14 @@ const adminAuditRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   signInRoute,
   requestRoute,
+  downloadRoute,
   appRoute.addChildren([
     keysRoute.addChildren([
       projectsRoute,
       projectRoute,
       membersRoute,
       processorsRoute,
+      exportRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

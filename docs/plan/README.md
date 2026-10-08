@@ -160,7 +160,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [54c](wp-54c-export-links-expiry.md) | Export II: archive parts, links, downloads, expiry, revocation, purge and quotas | 54b | M | done-with-followups |
 | [54d](wp-54d-export-worker.md) | Export III: the streaming export worker and the native archive | 54c | M | done-with-followups |
 | [54e](wp-54e-export-deployments.md) | Export IV: the hosting server's export worker and institution-run workers | 54d | M | done-with-followups |
-| [54f](wp-54f-export-ui.md) | Export V: Export page, selection and grants, export list, link page; E2E and smoke | 54e | M | todo |
+| [54f](wp-54f-export-ui.md) | Export V: Export page, selection and grants, export list, link page; E2E and smoke | 54e | M | done-with-followups |
 | [54g](wp-54g-export-formats.md) | Export VI: tables, NIfTI labelmaps, the full dataset card, guides and legal texts | 54f | M | todo |
 
 #### 4. Phase 1 follow-ups (themed batches: annotation, processors, viewer and formats, ingest and de-identification, keys, console, deployment, UX, close-out)

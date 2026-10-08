@@ -1,5 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
-import { API_PORT, apiEnv, SITE_PORT, SITE_URL, WEB_PORT, WEB_URL } from "./e2e/env.ts";
+import {
+  API_PORT,
+  apiEnv,
+  EXPORT_WORKER_TOKEN,
+  SITE_PORT,
+  SITE_URL,
+  WEB_PORT,
+  WEB_URL,
+} from "./e2e/env.ts";
 
 const root = new URL("../..", import.meta.url).pathname;
 
@@ -46,6 +54,17 @@ export default defineConfig({
       cwd: root,
       env: { ...apiEnv, YGG_LOG_LEVEL: "INFO" },
       wait: { stderr: /Worker starting/ },
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      // The hosting server's export worker (WP-54e), as an operator runs it, for export.spec.ts.
+      // Its keys stay in .seed/e2e/export-worker across runs; each run's fresh database learns
+      // them from its announcement.
+      name: "export-worker",
+      command: `mkdir -p .seed/e2e/export-worker && uv run ygg-export-worker bundled --url http://127.0.0.1:${API_PORT} --state-dir .seed/e2e/export-worker --wait 5`,
+      cwd: root,
+      env: { ...apiEnv, YGG_EXPORT_WORKER_TOKEN: EXPORT_WORKER_TOKEN },
+      wait: { stderr: /announced the export worker/ },
       reuseExistingServer: !process.env.CI,
     },
     {

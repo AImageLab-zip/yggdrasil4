@@ -1,0 +1,1116 @@
+/**
+ * A new export (spec §14, architecture §18): the admin chooses the export worker, the subset
+ * (patients, studies and series by the index's filters and in a tree; annotation tasks, labels
+ * and statuses) and the options the worker's verified descriptor offers; reads, always, who
+ * decrypts the export and where the archive is stored; and confirms. The crypto worker then
+ * grants each object's key and seals the parameters and the link, and the page posts them. Once
+ * started the export goes on without the browser.
+ *
+ * The form autosaves to the device draft (`form.ts`); an interrupted creation is offered for
+ * resuming or deleting.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Manifest } from "@yggdrasil/specs";
+import {
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  NumberField,
+  ProgressBar,
+  Radio,
+  RadioGroup,
+  Select,
+  SelectItem,
+  TextArea,
+  TextField,
+  Tree,
+  TreeItem,
+} from "@yggdrasil/ui";
+import { Info, PackageOpen, ShieldAlert } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Collection, type Key, type Selection } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { formatBytes } from "../admin/format.ts";
+import type { AnnotationStatus } from "../annotate/api.ts";
+import { KEYED } from "../crypto/keys.ts";
+import type { ProjectIndex } from "../data/projectIndex.ts";
+import { projectIndexQuery } from "../data/sync.ts";
+import { errorMessage } from "../errors.ts";
+import {
+  asText,
+  openedQuery,
+  type Project,
+  projectKeysQuery,
+  sitesQuery,
+} from "../projects/data.ts";
+import {
+  cancelExport,
+  type ExportRow,
+  type ExportWorker,
+  exportsQuery,
+  exportWorkersQuery,
+  workerCheckQuery,
+  workerDescriptorOf,
+} from "./api.ts";
+import { type Created, createExport, type Progress, resumeExport } from "./create.ts";
+import {
+  choiceOf,
+  EMPTY_FORM,
+  type ExportForm,
+  loadForm,
+  parametersOf,
+  useFormAutosave,
+} from "./form.ts";
+import { matchAnnotations, taskAnnotations } from "./inputs.ts";
+import {
+  choose,
+  countOf,
+  type Filters,
+  keptIds,
+  resolve,
+  type SelectionNode,
+  selectionTree,
+  unchoose,
+} from "./selection.ts";
+
+const STATUSES: readonly AnnotationStatus[] = [
+  "accepted",
+  "submitted",
+  "proposal",
+  "rejected",
+  "draft",
+];
+
+const messages = defineMessages({
+  title: { id: "export.new.title", defaultMessage: "New export" },
+  noWorker: {
+    id: "export.new.noWorker",
+    defaultMessage: "Register an export worker first: it decrypts and packages the export.",
+  },
+  worker: { id: "export.new.worker", defaultMessage: "Export worker" },
+  loadingIndex: { id: "export.new.loadingIndex", defaultMessage: "Decrypting the project index…" },
+  selection: { id: "export.new.selection", defaultMessage: "Patients, studies and series" },
+  selectionHelp: {
+    id: "export.new.selectionHelp",
+    defaultMessage:
+      "Filter, then choose rows: a patient or study takes what it holds (as filtered), with its parents.",
+  },
+  search: { id: "export.new.search", defaultMessage: "Search pseudonyms" },
+  site: { id: "export.new.site", defaultMessage: "Site" },
+  allSites: { id: "export.new.allSites", defaultMessage: "All sites" },
+  modality: { id: "export.new.modality", defaultMessage: "Modality" },
+  allModalities: { id: "export.new.allModalities", defaultMessage: "All modalities" },
+  completion: { id: "export.new.completion", defaultMessage: "Completion" },
+  anyCompletion: { id: "export.new.anyCompletion", defaultMessage: "Any" },
+  done: { id: "export.new.done", defaultMessage: "Complete" },
+  started: { id: "export.new.started", defaultMessage: "In progress" },
+  todo: { id: "export.new.todo", defaultMessage: "Not started" },
+  field: { id: "export.new.field", defaultMessage: "Clinical field" },
+  noField: { id: "export.new.noField", defaultMessage: "None" },
+  value: { id: "export.new.value", defaultMessage: "Contains" },
+  chooseShown: { id: "export.new.chooseShown", defaultMessage: "Choose every patient shown" },
+  clear: { id: "export.new.clear", defaultMessage: "Clear the choice" },
+  tree: { id: "export.new.tree", defaultMessage: "Rows to export" },
+  noMatch: { id: "export.new.noMatch", defaultMessage: "No patient matches the filters." },
+  annotations: { id: "export.new.annotations", defaultMessage: "Annotations" },
+  annotationsHelp: {
+    id: "export.new.annotationsHelp",
+    defaultMessage:
+      "Annotations of the chosen tasks on the chosen rows. Labels are read from the decrypted annotations.",
+  },
+  noTasks: { id: "export.new.noTasks", defaultMessage: "The manifest has no tasks." },
+  labels: { id: "export.new.labels", defaultMessage: "Labels" },
+  statuses: { id: "export.new.statuses", defaultMessage: "Statuses" },
+  acceptedOnly: { id: "export.new.acceptedOnly", defaultMessage: "Accepted only" },
+  allStatuses: { id: "export.new.allStatuses", defaultMessage: "Every status" },
+  accepted: { id: "export.status.accepted", defaultMessage: "Accepted" },
+  submitted: { id: "export.status.submitted", defaultMessage: "Submitted" },
+  proposal: { id: "export.status.proposal", defaultMessage: "Proposal" },
+  rejected: { id: "export.status.rejected", defaultMessage: "Rejected" },
+  draft: { id: "export.status.draft", defaultMessage: "Draft" },
+  options: { id: "export.new.options", defaultMessage: "Options" },
+  formats: { id: "export.new.formats", defaultMessage: "Formats" },
+  destination: { id: "export.new.destination", defaultMessage: "Destination" },
+  host: { id: "export.new.host", defaultMessage: "This server's export storage, behind a link" },
+  workerStorage: { id: "export.new.workerStorage", defaultMessage: "The export worker's storage" },
+  days: { id: "export.new.days", defaultMessage: "Keep the archive for (days)" },
+  daysHelp: {
+    id: "export.new.daysHelp",
+    defaultMessage:
+      "1 to 30 days from when it is ready; then the link stops and the files are deleted.",
+  },
+  names: { id: "export.new.names", defaultMessage: "Folder names" },
+  namesIds: { id: "export.new.namesIds", defaultMessage: "IDs" },
+  namesPseudonyms: { id: "export.new.namesPseudonyms", defaultMessage: "Pseudonym codes" },
+  card: { id: "export.new.card", defaultMessage: "Dataset card" },
+  cardTitle: { id: "export.new.cardTitle", defaultMessage: "Title" },
+  cardSummary: { id: "export.new.cardSummary", defaultMessage: "Summary" },
+  cardNotes: { id: "export.new.cardNotes", defaultMessage: "Notes" },
+  includeProtocol: {
+    id: "export.new.includeProtocol",
+    defaultMessage: "Include the project's protocol",
+  },
+  licence: { id: "export.new.licence", defaultMessage: "Licence" },
+  licenceSpdx: { id: "export.new.licenceSpdx", defaultMessage: "SPDX identifier" },
+  licenceUrl: { id: "export.new.licenceUrl", defaultMessage: "Licence URL" },
+  summary: { id: "export.new.summary", defaultMessage: "What the export takes" },
+  quota: {
+    id: "export.new.quota",
+    defaultMessage: "The archive counts against the project's storage quota until it is deleted.",
+  },
+  countingAnnotations: {
+    id: "export.new.countingAnnotations",
+    defaultMessage: "Counting annotations…",
+  },
+  disclosure: { id: "export.new.disclosure", defaultMessage: "Who can read this export" },
+  decryptsBundled: {
+    id: "export.disclosure.bundled",
+    defaultMessage:
+      "The hosting server's export worker decrypts this export. The operator of this server can see the exported data while it is packaged.",
+  },
+  storedWorker: {
+    id: "export.disclosure.worker",
+    defaultMessage: "Stored on the export worker's own storage. This server keeps no copy.",
+  },
+  nothingChosen: {
+    id: "export.new.nothingChosen",
+    defaultMessage: "Choose at least one patient, study or series.",
+  },
+  unverified: {
+    id: "export.new.unverified",
+    defaultMessage: "The worker's descriptor does not check against its signed registration.",
+  },
+  working: { id: "export.new.working", defaultMessage: "Creating the export…" },
+  startedTitle: { id: "export.new.startedTitle", defaultMessage: "Export started" },
+  startedText: {
+    id: "export.new.startedText",
+    defaultMessage:
+      "The export continues without the browser: you can close this page or sign out. Its progress and link are in the list below.",
+  },
+  another: { id: "export.new.another", defaultMessage: "Start another export" },
+  interrupted: {
+    id: "export.new.interrupted",
+    defaultMessage:
+      "The creation of an export was interrupted before it started. Resume it with the same choice, or delete it.",
+  },
+  resume: { id: "export.new.resume", defaultMessage: "Resume" },
+  delete: { id: "export.new.delete", defaultMessage: "Delete it" },
+});
+
+const decryptsExternal = defineMessage<{ name: string }>({
+  id: "export.disclosure.external",
+  defaultMessage:
+    "Export worker {name}, run by your institution, decrypts this export. This server never holds its keys.",
+});
+const storedHost = defineMessage<{ date: string }>({
+  id: "export.disclosure.host",
+  defaultMessage:
+    "Stored unencrypted on this server until {date}. Anyone with the link, the server's operator and anyone with access to its storage can read it until then.",
+});
+const confirmMessage = defineMessage<{
+  patients: number;
+  studies: number;
+  series: number;
+  images: number;
+  annotations: number;
+}>({
+  id: "export.new.confirm",
+  defaultMessage:
+    "Export {patients, plural, one {# patient} other {# patients}}, {studies, plural, one {# study} other {# studies}}, {series} series, {images, plural, one {# image} other {# images}} and {annotations, plural, one {# annotation} other {# annotations}}",
+});
+const countsMessage = defineMessage<{
+  patients: number;
+  studies: number;
+  series: number;
+  images: number;
+}>({
+  id: "export.new.counts",
+  defaultMessage:
+    "{patients, plural, one {# patient} other {# patients}} · {studies, plural, one {# study} other {# studies}} · {series} series · {images, plural, one {# image} other {# images}}",
+});
+const annotationCount = defineMessage<{ count: number }>({
+  id: "export.new.annotationCount",
+  defaultMessage: "{count, plural, one {# annotation} other {# annotations}}",
+});
+const sizeMessage = defineMessage<{ size: string }>({
+  id: "export.new.size",
+  defaultMessage: "About {size} before annotations' files",
+});
+const leftOutMessage = defineMessage<{ count: number }>({
+  id: "export.new.leftOut",
+  defaultMessage:
+    "{count, plural, one {# object did not decrypt or verify and was left out.} other {# objects did not decrypt or verify and were left out.}}",
+});
+const phaseMessages = defineMessages({
+  collect: { id: "export.phase.collect", defaultMessage: "Checking the chosen objects" },
+  draft: { id: "export.phase.draft", defaultMessage: "Sealing the parameters" },
+  inputs: { id: "export.phase.inputs", defaultMessage: "Granting keys to the export worker" },
+  link: { id: "export.phase.link", defaultMessage: "Making the link" },
+  start: { id: "export.phase.start", defaultMessage: "Starting the export" },
+});
+const studyName = defineMessage<{ ordinal: number }>({
+  id: "export.new.studyOrdinal",
+  defaultMessage: "Study {ordinal}",
+});
+
+/** A manifest name as shown: its text, or the ID for a name kept encrypted. */
+function plain(name: unknown, fallback: string): string {
+  return typeof name === "string" ? name : fallback;
+}
+
+interface TaskInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly labels: readonly { id: string; name: string }[];
+}
+
+function tasksOf(manifest: Manifest | undefined): TaskInfo[] {
+  return (manifest?.tasks ?? []).map((task) => {
+    const config = (task as { config?: { labels?: { id: string; name: unknown }[] } }).config;
+    return {
+      id: task.id,
+      name: plain(task.name, task.id),
+      labels: (config?.labels ?? []).map((l) => ({ id: l.id, name: plain(l.name, l.id) })),
+    };
+  });
+}
+
+/** The export workers new exports may use: active, not stale, descriptor verified. */
+function usableWorkers(workers: readonly ExportWorker[]): ExportWorker[] {
+  return workers.filter((w) => w.status === "active" && !w.stale);
+}
+
+function addDays(days: number): Date {
+  return new Date(Date.now() + days * 86_400_000);
+}
+
+function Section({
+  title,
+  guide,
+  children,
+}: {
+  title: ReactNode;
+  guide: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-control border border-line p-4"
+      data-guide={guide}
+    >
+      <h3 className="text-base font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function SelectionTree({
+  index,
+  tree,
+  chosen,
+  onChange,
+}: {
+  index: ProjectIndex;
+  tree: readonly SelectionNode[];
+  chosen: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
+}) {
+  const intl = useIntl();
+  const [expanded, setExpanded] = useState<Set<Key>>(new Set());
+  const render = (node: SelectionNode): ReactNode => {
+    const box = <Checkbox slot="selection" />;
+    if (node.kind === "patient") {
+      return (
+        <TreeItem
+          id={node.id}
+          textValue={node.entry.meta.pseudonym}
+          data-guide="export-tree-patient"
+          content={
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              {box}
+              <span className="truncate font-medium">{node.entry.meta.pseudonym}</span>
+            </span>
+          }
+        >
+          <Collection items={node.children}>{render}</Collection>
+        </TreeItem>
+      );
+    }
+    if (node.kind === "study") {
+      const { meta } = node.entry;
+      const name =
+        meta.label ??
+        meta.timepoint ??
+        meta.date ??
+        intl.formatMessage(studyName, { ordinal: node.entry.ordinal + 1 });
+      return (
+        <TreeItem
+          id={node.id}
+          textValue={name}
+          data-guide="export-tree-study"
+          content={
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              {box}
+              <span className="truncate">{name}</span>
+            </span>
+          }
+        >
+          <Collection items={node.children}>{render}</Collection>
+        </TreeItem>
+      );
+    }
+    const name = node.entry.meta.description ?? node.entry.modality;
+    return (
+      <TreeItem
+        id={node.id}
+        textValue={name}
+        data-guide="export-tree-series"
+        content={
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {box}
+            <span className="truncate">{name}</span>
+            <span className="ms-auto shrink-0 font-mono text-xs text-fg-muted">
+              {node.entry.modality}
+            </span>
+          </span>
+        }
+      />
+    );
+  };
+  const change = (keys: Selection) => {
+    if (keys === "all") return;
+    const next = new Set([...keys].map(String));
+    const added = [...next].filter((id) => !chosen.has(id));
+    const removed = [...chosen].filter((id) => !next.has(id));
+    let result = new Set(chosen);
+    if (removed.length > 0) result = unchoose(index, result, removed);
+    if (added.length > 0) result = choose(index, tree, result, added);
+    onChange(result);
+  };
+  return (
+    <Tree
+      aria-label={intl.formatMessage(messages.tree)}
+      items={tree}
+      selectionMode="multiple"
+      selectedKeys={chosen}
+      onSelectionChange={change}
+      expandedKeys={expanded}
+      onExpandedChange={setExpanded}
+      renderEmptyState={() => intl.formatMessage(messages.noMatch)}
+      className="h-72 rounded-control border border-line"
+      data-guide="export-tree"
+    >
+      {render}
+    </Tree>
+  );
+}
+
+function FilterFields({
+  filters,
+  onChange,
+  sites,
+  manifest,
+}: {
+  filters: Filters;
+  onChange: (next: Filters) => void;
+  sites: readonly { id: string; name: string }[];
+  manifest: Manifest | undefined;
+}) {
+  const intl = useIntl();
+  const set = (change: Partial<Filters>) => onChange({ ...filters, ...change });
+  const fields = manifest?.structure?.clinicalForm ?? [];
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" data-guide="export-filters">
+      <TextField
+        label={intl.formatMessage(messages.search)}
+        type="search"
+        value={filters.text}
+        onChange={(text) => set({ text })}
+      />
+      {sites.length > 1 && (
+        <Select
+          label={intl.formatMessage(messages.site)}
+          selectedKey={filters.siteId}
+          onSelectionChange={(key) => set({ siteId: typeof key === "string" ? key : "" })}
+        >
+          <SelectItem id="">{intl.formatMessage(messages.allSites)}</SelectItem>
+          {sites.map((site) => (
+            <SelectItem key={site.id} id={site.id}>
+              {site.name}
+            </SelectItem>
+          ))}
+        </Select>
+      )}
+      <Select
+        label={intl.formatMessage(messages.modality)}
+        selectedKey={filters.modality}
+        onSelectionChange={(key) => set({ modality: typeof key === "string" ? key : "" })}
+        data-guide="export-filter-modality"
+      >
+        <SelectItem id="">{intl.formatMessage(messages.allModalities)}</SelectItem>
+        {(manifest?.modalities ?? []).map((modality) => (
+          <SelectItem key={modality.id} id={modality.id}>
+            {plain(modality.name, modality.id)}
+          </SelectItem>
+        ))}
+      </Select>
+      <Select
+        label={intl.formatMessage(messages.completion)}
+        selectedKey={filters.completion}
+        onSelectionChange={(key) =>
+          set({ completion: key === "done" || key === "started" || key === "todo" ? key : "" })
+        }
+      >
+        <SelectItem id="">{intl.formatMessage(messages.anyCompletion)}</SelectItem>
+        <SelectItem id="done">{intl.formatMessage(messages.done)}</SelectItem>
+        <SelectItem id="started">{intl.formatMessage(messages.started)}</SelectItem>
+        <SelectItem id="todo">{intl.formatMessage(messages.todo)}</SelectItem>
+      </Select>
+      {fields.length > 0 && (
+        <>
+          <Select
+            label={intl.formatMessage(messages.field)}
+            selectedKey={filters.field}
+            onSelectionChange={(key) => set({ field: typeof key === "string" ? key : "" })}
+          >
+            <SelectItem id="">{intl.formatMessage(messages.noField)}</SelectItem>
+            {fields.map((field) => (
+              <SelectItem key={field.id} id={field.id}>
+                {plain(field.name, field.id)}
+              </SelectItem>
+            ))}
+          </Select>
+          {filters.field && (
+            <TextField
+              label={intl.formatMessage(messages.value)}
+              value={filters.value}
+              onChange={(value) => set({ value })}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function AnnotationChoices({
+  tasks,
+  form,
+  update,
+}: {
+  tasks: readonly TaskInfo[];
+  form: ExportForm;
+  update: (change: Partial<ExportForm>) => void;
+}) {
+  const intl = useIntl();
+  const setTask = (task: TaskInfo, on: boolean) => {
+    const next = { ...form.tasks };
+    if (on) next[task.id] = null;
+    else delete next[task.id];
+    update({ tasks: next });
+  };
+  const setLabels = (task: TaskInfo, labels: string[]) => {
+    const all = labels.length === task.labels.length;
+    update({ tasks: { ...form.tasks, [task.id]: all ? null : labels } });
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.annotationsHelp} />
+      </p>
+      {tasks.length === 0 && (
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.noTasks} />
+        </p>
+      )}
+      <ul className="flex flex-col gap-2" data-guide="export-tasks">
+        {tasks.map((task) => {
+          const chosen = task.id in form.tasks;
+          const labels = form.tasks[task.id] ?? task.labels.map((l) => l.id);
+          return (
+            <li key={task.id} className="flex flex-col gap-1" data-guide="export-task">
+              <Checkbox isSelected={chosen} onChange={(on) => setTask(task, on)}>
+                {task.name}
+              </Checkbox>
+              {chosen && task.labels.length > 0 && (
+                <CheckboxGroup
+                  label={intl.formatMessage(messages.labels)}
+                  value={[...labels]}
+                  onChange={(next) => setLabels(task, next)}
+                  className="ms-6"
+                  data-guide="export-task-labels"
+                >
+                  {task.labels.map((label) => (
+                    <Checkbox key={label.id} value={label.id}>
+                      {label.name}
+                    </Checkbox>
+                  ))}
+                </CheckboxGroup>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex flex-col gap-2" data-guide="export-statuses">
+        <CheckboxGroup
+          label={intl.formatMessage(messages.statuses)}
+          value={[...(form.statuses ?? STATUSES)]}
+          onChange={(next) =>
+            update({
+              statuses: next.length === STATUSES.length ? null : (next as AnnotationStatus[]),
+            })
+          }
+        >
+          {STATUSES.map((status) => (
+            <Checkbox key={status} value={status}>
+              {intl.formatMessage(messages[status])}
+            </Checkbox>
+          ))}
+        </CheckboxGroup>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onPress={() => update({ statuses: ["accepted"] })}
+            data-guide="export-accepted-only"
+          >
+            <FormattedMessage {...messages.acceptedOnly} />
+          </Button>
+          <Button variant="ghost" onPress={() => update({ statuses: null })}>
+            <FormattedMessage {...messages.allStatuses} />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What a chosen worker means for the export, in plain words: always before Confirm. */
+export function Disclosure({
+  worker,
+  destination,
+  days,
+}: {
+  worker: ExportWorker;
+  destination: string;
+  days: number;
+}) {
+  const intl = useIntl();
+  const date = intl.formatDate(addDays(days), { dateStyle: "long" });
+  const name = workerDescriptorOf(worker).name;
+  return (
+    <div
+      className="flex gap-2 rounded-control border border-warn bg-subtle p-3 text-sm"
+      data-guide="export-disclosure"
+      data-deployment={worker.deployment}
+    >
+      <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
+      <div className="flex flex-col gap-1">
+        <p className="font-semibold">
+          <FormattedMessage {...messages.disclosure} />
+        </p>
+        <p data-guide="export-disclosure-decrypts">
+          {worker.deployment === "bundled"
+            ? intl.formatMessage(messages.decryptsBundled)
+            : intl.formatMessage(decryptsExternal, { name })}
+        </p>
+        <p data-guide="export-disclosure-stored">
+          {destination === "host"
+            ? intl.formatMessage(storedHost, { date })
+            : intl.formatMessage(messages.storedWorker)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Started({ created, onAnother }: { created: Created; onAnother: () => void }) {
+  const intl = useIntl();
+  const left = created.scope.leftOut.length;
+  return (
+    <div className="flex flex-col gap-2" role="status" data-guide="export-started">
+      <p className="flex items-center gap-2 font-semibold text-ok-fg">
+        <PackageOpen aria-hidden className="size-4" />
+        <FormattedMessage {...messages.startedTitle} />
+      </p>
+      <p className="text-sm">
+        <FormattedMessage {...messages.startedText} />
+      </p>
+      {left > 0 && (
+        <p className="text-sm text-warn-fg">
+          {intl.formatMessage(leftOutMessage, { count: left })}
+        </p>
+      )}
+      <Button className="self-start" onPress={onAnother}>
+        <FormattedMessage {...messages.another} />
+      </Button>
+    </div>
+  );
+}
+
+function ProgressLine({ progress }: { progress: Progress }) {
+  const intl = useIntl();
+  const label = intl.formatMessage(phaseMessages[progress.phase]);
+  return (
+    <div className="flex flex-col gap-1" data-guide="export-progress">
+      <ProgressBar
+        label={label}
+        value={progress.total > 0 ? progress.done : undefined}
+        maxValue={progress.total > 0 ? progress.total : undefined}
+        isIndeterminate={progress.total === 0}
+      />
+    </div>
+  );
+}
+
+export function NewExport({
+  project,
+  manifest,
+}: {
+  project: Project;
+  manifest: Manifest | undefined;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const workers = useQuery(exportWorkersQuery(project.id));
+  const index = useQuery(projectIndexQuery(project.id));
+  const sites = useQuery(sitesQuery(project.id));
+  const exports = useQuery(exportsQuery(project.id));
+  const [form, setForm] = useState<ExportForm>(EMPTY_FORM);
+  const [loaded, setLoaded] = useState(false);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [created, setCreated] = useState<Created | null>(null);
+  useFormAutosave(project.id, form, loaded);
+
+  // The device draft, once: restored as it was left.
+  useEffect(() => {
+    let live = true;
+    void queryClient
+      .ensureQueryData(projectKeysQuery(project.id))
+      .then(() => loadForm(project.id))
+      .then((stored) => {
+        if (!live) return;
+        if (stored) setForm(stored);
+        setLoaded(true);
+      })
+      .catch(() => live && setLoaded(true));
+    return () => {
+      live = false;
+    };
+  }, [project.id, queryClient]);
+
+  const update = (change: Partial<ExportForm>) => setForm((current) => ({ ...current, ...change }));
+  const usable = usableWorkers(workers.data ?? []);
+  const worker = usable.find((w) => w.id === form.worker) ?? usable[0];
+  const check = useQuery({
+    queryKey: [
+      ...KEYED,
+      project.id,
+      "export",
+      "worker-check",
+      worker?.id ?? null,
+      worker?.descriptorBytes ?? null,
+    ],
+    queryFn: ({ client }) => {
+      if (!worker) throw new Error("no export worker");
+      return client.fetchQuery(workerCheckQuery(project.id, worker));
+    },
+    enabled: worker !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const descriptor = check.data?.status === "verified" ? check.data.descriptor : undefined;
+  const destinations = descriptor
+    ? descriptor.destinations.filter((d) => worker?.deployment !== "bundled" || d === "host")
+    : [];
+  const destination = destinations.includes(form.destination)
+    ? form.destination
+    : (destinations[0] ?? "host");
+  const formats = descriptor
+    ? form.formats.filter((f) => descriptor.formats.includes(f))
+    : form.formats;
+
+  const tasks = useMemo(() => tasksOf(manifest), [manifest]);
+  const chosen = useMemo(
+    () => (index.data ? keptIds(index.data, form.chosen) : new Set<string>()),
+    [index.data, form.chosen],
+  );
+  const tree = useMemo(
+    () => (index.data ? selectionTree(index.data, form.filters) : []),
+    [index.data, form.filters],
+  );
+  const resolved = useMemo(
+    () => (index.data ? resolve(index.data, chosen) : { patients: [], studies: [], series: [] }),
+    [index.data, chosen],
+  );
+  const counts = countOf(resolved);
+  const choice = choiceOf(form);
+  const matched = useQuery({
+    queryKey: [...KEYED, project.id, "export", "annotations", choice, [...chosen].sort()],
+    queryFn: async () =>
+      matchAnnotations(project.id, resolved, choice, (task) =>
+        queryClient.fetchQuery({
+          queryKey: [...KEYED, project.id, "export", "task", task],
+          queryFn: () => taskAnnotations(project.id, task),
+          staleTime: 30_000,
+        }),
+      ),
+    enabled: choice.tasks.length > 0 && chosen.size > 0,
+    staleTime: 30_000,
+  });
+  const annotations = choice.tasks.length > 0 && chosen.size > 0 ? matched.data?.matched.length : 0;
+  const protocol = useQuery({
+    ...openedQuery(project.id, project.protocol ?? { id: "", epoch: 0, enc: "" }, "project-text"),
+    enabled: form.includeProtocol && project.protocol !== null,
+  });
+
+  const pendingRow: ExportRow | undefined = form.pending
+    ? exports.data?.items.find((row) => row.id === form.pending && row.status === "draft")
+    : undefined;
+
+  const options = () => {
+    if (!worker) throw new Error("no export worker");
+    return {
+      worker: worker.id,
+      destination,
+      days: form.days,
+      parameters: parametersOf({ ...form, formats }, protocol.data ? asText(protocol.data) : null),
+    };
+  };
+  const start = useMutation({
+    mutationFn: () =>
+      createExport(queryClient, project.id, {
+        resolved,
+        choice,
+        options: options(),
+        progress: setProgress,
+        onDraft: (id) => update({ pending: id }),
+      }),
+    onSuccess: (result) => {
+      setCreated(result);
+      update({ pending: null });
+    },
+    onSettled: () => setProgress(null),
+  });
+  const resume = useMutation({
+    mutationFn: () => {
+      if (!pendingRow) throw new Error("nothing to resume");
+      return resumeExport(queryClient, project.id, pendingRow, resolved, choice, setProgress);
+    },
+    onSuccess: (result) => {
+      setCreated(result);
+      update({ pending: null });
+    },
+    onSettled: () => setProgress(null),
+  });
+  const discard = useMutation({
+    mutationFn: async () => {
+      if (pendingRow) await cancelExport(queryClient, project.id, pendingRow.id);
+    },
+    onSuccess: () => update({ pending: null }),
+  });
+
+  const busy = start.isPending || resume.isPending;
+  const ready =
+    worker !== undefined &&
+    descriptor !== undefined &&
+    formats.length > 0 &&
+    chosen.size > 0 &&
+    (choice.tasks.length === 0 || matched.data !== undefined) &&
+    (!form.includeProtocol || project.protocol === null || protocol.data !== undefined);
+
+  // Nothing to edit before the device draft is read: it would overwrite the edits.
+  if (workers.isPending || !loaded) return null;
+  if (usable.length === 0) {
+    return (
+      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+        <p className="text-sm text-fg-muted" data-guide="export-no-worker">
+          <FormattedMessage {...messages.noWorker} />
+        </p>
+      </Section>
+    );
+  }
+  if (created) {
+    return (
+      <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+        <Started created={created} onAnother={() => setCreated(null)} />
+      </Section>
+    );
+  }
+
+  return (
+    <Section title={<FormattedMessage {...messages.title} />} guide="export-new">
+      {pendingRow && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-control border border-line p-3 text-sm"
+          role="alert"
+          data-guide="export-interrupted"
+        >
+          <Info aria-hidden className="size-4 shrink-0" />
+          <span className="flex-1">
+            <FormattedMessage {...messages.interrupted} />
+          </span>
+          <Button
+            onPress={() => resume.mutate()}
+            isPending={resume.isPending}
+            isDisabled={busy || !index.data}
+            data-guide="export-resume"
+          >
+            <FormattedMessage {...messages.resume} />
+          </Button>
+          <Button
+            variant="danger"
+            onPress={() => discard.mutate()}
+            isPending={discard.isPending}
+            isDisabled={busy}
+            data-guide="export-discard"
+          >
+            <FormattedMessage {...messages.delete} />
+          </Button>
+        </div>
+      )}
+      <Select
+        label={intl.formatMessage(messages.worker)}
+        selectedKey={worker?.id ?? null}
+        onSelectionChange={(key) => typeof key === "string" && update({ worker: key })}
+        data-guide="export-worker-select"
+      >
+        {usable.map((w) => (
+          <SelectItem key={w.id} id={w.id}>
+            {`${workerDescriptorOf(w).name} · ${w.id.slice(0, 8)}`}
+          </SelectItem>
+        ))}
+      </Select>
+      {check.data && check.data.status !== "verified" && (
+        <p role="alert" className="text-sm text-error-fg">
+          <FormattedMessage {...messages.unverified} />
+        </p>
+      )}
+
+      <div className="flex flex-col gap-2" data-guide="export-selection">
+        <h4 className="text-sm font-semibold">
+          <FormattedMessage {...messages.selection} />
+        </h4>
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.selectionHelp} />
+        </p>
+        {!index.data ? (
+          <p role="status" className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.loadingIndex} />
+          </p>
+        ) : (
+          <>
+            <FilterFields
+              filters={form.filters}
+              onChange={(filters) => update({ filters })}
+              sites={sites.data ?? []}
+              manifest={manifest}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onPress={() =>
+                  update({
+                    chosen: [
+                      ...choose(
+                        index.data,
+                        tree,
+                        chosen,
+                        tree.map((node) => node.id),
+                      ),
+                    ],
+                  })
+                }
+                data-guide="export-choose-shown"
+              >
+                <FormattedMessage {...messages.chooseShown} />
+              </Button>
+              <Button variant="ghost" onPress={() => update({ chosen: [] })}>
+                <FormattedMessage {...messages.clear} />
+              </Button>
+            </div>
+            <SelectionTree
+              index={index.data}
+              tree={tree}
+              chosen={chosen}
+              onChange={(next) => update({ chosen: [...next] })}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2" data-guide="export-annotations">
+        <h4 className="text-sm font-semibold">
+          <FormattedMessage {...messages.annotations} />
+        </h4>
+        <AnnotationChoices tasks={tasks} form={form} update={update} />
+      </div>
+
+      <div className="flex flex-col gap-3" data-guide="export-options">
+        <h4 className="text-sm font-semibold">
+          <FormattedMessage {...messages.options} />
+        </h4>
+        {descriptor && (
+          <CheckboxGroup
+            label={intl.formatMessage(messages.formats)}
+            value={[...formats]}
+            onChange={(next) => update({ formats: next })}
+            data-guide="export-formats"
+          >
+            {descriptor.formats.map((format) => (
+              <Checkbox key={format} value={format}>
+                {format}
+              </Checkbox>
+            ))}
+          </CheckboxGroup>
+        )}
+        {destinations.length > 0 && (
+          <RadioGroup
+            label={intl.formatMessage(messages.destination)}
+            value={destination}
+            onChange={(value) => update({ destination: value === "worker" ? "worker" : "host" })}
+            data-guide="export-destination"
+          >
+            {destinations.map((d) => (
+              <Radio key={d} value={d}>
+                {intl.formatMessage(d === "host" ? messages.host : messages.workerStorage)}
+              </Radio>
+            ))}
+          </RadioGroup>
+        )}
+        <NumberField
+          label={intl.formatMessage(messages.days)}
+          description={intl.formatMessage(messages.daysHelp)}
+          minValue={1}
+          maxValue={30}
+          step={1}
+          value={form.days}
+          onChange={(days) => Number.isFinite(days) && update({ days: Math.round(days) })}
+          onTyping={(days) =>
+            days !== null && days >= 1 && days <= 30 && update({ days: Math.round(days) })
+          }
+          data-guide="export-days"
+        />
+        <RadioGroup
+          label={intl.formatMessage(messages.names)}
+          value={form.names}
+          onChange={(value) => update({ names: value === "pseudonyms" ? "pseudonyms" : "ids" })}
+          data-guide="export-names"
+        >
+          <Radio value="ids">{intl.formatMessage(messages.namesIds)}</Radio>
+          <Radio value="pseudonyms">{intl.formatMessage(messages.namesPseudonyms)}</Radio>
+        </RadioGroup>
+        <fieldset className="flex flex-col gap-2" data-guide="export-card">
+          <legend className="text-sm font-medium">
+            <FormattedMessage {...messages.card} />
+          </legend>
+          <TextField
+            label={intl.formatMessage(messages.cardTitle)}
+            value={form.title}
+            onChange={(title) => update({ title })}
+            maxLength={200}
+          />
+          <TextArea
+            label={intl.formatMessage(messages.cardSummary)}
+            value={form.summary}
+            onChange={(summary) => update({ summary })}
+            rows={2}
+          />
+          <TextArea
+            label={intl.formatMessage(messages.cardNotes)}
+            value={form.notes}
+            onChange={(notes) => update({ notes })}
+            rows={2}
+          />
+          {project.protocol && (
+            <Checkbox
+              isSelected={form.includeProtocol}
+              onChange={(includeProtocol) => update({ includeProtocol })}
+            >
+              <FormattedMessage {...messages.includeProtocol} />
+            </Checkbox>
+          )}
+          <TextField
+            label={intl.formatMessage(messages.licence)}
+            value={form.licenceName}
+            onChange={(licenceName) => update({ licenceName })}
+            data-guide="export-licence"
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <TextField
+              label={intl.formatMessage(messages.licenceSpdx)}
+              value={form.licenceSpdx}
+              onChange={(licenceSpdx) => update({ licenceSpdx })}
+            />
+            <TextField
+              label={intl.formatMessage(messages.licenceUrl)}
+              value={form.licenceUrl}
+              onChange={(licenceUrl) => update({ licenceUrl })}
+            />
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="flex flex-col gap-1 text-sm" data-guide="export-summary">
+        <h4 className="font-semibold">
+          <FormattedMessage {...messages.summary} />
+        </h4>
+        <p data-guide="export-counts">
+          {intl.formatMessage(countsMessage, {
+            patients: counts.patients,
+            studies: counts.studies,
+            series: counts.series,
+            images: counts.images,
+          })}
+          {choice.tasks.length > 0 && (
+            <>
+              {" · "}
+              {annotations === undefined
+                ? intl.formatMessage(messages.countingAnnotations)
+                : intl.formatMessage(annotationCount, { count: annotations })}
+            </>
+          )}
+        </p>
+        <p className="text-fg-muted" data-guide="export-size">
+          {intl.formatMessage(sizeMessage, { size: formatBytes(intl, counts.bytes) })}
+        </p>
+        {destination === "host" && (
+          <p className="text-fg-muted">
+            <FormattedMessage {...messages.quota} />
+          </p>
+        )}
+      </div>
+
+      {worker && <Disclosure worker={worker} destination={destination} days={form.days} />}
+
+      {chosen.size === 0 && (
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.nothingChosen} />
+        </p>
+      )}
+      {progress && <ProgressLine progress={progress} />}
+      {(start.error ?? resume.error ?? discard.error) && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, start.error ?? resume.error ?? discard.error)}
+        </p>
+      )}
+      <Button
+        variant="primary"
+        className="self-start"
+        isDisabled={!ready || busy || pendingRow !== undefined}
+        isPending={start.isPending}
+        onPress={() => start.mutate()}
+        data-guide="export-confirm"
+      >
+        {intl.formatMessage(confirmMessage, {
+          patients: counts.patients,
+          studies: counts.studies,
+          series: counts.series,
+          images: counts.images,
+          annotations: annotations ?? 0,
+        })}
+      </Button>
+      {busy && (
+        <p role="status" className="sr-only">
+          <FormattedMessage {...messages.working} />
+        </p>
+      )}
+    </Section>
+  );
+}

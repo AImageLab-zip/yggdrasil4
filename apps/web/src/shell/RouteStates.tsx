@@ -8,16 +8,33 @@ const messages = defineMessages({
   reload: { id: "routes.reload", defaultMessage: "Reload the page to try again." },
 });
 
-export function NotFound() {
+function NotFoundContent() {
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-2 p-8">
+    <>
       <h1 className="text-xl font-semibold">
         <FormattedMessage {...messages.notFoundTitle} />
       </h1>
       <Link to="/" className="text-sm text-ash-600 underline">
         <FormattedMessage {...messages.home} />
       </Link>
+    </>
+  );
+}
+
+export function NotFound() {
+  return (
+    <main className="mx-auto flex max-w-md flex-col gap-2 p-8">
+      <NotFoundContent />
     </main>
+  );
+}
+
+/** The not-found page inside the app's layout, which has the page's `main` already. */
+export function NotFoundInLayout() {
+  return (
+    <div className="mx-auto flex max-w-md flex-col gap-2 p-8" data-guide="not-found">
+      <NotFoundContent />
+    </div>
   );
 }
 
