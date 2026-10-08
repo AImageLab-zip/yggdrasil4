@@ -132,17 +132,24 @@ const exportRoute = createRoute({
 });
 
 /**
- * The annotation workspace: immersive (no app chrome), with the selected worklist item and, for
- * asset-level tasks, the image of its series.
+ * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
+ * asset-level tasks the image of its series, and the volume shown of a series that holds several
+ * (`volume`, from 0; volume-v1.md §7).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "projects/$projectId/workspace",
   staticData: { immersive: true },
-  validateSearch: (search: Record<string, unknown>): { item?: string; asset?: string } => ({
-    ...(typeof search.item === "string" && { item: search.item }),
-    ...(typeof search.asset === "string" && { asset: search.asset }),
-  }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { item?: string; asset?: string; volume?: number } => {
+    const volume = Number(search.volume);
+    return {
+      ...(typeof search.item === "string" && { item: search.item }),
+      ...(typeof search.asset === "string" && { asset: search.asset }),
+      ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),
+    };
+  },
   component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),
 });
 

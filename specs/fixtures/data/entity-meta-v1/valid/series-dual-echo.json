@@ -1,0 +1,11 @@
+{
+  "kind": "series",
+  "description": "Dual echo",
+  "geometry": {
+    "dimensions": [256, 256, 40],
+    "spacing": [0.9, 0.9, 3.0],
+    "origin": [-115.0, -115.0, -60.0],
+    "direction": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  },
+  "volumes": [{ "echoNumber": 1 }, { "echoNumber": 2 }]
+}

@@ -214,4 +214,53 @@ describe("HangingView", () => {
     await userEvent.click(within(protocols).getByRole("radio", { name: "quad" }));
     expect(main.querySelectorAll('[data-guide="hanging-cell"]')).toHaveLength(4);
   });
+  test("a cell names the volume it shows; the viewer gets it through the slot", () => {
+    function VolumeViewer({ target, volume }: ViewerProps) {
+      return <p>{`${target.id} volume ${volume ?? "first"}`}</p>;
+    }
+    const echoes: ModalityPlugin = {
+      ...plugin,
+      descriptor: { ...plugin.descriptor, hangingProtocols: ["echoes"] },
+      viewers: { mpr: VolumeViewer },
+      hangingProtocols: {
+        echoes: {
+          rows: 1,
+          columns: 3,
+          cells: [
+            { sequence: "t1" },
+            { sequence: "t2", volume: 1 },
+            { sequence: "flair", volume: 0 },
+          ],
+        },
+      },
+    };
+    render(
+      <IntlProvider locale="en">
+        <WorkspaceShell header="Demo" worklist="Patients" taskPanel="Tasks">
+          <HangingView
+            plugin={echoes}
+            series={series(["s-flair", "FLAIR"], ["s-t1", "T1"], ["s-t2", "T2"])}
+            sequences={SEQUENCES}
+            renderSeries={(item, layout, volume) => (
+              <ViewerSlot
+                plugin={echoes}
+                target={{ kind: "series", id: item.id }}
+                data={{ assets: [], read: () => Promise.reject(new Error("none")) }}
+                layout={layout ?? "mpr"}
+                volume={volume}
+                fallback="none"
+              />
+            )}
+            fallback="no protocol"
+          />
+        </WorkspaceShell>
+      </IntlProvider>,
+    );
+    const cells = [...document.querySelectorAll('[data-guide="hanging-cell"] p')];
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      "s-t1 volume first",
+      "s-t2 volume 1",
+      "s-flair volume 0",
+    ]);
+  });
 });

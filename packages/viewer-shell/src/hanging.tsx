@@ -133,8 +133,15 @@ export interface HangingViewProps {
   series: readonly HangingSeries[];
   /** The entry's sequences, in manifest order. */
   sequences: readonly SequenceName[];
-  /** A series' viewer, with the cell's layout (undefined: the entry's default). */
-  renderSeries: (series: HangingSeries, layout: string | undefined) => ReactNode;
+  /**
+   * A series' viewer, with the cell's layout (undefined: the entry's default) and the volume it
+   * names (a series of several volumes; undefined: the first).
+   */
+  renderSeries: (
+    series: HangingSeries,
+    layout: string | undefined,
+    volume: number | undefined,
+  ) => ReactNode;
   /** Shown when the plugin has no hanging protocol. */
   fallback: ReactNode;
 }
@@ -220,7 +227,11 @@ export function HangingView({
               onPointerDownCapture={() => setActive(index)}
             >
               <CellContext.Provider value={{ active: isActive, shared, link }}>
-                {item ? renderSeries(item, cell.layout) : <EmptyCell sequence={cell.sequence} />}
+                {item ? (
+                  renderSeries(item, cell.layout, cell.volume)
+                ) : (
+                  <EmptyCell sequence={cell.sequence} />
+                )}
               </CellContext.Provider>
               {shared && isActive && (
                 // Above the viewer's canvas, which would hide a border of the cell itself.

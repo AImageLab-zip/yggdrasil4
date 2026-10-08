@@ -104,12 +104,15 @@ const IMPLEMENTATION_UID = "2.25.193318504424374216395307035117405330537";
 export interface CtSeries {
   readonly studyUid: string;
   readonly seriesUid: string;
-  /** One DICOM Part 10 file per slice, inferior to superior. */
+  /** One DICOM Part 10 file per slice, inferior to superior (echo by echo, with `echoes`). */
   readonly files: Uint8Array[];
 }
 
-/** Hounsfield units of the pixel at column `x`, row `y` of slice `slice` (inferior first). */
-export type CtValue = (x: number, y: number, slice: number) => number;
+/**
+ * Hounsfield units of the pixel at column `x`, row `y` of slice `slice` (inferior first), in echo
+ * `echo` (1 unless {@link CtSeriesOptions.echoes} asks for more).
+ */
+export type CtValue = (x: number, y: number, slice: number, echo: number) => number;
 
 /** A compressed transfer syntax for {@link ctSeries}. */
 export interface PixelEncoding {
@@ -138,6 +141,11 @@ export interface CtSeriesOptions {
   readonly studyDate?: string;
   /** Burned In Annotation: YES. */
   readonly burnedIn?: boolean;
+  /**
+   * Echoes in the series (1): each echo is every slice again, with Echo Numbers 1, 2, … and
+   * Echo Time 10 ms times the echo, at the same positions (volume-v1.md §7).
+   */
+  readonly echoes?: number;
   /** The acquisition plane (axial): the images' row and column directions. */
   readonly plane?: CtPlane;
 }
@@ -196,7 +204,10 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
   const spacing = 4;
   const thickness = 5;
   const files: Uint8Array[] = [];
-  for (let slice = 0; slice < slices; slice++) {
+  const echoes = options.echoes ?? 1;
+  for (let at = 0; at < slices * echoes; at++) {
+    const slice = at % slices;
+    const echo = Math.floor(at / slices) + 1;
     const instanceUid = newUid();
     const [ix, iy, iz] = ctPosition(0, 0, slice, { size, slices, plane });
     const [r, c] = PLANES[plane];
@@ -204,7 +215,7 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
     const view = new DataView(pixels.buffer);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const hu = value(x, y, slice);
+        const hu = value(x, y, slice, echo);
         view.setUint16((y * size + x) * 2, hu + 1024, true);
       }
     }
@@ -225,10 +236,13 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       text(0x0010_0020, "LO", options.patientId ?? pseudonym),
       text(0x0012_0062, "CS", "YES"),
       text(0x0018_0050, "DS", String(thickness)),
+      ...(echoes > 1
+        ? [text(0x0018_0081, "DS", String(10 * echo)), text(0x0018_0086, "IS", String(echo))]
+        : []),
       text(0x0020_000d, "UI", studyUid),
       text(0x0020_000e, "UI", seriesUid),
       text(0x0020_0011, "IS", "1"),
-      text(0x0020_0013, "IS", String(slice + 1)),
+      text(0x0020_0013, "IS", String(at + 1)),
       text(0x0020_0032, "DS", `${ix}\\${iy}\\${iz}`),
       text(0x0020_0037, "DS", [...r, ...c].join("\\")),
       text(0x0020_0052, "UI", frameUid),
@@ -385,14 +399,18 @@ function nifti1(
   dims: readonly [number, number, number],
   pixdim: readonly [number, number, number],
   transform: NiftiTransform,
-  voxel: (i: number, j: number, k: number) => number,
+  voxel: (i: number, j: number, k: number, t: number) => number,
+  volumes = 1,
 ): Uint8Array {
   const [nx, ny, nz] = dims;
   const voxOffset = 352;
-  const out = new Uint8Array(voxOffset + nx * ny * nz * 2);
+  const out = new Uint8Array(voxOffset + nx * ny * nz * volumes * 2);
   const view = new DataView(out.buffer);
   view.setInt32(0, 348, true);
-  for (const [i, d] of [3, nx, ny, nz, 1, 1, 1, 1].entries()) view.setInt16(40 + 2 * i, d, true);
+  const rank = volumes > 1 ? 4 : 3;
+  for (const [i, d] of [rank, nx, ny, nz, volumes, 1, 1, 1].entries()) {
+    view.setInt16(40 + 2 * i, d, true);
+  }
   view.setInt16(70, 4, true); // DT_INT16
   view.setInt16(72, 16, true);
   const qfac = "qfac" in transform ? transform.qfac : 1;
@@ -415,10 +433,13 @@ function nifti1(
     }
   }
   out.set(ascii("n+1\0"), 344);
-  for (let k = 0; k < nz; k++) {
-    for (let j = 0; j < ny; j++) {
-      for (let i = 0; i < nx; i++) {
-        view.setInt16(voxOffset + 2 * (i + nx * (j + ny * k)), voxel(i, j, k), true);
+  for (let t = 0; t < volumes; t++) {
+    for (let k = 0; k < nz; k++) {
+      for (let j = 0; j < ny; j++) {
+        for (let i = 0; i < nx; i++) {
+          const at = voxOffset + 2 * (i + nx * (j + ny * (k + nz * t)));
+          view.setInt16(at, voxel(i, j, k, t), true);
+        }
       }
     }
   }
@@ -532,7 +553,7 @@ export function enhancedCt(pseudonym: string, options: EnhancedCtOptions = {}): 
     frames.forEach((slice, f) => {
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
-          view.setUint16(((f * size + y) * size + x) * 2, value(x, y, slice) + 1024, true);
+          view.setUint16(((f * size + y) * size + x) * 2, value(x, y, slice, 1) + 1024, true);
         }
       }
     });
@@ -639,9 +660,10 @@ export function orientationEnhancedCt(
  * 41×37×33 grid of 3×4×5 mm voxels whose centre voxel sits at the origin. The storage differs:
  * - `sform-las`: an sform; i runs right to left, j posterior to anterior, k inferior to superior;
  * - `qform-rps`: a qform (180° about x, qfac −1); i runs left to right, j anterior to posterior.
- * A reader that maps either file correctly to patient space shows the same image.
+ * A reader that maps either file correctly to patient space shows the same image. With `volumes`
+ * over 1 the file is 4D (volume-v1.md §7): volume t holds the phantom's values times t + 1.
  */
-export function orientationPhantom(storage: "sform-las" | "qform-rps"): Uint8Array {
+export function orientationPhantom(storage: "sform-las" | "qform-rps", volumes = 1): Uint8Array {
   const dims = [41, 37, 33] as const;
   const pixdim = [3, 4, 5] as const;
   // Signed world step of each index axis, and the world position of voxel (0, 0, 0).
@@ -655,12 +677,18 @@ export function orientationPhantom(storage: "sform-las" | "qform-rps"): Uint8Arr
           ),
         }
       : { quatern: [1, 0, 0], offset: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], qfac: -1 };
-  return nifti1(dims, pixdim, transform, (i, j, k) =>
-    orientationValue(
-      (origin[0] ?? 0) + i * (step[0] ?? 0),
-      (origin[1] ?? 0) + j * (step[1] ?? 0),
-      (origin[2] ?? 0) + k * (step[2] ?? 0),
-    ),
+  return nifti1(
+    dims,
+    pixdim,
+    transform,
+    (i, j, k, t) =>
+      orientationValue(
+        (origin[0] ?? 0) + i * (step[0] ?? 0),
+        (origin[1] ?? 0) + j * (step[1] ?? 0),
+        (origin[2] ?? 0) + k * (step[2] ?? 0),
+      ) *
+      (t + 1),
+    volumes,
   );
 }
 

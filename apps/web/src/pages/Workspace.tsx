@@ -148,11 +148,16 @@ function ViewerArea({
   index,
   located,
   entries,
+  volume,
+  onVolume,
 }: {
   projectId: string;
   index: ProjectIndex | undefined;
   located: Located;
   entries: ReadonlyMap<string, ManifestModality>;
+  /** The volume shown of the open series (`?volume=`), for series that hold several. */
+  volume: number | undefined;
+  onVolume: (volume: number) => void;
 }) {
   const { series, study } = located;
   if (!series && study && index) {
@@ -188,6 +193,8 @@ function ViewerArea({
       seriesId={series.id}
       plugin={plugin}
       layout={entries.get(series.modality)?.layout}
+      volume={volume}
+      onVolume={onVolume}
     />
   );
 }
@@ -245,12 +252,13 @@ function StudyViewer({
       protocol={entry.hangingProtocol}
       series={series}
       sequences={sequences}
-      renderSeries={(item, layout) => (
+      renderSeries={(item, layout, volume) => (
         <SeriesViewer
           projectId={projectId}
           seriesId={item.id}
           plugin={plugin}
           layout={layout ?? entry.layout}
+          volume={volume}
         />
       )}
       fallback={select}
@@ -264,11 +272,17 @@ function SeriesViewer({
   seriesId,
   plugin,
   layout,
+  volume,
+  onVolume,
 }: {
   projectId: string;
   seriesId: string;
   plugin: ModalityPlugin;
   layout: string | undefined;
+  /** The volume shown of a series that holds several (volume-v1.md §7). */
+  volume?: number | undefined;
+  /** Keeps the reader's choice (in the URL); a hanging protocol cell keeps its own. */
+  onVolume?: (volume: number) => void;
 }) {
   const intl = useIntl();
   const query = useQuery(seriesAssetsQuery(projectId, seriesId));
@@ -312,6 +326,8 @@ function SeriesViewer({
         target={{ kind: "series", id: seriesId }}
         data={data}
         layout={layout}
+        {...(volume === undefined ? {} : { volume })}
+        {...(onVolume ? { onVolume } : {})}
         fallback={
           <CanvasNote>
             <FormattedMessage {...messages.noViewer} />
@@ -424,7 +440,7 @@ function TopBar({
 
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset } = route.useSearch();
+  const { item, asset, volume } = route.useSearch();
   const navigate = route.useNavigate();
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
@@ -481,7 +497,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     clearTimeout(imageTimer.current);
     if (!followsViewer || seriesId !== series?.id || assetId === asset) return;
     imageTimer.current = setTimeout(
-      () => void navigate({ search: { item, asset: assetId }, replace: true }),
+      () => void navigate({ search: { item, asset: assetId, volume }, replace: true }),
       250,
     );
   };
@@ -609,7 +625,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
               onOpen={openQueued}
               onOpenItem={(id) => void navigate({ search: { item: id } })}
               queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-              onAsset={(id) => void navigate({ search: { item, asset: id } })}
+              onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
               shapes={shapes}
               labelmaps={labelmaps}
             />
@@ -624,6 +640,13 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
             index={index.data}
             located={located}
             entries={entries}
+            volume={volume}
+            onVolume={(next) =>
+              void navigate({
+                search: { item, asset, ...(next > 0 && { volume: next }) },
+                replace: true,
+              })
+            }
           />
         </WorkspaceShell>
       </LabelmapLayerContext.Provider>

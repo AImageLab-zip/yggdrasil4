@@ -38,7 +38,7 @@ Input: the instances of one series (single-frame), or the frames of one multi-fr
    - `dimensions[0] = Columns`, `dimensions[1] = Rows`.
    - `spacing[0] = PixelSpacing[1]` (column spacing), `spacing[1] = PixelSpacing[0]` (row spacing). If Pixel Spacing is absent, both are 1.
 3. **Sorting.** For each instance m, compute `d_m = n · IPP_m`, where IPP is Image Position (Patient). Sort the instances by `d_m`, ascending. Instance Number and file order are ignored.
-   - Two instances with `|d_a − d_b| < ε_mm(s)`, where s is the mean slice spacing, mean the series holds more than one volume (echoes, phases, repeated acquisitions). It is not a single volume; a plugin MAY split such a series by other attributes before computing the geometry.
+   - Two instances with `|d_a − d_b| < ε_mm(s)`, where s is the mean slice spacing, mean the series holds more than one volume (echoes, phases, repeated acquisitions). It is not a single volume; §7 splits such a series by other attributes before computing each volume's geometry.
 4. **Slice axis.** With N sorted instances, `dimensions[2] = N` and `origin = IPP` of the first sorted instance.
    - If N > 1, `spacing[2] = (d_last − d_first) / (N − 1)`. Every consecutive difference `d_{m+1} − d_m` MUST be within `ε_mm(spacing[2])` of `spacing[2]`, and every `IPP_m − IPP_first − (d_m − d_first)·n` MUST have a norm within `ε_mm(spacing[2])`. Otherwise (irregular spacing, gantry tilt) the series is not a volume in v1.
    - If N = 1, `spacing[2]` is Slice Thickness when present and positive, else 1.
@@ -60,7 +60,7 @@ NIfTI world coordinates are RAS. Let `F = diag(−1, −1, 1)` convert between R
    - `spacing[a] = |a_a|`;
    - `direction[a] = F · a_a / |a_a|`;
    - `origin = F · t`.
-   The directions MUST be orthonormal within `ε_dir` (no shear). Dimensions beyond the third are outside v1 geometry; plugins decide how to split 4D files.
+   The directions MUST be orthonormal within `ε_dir` (no shear). Dimensions beyond the third are outside v1 geometry; §7 splits 4D files into volumes.
 
 The index order of the file is kept: NIfTI geometry is not re-sorted, and it MAY be left-handed.
 
@@ -89,3 +89,21 @@ Voxel value 0 is background. Each other value present stands for the label given
 - the header follows the rules above with that geometry: `pixdim[1..3] = [1, 1, 1]`, and the sform and qform are the RAS affine `diag(−1, −1, 1)` with a zero offset (qfac 1). Pixel spacing in millimetres, when the image has one, is not part of the mask.
 
 Readers MUST reject a 2D mask whose `W` or `H` differ from the image's, or whose `K` is not 1, as they reject a volume mask off its geometry.
+
+## 7. Series with several volumes
+
+Added in a minor release (WP-67). A series whose instances §3.3 finds at the same position (echoes, phases, diffusion directions), or a NIfTI file with a fourth dimension (§4.3), holds several volumes. Each volume follows §3 or §4 on its own.
+
+**Splitting a DICOM series.** The distinguishing attributes are, in this order: Echo Numbers (0018,0086, its first value), Temporal Position Identifier (0020,0100), and the diffusion b-value (0018,9087) with the Diffusion Gradient Orientation (0018,9089), read from each instance's top-level data set. A series is split only when it is not one volume because of instances at the same position (§3.3):
+
+1. Take the attributes in order, keeping each one whose values differ between the instances (b-value and orientation count as one), until no group of instances with equal kept values has two instances at the same position (§3.3, applied to the group).
+2. If no such set exists, if it makes a single group, or if a group's instances have none of the kept attributes, the series is not split (it is not a volume).
+3. Each group is one volume. Volumes are ordered by their kept values, attribute by attribute in the order above: numbers ascending, a missing value first, an orientation by its components in order.
+
+A volume whose instances fail §3 is not a volume; the others still are.
+
+**Splitting a NIfTI file.** With `dim[0] ≥ 4`, every index `t` from 0 to `dim[4]·…·dim[dim[0]] − 1` is a volume: its voxels are the `t`-th block of `dim[1]·dim[2]·dim[3]` voxels in the file, on the geometry of §4 (the same for every volume).
+
+**Metadata.** The series' `geometry` (`data/entity-meta-v1`) is the geometry of volume 0, and its `volumes` lists each volume's key: the kept attribute values its instances share (`echoNumber`, `temporalPosition`, `diffusionBValue`, `diffusionDirection`, as the DICOM asset structure records them), or the file's index `t` (`index`). The attributes that appear in any key are the kept ones: an instance belongs to the volume whose key is exactly its own values of the kept attributes.
+
+**Annotations and processors.** Voxel and patient selectors and labelmaps on such a series lie on its `geometry`, volume 0's; they name no volume. Volumes of one series share their patient space, so viewers show and edit them on every volume through LPS positions; a processor reads the volume it needs (the SDK's `load_series(series, volume=n)`, volume 0 by default) and writes its results on the series' `geometry`. Hanging protocol cells and the viewer's selector pick the volume shown.

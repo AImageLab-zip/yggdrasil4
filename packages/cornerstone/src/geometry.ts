@@ -4,7 +4,7 @@
  * it runs in unit tests and workers.
  */
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
-import type { VolumeGeometry } from "@yggdrasil/specs";
+import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
 
 export type Vec3 = readonly [number, number, number];
 
@@ -173,4 +173,87 @@ export function dicomVolume(assets: readonly ViewerAsset[]): DicomVolume {
       direction: [[...r], [...c], [...n]],
     },
   };
+}
+
+/** One volume of a series that holds several (volume-v1.md §7): its key and its assets. */
+export interface SeriesVolume {
+  readonly key: VolumeKey;
+  readonly assets: readonly ViewerAsset[];
+}
+
+type DicomKeyField = "echoNumber" | "temporalPosition" | "diffusionBValue" | "diffusionDirection";
+
+/** The distinguishing attributes, in the order §7 takes them (b-value and orientation as one). */
+const DISTINGUISHING: readonly (readonly DicomKeyField[])[] = [
+  ["echoNumber"],
+  ["temporalPosition"],
+  ["diffusionBValue", "diffusionDirection"],
+];
+
+/** An asset's values of `fields`, as a key (absent values left out). */
+function keyOf(asset: ViewerAsset, fields: readonly DicomKeyField[]): VolumeKey {
+  const dicom = asset.meta.dicom ?? {};
+  const key: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = dicom[field];
+    if (value !== undefined) key[field] = Array.isArray(value) ? [...value] : value;
+  }
+  return key as VolumeKey;
+}
+
+/** Orders keys attribute by attribute (§7): a missing value first, then ascending. */
+export function compareKeys(a: VolumeKey, b: VolumeKey): number {
+  const fields = [...DISTINGUISHING.flat(), "index"] as const;
+  for (const field of fields) {
+    const [x, y] = [a[field], b[field]];
+    if (x === y) continue;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const [xs, ys] = [[x].flat() as number[], [y].flat() as number[]];
+    for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
+      const difference = (xs[i] ?? 0) - (ys[i] ?? 0);
+      if (difference !== 0) return difference;
+    }
+  }
+  return 0;
+}
+
+/**
+ * The volumes of a DICOM series that is not one volume because instances share positions
+ * (volume-v1.md §7): grouped by Echo Numbers, then Temporal Position Identifier, then the
+ * diffusion b-value and orientation, taking as few of them as leave no group with two instances at
+ * one position, in key order. Null when the series is not split that way (one volume, another
+ * reason, or nothing tells its volumes apart). Each volume's geometry is `dicomVolume` of its
+ * assets, which may still refuse it (irregular spacing, for example).
+ */
+export function splitVolumes(assets: readonly ViewerAsset[]): SeriesVolume[] | null {
+  if (assets.length < 2 || !assets.every(({ meta }) => meta.format === "dicom" && meta.dicom)) {
+    return null;
+  }
+  const whole = dicomVolume(assets);
+  if (whole.ok || whole.reason !== "several-volumes") return null;
+  const kept: DicomKeyField[] = [];
+  for (const fields of DISTINGUISHING) {
+    const values = new Set(assets.map((asset) => JSON.stringify(keyOf(asset, fields))));
+    if (values.size < 2) continue;
+    kept.push(...fields);
+    const groups = new Map<string, { key: VolumeKey; assets: ViewerAsset[] }>();
+    for (const asset of assets) {
+      const key = keyOf(asset, kept);
+      const id = JSON.stringify(key);
+      const group = groups.get(id) ?? { key, assets: [] };
+      group.assets.push(asset);
+      groups.set(id, group);
+    }
+    const volumes = [...groups.values()];
+    if (volumes.length < 2) continue;
+    const separate = volumes.every((volume) => {
+      const layout = dicomVolume(volume.assets);
+      return layout.ok || layout.reason !== "several-volumes";
+    });
+    if (!separate) continue;
+    if (volumes.some(({ key }) => Object.keys(key).length === 0)) return null;
+    return volumes.sort((a, b) => compareKeys(a.key, b.key));
+  }
+  return null;
 }

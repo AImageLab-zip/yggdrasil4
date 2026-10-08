@@ -7,8 +7,8 @@
  * memory until it is complete, so resuming sends the same bytes under the same IDs and skips
  * parts already stored. Plaintext never outlives its batch.
  */
-import { dicomVolume } from "@yggdrasil/cornerstone/geometry";
-import { readVolumeGeometry } from "@yggdrasil/cornerstone/volume-file";
+import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
+import { readVolumeLayout } from "@yggdrasil/cornerstone/volume-file";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { IngestContext } from "@yggdrasil/plugin-api";
@@ -91,24 +91,69 @@ export interface UploadedSeries {
 }
 
 /** What a series' geometry needs to know of one of its sealed assets. */
-interface SealedMeta {
+export interface SealedMeta {
   readonly id: string;
   readonly meta: AssetMeta;
   readonly volume?: VolumeGeometry;
+  /** How many volumes the file holds: a 4D NIfTI file's (volume-v1.md §7). */
+  readonly volumes?: number;
 }
 
 /**
  * The canonical geometry of a de-identified NIfTI or NRRD file, from its header alone
- * (specs/geometry/volume-v1.md §4, §5); none for other formats, and for files that are not one
- * v1 volume (sheared, 4D, a datatype or space the viewer does not read).
+ * (specs/geometry/volume-v1.md §4, §5), and how many volumes it holds (a 4D NIfTI file's, §7);
+ * none for other formats, and for files that are not v1 volumes (sheared, a datatype or space the
+ * viewer does not read).
  */
-async function fileGeometry(bytes: ArrayBuffer, meta: AssetMeta): Promise<VolumeGeometry | null> {
-  if (meta.format !== "nifti" && meta.format !== "nrrd") return null;
+async function fileGeometry(
+  bytes: ArrayBuffer,
+  meta: AssetMeta,
+): Promise<Pick<SealedMeta, "volume" | "volumes">> {
+  if (meta.format !== "nifti" && meta.format !== "nrrd") return {};
   try {
-    return await readVolumeGeometry(new Uint8Array(bytes), meta.format);
+    const { geometry, volumes } = await readVolumeLayout(new Uint8Array(bytes), meta.format);
+    return { volume: geometry, ...(volumes > 1 ? { volumes } : {}) };
   } catch {
-    return null;
+    return {};
   }
+}
+
+type SeriesVolumes = NonNullable<SeriesMeta["volumes"]>;
+
+/** At most this many volumes are listed in a series' metadata (`volumes` in entity-meta-v1). */
+const MAX_VOLUMES = 4096;
+
+/**
+ * A series' canonical geometry and its volumes (volume-v1.md §3, §7): a DICOM volume's, or volume
+ * 0's of a series that holds several, once every instance's metadata is known; or the header's
+ * of a series' one NIfTI or NRRD file, with a 4D file's volumes.
+ */
+export function seriesLayout(
+  metas: readonly SealedMeta[],
+): Pick<SeriesMeta, "geometry" | "volumes"> {
+  const [only] = metas;
+  if (metas.length > 0 && metas.every((m) => m.meta.dicom)) {
+    const volume = dicomVolume(metas);
+    if (volume.ok) return { geometry: volume.geometry };
+    const volumes = splitVolumes(metas);
+    if (!volumes || volumes.length > MAX_VOLUMES) return {};
+    const first = dicomVolume(volumes[0]?.assets ?? []);
+    return {
+      ...(first.ok ? { geometry: first.geometry } : {}),
+      // splitVolumes gives two or more.
+      volumes: volumes.map(({ key }) => key) as SeriesVolumes,
+    };
+  }
+  if (metas.length === 1 && only?.volume) {
+    const count = only.volumes ?? 1;
+    return {
+      geometry: only.volume,
+      ...(count > 1 && count <= MAX_VOLUMES
+        ? { volumes: Array.from({ length: count }, (_, index) => ({ index })) as SeriesVolumes }
+        : {}),
+    };
+  }
+  return {};
 }
 
 /** A batch in flight: its asset indices and their sealed sources. */
@@ -431,18 +476,14 @@ export async function runUpload(
           signal.throwIfAborted();
           bytes += prepared.bytes.byteLength;
           // Before sealing, which may hand the bytes to the crypto worker.
-          const volume = await fileGeometry(prepared.bytes, prepared.meta);
+          const layout = await fileGeometry(prepared.bytes, prepared.meta);
           const source = await sealAssetSource(
             projectId,
             seriesId,
             new Uint8Array(prepared.bytes),
             prepared.meta,
           );
-          run.assetMetas.set(assetKey(i), {
-            id: source.slot.id,
-            meta: prepared.meta,
-            ...(volume ? { volume } : {}),
-          });
+          run.assetMetas.set(assetKey(i), { id: source.slot.id, meta: prepared.meta, ...layout });
           run.assetIds.set(assetKey(i), source.slot.id);
           sources.push(source);
           indices.push(i);
@@ -487,25 +528,18 @@ export async function runUpload(
         if (!id || run.assetMetas.has(assetKey(i))) continue;
         const prepared = await host.prepare(series, i, context);
         signal.throwIfAborted();
-        const volume = await fileGeometry(prepared.bytes, prepared.meta);
-        run.assetMetas.set(assetKey(i), { id, meta: prepared.meta, ...(volume ? { volume } : {}) });
+        const layout = await fileGeometry(prepared.bytes, prepared.meta);
+        run.assetMetas.set(assetKey(i), { id, meta: prepared.meta, ...layout });
       }
     }
     const metas = scanned.assets.map((_, i) => run.assetMetas.get(assetKey(i)));
     if (!run.written.has(geometryKey)) {
-      const [only] = metas;
-      let geometry: VolumeGeometry | undefined;
-      if (metas.length > 0 && metas.every((m) => m?.meta.dicom)) {
-        const volume = dicomVolume(metas.flatMap((m) => (m ? [m] : [])));
-        if (volume.ok) geometry = volume.geometry;
-      } else if (metas.length === 1 && only?.volume) {
-        geometry = only.volume;
-      }
-      if (geometry) {
+      const layout = seriesLayout(metas.flatMap((m) => (m ? [m] : [])));
+      if (layout.geometry || layout.volumes) {
         const meta: SeriesMeta = defined({
           ...described.meta,
           sequence: series.sequence,
-          geometry,
+          ...layout,
         });
         // The series was created at revision 0 (by this run, or by its earlier attempt).
         await rewriteMeta("series", seriesId, studyId, meta, 1);

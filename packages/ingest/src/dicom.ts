@@ -202,6 +202,29 @@ function framePlacement(dict: Dataset, frames: number) {
 }
 
 /**
+ * The attributes that tell the volumes of a series apart (volume-v1.md §7), from the top-level
+ * data set: Echo Numbers (its first value), Temporal Position Identifier, and the diffusion
+ * b-value and gradient orientation.
+ */
+function volumeKeyOf(dict: Dataset): Partial<DicomAssetStructure> {
+  const integer = (tag: string) => {
+    const value = numbers(dict, tag)[0];
+    return value !== undefined && Number.isSafeInteger(value) ? value : undefined;
+  };
+  const bValue = numbers(dict, "00189087")[0];
+  const direction = numbers(dict, "00189089");
+  return {
+    echoNumber: integer("00180086"),
+    temporalPosition: integer("00200100"),
+    diffusionBValue: bValue !== undefined && bValue >= 0 ? bValue : undefined,
+    diffusionDirection:
+      direction.length === 3 && direction.every((value) => Math.abs(value) <= 1)
+        ? (direction as Vec3)
+        : undefined,
+  };
+}
+
+/**
  * Where a de-identified instance sits in its series (`DicomAssetStructure`). An enhanced
  * multi-frame instance records each frame's position, with the orientation and pixel spacing its
  * frames share (`framePositions`, read from the functional groups).
@@ -224,6 +247,7 @@ export function structureOf(dict: Dataset): DicomAssetStructure {
     pixelSpacing: placement.spacing(numbers(dict, SPACING)),
     sliceThickness: placement.thickness(numbers(dict, THICKNESS)),
     ...framePlacement(dict, frames ?? 1),
+    ...volumeKeyOf(dict),
   };
   return Object.fromEntries(
     Object.entries(structure).filter(([, value]) => value !== undefined),

@@ -4,7 +4,9 @@
  * window/level, or in the `plane` layout as one view whose plane can change (hanging protocol
  * cells). Patient-orientation letters, a millimetre scale bar, window presets, nearest-neighbour
  * sampling once voxels are big, and linked navigation with the other cells of a protocol. A DICOM
- * series that is not one regular volume is shown as a stack instead.
+ * series that is not one regular volume is shown as a stack instead. A series that holds several
+ * volumes (echoes, phases, diffusion directions, a 4D NIfTI file's; volume-v1.md §7) shows one at
+ * a time, picked in the toolbar (`VolumeSelector`).
  *
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
@@ -25,7 +27,7 @@ import {
   Enums as ToolsEnums,
 } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
-import type { VolumeGeometry } from "@yggdrasil/specs";
+import type { VolumeGeometry, VolumeKey } from "@yggdrasil/specs";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
   ToolbarGroup,
@@ -36,10 +38,28 @@ import {
   useViewerCell,
   type WorldPoint,
 } from "@yggdrasil/viewer-shell";
-import { Contrast, Crosshair, Hand, RotateCcw, SunMedium, ZoomIn } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
-import { defineMessage, defineMessages, useIntl } from "react-intl";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Contrast,
+  Crosshair,
+  Hand,
+  RotateCcw,
+  SunMedium,
+  ZoomIn,
+} from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ListBox,
+  ListBoxItem,
+  Popover,
+  Button as RACButton,
+  Select as RACSelect,
+  SelectValue,
+  ToggleButtonGroup,
+} from "react-aria-components";
+import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import {
   add,
@@ -47,11 +67,13 @@ import {
   dot,
   indexToWorld,
   scaled,
+  splitVolumes,
   sub,
   type Vec3,
   worldToIndex,
 } from "./geometry.ts";
 import { LabelmapOverlay, type Sampler } from "./LabelmapOverlay.tsx";
+import { sameGeometry } from "./labelmapFile.ts";
 import {
   Drafts,
   ShapeKeys,
@@ -97,7 +119,56 @@ const messages = defineMessages({
     id: "volumeViewer.asStack",
     defaultMessage: "Not a regular volume: shown image by image.",
   },
+  volume: { id: "volumeViewer.volume", defaultMessage: "Volume" },
+  previousVolume: { id: "volumeViewer.previousVolume", defaultMessage: "Previous volume" },
+  nextVolume: { id: "volumeViewer.nextVolume", defaultMessage: "Next volume" },
 });
+
+const volumeNames = {
+  echo: defineMessage<{ n: number }>({
+    id: "volumeViewer.volume.echo",
+    defaultMessage: "Echo {n}",
+  }),
+  phase: defineMessage<{ n: number }>({
+    id: "volumeViewer.volume.phase",
+    defaultMessage: "Phase {n}",
+  }),
+  bValue: defineMessage<{ b: number }>({
+    id: "volumeViewer.volume.bValue",
+    defaultMessage: "b {b}",
+  }),
+  direction: defineMessage<{ b: number; x: string; y: string; z: string }>({
+    id: "volumeViewer.volume.direction",
+    defaultMessage: "b {b} ({x}, {y}, {z})",
+  }),
+  index: defineMessage<{ n: number }>({
+    id: "volumeViewer.volume.index",
+    defaultMessage: "Volume {n}",
+  }),
+};
+
+/** A volume's name in the selector, from what tells it apart (volume-v1.md §7). */
+export function volumeLabel(intl: IntlShape, key: VolumeKey): string {
+  const parts: string[] = [];
+  if (key.echoNumber !== undefined) {
+    parts.push(intl.formatMessage(volumeNames.echo, { n: key.echoNumber }));
+  }
+  if (key.temporalPosition !== undefined) {
+    parts.push(intl.formatMessage(volumeNames.phase, { n: key.temporalPosition }));
+  }
+  const b = key.diffusionBValue;
+  const direction = key.diffusionDirection;
+  if (b !== undefined && direction) {
+    const [x = "", y = "", z = ""] = direction.map((v) => v.toFixed(2));
+    parts.push(intl.formatMessage(volumeNames.direction, { b, x, y, z }));
+  } else if (b !== undefined) {
+    parts.push(intl.formatMessage(volumeNames.bValue, { b }));
+  }
+  if (key.index !== undefined) {
+    parts.push(intl.formatMessage(volumeNames.index, { n: key.index + 1 }));
+  }
+  return parts.join(", ");
+}
 
 const planeNames = defineMessages({
   axial: { id: "volumeViewer.plane.axial", defaultMessage: "Axial" },
@@ -184,11 +255,43 @@ let viewers = 0;
 
 export default function VolumeViewer(props: ViewerProps) {
   const intl = useIntl();
-  const { assets } = props;
-  const layout = useMemo(
-    () => (assets[0]?.meta.format === "dicom" ? dicomVolume(assets) : undefined),
-    [assets],
+  const { assets, volume: requestedVolume, onVolume } = props;
+  const dicom = assets[0]?.meta.format === "dicom";
+  // A DICOM series of several volumes (§7): one is shown at a time.
+  const split = useMemo(() => (dicom ? splitVolumes(assets) : null), [assets, dicom]);
+  const [own, setOwn] = useState(requestedVolume ?? 0);
+  const requested = onVolume ? (requestedVolume ?? 0) : own;
+  /** A NIfTI file's volume count, once its header is read. */
+  const [fileVolumes, setFileVolumes] = useState<number | null>(null);
+  const count = split?.length ?? fileVolumes;
+  const selected = count !== null && requested >= count ? 0 : requested;
+  const choose = (next: number) => {
+    if (next === selected) return;
+    if (onVolume) onVolume(next);
+    else setOwn(next);
+  };
+  const shown = split?.[selected]?.assets ?? assets;
+  const layout = useMemo(() => (dicom ? dicomVolume(shown) : undefined), [shown, dicom]);
+  // Annotations lie on volume 0's geometry, whichever volume is shown (§7).
+  const canonical = useMemo(() => {
+    if (!split) return undefined;
+    const first = dicomVolume(split[0]?.assets ?? []);
+    return first.ok && first.geometry.dimensions[2] > 1 ? first.geometry : null;
+  }, [split]);
+  const keys = useMemo(
+    (): VolumeKey[] =>
+      split?.map(({ key }) => key) ??
+      Array.from({ length: fileVolumes ?? 0 }, (_, index) => ({ index })),
+    [split, fileVolumes],
   );
+  const selector =
+    keys.length > 1 ? (
+      <VolumeSelector
+        labels={keys.map((key) => volumeLabel(intl, key))}
+        selected={selected}
+        onSelect={choose}
+      />
+    ) : null;
   const asStack = layout !== undefined && (!layout.ok || layout.geometry.dimensions[2] < 2);
   // Labelmaps need a volume: a series shown as a stack has none.
   const labelmaps = useLabelmapLayer();
@@ -201,7 +304,8 @@ export default function VolumeViewer(props: ViewerProps) {
   if (asStack) {
     return (
       <>
-        <StackViewer {...props} />
+        <StackViewer key={selected} {...props} assets={shown} />
+        {selector}
         <p
           className="pointer-events-none absolute inset-x-0 top-8 text-center text-xs text-white/85 [text-shadow:0_0_2px_black]"
           data-guide="volume-as-stack"
@@ -211,7 +315,106 @@ export default function VolumeViewer(props: ViewerProps) {
       </>
     );
   }
-  return <VolumeViews {...props} />;
+  return (
+    <VolumeViews
+      {...props}
+      assets={shown}
+      volume={selected}
+      canonical={canonical}
+      selector={selector}
+      onVolumes={setFileVolumes}
+    />
+  );
+}
+
+/**
+ * Picks the volume shown of a series that holds several (volume-v1.md §7), in the active cell's
+ * toolbar: a list of the volumes by what tells them apart, and Page Up / Page Down.
+ */
+function VolumeSelector({
+  labels,
+  selected,
+  onSelect,
+}: {
+  labels: readonly string[];
+  selected: number;
+  onSelect: (volume: number) => void;
+}) {
+  const intl = useIntl();
+  const { active } = useViewerCell();
+  const group = intl.formatMessage(messages.group);
+  const last = labels.length - 1;
+  useShortcut(
+    active && selected > 0
+      ? {
+          id: "volume.previous-volume",
+          keys: "pageup",
+          label: intl.formatMessage(messages.previousVolume),
+          group,
+          run: () => onSelect(selected - 1),
+        }
+      : null,
+  );
+  useShortcut(
+    active && selected < last
+      ? {
+          id: "volume.next-volume",
+          keys: "pagedown",
+          label: intl.formatMessage(messages.nextVolume),
+          group,
+          run: () => onSelect(selected + 1),
+        }
+      : null,
+  );
+  if (!active) return null;
+  const label = intl.formatMessage(messages.volume);
+  return (
+    <ToolbarGroup label={label} data-guide="volume-volumes">
+      <IconButton
+        icon={ChevronLeft}
+        label={intl.formatMessage(messages.previousVolume)}
+        isDisabled={selected <= 0}
+        onPress={() => onSelect(selected - 1)}
+        data-guide="volume-previous-volume"
+      />
+      <RACSelect
+        aria-label={label}
+        selectedKey={selected}
+        onSelectionChange={(key) => {
+          if (typeof key === "number") onSelect(key);
+        }}
+        data-guide="volume-volume"
+        data-volume={selected}
+      >
+        <RACButton className="inline-flex h-9 max-w-48 items-center gap-1 rounded-control px-2 text-sm text-fg outline-none hover:bg-surface-hover focus-visible:focus-ring">
+          <SelectValue className="truncate" />
+          <ChevronDown aria-hidden className="size-4 shrink-0 text-fg-muted" />
+        </RACButton>
+        <Popover className="min-w-(--trigger-width) rounded-panel border border-line bg-surface text-fg shadow-overlay outline-none">
+          <ListBox className="max-h-72 overflow-auto p-1 outline-none">
+            {labels.map((name, index) => (
+              <ListBoxItem
+                key={index}
+                id={index}
+                textValue={name}
+                className="flex h-8 cursor-default items-center rounded-control px-2 text-sm text-fg outline-none data-focused:bg-subtle data-selected:font-semibold"
+                data-guide="volume-option"
+              >
+                {name}
+              </ListBoxItem>
+            ))}
+          </ListBox>
+        </Popover>
+      </RACSelect>
+      <IconButton
+        icon={ChevronRight}
+        label={intl.formatMessage(messages.nextVolume)}
+        isDisabled={selected >= last}
+        onPress={() => onSelect(selected + 1)}
+        data-guide="volume-next-volume"
+      />
+    </ToolbarGroup>
+  );
 }
 
 function errorOf(code: VolumeErrorCode | undefined): "failed" | "unsupported" | "sheared" {
@@ -253,7 +456,35 @@ function imageOf(
   return order[Math.round(worldToIndex(geometry, focalPoint as Vec3)[2])];
 }
 
-function VolumeViews({ target, layout, assets, read }: ViewerProps) {
+interface VolumeViewsProps extends ViewerProps {
+  /**
+   * The geometry annotations lie on (volume 0's, of a series of several volumes; null when it is
+   * not a volume); the loaded volume's when undefined.
+   */
+  readonly canonical?: VolumeGeometry | null | undefined;
+  /** The volume selector, in the toolbar while the cell is active. */
+  readonly selector: ReactNode;
+  /** How many volumes the loaded file holds (a 4D NIfTI file's). */
+  readonly onVolumes: (count: number) => void;
+}
+
+/** Cameras of a volume being replaced by another volume of the series, kept for it. */
+interface Carried {
+  readonly geometry: VolumeGeometry;
+  readonly cameras: ReadonlyMap<string, Types.ICamera>;
+  readonly renderingCamera?: Types.ICamera;
+}
+
+function VolumeViews({
+  target,
+  layout,
+  assets,
+  read,
+  volume: volumeIndex = 0,
+  canonical,
+  selector,
+  onVolumes,
+}: VolumeViewsProps) {
   const intl = useIntl();
   const { active, link } = useViewerCell();
   const { stack: undo } = useUndo();
@@ -288,9 +519,16 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
     const dicom = assets[0]?.meta.format === "dicom" ? dicomVolume(assets) : undefined;
     return dicom?.ok ? dicom.order : undefined;
   }, [assets]);
+  /** Where the views were, when the reader switches to another volume of the series. */
+  const carried = useRef<Carried | null>(null);
+  const reportVolumes = useRef(onVolumes);
+  reportVolumes.current = onVolumes;
 
   useEffect(() => {
     let closed = false;
+    setStatus({ kind: "loading" });
+    setComplete(false);
+    setLoadFailed(false);
     const id = ++viewers;
     const toolGroupId = `ygg-volume-${id}-tools`;
     const syncId = `ygg-volume-${id}-voi`;
@@ -308,11 +546,12 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
     (async () => {
       await startCornerstone();
       if (closed) return;
-      volume = await loadVolume(assets, read);
+      volume = await loadVolume(assets, read, volumeIndex);
       if (closed) {
         volume.release();
         return;
       }
+      reportVolumes.current(volume.volumes);
       const engine = renderingEngine();
       const viewports = new Map<string, VolumeViewport>();
       for (const [key, viewportId] of viewportIds) {
@@ -370,6 +609,15 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         listen(rendering.element, "contextmenu", (event) => event.preventDefault());
       }
       const { range } = volume;
+      // Another volume of the same series in the same place: the views stay where they were.
+      const carry = carried.current;
+      carried.current = null;
+      const keep = carry !== null && sameGeometry(carry.geometry, volume.geometry);
+      for (const [key, viewport] of viewports) {
+        const camera = keep ? carry.cameras.get(key) : undefined;
+        if (camera) viewport.setCamera(camera);
+      }
+      if (keep && rendering && carry.renderingCamera) rendering.setCamera(carry.renderingCamera);
       for (const viewport of viewports.values()) {
         if (range) viewport.setProperties({ voiRange: range });
         // Each view is a thin slab through the volume. Composited, the slab's one sample is not
@@ -522,7 +770,8 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       for (const key of viewports.keys()) update(key);
       for (const viewport of viewports.values()) publish(viewport);
       setStatus({ kind: "ready", modality: volume.modality });
-      const { geometry } = volume;
+      // Annotations lie on the series' geometry: volume 0's when it holds several (§7).
+      const geometry = canonical === undefined ? volume.geometry : canonical;
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -563,7 +812,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         const value = loaded.voxelManager?.getAtIJK(i, j, k);
         return typeof value === "number" ? value : undefined;
       });
-      labelmapLayer.current?.geometry(target.id, volume.geometry);
+      labelmapLayer.current?.geometry(target.id, geometry);
       void volume.loaded.then(() => {
         if (!closed) setComplete(true);
       });
@@ -579,6 +828,16 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
+      const open = session.current;
+      if (open) {
+        carried.current = {
+          geometry: open.volume.geometry,
+          cameras: new Map(
+            [...open.viewports].map(([key, viewport]) => [key, viewport.getCamera()]),
+          ),
+          renderingCamera: open.rendering?.getCamera(),
+        };
+      }
       setShapeViews(new Map());
       setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
@@ -587,6 +846,12 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       session.current = null;
       void startCornerstone().then(() => {
         SynchronizerManager.destroySynchronizer(syncId);
+        // Crosshairs listen on the viewport elements, which the next volume of the series reuses:
+        // disabled, they drop those listeners and their annotations before the group goes.
+        const crosshairs = ToolGroupManager.getToolGroup(toolGroupId);
+        if (mpr && crosshairs?.hasTool(CrosshairsTool.toolName)) {
+          crosshairs.setToolDisabled(CrosshairsTool.toolName);
+        }
         for (const group of [toolGroupId, renderingToolsId]) {
           if (ToolGroupManager.getToolGroup(group)) ToolGroupManager.destroyToolGroup(group);
         }
@@ -597,7 +862,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
         volume?.release();
       });
     };
-  }, [target.id, assets, read, layout, link, order]);
+  }, [target.id, assets, read, layout, link, order, volumeIndex, canonical]);
 
   const ready = status.kind === "ready";
   const controls = ready && active;
@@ -791,7 +1056,9 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
       data-layout={layout}
       data-state={status.kind}
       data-loaded={complete}
+      data-volume={volumeIndex}
     >
+      {selector}
       {controls && (
         <ToolbarGroup label={intl.formatMessage(messages.tools)} data-guide="volume-tools">
           <ToggleButtonGroup

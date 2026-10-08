@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import re
 import zlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -47,6 +47,7 @@ __all__ = [
     "load_series",
     "nifti_geometry",
     "read_aligned",
+    "series_volumes",
     "to_nifti",
 ]
 
@@ -223,7 +224,7 @@ def _nifti_file_geometry(path: Path) -> Geometry:
         image = nib.load(str(path))  # reads the header only
     except Exception as error:
         raise VolumeError(f"{path.name} is not a readable NIfTI file: {error}") from None
-    shape = _volume_shape(tuple(int(n) for n in image.shape))
+    shape = _volume_shape(tuple(int(n) for n in image.shape)[:3])
     size = shape[0] * shape[1] * shape[2] * np.dtype(image.get_data_dtype()).itemsize
     if size > _MAX_BYTES:
         raise VolumeError(f"{path.name} declares more than 2 GiB of voxels")
@@ -540,11 +541,13 @@ def dicom_geometry(
     return geometry, order
 
 
-def _dicom_series(series: Entity, geometry: Geometry | None) -> Volume:
+def _dicom_series(
+    series: Entity, geometry: Geometry | None, assets: Sequence[Asset] | None = None
+) -> Volume:
     import pydicom  # only DICOM series need it
 
     datasets: list[tuple[Asset, Any]] = []
-    for asset in series.assets:
+    for asset in series.assets if assets is None else assets:
         if asset.format != "dicom":
             continue
         # From memory: a file object's read() allocates the length an element claims before
@@ -652,22 +655,76 @@ def _fallback(series: Entity, job: Job | None, source: str) -> None:
         job.log(message, "warning")
 
 
-def load_series(series: Entity, job: Job | None = None) -> Volume:
+_KEY_FIELDS = ("echoNumber", "temporalPosition", "diffusionBValue", "diffusionDirection")
+
+
+def series_volumes(series: Entity) -> list[dict[str, Any]]:
+    """The keys of a series' volumes, when it holds several (volume-v1.md §7): what tells each
+    apart (``echoNumber``, ``temporalPosition``, ``diffusionBValue``, ``diffusionDirection``, or a
+    4D NIfTI file's ``index``), volume 0 first. Empty for a series of one volume."""
+    value = series.meta.get("volumes")
+    return [dict(key) for key in value] if isinstance(value, list) else []
+
+
+def _volume_assets(series: Entity, key: Mapping[str, Any]) -> list[Asset]:
+    """The DICOM instances of the volume ``key`` names: their values of the kept attributes (the
+    fields any of the series' keys has) are exactly the key (§7)."""
+    kept = {field for k in series_volumes(series) for field in k if field in _KEY_FIELDS}
+
+    def own(asset: Asset) -> dict[str, Any]:
+        dicom = (asset.meta or {}).get("dicom") or {}
+        return {field: dicom[field] for field in kept if field in dicom}
+
+    wanted = {field: key[field] for field in kept if field in key}
+    return [a for a in series.assets if a.format == "dicom" and own(a) == wanted]
+
+
+def _nifti_volume(path: Path, geometry: Geometry, volume: int) -> npt.NDArray[Any]:
+    """Volume ``volume`` of a 4D NIfTI file that lies on ``geometry`` (§7): the header is checked
+    before any voxel is read, and only that volume's voxels are."""
+    try:
+        image = nib.load(str(path))
+        shape = tuple(int(n) for n in image.shape)
+        if len(shape) != 4 or not 0 <= volume < shape[3]:
+            raise VolumeError(f"{path.name} holds no volume {volume}")
+        dimensions = _volume_shape(shape[:3])
+        if dimensions != geometry.dimensions:
+            raise VolumeError(f"{path.name} does not lie on the series' geometry")
+        if not geometry.same_as(_image_geometry(image, dimensions)):
+            raise VolumeError(f"{path.name} does not lie on the series' geometry")
+        return np.asanyarray(image.dataobj[..., volume])
+    except VolumeError:
+        raise
+    except Exception as error:  # nibabel raises many types on bad headers
+        raise VolumeError(f"{path.name} is not a readable NIfTI file: {error}") from None
+
+
+def load_series(series: Entity, job: Job | None = None, volume: int = 0) -> Volume:
     """A volume series as an ``[i, j, k]`` array on its canonical geometry.
 
     The geometry comes from the series' metadata, which the uploading web app writes, and every
     file must lie on it. A series without one (uploaded before WP-63, or a multi-frame DICOM
     series uploaded before WP-66) is read on the geometry its one NIfTI or NRRD file declares,
-    or its DICOM instances make (§3); ``job``, when given, gets a warning line saying so."""
+    or its DICOM instances make (§3); ``job``, when given, gets a warning line saying so.
+
+    A series of several volumes (echoes, phases, diffusion directions, a 4D NIfTI file;
+    :func:`series_volumes`, volume-v1.md §7) gives volume ``volume``, the first by default. Its
+    annotations (voxel selectors, labelmaps) lie on the series' geometry, which is volume 0's; a
+    DICOM volume other than the first is read on the geometry its instances make."""
     if series.kind != "series":
         raise VolumeError("only a series is a volume")
     geometry = series.geometry
     formats = {a.format for a in series.assets}
+    keys = series_volumes(series)
+    if volume != 0 and not 0 <= volume < len(keys):
+        raise VolumeError(f"series {series.id} has no volume {volume}")
     if "nifti" in formats:
         asset = _single_file(series, "nifti")
         if geometry is None:
             geometry = _nifti_file_geometry(asset.path)
             _fallback(series, job, "its NIfTI file")
+        if keys or len(nib.load(str(asset.path)).shape) == 4:
+            return Volume(_nifti_volume(asset.path, geometry, volume), geometry)
         return Volume(read_aligned(asset.path, geometry), geometry)
     if "nrrd" in formats:
         asset = _single_file(series, "nrrd")
@@ -683,10 +740,15 @@ def load_series(series: Entity, job: Job | None = None) -> Volume:
             raise VolumeError(f"{asset.id} does not lie on the series' geometry")
         return Volume(_nrrd_voxels(raw, nrrd), geometry)
     if "dicom" in formats:
-        volume = _dicom_series(series, geometry)
+        if keys:
+            instances = _volume_assets(series, keys[volume])
+            if not instances:
+                raise VolumeError(f"series {series.id} has no instances of volume {volume}")
+            return _dicom_series(series, geometry if volume == 0 else None, instances)
+        read = _dicom_series(series, geometry)
         if geometry is None:
             _fallback(series, job, "its DICOM instances")
-        return volume
+        return read
     raise VolumeError(
         f"series {series.id} holds {sorted(map(str, formats))}, not NIfTI, NRRD or DICOM"
     )

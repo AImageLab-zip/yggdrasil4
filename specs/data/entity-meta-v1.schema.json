@@ -81,8 +81,15 @@
           }
         },
         "geometry": {
-          "description": "The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.",
+          "description": "The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).",
           "$ref": "urn:ygg:schema:geometry:volume:1"
+        },
+        "volumes": {
+          "description": "The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4096,
+          "items": { "$ref": "#/$defs/volumeKey" }
         }
       },
       "additionalProperties": false
@@ -165,6 +172,26 @@
             "maxItems": 3,
             "items": { "type": "number" }
           }
+        },
+        "echoNumber": {
+          "description": "Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).",
+          "type": "integer"
+        },
+        "temporalPosition": {
+          "description": "Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).",
+          "type": "integer"
+        },
+        "diffusionBValue": {
+          "description": "Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).",
+          "type": "number",
+          "minimum": 0
+        },
+        "diffusionDirection": {
+          "description": "Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number", "minimum": -1, "maximum": 1 }
         }
       },
       "additionalProperties": false
@@ -181,6 +208,40 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "volumeKey": {
+      "title": "VolumeKey",
+      "description": "What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).",
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "echoNumber": {
+          "description": "Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).",
+          "type": "integer"
+        },
+        "temporalPosition": {
+          "description": "Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).",
+          "type": "integer"
+        },
+        "diffusionBValue": {
+          "description": "Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).",
+          "type": "number",
+          "minimum": 0
+        },
+        "diffusionDirection": {
+          "description": "Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number", "minimum": -1, "maximum": 1 }
+        },
+        "index": {
+          "description": "The volume's index along the fourth dimension of the series' one NIfTI file, from 0.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false

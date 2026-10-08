@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { UploadSource } from "./client.ts";
-import { UploadRun } from "./run.ts";
+import { type SealedMeta, seriesLayout, UploadRun } from "./run.ts";
 
 const source = (id: string) => ({ slot: { id, size: 10 } }) as unknown as UploadSource;
 
@@ -30,5 +30,57 @@ describe("UploadRun", () => {
     expect(run.id("patient:file:MRN-1")).toBe(patient);
     expect(run.written.has("patient:file:MRN-1")).toBe(true);
     expect(run.complete.has("s#0")).toBe(true);
+  });
+});
+
+describe("seriesLayout (volume-v1 §7)", () => {
+  const dicom = (id: string, k: number, echoNumber?: number): SealedMeta => ({
+    id,
+    meta: {
+      kind: "asset",
+      format: "dicom",
+      mediaType: "application/dicom",
+      dicom: {
+        rows: 2,
+        columns: 2,
+        imagePositionPatient: [0, 0, 3 * k],
+        imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+        ...(echoNumber === undefined ? {} : { echoNumber }),
+      },
+    },
+  });
+  const geometry = {
+    dimensions: [2, 2, 2],
+    spacing: [1, 1, 3],
+    origin: [0, 0, 0],
+    direction: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  };
+
+  it("gives a dual-echo series volume 0's geometry and both keys", () => {
+    const metas = [dicom("a", 0, 2), dicom("b", 1, 2), dicom("c", 0, 1), dicom("d", 1, 1)];
+    expect(seriesLayout(metas)).toEqual({
+      geometry,
+      volumes: [{ echoNumber: 1 }, { echoNumber: 2 }],
+    });
+    expect(seriesLayout([dicom("a", 0), dicom("b", 1)])).toEqual({ geometry });
+    expect(seriesLayout([dicom("a", 0), dicom("b", 0)])).toEqual({});
+  });
+
+  it("lists a 4D NIfTI file's volumes by index", () => {
+    const nifti: SealedMeta = {
+      id: "n",
+      meta: { kind: "asset", format: "nifti", mediaType: "application/gzip" },
+      volume: geometry as SealedMeta["volume"],
+      volumes: 3,
+    };
+    expect(seriesLayout([nifti])).toEqual({
+      geometry,
+      volumes: [{ index: 0 }, { index: 1 }, { index: 2 }],
+    });
+    expect(seriesLayout([{ ...nifti, volumes: undefined }])).toEqual({ geometry });
   });
 });

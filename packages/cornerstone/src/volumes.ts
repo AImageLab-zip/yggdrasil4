@@ -30,6 +30,8 @@ export interface Volume {
   readonly modality?: string;
   /** The value range of a NIfTI or NRRD file, its initial window (DICOM has its own). */
   readonly range?: Types.VOIRange;
+  /** How many volumes the file holds (a 4D NIfTI file's, volume-v1.md §7); 1 for DICOM. */
+  readonly volumes: number;
   /** Settles once every slice is in (DICOM slices stream in after the views appear). */
   readonly loaded: Promise<void>;
   /** Drops the volume, its images and the decrypted instances. */
@@ -47,15 +49,19 @@ export class VolumeLoadError extends Error {
 
 let volumes = 0;
 
-/** Loads a series' assets (one volume) for display. */
+/**
+ * Loads a series' assets (one volume: the assets of one of a DICOM series' volumes, or `volume`
+ * of a 4D NIfTI file, volume-v1.md §7) for display.
+ */
 export async function loadVolume(
   assets: ViewerData["assets"],
   read: ViewerData["read"],
+  volume = 0,
 ): Promise<Volume> {
   const [first] = assets;
   if (first?.meta.format === "dicom") return dicom(assets, read);
   if (!first || assets.length !== 1) throw new VolumeLoadError("format");
-  return local(first, read);
+  return local(first, read, volume);
 }
 
 async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): Promise<Volume> {
@@ -87,6 +93,7 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
       volumeId,
       geometry: layout.geometry,
       modality: series?.modality as string | undefined,
+      volumes: 1,
       loaded,
       release() {
         if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);
@@ -99,12 +106,13 @@ async function dicom(assets: readonly ViewerAsset[], read: ViewerData["read"]): 
   }
 }
 
-async function local(asset: ViewerAsset, read: ViewerData["read"]): Promise<Volume> {
+async function local(asset: ViewerAsset, read: ViewerData["read"], index: number): Promise<Volume> {
   const bytes = await read(asset.id);
   const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
   const reply = await parse({
     bytes: whole ? bytes.buffer : bytes.slice().buffer,
     format: asset.meta.format,
+    volume: index,
   });
   if (!reply.ok) {
     console.error(reply.message);
@@ -146,6 +154,7 @@ async function local(asset: ViewerAsset, read: ViewerData["read"]): Promise<Volu
     volumeId,
     geometry,
     range: { lower, upper: Math.max(upper, lower + 1) },
+    volumes: reply.volume.volumes,
     loaded: Promise.resolve(),
     release() {
       if (cache.getVolume(volumeId)) cache.removeVolumeLoadObject(volumeId);

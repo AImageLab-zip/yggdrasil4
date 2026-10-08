@@ -11,8 +11,10 @@ export type Scalars = Uint8Array | Int8Array | Int16Array | Uint16Array | Float3
 
 export interface VolumeData {
   readonly geometry: VolumeGeometry;
-  /** The first 3D volume's voxels, i fastest. */
+  /** The voxels of the volume read (`ReadOptions.volume`, the first by default), i fastest. */
   readonly scalars: Scalars;
+  /** How many 3D volumes the file holds: a NIfTI file's fourth dimension and beyond (§7). */
+  readonly volumes: number;
 }
 
 export type VolumeFileErrorCode =
@@ -54,6 +56,11 @@ export interface ReadOptions {
    * with `geometry` before its voxels are inflated.
    */
   readonly dimensions?: readonly [number, number, number];
+  /**
+   * The 3D volume to read from a 4D NIfTI file (volume-v1.md §7), from 0; the first by default.
+   * Only the volumes up to it are inflated.
+   */
+  readonly volume?: number;
 }
 
 /** Reads a NIfTI (`.nii` or `.nii.gz`) or attached NRRD file. */
@@ -64,12 +71,24 @@ export async function readVolumeFile(
 ): Promise<VolumeData> {
   if (format === "nifti") {
     const bytes = isGzip(file)
-      ? await gunzip(file, (head) => niftiExtent(head, options) + INFLATE_SLACK, 540)
+      ? await gunzip(
+          file,
+          (head) => niftiExtent(head, options).total + INFLATE_SLACK,
+          540,
+          (head) => {
+            // A volume before the last: the ones after it are never inflated.
+            const { total, needed } = niftiExtent(head, options);
+            return needed < total ? needed : undefined;
+          },
+        )
       : file;
     niftiExtent(bytes, options);
-    return readNifti(bytes);
+    return readNifti(bytes, options.volume ?? 0);
   }
-  if (format === "nrrd") return readNrrd(file);
+  if (format === "nrrd") {
+    if ((options.volume ?? 0) !== 0) throw fail("format", "an NRRD file holds one volume");
+    return readNrrd(file);
+  }
   throw fail("unsupported", `no volume reader for ${format}`);
 }
 
@@ -84,16 +103,27 @@ export async function readVolumeGeometry(
   file: Uint8Array,
   format: string,
 ): Promise<VolumeGeometry> {
+  const { geometry, volumes } = await readVolumeLayout(file, format);
+  if (volumes > 1) throw fail("unsupported", "the file holds more than one 3D volume");
+  return geometry;
+}
+
+/**
+ * The canonical geometry of a NIfTI or attached NRRD file's volumes and how many it holds, from its
+ * header alone, as {@link readVolumeGeometry} reads it: a 4D NIfTI file's volumes share the
+ * geometry (volume-v1.md §7). The upload writes both into the series' metadata (WP-67).
+ */
+export async function readVolumeLayout(
+  file: Uint8Array,
+  format: string,
+): Promise<{ geometry: VolumeGeometry; volumes: number }> {
   if (format === "nifti") {
     const bytes = isGzip(file) ? await gunzipHead(file, 540) : file;
     const { header } = niftiHeader(bytes);
-    const rank = header.dims[0] ?? 0;
-    if (header.dims.slice(4, rank + 1).some((n) => n !== 1)) {
-      throw fail("unsupported", "the file holds more than one 3D volume");
-    }
-    return niftiGeometry(header);
+    return { geometry: niftiGeometry(header), volumes: niftiVolumes(header) };
   }
-  if (format === "nrrd") return nrrdGeometry(nrrdHeader(file).fields).geometry;
+  if (format === "nrrd")
+    return { geometry: nrrdGeometry(nrrdHeader(file).fields).geometry, volumes: 1 };
   throw fail("unsupported", `no volume reader for ${format}`);
 }
 
@@ -245,10 +275,14 @@ const NIFTI_BYTES = new Map([
 ]);
 
 /**
- * The size a NIfTI header declares (voxel offset and every voxel), from its first bytes; with
- * `dimensions`, a header declaring other dimensions fails with `geometry`.
+ * The size a NIfTI header declares (voxel offset and every voxel: `total`) and the bytes up to the
+ * end of the volume read (`needed`), from its first bytes; with `dimensions`, a header declaring
+ * other dimensions fails with `geometry`.
  */
-function niftiExtent(head: Uint8Array, { dimensions }: ReadOptions): number {
+function niftiExtent(
+  head: Uint8Array,
+  { dimensions, volume = 0 }: ReadOptions,
+): { total: number; needed: number } {
   if (head.length < 348) throw fail("format", "too short for a NIfTI header");
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const little = [348, 540].includes(view.getInt32(0, true));
@@ -269,9 +303,16 @@ function niftiExtent(head: Uint8Array, { dimensions }: ReadOptions): number {
   if (!Number.isFinite(header.voxOffset) || header.voxOffset < 0) {
     throw fail("format", "invalid vox_offset");
   }
-  const total = Math.max(header.voxOffset, size) + count(dims) * bytes;
-  if (total > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
-  return total;
+  const volumes = count(dims.slice(3));
+  if (!Number.isSafeInteger(volume) || volume < 0 || volume >= volumes) {
+    throw fail("format", `the file holds no volume ${volume}`);
+  }
+  // Only the volumes up to the one read are needed; they must fit the viewer's limit.
+  const start = Math.max(header.voxOffset, size);
+  const volumeBytes = count(dims.slice(0, 3)) * bytes;
+  const needed = start + (volume + 1) * volumeBytes;
+  if (needed > MAX_INFLATED) throw fail("unsupported", "the volume is larger than 2 GiB");
+  return { total: start + volumes * volumeBytes, needed };
 }
 
 /** A NIfTI-1 or NIfTI-2 header, its byte order and size (348 or 540). */
@@ -306,14 +347,27 @@ function niftiGeometry(header: NiftiHeader): VolumeGeometry {
   return geometryOf(dimensions, columns, offset, flip);
 }
 
-function readNifti(file: Uint8Array): VolumeData {
+/** How many 3D volumes a NIfTI header declares: its dimensions past the third (§7). */
+function niftiVolumes(header: NiftiHeader): number {
+  const rank = header.dims[0] ?? 0;
+  const extra = header.dims.slice(4, rank + 1);
+  if (!extra.every((n) => Number.isSafeInteger(n) && n >= 1)) {
+    throw fail("format", "invalid dimensions");
+  }
+  return count(extra);
+}
+
+function readNifti(file: Uint8Array, volume: number): VolumeData {
   const { header, little } = niftiHeader(file);
   const geometry = niftiGeometry(header);
+  const volumes = niftiVolumes(header);
   const type = NIFTI_TYPES.get(header.datatype) ?? "uint8";
   const slope = header.sclSlope;
   const scale = Number.isFinite(slope) && slope !== 0 ? { slope, inter: header.sclInter } : null;
-  const raw = voxels(file, header.voxOffset, count(geometry.dimensions), type, little);
-  return { geometry, scalars: toScalars(raw, scale) };
+  const n = count(geometry.dimensions);
+  const at = header.voxOffset + volume * n * ARRAYS[type].BYTES_PER_ELEMENT;
+  const raw = voxels(file, at, n, type, little);
+  return { geometry, scalars: toScalars(raw, scale), volumes };
 }
 
 // --- NRRD (§5) ----------------------------------------------------------------------------------
@@ -429,7 +483,7 @@ async function readNrrd(file: Uint8Array): Promise<VolumeData> {
     }
     raw = Float64Array.from(values.slice(0, n));
   } else throw fail("unsupported", `NRRD encoding ${encoding}`);
-  return { geometry, scalars: toScalars(raw, null) };
+  return { geometry, scalars: toScalars(raw, null), volumes: 1 };
 }
 
 // --- Shared -------------------------------------------------------------------------------------
@@ -534,12 +588,14 @@ const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 /**
  * Inflates a gzip stream, failing with `format` once the output passes the limit `limit` reads
- * from its first `head` bytes (or from all of it, when shorter).
+ * from its first `head` bytes (or from all of it, when shorter). With `stop`, read from the same
+ * bytes, inflation ends once that many bytes are out (the rest of the stream is never inflated).
  */
 async function gunzip(
   bytes: Uint8Array,
   limit: (head: Uint8Array) => number,
   head = 0,
+  stop?: (head: Uint8Array) => number | undefined,
 ): Promise<Uint8Array> {
   const reader = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(controller) {
@@ -552,8 +608,13 @@ async function gunzip(
   const parts: Uint8Array[] = [];
   let length = 0;
   let cap: number | undefined;
+  let enough: number | undefined;
   const check = () => {
-    cap ??= limit(join(parts, length));
+    if (cap === undefined) {
+      const start = join(parts, length);
+      cap = limit(start);
+      enough = stop?.(start);
+    }
     if (length > Math.min(cap, MAX_INFLATED)) {
       throw fail("format", "the gzip data inflates past the size the file declares");
     }
@@ -570,6 +631,10 @@ async function gunzip(
       parts.push(read.value);
       length += read.value.length;
       if (length >= head) check();
+      if (enough !== undefined && length >= enough) {
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
     }
     check();
   } catch (error) {

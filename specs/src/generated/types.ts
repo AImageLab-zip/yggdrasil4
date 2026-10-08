@@ -428,9 +428,44 @@ export interface SeriesMeta {
     [k: string]: string | number | (string | number)[] | undefined;
   };
   /**
-   * The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume.
+   * The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).
    */
   geometry?: VolumeGeometry;
+  /**
+   * The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.
+   *
+   * @minItems 2
+   * @maxItems 4096
+   */
+  volumes?: [VolumeKey, VolumeKey, ...VolumeKey[]];
+}
+/**
+ * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).
+ */
+export interface VolumeKey {
+  /**
+   * Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).
+   */
+  echoNumber?: number;
+  /**
+   * Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).
+   */
+  temporalPosition?: number;
+  /**
+   * Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).
+   */
+  diffusionBValue?: number;
+  /**
+   * Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  diffusionDirection?: [number, number, number];
+  /**
+   * The volume's index along the fourth dimension of the series' one NIfTI file, from 0.
+   */
+  index?: number;
 }
 /**
  * Asset metadata is immutable: it shares the content's key.
@@ -495,6 +530,25 @@ export interface DicomAssetStructure {
    * @maxItems 4096
    */
   framePositions?: [[number, number, number], ...[number, number, number][]];
+  /**
+   * Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).
+   */
+  echoNumber?: number;
+  /**
+   * Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).
+   */
+  temporalPosition?: number;
+  /**
+   * Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).
+   */
+  diffusionBValue?: number;
+  /**
+   * Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  diffusionDirection?: [number, number, number];
 }
 /**
  * Structure of a PNG or JPEG image.

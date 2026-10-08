@@ -84,6 +84,9 @@ export interface ViewerSlotProps {
   layout?: string;
   /** Shown when the plugin has no viewer component at all. */
   fallback: ReactNode;
+  /** The volume shown of a series that holds several, and its change (`ViewerProps`). */
+  volume?: number;
+  onVolume?: (volume: number) => void;
 }
 
 /**
@@ -91,7 +94,15 @@ export interface ViewerSlotProps {
  * group switches between them; otherwise the manifest's layout (or the first) is used. In a cell
  * of a hanging protocol, the layout is the protocol's and there is no switch.
  */
-export function ViewerSlot({ plugin, target, data, layout: preferred, fallback }: ViewerSlotProps) {
+export function ViewerSlot({
+  plugin,
+  target,
+  data,
+  layout: preferred,
+  fallback,
+  volume,
+  onVolume,
+}: ViewerSlotProps) {
   const intl = useIntl();
   const { shared } = useViewerCell();
   const layouts = viewerLayouts(plugin);
@@ -130,6 +141,8 @@ export function ViewerSlot({ plugin, target, data, layout: preferred, fallback }
         layout={layout}
         assets={data.assets}
         read={data.read}
+        {...(volume === undefined ? {} : { volume })}
+        {...(onVolume ? { onVolume } : {})}
       />
     </>
   );

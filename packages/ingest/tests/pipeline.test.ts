@@ -1,4 +1,4 @@
-import { dicomVolume } from "@yggdrasil/cornerstone/geometry";
+import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readPart10 } from "@yggdrasil/deid";
 import type { IngestContext, IngestPipeline, ScannedSeries } from "@yggdrasil/plugin-api";
 import { ctSeries, enhancedCt, newUid, niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
@@ -329,6 +329,30 @@ describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {
     expect(dicom?.framePositions).toBeUndefined();
     expect(dicom?.frames).toBe(2);
     expect(dicomVolume(metas)).toEqual({ ok: false, reason: "multi-frame" });
+  });
+
+  it("splits a dual-echo MR series into its echoes (volume-v1 §7)", async () => {
+    const options = { size: 8, slices: 4, patientId: "MRN-9", modality: "MR" } as const;
+    const series = ctSeries("Doe^Jane", {
+      ...options,
+      echoes: 2,
+      value: (_x, _y, slice, echo) => echo * 100 + slice,
+    });
+    expect(series.files).toHaveLength(8);
+    const metas = await ingested(series.files);
+    expect(metas.map(({ meta }) => meta.dicom?.echoNumber)).toEqual([1, 1, 1, 1, 2, 2, 2, 2]);
+    expect(dicomVolume(metas)).toEqual({ ok: false, reason: "several-volumes" });
+    const volumes = splitVolumes(metas);
+    expect(volumes?.map(({ key }) => key)).toEqual([{ echoNumber: 1 }, { echoNumber: 2 }]);
+    const single = dicomVolume(await ingested(ctSeries("Doe^Jane", options).files));
+    if (!single.ok) throw new Error(single.reason);
+    for (const [n, volume] of (volumes ?? []).entries()) {
+      const layout = dicomVolume(volume.assets);
+      if (!layout.ok) throw new Error(layout.reason);
+      // Each echo is the single-echo series' geometry, its slices the echo's instances.
+      expectSameGeometry(layout.geometry, single.geometry);
+      expect(layout.order).toEqual([0, 1, 2, 3].map((k) => `asset-${4 * n + k}`));
+    }
   });
 
   it("reads per-frame orientations that agree", async () => {

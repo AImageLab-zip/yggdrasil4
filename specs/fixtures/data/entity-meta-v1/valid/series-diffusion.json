@@ -1,0 +1,8 @@
+{
+  "kind": "series",
+  "volumes": [
+    { "diffusionBValue": 0 },
+    { "diffusionBValue": 1000, "diffusionDirection": [1, 0, 0] },
+    { "diffusionBValue": 1000, "diffusionDirection": [0, 0.7071, 0.7071] }
+  ]
+}

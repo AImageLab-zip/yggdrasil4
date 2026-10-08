@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": { "diffusionBValue": 1000, "diffusionDirection": [1, 0] }
+}

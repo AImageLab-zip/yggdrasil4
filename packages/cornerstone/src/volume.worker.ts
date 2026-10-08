@@ -7,6 +7,8 @@ import { readVolumeFile, type VolumeData, VolumeFileError } from "./volumeFile.t
 export interface VolumeRequest {
   readonly bytes: ArrayBuffer;
   readonly format: string;
+  /** The 3D volume of a 4D NIfTI file to read (volume-v1.md §7); the first by default. */
+  readonly volume?: number;
 }
 
 export type VolumeReply =
@@ -16,7 +18,9 @@ export type VolumeReply =
 self.onmessage = async ({ data }: MessageEvent<VolumeRequest>) => {
   let reply: VolumeReply;
   try {
-    const volume = await readVolumeFile(new Uint8Array(data.bytes), data.format);
+    const volume = await readVolumeFile(new Uint8Array(data.bytes), data.format, {
+      volume: data.volume,
+    });
     let [min, max] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
     for (const value of volume.scalars) {
       if (value < min) min = value;

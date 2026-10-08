@@ -52,6 +52,11 @@ export interface HangingCell {
   readonly sequence?: string;
   /** The cell's viewer layout; the manifest entry's default when absent. */
   readonly layout?: string;
+  /**
+   * The volume the cell shows first, from 0, for series that hold several (echoes, phases, a 4D
+   * file's volumes; specs/geometry/volume-v1.md §7); the first when absent or past the last.
+   */
+  readonly volume?: number;
 }
 
 /** De-identification profiles and options as the wizard shows them (spec §7). English text. */
@@ -201,6 +206,13 @@ export interface PreparedAsset {
 export interface ViewerProps extends ViewerData {
   readonly target: Target;
   readonly layout: string;
+  /**
+   * The volume shown of a series that holds several (specs/geometry/volume-v1.md §7), from 0: the
+   * host keeps it (in the URL, or a hanging protocol cell's). The first when absent.
+   */
+  readonly volume?: number;
+  /** The reader picked another volume; without it, the viewer keeps the choice itself. */
+  readonly onVolume?: (volume: number) => void;
 }
 
 /**

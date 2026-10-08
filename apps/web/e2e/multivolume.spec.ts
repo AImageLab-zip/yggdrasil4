@@ -1,0 +1,287 @@
+/**
+ * Series of several volumes (WP-67, volume-v1.md §7), uploaded through the real ingest and opened
+ * one volume at a time:
+ *
+ * - a dual-echo MR series (the orientation phantom, echo 2 twice as bright) is split by Echo
+ *   Numbers: its metadata lists both echoes with echo 1's geometry, and each echo opens in MPR;
+ * - a 4D NIfTI file (three volumes of the phantom, volume t's values times t + 1) lists its
+ *   volumes by index; each opens on the same geometry;
+ * - the selector is reached with Tab and worked with the keyboard (and Page Down), the choice is
+ *   kept in the URL (`?volume=`), and a reload shows the same volume.
+ */
+import { writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { expect, type Page, test } from "@playwright/test";
+import {
+  ctPosition,
+  ctSeries,
+  newUid,
+  ORIENTATION_PHANTOM,
+  orientationPhantom,
+  orientationPhantomValue,
+} from "../../../scripts/seed/synthetic.ts";
+import { expectNoViolations } from "./axe.ts";
+import { FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { volumeLoaded } from "./phantom.ts";
+import {
+  enableViewerHooks,
+  instrumentPlaintext,
+  LOCAL_SERVICES_ARGS,
+  leaks,
+  strictCsp,
+  volumeHook,
+} from "./viewer.ts";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "mri",
+      plugin: "ygg.volume@1",
+      name: "MRI",
+      formats: ["dicom", "nifti"],
+      // Cleaned descriptions stay, so the worklist names the series.
+      deid: { profile: "ps3.15-basic", options: ["clean-descriptors"] },
+      layout: "mpr",
+    },
+  ],
+  tasks: [],
+});
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+
+/** Where the dev Garage serves the presigned URLs (deploy/dev.env). */
+const STORAGE_ORIGIN = "http://127.0.0.1:3900";
+
+type Point3 = [number, number, number];
+
+const RIGHT: Point3 = [-35, 0, 0];
+const SUPERIOR: Point3 = [0, 0, 35];
+
+/** The grey level (0–255) a value shows under a window. */
+const grey = (value: number, { lower, upper }: { lower: number; upper: number }) =>
+  Math.round((255 * Math.min(Math.max(value - lower, 0), upper - lower)) / (upper - lower));
+
+/** The dual-echo phantom's value in echo `echo`: a tenth of the phantom's, times the echo. */
+const echoValue = (value: number, echo: number) => Math.round(value / 10) * echo;
+
+/** The open viewer's volume selector, and the volume it shows. */
+const selector = (page: Page) => page.locator('[data-guide="volume-volume"]');
+
+/** Presses Tab until the volume selector's button has the focus (at most 80 times). */
+async function tabToSelector(page: Page): Promise<void> {
+  await page.locator('[data-guide="workspace-project"]').focus();
+  for (let n = 0; n < 80; n++) {
+    await page.keyboard.press("Tab");
+    const inside = await page.evaluate(
+      () => document.activeElement?.closest('[data-guide="volume-volume"]') !== null,
+    );
+    if (inside) return;
+  }
+  throw new Error("Tab never reached the volume selector");
+}
+
+/** Picks the option `name` with the keyboard, from the focused selector. */
+async function pickWithKeyboard(page: Page, name: string): Promise<void> {
+  await page.keyboard.press("Enter");
+  const listbox = page.getByRole("listbox", { name: "Volume" });
+  await expect(listbox).toBeVisible();
+  for (let n = 0; n < 10; n++) {
+    const focused = listbox.locator('[role="option"][data-focused="true"]');
+    if ((await focused.textContent())?.trim() === name) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await page.keyboard.press("Enter");
+  await expect(listbox).toBeHidden();
+}
+
+/** Unlocks the keys again after a reload of the workspace (which stays on screen). */
+async function unlockAgain(page: Page, recoveryCode: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode);
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await volumeLoaded(page);
+}
+
+/** The volume the viewer shows: its `data-volume`, the URL's `volume` and the selector's text. */
+async function expectVolume(page: Page, volume: number, name: string): Promise<void> {
+  await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
+    "data-volume",
+    String(volume),
+  );
+  await volumeLoaded(page);
+  await expect(selector(page).getByRole("button")).toHaveText(name);
+  const search = new URL(page.url()).searchParams.get("volume");
+  expect(search).toBe(volume === 0 ? null : String(volume));
+}
+
+test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    // Before signing in, the app's session check answers 401, which Chrome logs.
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+
+  const { project } = await FreshProject.createActive("multivolume", MANIFEST, ["Modena"]);
+  const geometry = { size: 64, slices: 32, plane: "axial" } as const;
+  const echoes = ctSeries("Doe^Jane", {
+    ...geometry,
+    modality: "MR",
+    echoes: 2,
+    description: "DUAL ECHO",
+    patientId: "MRN-91",
+    studyUid: newUid(),
+    value: (x, y, slice, echo) =>
+      echoValue(orientationPhantomValue(ctPosition(x, y, slice, geometry)), echo),
+  }).files;
+  const files: [string, Uint8Array][] = [
+    ...echoes.map((bytes, i): [string, Uint8Array] => [`echo-${i}.dcm`, bytes]),
+    ["phantom-4d.nii.gz", gzipSync(orientationPhantom("sform-las", 3))],
+  ];
+  const paths = files.map(([name, bytes]) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, bytes);
+    return path;
+  });
+
+  await test.step("upload through the real ingest", async () => {
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await page.getByRole("link", { name: project.title }).click();
+    await page.locator('[data-guide="project-upload"]').click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator('[data-guide="upload-choose-files"]').click();
+    await (await chooser).setFiles(paths);
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText(`${files.length} files`);
+    const cards = page.locator('[data-guide="upload-patient"]');
+    await expect(cards).toHaveCount(2);
+    for (const [index, card] of (await cards.all()).entries()) {
+      await card.getByRole("textbox", { name: "Pseudonym" }).fill(`MV-00${index + 1}`);
+    }
+    const status = page.locator('[data-guide="upload-status"]');
+    await page.locator('[data-guide="upload-review"]').click();
+    await expect(status).toHaveAttribute("data-phase", "review");
+    const reviewed = page.locator('[data-guide="upload-review-series"]');
+    await expect(reviewed).toHaveCount(2);
+    await expect(reviewed.and(page.locator('[data-state="running"]'))).toHaveCount(0, {
+      timeout: 60_000,
+    });
+    const unconfirmed = page.locator(
+      '[data-guide="upload-review-series"][data-state="unconfirmed"]',
+    );
+    while ((await unconfirmed.count()) > 0) {
+      await unconfirmed.first().locator('[data-guide="upload-review-confirm"]').click();
+    }
+    await page.locator('[data-guide="upload-start"]').click();
+    await expect(status).toHaveText("Upload complete.", { timeout: 90_000 });
+  });
+
+  await page.goto("/");
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-workspace"]').click();
+  const rows = page.locator('[data-guide="worklist-series"]');
+  /** Expands every patient and study of the worklist (a reload collapses them). */
+  const expand = async () => {
+    await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
+    for (const kind of ["patient", "study"]) {
+      const collapsed = page.locator(`[data-guide="worklist-${kind}"][aria-expanded="false"]`);
+      while ((await collapsed.count()) > 0) await collapsed.first().getByRole("button").click();
+    }
+    await expect(rows).toHaveCount(2);
+  };
+  await expand();
+
+  await test.step("dual echo: split by Echo Numbers, each echo in MPR", async () => {
+    await rows.filter({ hasText: "DUAL ECHO" }).click();
+    await volumeLoaded(page);
+    const id = new URL(page.url()).searchParams.get("item") ?? "";
+    const meta = await project.seriesMeta(id);
+    expect(meta.volumes).toEqual([{ echoNumber: 1 }, { echoNumber: 2 }]);
+    expect((meta.geometry as { dimensions: number[] }).dimensions).toEqual([64, 64, 32]);
+    const viewer = page.locator('[data-guide="volume-viewer"]');
+    await expect(viewer).toHaveAttribute("data-layout", "mpr");
+    await expect(page.locator('[data-guide="volume-as-stack"]')).toHaveCount(0);
+    await expectVolume(page, 0, "Echo 1");
+    const hook = volumeHook(page, id);
+    const shows = async (echo: number) => {
+      const voi = await hook.voi("coronal");
+      for (const [world, value] of [
+        [RIGHT, ORIENTATION_PHANTOM.right],
+        [SUPERIOR, ORIENTATION_PHANTOM.superior],
+      ] as const) {
+        const found = (await hook.sampleWorld("coronal", world)).rgb[0] ?? 0;
+        expect(Math.abs(found - grey(echoValue(value, echo), voi)), `echo ${echo}`).toBeLessThan(8);
+      }
+    };
+    await shows(1);
+    await expectNoViolations(page);
+
+    await tabToSelector(page);
+    await pickWithKeyboard(page, "Echo 2");
+    await expectVolume(page, 1, "Echo 2");
+    await shows(2);
+
+    await page.reload();
+    await unlockAgain(page, project.admin.recoveryCode);
+    await expectVolume(page, 1, "Echo 2");
+    await shows(2);
+
+    // Page Up goes back to the first echo.
+    await page.locator('[data-guide="volume-coronal"]').hover();
+    await page.keyboard.press("PageUp");
+    await expectVolume(page, 0, "Echo 1");
+    await shows(1);
+  });
+
+  await test.step("4D NIfTI: its volumes by index, on one geometry", async () => {
+    await expand();
+    await rows.filter({ hasNotText: "DUAL ECHO" }).click();
+    await volumeLoaded(page);
+    const id = new URL(page.url()).searchParams.get("item") ?? "";
+    const meta = await project.seriesMeta(id);
+    expect(meta.volumes).toEqual([{ index: 0 }, { index: 1 }, { index: 2 }]);
+    expect((meta.geometry as { dimensions: number[] }).dimensions).toEqual([41, 37, 33]);
+    // Opening another series starts on its first volume.
+    await expectVolume(page, 0, "Volume 1");
+    const hook = volumeHook(page, id);
+    // NIfTI starts on its value range: the superior marker, times t + 1, is its top.
+    const shows = async (t: number) => {
+      await expect
+        .poll(async () => (await hook.voi("axial")).upper)
+        .toBe(ORIENTATION_PHANTOM.superior * (t + 1));
+      const voi = await hook.voi("coronal");
+      const found = (await hook.sampleWorld("coronal", RIGHT)).rgb[0] ?? 0;
+      expect(Math.abs(found - grey(ORIENTATION_PHANTOM.right * (t + 1), voi))).toBeLessThan(8);
+    };
+    await shows(0);
+
+    await tabToSelector(page);
+    await pickWithKeyboard(page, "Volume 3");
+    await expectVolume(page, 2, "Volume 3");
+    await shows(2);
+
+    await page.reload();
+    await unlockAgain(page, project.admin.recoveryCode);
+    await expectVolume(page, 2, "Volume 3");
+    await shows(2);
+
+    await page.locator('[data-guide="volume-coronal"]').hover();
+    await page.keyboard.press("PageUp");
+    await expectVolume(page, 1, "Volume 2");
+    await shows(1);
+    await expectNoViolations(page);
+  });
+
+  expect(await leaks(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});

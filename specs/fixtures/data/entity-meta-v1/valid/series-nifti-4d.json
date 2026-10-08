@@ -1,0 +1,10 @@
+{
+  "kind": "series",
+  "geometry": {
+    "dimensions": [64, 64, 32],
+    "spacing": [2, 2, 2],
+    "origin": [63, 63, -31],
+    "direction": [[-1, 0, 0], [0, -1, 0], [0, 0, 1]]
+  },
+  "volumes": [{ "index": 0 }, { "index": 1 }, { "index": 2 }]
+}
