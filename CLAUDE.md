@@ -75,7 +75,7 @@ Dev services listen on 127.0.0.1:
 - Garage S3 on 3900: region `garage`, bucket `ygg-dev` (shared by the dev app, the API tests and the E2E suite; export archives under `exports/`), key in `deploy/dev.env`.
 - Mailpit: SMTP on 1025, UI and API on 8025.
 
-Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the bundled export worker is the opt-in Compose profile `export-worker` (`COMPOSE_PROFILES`); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
+Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secrets in `deploy/secrets/` (`deploy/init-env.sh` writes both, `--missing` adds a newer release's secrets; `.env.example` documents them); the hosting server's export worker runs by default (`YGG_EXPORT_WORKER_REPLICAS=0` turns it off); the install guide is `apps/landing/src/content/docs/docs/install.mdx`.
 
 ## Invariants
 

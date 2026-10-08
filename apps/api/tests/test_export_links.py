@@ -87,14 +87,26 @@ async def _drop_archives(request: pytest.FixtureRequest, storage: Storage) -> As
         await storage.delete_prefix(prefix)
 
 
-async def link(bench: Bench, export_id: str, token: str | None = None) -> str:
-    """Set a fresh link token on the export; returns it."""
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def new_code() -> str:
+    """A link code as the web app makes it: 20 characters of Crockford's base32 in groups of 5."""
+    code = "".join(secrets.choice(CROCKFORD) for _ in range(20))
+    return "-".join(code[i : i + 5] for i in range(0, 20, 5))
+
+
+async def link(
+    bench: Bench, export_id: str, token: str | None = None, *, code: str | None = None
+) -> str:
+    """Set a fresh link token on the export (protected by ``code``, if given); returns it."""
     token = token or new_token()
     response = await bench.admin.put(
         f"{bench.url}/exports/{export_id}/link",
         json={
             "token": token,
             "link": {"enc": b64(os.urandom(96)), "id": export_id, "epoch": bench.ring.epoch},
+            **({"code": code} if code is not None else {}),
         },
     )
     assert response.status_code == 200, response.text
@@ -167,10 +179,15 @@ async def complete(
 
 
 async def ready(
-    bench: Bench, worker: Worker, parts: list[list[bytes]], *, days: int | None = None
+    bench: Bench,
+    worker: Worker,
+    parts: list[list[bytes]],
+    *,
+    days: int | None = None,
+    code: str | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """A ready `host` export whose parts hold ``parts`` (chunks per part): its ID, link token
-    and lease."""
+    (protected by ``code``, if given) and lease."""
     export_id, _ = await bench.queued(worker)
     if days is not None:
         async with bench.sessionmaker() as db:
@@ -178,7 +195,7 @@ async def ready(
                 update(Export).where(Export.id == uuid.UUID(export_id)).values(days=days)
             )
             await db.commit()
-    token = await link(bench, export_id)
+    token = await link(bench, export_id, code=code)
     lease = await worker.claim_export()
     assert lease is not None and lease["export"] == export_id
     for number, chunks in enumerate(parts, 1):
@@ -673,6 +690,162 @@ async def test_downloads_are_counted_and_audited_per_network_and_hour(
     events = [e["action"] for e in await bench.events() if e["objectId"] == export_id]
     assert events.count("export.download") == 2
     assert (await bench.detail(export_id))["downloads"] == 12
+
+
+# --- Protected links (owner decision on WP-54f) -----------------------------------------------
+
+
+async def test_protected_links_need_their_code(
+    bench: Bench, make_client: ClientFactory, settings: Settings
+) -> None:
+    worker = await bench.register()
+    code = new_code()
+    parts = [os.urandom(1200), os.urandom(800)]
+    export_id, token, _ = await ready(bench, worker, [[part] for part in parts], code=code)
+    detail = await bench.detail(export_id)
+    assert detail["linkProtected"] is True
+    plain = code.replace("-", "")
+    assert plain not in str(detail)
+    stored = await row(bench, export_id)
+    assert stored.link_code_hash is not None
+    assert stored.link_code_hash != hashlib.sha256(plain.encode()).digest()
+    assert plain.encode() not in stored.link_code_hash
+
+    name = f"export-{export_id}-part-0001.zip"
+    paths = [f"/x/{token}", f"/x/{token}?format=txt", f"/x/{token}?format=json"]
+    paths += [f"/x/{token}/1", f"/x/{token}/1/{name}", f"/x/{token}/2?format=json"]
+    async with make_client(ip="192.0.2.30", origin=None) as anyone, httpx2.AsyncClient() as http:
+        # Without the code, every answer about the export is refused (not counted as a miss).
+        for path in paths:
+            missing = await anyone.get(path)
+            assert (missing.status_code, problem_type(missing)) == (403, "link-code-required")
+        # A browser's navigation still goes to the link page: it reads nothing of the export.
+        page = await anyone.get(f"/x/{token}", headers={"Accept": "text/html"})
+        assert page.headers["location"] == f"/download#{token}"
+        # A wrong code.
+        wrong = await anyone.get(f"/x/{token}", headers={"X-Ygg-Link-Code": new_code()})
+        assert (wrong.status_code, problem_type(wrong)) == (403, "link-code-invalid")
+        garbage = await anyone.get(f"/x/{token}/1", headers={"X-Ygg-Link-Code": "x" * 200})
+        assert (garbage.status_code, problem_type(garbage)) == (403, "link-code-invalid")
+        # The right one, as typed in any of Crockford's readings.
+        for given in (code, plain, code.lower(), " ".join(code.split("-"))):
+            index = await anyone.get(f"/x/{token}", headers={"X-Ygg-Link-Code": given})
+            assert index.status_code == 200, (given, index.text)
+        right = {"X-Ygg-Link-Code": code}
+        listed = await anyone.get(f"/x/{token}", params={"format": "txt"}, headers=right)
+        assert listed.text.splitlines()[0] == f"{settings.web_origins[0]}/x/{token}/1/{name}"
+        for n, part in enumerate(parts, 1):
+            followed = await anyone.get(f"/x/{token}/{n}", headers=right)
+            assert followed.status_code == 303
+            assert (await http.get(followed.headers["location"])).content == part
+        # The link page's download: the URL as JSON, then a navigation to it.
+        as_json = await anyone.get(f"/x/{token}/2", params={"format": "json"}, headers=right)
+        assert as_json.status_code == 200, as_json.text
+        assert as_json.headers["cache-control"] == "no-store"
+        assert (await http.get(as_json.json()["url"])).content == parts[1]
+    assert (await row(bench, export_id)).downloads == 3
+
+    # Wrong codes are audited once per export, network and hour; no code is ever recorded.
+    events = [e for e in await bench.events() if e["objectId"] == export_id]
+    assert [e["action"] for e in events].count("export.link-code-refused") == 1
+    assert plain not in str(events)
+
+    # Replacing the link: with another code, the old one is wrong; without, no code is needed.
+    other = new_code()
+    replaced = await link(bench, export_id, code=other)
+    async with make_client(ip="198.51.100.31", origin=None) as anyone:
+        old = await anyone.get(f"/x/{replaced}", headers={"X-Ygg-Link-Code": code})
+        assert (old.status_code, problem_type(old)) == (403, "link-code-invalid")
+        ok = await anyone.get(f"/x/{replaced}", headers={"X-Ygg-Link-Code": other})
+        assert ok.status_code == 200
+        open_again = await link(bench, export_id)
+        assert (await bench.detail(export_id))["linkProtected"] is False
+        assert (await anyone.get(f"/x/{open_again}")).status_code == 200
+    # A code of another shape is refused: admins cannot choose a weak one.
+    for bad in ("1234", "ABCDE-FGHJK-MNPQR-STVW", "U" * 20, new_code() + "0"):
+        refused = await bench.admin.put(
+            f"{bench.url}/exports/{export_id}/link",
+            json={
+                "token": new_token(),
+                "link": {"enc": b64(os.urandom(96)), "id": export_id, "epoch": bench.ring.epoch},
+                "code": bad,
+            },
+        )
+        assert (refused.status_code, problem_type(refused)) == (422, "invalid-link-code"), bad
+
+
+async def test_wrong_codes_are_rate_limited_per_address_and_per_link(
+    bench: Bench, make_client: ClientFactory
+) -> None:
+    if time.time() % 60 > 45:
+        await asyncio.sleep(61 - time.time() % 60)
+    worker = await bench.register()
+    first_code, second_code = new_code(), new_code()
+    _, first, _ = await ready(bench, worker, [[os.urandom(100)]], code=first_code)
+    _, second, _ = await ready(bench, worker, [[os.urandom(100)]], code=second_code)
+
+    # Per address: wrong codes on two links (and unknown tokens) share the client's nine misses.
+    async with make_client(ip="203.0.113.40", origin=None) as guesser:
+        for token in [first] * 4 + [second] * 4:
+            wrong = await guesser.get(f"/x/{token}", headers={"X-Ygg-Link-Code": new_code()})
+            assert wrong.status_code == 403
+        assert (await guesser.get(f"/x/{new_token()}")).status_code == 404
+        # The tenth is refused whatever it is, the right code too: nothing is learnt.
+        limited = await guesser.get(f"/x/{first}", headers={"X-Ygg-Link-Code": first_code})
+        assert (limited.status_code, problem_type(limited)) == (429, "rate-limited")
+        assert "retry-after" in limited.headers
+
+    # Per link: guesses from many networks lock the link, for every network, until the minute
+    # ends; another link is not affected.
+    async with make_client(ip="198.51.100.41", origin=None) as elsewhere:
+        right = {"X-Ygg-Link-Code": first_code}
+        assert (await elsewhere.get(f"/x/{first}", headers=right)).status_code == 303
+    for n in range(5):
+        async with make_client(ip=f"10.{n}.0.1", origin=None) as guesser:
+            wrong = await guesser.get(f"/x/{first}", headers={"X-Ygg-Link-Code": new_code()})
+            assert wrong.status_code == 403
+    async with make_client(ip="198.51.100.42", origin=None) as elsewhere:
+        locked = await elsewhere.get(f"/x/{first}", headers={"X-Ygg-Link-Code": first_code})
+        assert (locked.status_code, problem_type(locked)) == (429, "rate-limited")
+        other = await elsewhere.get(f"/x/{second}", headers={"X-Ygg-Link-Code": second_code})
+        assert other.status_code == 303
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="needs curl")
+async def test_curl_downloads_with_a_code(bench: Bench, app: FastAPI, tmp_path: Path) -> None:
+    """A protected link with curl: the code in `X-Ygg-Link-Code` on the link, the URL list and
+    every part (curl sends it after the redirect to storage too, which ignores it)."""
+    worker = await bench.register()
+    code = new_code()
+    single = os.urandom(3000)
+    single_id, single_token, _ = await ready(bench, worker, [[single]], code=code)
+    parts = [os.urandom(2000), os.urandom(17)]
+    multi_id, multi_token, _ = await ready(bench, worker, [[part] for part in parts], code=code)
+    header = f"-H 'X-Ygg-Link-Code: {code}'"
+
+    async with served(app) as origin:
+        link = f"{origin}/x/{single_token}"
+        refused = await asyncio.create_subprocess_exec(
+            "curl", "-fsS", "-L", "-o", "nothing.zip", link, cwd=tmp_path, stderr=PIPE
+        )
+        await refused.communicate()
+        assert refused.returncode != 0 and not (tmp_path / "nothing.zip").exists()
+        await shell(f"curl -fsS {header} -L -C - -o export.zip '{link}'", tmp_path)
+        assert (tmp_path / "export.zip").read_bytes() == single
+
+        everything = tmp_path / "all"
+        everything.mkdir()
+        listing = f"{origin}/x/{multi_token}?format=txt"
+        await shell(
+            f"curl -fsS {header} -L --remote-name-all $(curl -fsS {header} '{listing}')",
+            everything,
+        )
+        names = [f"export-{multi_id}-part-{n:04d}.zip" for n in range(1, len(parts) + 1)]
+        assert sorted(p.name for p in everything.iterdir()) == names
+        for name, part in zip(names, parts, strict=True):
+            assert (everything / name).read_bytes() == part
+    assert (await row(bench, single_id)).downloads == 1
+    assert (await row(bench, multi_id)).downloads == 2
 
 
 # --- Worker destination, cancellation, reconciliation -----------------------------------------

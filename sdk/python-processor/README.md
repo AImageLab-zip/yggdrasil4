@@ -146,7 +146,7 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 
 ### The hosting server's export worker
 
-`ygg-export-worker bundled` is the optional `export-worker` service of `deploy/compose.yml` (install guide, "Export worker"): one identity for the instance, its keys made in `--state-dir` on first start, announced to the API with the instance token (`--token-file`, or `YGG_EXPORT_WORKER_TOKEN[_FILE]`), acting for every registration of those keys with the project root the server gives it, and writing to the host only. `--storage-endpoint` sends presigned storage requests to another address with the Host they were signed for (`http://garage:3900` inside Compose). `ygg-export-worker health --state-dir …` is its health check. Its operator can see what it packages, which is why admins are told so; `make export-worker` runs it against the development API.
+`ygg-export-worker bundled` is the `export-worker` service of `deploy/compose.yml`, on by default (install guide, "Export worker"): one identity for the instance, its keys made in `--state-dir` on first start, announced to the API with the instance token (`--token-file`, or `YGG_EXPORT_WORKER_TOKEN[_FILE]`), acting for every registration of those keys with the project root the server gives it, and writing to the host only. `--storage-endpoint` sends presigned storage requests to another address with the Host they were signed for (`http://garage:3900` inside Compose). `ygg-export-worker health --state-dir …` is its health check. Its operator can see what it packages, which is why admins are told so; `make export-worker` runs it against the development API.
 
 ## Docker
 

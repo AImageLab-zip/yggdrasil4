@@ -1,6 +1,6 @@
 # Yggdrasil on one machine (spec §16): Caddy (TLS, the web app, the landing site, the API and the
-# S3 host), the API, the job worker, PostgreSQL and Garage; optionally the hosting server's export
-# worker (profile `export-worker`). The install guide is
+# S3 host), the API, the job worker, PostgreSQL, Garage and the hosting server's export worker
+# (on by default; YGG_EXPORT_WORKER_REPLICAS=0 turns it off). The install guide is
 # apps/landing/src/content/docs/docs/install.mdx (served at /docs/install/).
 #
 #   deploy/init-env.sh            # once: deploy/.env with fresh secrets, then edit the URLs
@@ -171,9 +171,9 @@ services:
       retries: 3
       start_period: 30s
 
-  # The hosting server's export worker (WP-54e; architecture §18), opt-in with the Compose profile
-  # `export-worker` (COMPOSE_PROFILES=export-worker in deploy/.env). It decrypts what project
-  # admins grant it and packages it into the bucket's exports/ prefix, so THE OPERATOR CAN SEE
+  # The hosting server's export worker (WP-54e; architecture §18), part of the platform and on by
+  # default (owner decision on WP-54f); an operator turns it off with YGG_EXPORT_WORKER_REPLICAS=0
+  # in deploy/.env. It decrypts what project admins grant it and packages it into the bucket's exports/ prefix, so THE OPERATOR CAN SEE
   # THOSE EXPORTS WHILE THEY ARE PACKAGED; admins are told so before they start one. Its keys are
   # made on first start in its volume (never back it up: losing it only means admins register
   # the worker again). It reaches the API and Garage's S3 port on the internal `exports`
@@ -181,7 +181,6 @@ services:
   # public storage host; it sends them to garage:3900 with that Host.
   export-worker:
     <<: *hardening
-    profiles: [export-worker]
     image: ${YGG_EXPORT_WORKER_IMAGE:-yggdrasil-export-worker:local}
     build:
       context: ..
@@ -208,6 +207,10 @@ services:
         condition: service_healthy
       garage:
         condition: service_healthy
+    deploy:
+      # 1: on (the default); 0: off, so the service has no container (projects then use
+      # institution-run export workers only).
+      replicas: ${YGG_EXPORT_WORKER_REPLICAS:-1}
     healthcheck:
       test: ["CMD", "ygg-export-worker", "health", "--state-dir", "/state"]
       interval: 15s

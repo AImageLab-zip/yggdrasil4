@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Creates deploy/.env from .env.example, and deploy/secrets/ with fresh random secrets: the
 # database password, the OTP pepper, Garage's RPC secret and admin token, the API's S3 secret
-# key (the S3 access key ID, which every presigned URL shows, goes in .env) and the bundled export
-# worker's token. Empty smtp_password and metrics_token files are created for the operator to
+# key (the S3 access key ID, which every presigned URL shows, goes in .env) and the token of the
+# hosting server's export worker (which runs by default; YGG_EXPORT_WORKER_REPLICAS=0 in .env
+# turns it off). Empty smtp_password and metrics_token files are created for the operator to
 # fill in when needed. Refuses to overwrite an existing file, since the secrets of a running
 # instance must not change (a new S3 key or database password would lock the API out of its own
 # data).
@@ -35,6 +36,9 @@ if [[ "${1:-}" == "--missing" ]]; then
   umask 077
   added_secrets
   echo "init-env: $secrets/ holds every secret this release needs"
+  # Since the owner's decision on WP-54f the export worker is no longer behind a profile.
+  echo "init-env: the hosting server's export worker runs by default; to keep it off, set" \
+    "YGG_EXPORT_WORKER_REPLICAS=0 in deploy/.env (COMPOSE_PROFILES=export-worker is no longer needed)"
   exit 0
 fi
 

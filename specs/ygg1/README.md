@@ -160,7 +160,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `job-parameters` | a processor job's parameters, UTF-8 JSON (`specs/processor/api-v1.md` §2) | the `id` of its `GrantedPayload` |
 | `job-log` | a job log line or a job's error details (`urn:ygg:schema:processor:api:job-log-entry:1`); also an export's failure details and an export worker's note of where it stored an archive (`specs/export/api-v1.md`) | the line's or the failure's `id` |
 | `export-parameters` | an export's parameters, UTF-8 JSON (`specs/export/api-v1.md` §2), under a key derived like a member's object key and granted to the export worker | the `id` of its `GrantedPayload` |
-| `export-link` | an export's download link token, sealed for the project's admins (`specs/export/api-v1.md` §2) | the export ID |
+| `export-link` | an export's download link token (and, for a protected link, its code on a second line), sealed for the project's admins (`specs/export/api-v1.md` §2) | the export ID |
 | `key-bundle` | a user's identity private keys (§11.1) | the user ID |
 | `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |

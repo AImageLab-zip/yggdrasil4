@@ -61,7 +61,8 @@ async function linkOf(page: Page, exportId: string): Promise<string> {
   const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
   await expect(row).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
   await row.locator('[data-guide="export-copy-link"]').click();
-  const field = page.locator('[data-guide="export-link-value"] input');
+  // In the dialog: the New export panel shows the started export's link too.
+  const field = page.getByRole("dialog").locator('[data-guide="export-link-value"] input');
   await expect(field).toHaveValue(/\/x\/ygx_/);
   const link = await field.inputValue();
   await page.locator('[data-guide="export-link-close"]').click();

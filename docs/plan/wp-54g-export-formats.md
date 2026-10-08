@@ -13,6 +13,7 @@ Exports carry the formats spec §14 promises for the first release: tables for c
 
 - **WP-54d:** the native layout (`specs/export/native-v1.md`), the worker's format registry and descriptor (`formats`), the dataset card skeleton; labelmaps exported as stored.
 - **WP-54f:** the Export page's format options and card text field.
+- **Owner decisions after WP-54f** (its handoff notes): a link may be protected with a code (`X-Ygg-Link-Code`; the user guide and privacy notice should say what is recorded: refused codes are audited per network and hour, never the code), and the hosting server's export worker runs by default and on the hosted service (the terms of use and privacy notice drafts should say the operator can see exports while they are packaged).
 - **SDK** (WP-30, WP-63): `yggdrasil_processor.volumes` (series on their canonical geometry; NIfTI, DICOM), `labelmap.write_labelmap` and the labelmap format of `specs/geometry/volume-v1`.
 - **WP-54:** the terms of use and privacy notice drafts on the docs site.
 

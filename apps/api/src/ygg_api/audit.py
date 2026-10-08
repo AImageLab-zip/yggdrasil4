@@ -118,6 +118,8 @@ class AuditAction(StrEnum):
     EXPORT_READY = "export.ready"
     EXPORT_LINK = "export.link"
     EXPORT_DOWNLOAD = "export.download"
+    EXPORT_LINK_CODE_REFUSED = "export.link-code-refused"
+    """A wrong code for a protected link (at most once per export, coarse network and hour)."""
     EXPORT_REVOKE = "export.revoke"
     EXPORT_EXPIRE = "export.expire"
     EXPORT_PURGE = "export.purge"

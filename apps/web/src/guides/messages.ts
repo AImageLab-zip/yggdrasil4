@@ -157,12 +157,12 @@ const pageTours = defineMessages({
   "guide.export.list": {
     id: "guide.export.list",
     defaultMessage:
-      "Exports with their progress, size and expiry. Copy a ready export's link and curl command, replace the link, or revoke it to delete the files.",
+      "Exports with their progress, size and expiry. Copy a ready export's link, its code if it is protected, and the curl command; replace the link, or revoke it to delete the files.",
   },
   "guide.download.page": {
     id: "guide.download.page",
     defaultMessage:
-      "An export shared with you: anyone with this link can download it until it expires.",
+      "An export shared with you: anyone with this link, and its code if it has one, can download it until it expires.",
   },
   "guide.download.parts": {
     id: "guide.download.parts",

@@ -6,7 +6,7 @@
  * Cancel while it runs, Delete for a draft whose creation was interrupted.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, type BadgeTone, Button, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
+import { Badge, type BadgeTone, Button, Checkbox, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
 import { useState } from "react";
 import {
   defineMessage,
@@ -28,6 +28,7 @@ import {
   exportWorkersQuery,
   linkQuery,
   revokeExport,
+  type SharedLink,
   setLink,
   UNFINISHED,
   workerDescriptorOf,
@@ -61,6 +62,13 @@ const messages = defineMessages({
     defaultMessage:
       "Anyone with this link downloads the archive without signing in, until it expires or is revoked. Share it only with the people who should have the data.",
   },
+  linkTextProtected: {
+    id: "export.link.textProtected",
+    defaultMessage:
+      "Anyone with this link and its code downloads the archive without signing in, until it expires or is revoked. Share them only with the people who should have the data.",
+  },
+  protectNew: { id: "export.replace.protect", defaultMessage: "Protect the new link with a code" },
+  protectedBadge: { id: "export.list.protected", defaultMessage: "Link with a code" },
   replaceTitle: { id: "export.replace.title", defaultMessage: "Replace the link?" },
   replaceText: {
     id: "export.replace.text",
@@ -147,7 +155,7 @@ function LinkDialog({
 }: {
   project: Project;
   row: ExportRow;
-  link?: string;
+  link?: SharedLink;
   onClose: () => void;
 }) {
   const intl = useIntl();
@@ -157,14 +165,22 @@ function LinkDialog({
     <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide="export-link-dialog">
       <Dialog title={intl.formatMessage(messages.linkTitle)} className="max-w-2xl">
         <p className="text-sm">
-          <FormattedMessage {...messages.linkText} />
+          <FormattedMessage
+            {...(link?.code || row.linkProtected ? messages.linkTextProtected : messages.linkText)}
+          />
         </p>
         {opened.error && (
           <p role="alert" className="text-sm text-error-fg">
             {errorMessage(intl, opened.error)}
           </p>
         )}
-        {link && <LinkFields link={link} parts={Math.max(row.parts.length, 1)} />}
+        {link && (
+          <LinkFields
+            link={link.url}
+            code={link.code}
+            parts={row.status === "ready" ? Math.max(row.parts.length, 1) : undefined}
+          />
+        )}
         <div className="flex justify-end">
           <Button variant="primary" onPress={onClose} data-guide="export-link-close">
             <FormattedMessage {...messages.close} />
@@ -184,14 +200,15 @@ function ConfirmDialog({
   project: Project;
   action: Action;
   onClose: () => void;
-  onLink: (row: ExportRow, link: string) => void;
+  onLink: (row: ExportRow, link: SharedLink) => void;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { kind, row } = action;
+  const [protect, setProtect] = useState(row.linkProtected);
   const run = useMutation({
     mutationFn: async () => {
-      if (kind === "replace") return setLink(queryClient, project.id, row.id);
+      if (kind === "replace") return setLink(queryClient, project.id, row.id, { protect });
       if (kind === "revoke") await revokeExport(queryClient, project.id, row.id);
       else await cancelExport(queryClient, project.id, row.id);
       return null;
@@ -213,6 +230,11 @@ function ConfirmDialog({
     <Modal isOpen onOpenChange={(open) => !open && onClose()} data-guide={`export-${kind}-dialog`}>
       <Dialog title={intl.formatMessage(title)} role="alertdialog">
         <p className="text-sm">{intl.formatMessage(body)}</p>
+        {kind === "replace" && (
+          <Checkbox isSelected={protect} onChange={setProtect} data-guide="export-replace-protect">
+            {intl.formatMessage(messages.protectNew)}
+          </Checkbox>
+        )}
         {run.error && (
           <p role="alert" className="text-sm text-error-fg">
             {errorMessage(intl, run.error)}
@@ -256,7 +278,7 @@ export function ExportsList({ project }: { project: Project }) {
     enabled: !!project.membership?.permissions.includes("members.manage"),
   });
   const [action, setAction] = useState<Action | null>(null);
-  const [shown, setShown] = useState<{ row: ExportRow; link?: string } | null>(null);
+  const [shown, setShown] = useState<{ row: ExportRow; link?: SharedLink } | null>(null);
   const emails = new Map(members.data?.map((m) => [m.userId, m.email]));
   const names = new Map(workers.data?.map((w) => [w.id, workerDescriptorOf(w).name]));
   const rows = exports.data?.items ?? [];
@@ -321,6 +343,11 @@ export function ExportsList({ project }: { project: Project }) {
                 {row.operatorVisible && (
                   <Badge tone="warn" data-guide="export-operator-visible">
                     {intl.formatMessage(messages.operatorVisible)}
+                  </Badge>
+                )}
+                {row.linkProtected && row.destination === "host" && (
+                  <Badge tone="info" data-guide="export-link-protected">
+                    {intl.formatMessage(messages.protectedBadge)}
                   </Badge>
                 )}
                 <div className="flex basis-full flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">

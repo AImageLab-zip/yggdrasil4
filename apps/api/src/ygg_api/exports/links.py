@@ -33,19 +33,36 @@ apply. Every request checks, in order:
   file name (``export-{export id}-part-NNNN.zip``). ``/x/{token}/{n}/{file name}`` answers as
   ``/x/{token}/{n}`` does; the name is only for clients that name files after the URL.
 
+**Protected links** (owner decision on WP-54f): the admin may protect a link with a **code**
+the downloader must also give, in the ``X-Ygg-Link-Code`` header (never in the URL, so it
+reaches no access log). The code is made in the admin's browser: 20 characters of Crockford's
+base32 (100 random bits), shown in four groups of five; the server refuses any other shape, so
+no admin can choose a weak one, and keeps only its SHA-256 salted with the export ID
+(`code_hash`): at 100 bits, a slow hash would add nothing against offline guessing. Every
+answer for a protected link (the index, the URL list, each part) needs the code, checked
+right after the token and before anything about the export is told: none is 403
+`link-code-required`; a wrong one is 403 `link-code-invalid`, counted against the client
+(with unknown tokens) and against the link, both ``export_link_misses_per_minute``, and once
+either is used up every code is 429 until the minute ends, the right one too, so a refused
+client learns nothing; `export.link-code-refused` is audited at most once per export, network
+and clock hour. A part link with ``?format=json`` answers ``{url}`` instead of the redirect, so
+the link page can send the header and then navigate to the download.
+
 A presigned GET lives ``export_download_url_ttl_seconds`` and never past the expiry. Each
 redirect counts as a download: its time and the client's coarse network are recorded, and
 `export.download` is audited at most once per export, network and clock hour.
 """
 
+import contextlib
 import hashlib
+import hmac
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Request, Response
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import Field
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
@@ -82,9 +99,31 @@ DOWNLOAD_AUDIT_WINDOW = "hour"
 
 LinkToken = Annotated[str, Field(pattern=TOKEN.pattern)]
 
+CODE_HEADER = "X-Ygg-Link-Code"
+"""The request header a protected link's code travels in."""
+CODE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{20}$")
+"""A link code, normalised: 20 characters of Crockford's base32, 100 random bits."""
+_CODE_SEPARATORS = re.compile(r"[\s-]")
+_CODE_CONFUSABLES = str.maketrans({"O": "0", "I": "1", "L": "1"})
+
 
 def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode("ascii")).digest()
+
+
+def normalise_code(text: str) -> str | None:
+    """A link code as typed (any case, grouped with hyphens or spaces, O for 0 and I or L for
+    1, as Crockford's base32 reads them), or None when it is not one."""
+    if len(text) > 64:
+        return None
+    code = _CODE_SEPARATORS.sub("", text).upper().translate(_CODE_CONFUSABLES)
+    return code if CODE.match(code) else None
+
+
+def code_hash(export_id: uuid.UUID, code: str) -> bytes:
+    """What the server keeps of a link code: SHA-256 under a fixed label, salted with the
+    export ID. The code's 100 random bits make offline guessing hopeless at any hash speed."""
+    return hashlib.sha256(b"ygg-export-link-code\0" + export_id.bytes + code.encode()).digest()
 
 
 # --- Admins: set, replace and revoke ---------------------------------------------------------
@@ -96,7 +135,12 @@ class LinkRequest(ApiModel):
     base64). The server stores only its SHA-256."""
     link: EncryptedText
     """The same token sealed for the project's admins: an `export-link` small object whose
-    `id` is the export ID, at the current epoch."""
+    `id` is the export ID, at the current epoch (with the code, when there is one)."""
+    code: str | None = Field(default=None, max_length=64)
+    """A code that protects the link: 20 characters of Crockford's base32 (100 random bits)
+    made by the client, hyphens allowed. Downloads must then send it in `X-Ygg-Link-Code`.
+    The server stores only a salted hash. Absent or null: the link works without a code (and a
+    replaced link loses its code)."""
 
 
 member_router = APIRouter(prefix="/projects/{project_id}/exports", tags=["exports"])
@@ -132,7 +176,17 @@ async def set_link(
     if body.link.id != export.id:
         raise ProblemError(422, "invalid-link", "The sealed link's ID must be the export's ID.")
     epochs.check_current(access.project, body.link.epoch)
+    code = None
+    if body.code is not None:
+        code = normalise_code(body.code)
+        if code is None:
+            raise ProblemError(
+                422,
+                "invalid-link-code",
+                "A link code is 20 characters of Crockford's base32 (100 random bits).",
+            )
     export.link_hash = token_hash(body.token)
+    export.link_code_hash = code_hash(export.id, code) if code is not None else None
     export.link = body.link.model_dump(mode="json", by_alias=True)
     await audit.append(
         db,
@@ -205,6 +259,13 @@ class LinkIndex(ApiModel):
     parts: list[LinkPart]
 
 
+class PartDownload(ApiModel):
+    """A part link's answer with `format=json`: the download URL it would redirect to."""
+
+    url: str
+    """A fresh presigned GET of the part on the storage host."""
+
+
 public_router = APIRouter(prefix="/x", tags=["links"])
 
 TokenPath = Annotated[str, Path(max_length=200, description="The link token (`ygx_…`).")]
@@ -228,6 +289,63 @@ async def _miss(db: AsyncSession, settings: AppSettings, request: Request) -> Pr
     return ProblemError(404, "not-found", "No such export link.")
 
 
+CODE_MISS = "export-link-code-miss"
+"""The rate-limit kind of wrong codes per link (per client, they count as link misses)."""
+CODE_AUDIT = "export-link-code-audit"
+"""A one-hour counter per export and network: `export.link-code-refused` is audited on its
+first count."""
+
+
+async def _check_code(
+    db: AsyncSession, settings: AppSettings, request: Request, export: Export
+) -> None:
+    """A protected link: the request must carry the right code. Refusals commit their counts."""
+    given = request.headers.get(CODE_HEADER)
+    if given is None:
+        await db.rollback()
+        raise ProblemError(
+            403, "link-code-required", f"This link is protected: send its code in {CODE_HEADER}."
+        )
+    network = client_network(request)
+    limit = settings.export_link_misses_per_minute
+    link = str(export.id)
+    try:
+        await ratelimit.check(
+            db, settings, "export-link-miss", network, limit, window_seconds=MISS_WINDOW_SECONDS
+        )
+        await ratelimit.check(
+            db, settings, CODE_MISS, link, limit, window_seconds=MISS_WINDOW_SECONDS
+        )
+    except ProblemError:
+        await db.rollback()
+        raise
+    code = normalise_code(given)
+    expected = export.link_code_hash or b""
+    if code is not None and hmac.compare_digest(code_hash(export.id, code), expected):
+        return
+    for kind, subject in (("export-link-miss", network), (CODE_MISS, link)):
+        # Checked above, so this attempt is answered as wrong and the next one as limited.
+        with contextlib.suppress(ProblemError):
+            await ratelimit.hit(
+                db, settings, kind, subject, limit, window_seconds=MISS_WINDOW_SECONDS
+            )
+    try:
+        await ratelimit.hit(db, settings, CODE_AUDIT, f"{link}\0{network}", 1, window_seconds=3600)
+        first = True
+    except ProblemError:
+        first = False
+    if first:
+        await audit.append(
+            db,
+            audit.AuditAction.EXPORT_LINK_CODE_REFUSED,
+            actor_id=None,
+            object_id=export.id,
+            project_id=export.project_id,
+        )
+    await db.commit()
+    raise ProblemError(403, "link-code-invalid", "Wrong code for this link.")
+
+
 async def _resolve(
     db: AsyncSession, settings: AppSettings, request: Request, token: str, *, lock: bool
 ) -> tuple[Export, list[ExportPart]]:
@@ -238,6 +356,8 @@ async def _resolve(
         export = await db.scalar(query.with_for_update() if lock else query)
     if export is None:
         raise await _miss(db, settings, request)
+    if export.link_code_hash is not None:
+        await _check_code(db, settings, request, export)
     now = datetime.now(UTC)
     if export.status is ExportStatus.REVOKED:
         raise ProblemError(
@@ -292,8 +412,11 @@ async def _download(
     request: Request,
     export: Export,
     part: ExportPart,
+    *,
+    as_json: bool = False,
 ) -> Response:
-    """Count the download, then redirect to a fresh presigned GET of ``part``."""
+    """Count the download, then redirect to a fresh presigned GET of ``part`` (or, ``as_json``,
+    answer it as ``{url}``)."""
     if export.expires_at is None or part.object_key is None:
         raise RuntimeError("A ready part without its expiry or object")
     now = datetime.now(UTC)
@@ -325,6 +448,8 @@ async def _download(
         expires_in=min(settings.export_download_url_ttl_seconds, remaining),
     )
     await db.commit()
+    if as_json:
+        return JSONResponse(PartDownload(url=url).model_dump(mode="json"), headers=NO_STORE)
     return RedirectResponse(url, status_code=303, headers={"Referrer-Policy": "no-referrer"})
 
 
@@ -391,7 +516,8 @@ async def open_link(
     """Follow an export link, signed out: a browser is sent to the app's link page; otherwise a
     single-part export redirects to its download, a multi-part one answers its index (so does
     any export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'
-    URLs as plain text, one per line."""
+    URLs as plain text, one per line. A protected link needs its code in `X-Ygg-Link-Code` for
+    every answer but the browser's redirect, which reads nothing of the export."""
     if format is None and TOKEN.match(token) and _wants_page(request):
         # A browser following the link: the app's link page shows the parts, their SHA-256s,
         # the expiry and the curl commands. The token stays in the fragment, which browsers
@@ -409,11 +535,20 @@ async def open_link(
     return await _download(db, storage, settings, request, export, parts[0])
 
 
-@public_router.get(
-    "/{token}/{part}",
-    status_code=303,
-    responses={303: {"description": "The part's download URL."}},
-)
+PartFormat = Annotated[
+    Literal["json"] | None,
+    Query(
+        description="`json`: answer the download URL as `PartDownload` instead of redirecting "
+        "(for a page that must send a protected link's code)."
+    ),
+]
+PART_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {"model": PartDownload, "description": "With `format=json`: the download URL."},
+    303: {"description": "The part's download URL."},
+}
+
+
+@public_router.get("/{token}/{part}", status_code=303, responses=PART_RESPONSES)
 async def open_part(
     token: TokenPath,
     part: Annotated[int, Path(ge=1, le=9999)],
@@ -421,16 +556,14 @@ async def open_part(
     db: Session,
     storage: AppStorage,
     settings: AppSettings,
+    format: PartFormat = None,
 ) -> Response:
-    """Follow the link of one archive part, signed out: 303 to its download URL."""
-    return await _open_part(db, storage, settings, request, token, part)
+    """Follow the link of one archive part, signed out: 303 to its download URL (with
+    `format=json`, the URL as JSON)."""
+    return await _open_part(db, storage, settings, request, token, part, as_json=format == "json")
 
 
-@public_router.get(
-    "/{token}/{part}/{name}",
-    status_code=303,
-    responses={303: {"description": "The part's download URL."}},
-)
+@public_router.get("/{token}/{part}/{name}", status_code=303, responses=PART_RESPONSES)
 async def open_named_part(
     token: TokenPath,
     part: Annotated[int, Path(ge=1, le=9999)],
@@ -446,11 +579,12 @@ async def open_named_part(
     db: Session,
     storage: AppStorage,
     settings: AppSettings,
+    format: PartFormat = None,
 ) -> Response:
     """Follow the link of one archive part as the URL list names it, signed out: 303 to its
     download URL, as `/x/{token}/{part}`."""
     del name
-    return await _open_part(db, storage, settings, request, token, part)
+    return await _open_part(db, storage, settings, request, token, part, as_json=format == "json")
 
 
 async def _open_part(
@@ -460,10 +594,12 @@ async def _open_part(
     request: Request,
     token: str,
     part: int,
+    *,
+    as_json: bool = False,
 ) -> Response:
     export, parts = await _resolve(db, settings, request, token, lock=True)
     found = next((row for row in parts if row.number == part), None)
     if found is None:
         await db.rollback()
         raise ProblemError(404, "not-found", "The export has no such part.")
-    return await _download(db, storage, settings, request, export, found)
+    return await _download(db, storage, settings, request, export, found, as_json=as_json)

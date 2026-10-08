@@ -8,6 +8,7 @@ import hashlib
 import hmac
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,45 @@ def subject_hash(settings: Settings, kind: str, subject: str) -> bytes:
     )
 
 
+def _window(settings: Settings, window_seconds: int | None) -> tuple[int, int, int]:
+    """The window's length, the current epoch second and the window's start."""
+    window = window_seconds or settings.rate_limit_window_seconds
+    epoch = int(datetime.now(UTC).timestamp())
+    return window, epoch, epoch - epoch % window
+
+
+def _refused(window: int, epoch: int, start: int) -> ProblemError:
+    return ProblemError(
+        429,
+        "rate-limited",
+        "Too many attempts; try again later.",
+        headers={"Retry-After": str(start + window - epoch)},
+    )
+
+
+async def check(
+    db: AsyncSession,
+    settings: Settings,
+    kind: str,
+    subject: str,
+    limit: int,
+    *,
+    window_seconds: int | None = None,
+) -> None:
+    """Answer 429 if ``subject`` already used up ``limit`` this window, counting nothing: for
+    limits that only failures consume, checked before the attempt is judged, so that a refused
+    client learns nothing from its next attempt (not even whether it was right)."""
+    window, epoch, start = _window(settings, window_seconds)
+    count = await db.scalar(
+        select(RateLimitCounter.count).where(
+            RateLimitCounter.bucket == subject_hash(settings, kind, subject),
+            RateLimitCounter.window_start == datetime.fromtimestamp(start, UTC),
+        )
+    )
+    if count is not None and count >= limit:
+        raise _refused(window, epoch, start)
+
+
 async def hit(
     db: AsyncSession,
     settings: Settings,
@@ -39,9 +79,7 @@ async def hit(
 
     The count is written in the caller's transaction, so the caller must commit it.
     """
-    window = window_seconds or settings.rate_limit_window_seconds
-    epoch = int(datetime.now(UTC).timestamp())
-    start = epoch - epoch % window
+    window, epoch, start = _window(settings, window_seconds)
     bucket = subject_hash(settings, kind, subject)
     statement = (
         insert(RateLimitCounter)
@@ -54,9 +92,4 @@ async def hit(
     )
     count = await db.scalar(statement)
     if count is not None and count > limit:
-        raise ProblemError(
-            429,
-            "rate-limited",
-            "Too many attempts; try again later.",
-            headers={"Retry-After": str(start + window - epoch)},
-        )
+        raise _refused(window, epoch, start)

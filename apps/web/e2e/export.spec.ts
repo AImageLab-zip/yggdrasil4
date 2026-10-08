@@ -11,6 +11,9 @@
  * - the project's audit view lists `export.operator-visible` for the bundled worker's exports;
  *   an institution-run worker, registered from its descriptor file and public keys, shows the
  *   other wording and its export has no such event;
+ * - a protected link (owner decision on WP-54f): Replace link with a code; the link page asks
+ *   for it, refuses a wrong one and downloads with the right one; the curl command shown (the
+ *   code in `X-Ygg-Link-Code`) downloads the same archive, and curl without it is refused;
  * - Revoke: the link page then says the link was revoked and the parts are gone from storage
  *   (listed under `exports/{project}/{export}/` only: the bucket is shared); an expired export
  *   (its expiry moved into the past in the database) says it expired;
@@ -18,7 +21,7 @@
  *   their API calls are refused.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
@@ -197,10 +200,12 @@ async function copyLink(page: Page, exportId: string): Promise<string> {
   const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
   await expect(row).toHaveAttribute("data-status", "ready", { timeout: 30_000 });
   await row.locator('[data-guide="export-copy-link"]').click();
-  const field = page.locator('[data-guide="export-link-value"] input');
+  // In the dialog: the New export panel shows the link of an export started here too.
+  const dialog = page.getByRole("dialog");
+  const field = dialog.locator('[data-guide="export-link-value"] input');
   await expect(field).toHaveValue(/\/x\/ygx_[A-Za-z0-9_-]{43}$/);
   const link = await field.inputValue();
-  await expect(page.locator('[data-guide="export-link-curl"] input')).toHaveValue(
+  await expect(dialog.locator('[data-guide="export-link-curl"] input')).toHaveValue(
     `curl -L -C - -o export.zip '${link}'`,
   );
   await page.locator('[data-guide="export-link-close"]').click();
@@ -426,6 +431,74 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     await admin.locator('[data-guide="project-export"]').click();
   });
 
+  let protectedToken = "";
+  let protectedCode = "";
+  await test.step("a protected link: the code is asked for, checked and sent", async () => {
+    const zip = new Uint8Array(await (await fetch(`${WEB_URL}/x/${token}/1`)).arrayBuffer());
+    const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
+    await row.locator('[data-guide="export-replace-link"]').click();
+    const replace = admin.locator('[data-guide="export-replace-dialog"]');
+    await replace.getByText("Protect the new link with a code", { exact: true }).click();
+    await admin.locator('[data-guide="export-replace-confirm"]').click();
+    const field = admin.locator('[data-guide="export-link-value"] input');
+    await expect(field).toHaveValue(/\/x\/ygx_[A-Za-z0-9_-]{43}$/);
+    const replaced = await field.inputValue();
+    protectedToken = replaced.split("/x/")[1] ?? "";
+    expect(protectedToken).not.toBe(token);
+    const codeField = admin.locator('[data-guide="export-link-code"] input');
+    await expect(codeField).toHaveValue(/^([0-9A-HJKMNP-TV-Z]{5}-){3}[0-9A-HJKMNP-TV-Z]{5}$/);
+    protectedCode = await codeField.inputValue();
+    const command = await admin.locator('[data-guide="export-link-curl"] input').inputValue();
+    expect(command).toBe(
+      `curl -H 'X-Ygg-Link-Code: ${protectedCode}' -L -C - -o export.zip '${replaced}'`,
+    );
+    await expect(admin.locator('[data-guide="export-link-copy-both"]')).toBeVisible();
+    await expectNoViolations(admin);
+    await admin.locator('[data-guide="export-link-close"]').click();
+    await expect(row.locator('[data-guide="export-link-protected"]')).toBeVisible();
+    // The sealed copy holds the code: Copy link shows it again.
+    await row.locator('[data-guide="export-copy-link"]').click();
+    await expect(admin.locator('[data-guide="export-link-code"] input')).toHaveValue(protectedCode);
+    await admin.locator('[data-guide="export-link-close"]').click();
+
+    // The old link stops; the new one asks for its code.
+    await anyone.goto(`${WEB_URL}/x/${token}`);
+    await expect(anyone.locator('[data-guide="download-state"]')).toHaveAttribute(
+      "data-state",
+      "unknown",
+    );
+    await anyone.goto(`${WEB_URL}/x/${protectedToken}`);
+    await expect(anyone).toHaveURL(new RegExp(`/download#${protectedToken}$`));
+    const state = anyone.locator('[data-guide="download-state"]');
+    await expect(state).toHaveAttribute("data-state", "code");
+    await expectNoViolations(anyone);
+    const code = anyone.getByRole("textbox", { name: "Code" });
+    await code.fill("ABCDE-FGHJK-MNPQR-STVWX");
+    await anyone.getByRole("button", { name: "Open" }).click();
+    await expect(state).toHaveAttribute("data-state", "codeWrong");
+    await expect(state).toHaveText("Wrong code. Check it and try again.");
+    await expect(anyone.locator('[data-guide="download-summary"]')).toHaveCount(0);
+    // The right code, typed in lower case: the parts, the SHA-256 and a working download.
+    await code.fill(protectedCode.toLowerCase());
+    await anyone.getByRole("button", { name: "Open" }).click();
+    await expect(anyone.locator('[data-guide="download-summary"]')).toContainText("in 1 part");
+    await expect(anyone.locator('[data-guide="download-part"]')).toContainText(sha256(zip));
+    const download = anyone.waitForEvent("download");
+    await anyone.locator('[data-guide="download-part-link"]').click();
+    const saved = await (await download).path();
+    expect(sha256(new Uint8Array(readFileSync(saved)))).toBe(sha256(zip));
+    await expectNoViolations(anyone);
+
+    // curl: refused without the code, the shown command downloads the archive.
+    const dir = testInfo.outputPath("curl");
+    mkdirSync(dir, { recursive: true });
+    const refused = spawnSync("curl", ["-fsS", "-L", "-o", "refused.zip", replaced], { cwd: dir });
+    expect(refused.status).not.toBe(0);
+    const fetched = spawnSync("sh", ["-c", command], { cwd: dir, encoding: "utf8" });
+    expect(fetched.status, fetched.stderr).toBe(0);
+    expect(sha256(new Uint8Array(readFileSync(`${dir}/export.zip`)))).toBe(sha256(zip));
+  });
+
   await test.step("revoke: the link page says so and the parts are gone", async () => {
     expect(storedParts(project.id, first).length).toBe(1);
     const row = admin.locator(`[data-guide="export-row"][data-export="${first}"]`);
@@ -435,7 +508,10 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
     );
     await admin.locator('[data-guide="export-revoke-confirm"]').click();
     await expect(row).toHaveAttribute("data-status", "revoked");
-    await anyone.goto(`${WEB_URL}/x/${token}`);
+    // A protected link says nothing without its code, then that it was revoked.
+    await anyone.goto(`${WEB_URL}/x/${protectedToken}`);
+    await anyone.getByRole("textbox", { name: "Code" }).fill(protectedCode);
+    await anyone.getByRole("button", { name: "Open" }).click();
     await expect(anyone.locator('[data-guide="download-state"]')).toHaveText(
       "This link was revoked: the archive's files are deleted.",
     );

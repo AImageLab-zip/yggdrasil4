@@ -20,6 +20,8 @@ export interface ExportForm {
   readonly worker: string;
   readonly destination: Destination;
   readonly days: number;
+  /** Protect the link with a code downloads must send (host destination). */
+  readonly protectLink: boolean;
   readonly formats: readonly string[];
   readonly names: "ids" | "pseudonyms";
   readonly title: string;
@@ -45,6 +47,7 @@ export const EMPTY_FORM: ExportForm = {
   worker: "",
   destination: "host",
   days: DEFAULT_DAYS,
+  protectLink: false,
   formats: ["ygg-native"],
   names: "ids",
   title: "",

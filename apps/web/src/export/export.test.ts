@@ -2,6 +2,7 @@ import { validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation } from "../annotate/api.ts";
 import { ProjectIndex } from "../data/projectIndex.ts";
+import { newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
 import { checkedParameters, InvalidParameters } from "./create.ts";
 import { decodeForm, EMPTY_FORM, formDraftId, parametersOf } from "./form.ts";
 import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
@@ -215,5 +216,35 @@ describe("the form", () => {
     expect(curlCommand("https://app/x/t", 3)).toBe(
       "curl -L --remote-name-all $(curl -fsS 'https://app/x/t?format=txt')",
     );
+    // An unknown number of parts (before the export is ready): the URL list works for any.
+    expect(curlCommand("https://app/x/t")).toBe(curlCommand("https://app/x/t", 3));
+  });
+
+  it("sends a protected link's code in a header on every request", () => {
+    const code = "ABCDE-FGHJK-MNPQR-STVWX";
+    expect(curlCommand("https://app/x/t", 1, code)).toBe(
+      `curl -H 'X-Ygg-Link-Code: ${code}' -L -C - -o export.zip 'https://app/x/t'`,
+    );
+    expect(curlCommand("https://app/x/t", 2, code)).toBe(
+      `curl -H 'X-Ygg-Link-Code: ${code}' -L --remote-name-all $(curl -fsS -H 'X-Ygg-Link-Code: ${code}' 'https://app/x/t?format=txt')`,
+    );
+  });
+
+  it("makes link codes of 100 random bits in Crockford's base32", () => {
+    const codes = new Set(Array.from({ length: 200 }, () => newLinkCode()));
+    expect(codes.size).toBe(200);
+    for (const code of codes)
+      expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{5}-){3}[0-9A-HJKMNP-TV-Z]{5}$/);
+    const seen = new Set([...codes].join("").replace(/-/g, ""));
+    expect(seen.size).toBe(32);
+  });
+
+  it("seals the token and the code together, and reads older copies", () => {
+    const token = `ygx_${"A".repeat(43)}`;
+    expect(parseSealedLink(sealedLinkText(token, null))).toEqual({ token, code: null });
+    expect(parseSealedLink(sealedLinkText(token, "ABCDE-FGHJK-MNPQR-STVWX"))).toEqual({
+      token,
+      code: "ABCDE-FGHJK-MNPQR-STVWX",
+    });
   });
 });

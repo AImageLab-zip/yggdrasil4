@@ -3,7 +3,8 @@
  * of key grants. The crypto worker seals the parameters (`specs/export/parameters-v1`) as an
  * `export-parameters` small object granted to the export worker, and the page posts the draft;
  * then the worker grants each object's key and the page posts the inputs in batches; then, for
- * the `host` destination, a new link token goes with its sealed copy; then the start. After the
+ * the `host` destination, a new link token (and, when the admin protects the link, a code) goes
+ * with its sealed copy; then the start. After the
  * start the export no longer needs the browser.
  *
  * An interrupted creation leaves a draft: `resume` posts what the draft lacks (the inputs it holds
@@ -15,7 +16,13 @@ import { type ExportParameters, validate } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { onLatestLog } from "../projects/members.ts";
-import { type Destination, type ExportRow, refreshExports, setLink } from "./api.ts";
+import {
+  type Destination,
+  type ExportRow,
+  refreshExports,
+  type SharedLink,
+  setLink,
+} from "./api.ts";
 import {
   type AnnotationChoice,
   collectInputs,
@@ -35,6 +42,8 @@ export interface ExportOptions {
   readonly destination: Destination;
   readonly days: number;
   readonly parameters: ExportParameters;
+  /** Protect the link with a code (host destination). */
+  readonly protectLink: boolean;
 }
 
 export type Phase = "collect" | "draft" | "inputs" | "link" | "start";
@@ -135,12 +144,13 @@ async function finish(
   projectId: string,
   exportId: string,
   destination: Destination,
+  protect: boolean,
   progress: (p: Progress) => void,
-): Promise<{ row: ExportRow; link: string | null }> {
-  let link: string | null = null;
+): Promise<{ row: ExportRow; link: SharedLink | null }> {
+  let link: SharedLink | null = null;
   if (destination === "host") {
     progress({ phase: "link", done: 0, total: 1 });
-    link = await setLink(queryClient, projectId, exportId);
+    link = await setLink(queryClient, projectId, exportId, { protect });
   }
   progress({ phase: "start", done: 0, total: 1 });
   const row = unwrap(
@@ -165,7 +175,8 @@ export interface Creation {
 
 export interface Created {
   readonly row: ExportRow;
-  readonly link: string | null;
+  /** The link and its code, shown once the export started (the sealed copy keeps both). */
+  readonly link: SharedLink | null;
   readonly scope: ExportScope;
 }
 
@@ -209,6 +220,7 @@ export async function createExport(
     projectId,
     draft.id,
     options.destination,
+    options.protectLink,
     progress,
   );
   return { row, link, scope };
@@ -224,6 +236,7 @@ export async function resumeExport(
   draft: ExportRow,
   resolved: Resolved,
   choice: AnnotationChoice,
+  protect: boolean,
   progress: (p: Progress) => void,
 ): Promise<Created> {
   progress({ phase: "collect", done: 0, total: 0 });
@@ -233,6 +246,13 @@ export async function resumeExport(
   const held = await heldInputs(projectId, draft.id);
   const missing = scope.inputs.filter((input) => !held.has(input.ref.id));
   await postInputs(projectId, draft.worker, draft.id, missing, progress);
-  const { row, link } = await finish(queryClient, projectId, draft.id, draft.destination, progress);
+  const { row, link } = await finish(
+    queryClient,
+    projectId,
+    draft.id,
+    draft.destination,
+    protect,
+    progress,
+  );
   return { row, link, scope };
 }

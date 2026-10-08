@@ -15,14 +15,16 @@
  *       and the descriptor it runs with (`ygg-export-worker descriptor`, the default). Prints the
  *       registration ID, its token and the project's root (`--root` of `ygg-export-worker run`).
  *   start --worker <id> [--skip <n>] [--patients <n>] [--destination host|worker]
- *         [--days <1-30>] [--link-out <file>]
+ *         [--days <1-30>] [--link-out <file>] [--protect [--code-out <file>]]
  *       Selects n patients (all by default; after the first `--skip`, in ID order) with their
  *       studies, series and complete
  *       assets, grants each object's key to the worker (bound to the project's root), seals the
- *       parameters, makes the link token (host destination) and starts the export. Prints the
- *       export ID and its link.
+ *       parameters, makes the link token (host destination; with `--protect`, also a code that
+ *       downloads must send in `X-Ygg-Link-Code`) and starts the export. Prints the export ID,
+ *       its link and its code (or writes them to the files given).
  *   status --export <id>
- *       The export's status, progress and parts, and its link (opened from the sealed copy).
+ *       The export's status, progress and parts, and its link and code (opened from the sealed
+ *       copy).
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -47,6 +49,15 @@ const SHIPPED_DESCRIPTOR = new URL(
   import.meta.url,
 );
 const encoder = new TextEncoder();
+
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/** A link code as the web app makes it: 100 random bits, Crockford's base32, groups of five. */
+function newLinkCode(): string {
+  const bytes = randomBytes(20);
+  const chars = [...bytes].map((byte) => CROCKFORD[byte & 31]).join("");
+  return chars.match(/.{5}/g)?.join("-") ?? chars;
+}
 const decoder = new TextDecoder();
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
@@ -306,21 +317,25 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     );
   }
   let link: string | null = null;
+  let code: string | null = null;
   if (destination === "host") {
     // The link token is made here and never leaves the admins: the server keeps its SHA-256 and
-    // a copy sealed for the project's admins (`export-link`, object ID the export ID).
+    // a copy sealed for the project's admins (`export-link`, object ID the export ID), holding
+    // the code too when the link is protected (`<token>\n<code>`).
     const token = `ygx_${randomBytes(32).toString("base64url")}`;
+    code = values.protect ? newLinkCode() : null;
     const linkKey = await objectKey(draft.id, epoch);
     ok(
       await api.PUT("/v1/projects/{project_id}/exports/{export_id}/link", {
         params: { path: exportPath },
         body: {
           token,
+          ...(code && { code }),
           link: {
             id: draft.id,
             epoch,
             enc: toBase64(
-              sealBoundObject(linkKey, encoder.encode(token), {
+              sealBoundObject(linkKey, encoder.encode(code ? `${token}\n${code}` : token), {
                 context: { type: "export-link", projectId: project.id },
                 objectId: draft.id,
               }),
@@ -341,6 +356,9 @@ async function start(apiUrl: string, values: Values): Promise<void> {
   if (link && values["link-out"]) {
     writeFileSync(String(values["link-out"]), `${link}\n`, { mode: 0o600 });
   }
+  if (code && values["code-out"]) {
+    writeFileSync(String(values["code-out"]), `${code}\n`, { mode: 0o600 });
+  }
   console.log(
     JSON.stringify(
       {
@@ -350,6 +368,7 @@ async function start(apiUrl: string, values: Values): Promise<void> {
         inputs: inputs.length,
         patients: patients.length,
         ...(values["link-out"] ? {} : { link }),
+        ...(code && !values["code-out"] && { code }),
       },
       null,
       2,
@@ -369,6 +388,7 @@ async function status(apiUrl: string, values: Values): Promise<void> {
     "reading the export",
   );
   let link: string | null = null;
+  let code: string | null = null;
   if (detail.link) {
     const keys = await project.epochKeys();
     const key = keys.get(detail.link.epoch);
@@ -378,7 +398,9 @@ async function status(apiUrl: string, values: Values): Promise<void> {
       fromBase64(detail.link.enc),
       { context: { type: "export-link", projectId: project.id }, objectId: detail.link.id },
     );
-    link = `${WEB_ORIGIN}/x/${decoder.decode(token)}`;
+    const [opened, sealedCode] = decoder.decode(token).split("\n");
+    link = `${WEB_ORIGIN}/x/${opened}`;
+    code = sealedCode ?? null;
   }
   console.log(
     JSON.stringify(
@@ -394,6 +416,7 @@ async function status(apiUrl: string, values: Values): Promise<void> {
         expires: detail.expires,
         purged: detail.purged,
         link,
+        code,
       },
       null,
       2,
@@ -416,6 +439,8 @@ const { positionals, values } = parseArgs({
     destination: { type: "string" },
     days: { type: "string" },
     "link-out": { type: "string" },
+    protect: { type: "boolean" },
+    "code-out": { type: "string" },
     export: { type: "string" },
   },
 });

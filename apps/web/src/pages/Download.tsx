@@ -5,14 +5,21 @@
  * the parts with their SHA-256s, the expiry and the curl command to copy; an expired, revoked or
  * unknown link says so plainly. Downloads go through the part links (`/x/<token>/<n>`), which
  * answer with a redirect to the storage host.
+ *
+ * A protected link (owner decision on WP-54f) answers nothing without its code: the page asks
+ * for it and sends it in the `X-Ygg-Link-Code` header, never in a URL. It keeps the code in
+ * memory only; a part's download then asks the API for the part's download URL as JSON (with the
+ * header) and navigates to it, since a plain link cannot carry a header.
  */
-import { useQuery } from "@tanstack/react-query";
-import { Lockup } from "@yggdrasil/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Button, Lockup, TextField } from "@yggdrasil/ui";
 import { Download } from "lucide-react";
-import type { ReactNode } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { Form } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { formatBytes } from "../admin/format.ts";
 import type { Schemas } from "../api/client.ts";
+import { CODE_HEADER } from "../export/api.ts";
 import { LinkFields } from "../export/LinkFields.tsx";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
@@ -28,7 +35,7 @@ const messages = defineMessages({
   intro: {
     id: "download.intro",
     defaultMessage:
-      "A plain zip archive exported from a Yggdrasil project. Whoever has this link can download it until it expires.",
+      "A plain zip archive exported from a Yggdrasil project. Whoever has this link, and its code if it has one, can download it until it expires.",
   },
   loading: { id: "download.loading", defaultMessage: "Reading the link…" },
   unknown: {
@@ -53,7 +60,26 @@ const messages = defineMessages({
   },
   tooMany: {
     id: "download.tooMany",
-    defaultMessage: "Too many unknown links from this network. Wait a minute and try again.",
+    defaultMessage:
+      "Too many unknown links or wrong codes from this network, or for this link. Wait a minute and try again.",
+  },
+  code: {
+    id: "download.code",
+    defaultMessage: "This link is protected: enter the code you were given with it.",
+  },
+  codeWrong: {
+    id: "download.codeWrong",
+    defaultMessage: "Wrong code. Check it and try again.",
+  },
+  codeLabel: { id: "download.codeLabel", defaultMessage: "Code" },
+  codeHelp: {
+    id: "download.codeHelp",
+    defaultMessage: "20 letters and digits, in groups of five.",
+  },
+  open: { id: "download.open", defaultMessage: "Open" },
+  downloadFailed: {
+    id: "download.downloadFailed",
+    defaultMessage: "The download could not start. Try again.",
   },
   failed: {
     id: "download.failed",
@@ -83,17 +109,30 @@ const partName = defineMessage<{ number: number }>({
 type Outcome =
   | { readonly kind: "index"; readonly index: LinkIndex }
   | {
-      readonly kind: "unknown" | "revoked" | "expired" | "gone" | "notReady" | "tooMany" | "failed";
+      readonly kind:
+        | "unknown"
+        | "revoked"
+        | "expired"
+        | "gone"
+        | "notReady"
+        | "tooMany"
+        | "code"
+        | "codeWrong"
+        | "failed";
     };
 
-async function readLink(token: string): Promise<Outcome> {
-  if (!TOKEN.test(token)) return { kind: "unknown" };
-  const response = await fetch(`/x/${token}?format=json`, {
-    headers: { Accept: "application/json" },
+function linkRequest(code: string | null): RequestInit {
+  return {
+    headers: { Accept: "application/json", ...(code && { [CODE_HEADER]: code }) },
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",
-  });
+  };
+}
+
+async function readLink(token: string, code: string | null): Promise<Outcome> {
+  if (!TOKEN.test(token)) return { kind: "unknown" };
+  const response = await fetch(`/x/${token}?format=json`, linkRequest(code));
   if (response.ok) return { kind: "index", index: (await response.json()) as LinkIndex };
   let slug = "";
   try {
@@ -104,6 +143,8 @@ async function readLink(token: string): Promise<Outcome> {
   }
   if (response.status === 404) return { kind: "unknown" };
   if (response.status === 429) return { kind: "tooMany" };
+  if (slug === "link-code-required") return { kind: "code" };
+  if (slug === "link-code-invalid") return { kind: "codeWrong" };
   if (slug === "link-revoked") return { kind: "revoked" };
   if (slug === "link-expired") return { kind: "expired" };
   if (slug === "link-gone") return { kind: "gone" };
@@ -131,7 +172,57 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Index({ token, index }: { token: string; index: LinkIndex }) {
+/** A part of a protected link: its download URL asked for with the code, then followed. */
+async function partUrl(url: string, code: string): Promise<string> {
+  const response = await fetch(`${url}?format=json`, linkRequest(code));
+  if (!response.ok) throw new Error(`the part's link answered ${response.status}`);
+  return ((await response.json()) as { url: string }).url;
+}
+
+function PartDownload({ url, code }: { url: string; code: string | null }) {
+  const intl = useIntl();
+  const start = useMutation({
+    mutationFn: () => partUrl(url, code ?? ""),
+    onSuccess: (target) => window.location.assign(target),
+  });
+  const label = (
+    <>
+      <Download aria-hidden className="size-4" />
+      <FormattedMessage {...messages.download} />
+    </>
+  );
+  if (!code) {
+    return (
+      <a
+        href={url}
+        rel="noreferrer"
+        referrerPolicy="no-referrer"
+        className="ms-auto inline-flex items-center gap-1 rounded-control text-sm font-medium underline outline-none focus-visible:focus-ring"
+        data-guide="download-part-link"
+      >
+        {label}
+      </a>
+    );
+  }
+  return (
+    <span className="ms-auto flex items-center gap-2">
+      {start.isError && (
+        <span role="alert" className="text-sm text-error-fg">
+          {intl.formatMessage(messages.downloadFailed)}
+        </span>
+      )}
+      <Button
+        onPress={() => start.mutate()}
+        isPending={start.isPending}
+        data-guide="download-part-link"
+      >
+        {label}
+      </Button>
+    </span>
+  );
+}
+
+function Index({ token, index, code }: { token: string; index: LinkIndex; code: string | null }) {
   const intl = useIntl();
   const link = `${window.location.origin}/x/${token}`;
   return (
@@ -158,16 +249,7 @@ function Index({ token, index }: { token: string; index: LinkIndex }) {
                 {intl.formatMessage(partName, { number: part.number })}
               </span>
               <span className="text-fg-muted">{formatBytes(intl, part.size)}</span>
-              <a
-                href={part.url}
-                rel="noreferrer"
-                referrerPolicy="no-referrer"
-                className="ms-auto inline-flex items-center gap-1 rounded-control text-sm font-medium underline outline-none focus-visible:focus-ring"
-                data-guide="download-part-link"
-              >
-                <Download aria-hidden className="size-4" />
-                <FormattedMessage {...messages.download} />
-              </a>
+              <PartDownload url={part.url} code={code} />
               <span className="basis-full break-all font-mono text-xs text-fg-muted">
                 <FormattedMessage {...messages.sha256} />: {part.sha256}
               </span>
@@ -179,22 +261,79 @@ function Index({ token, index }: { token: string; index: LinkIndex }) {
         </p>
       </section>
       <section className="flex flex-col gap-2" data-guide="download-curl">
-        <LinkFields link={link} parts={index.parts.length} />
+        <LinkFields link={link} parts={index.parts.length} code={code} />
       </section>
     </>
+  );
+}
+
+/** The code field of a protected link; the code stays in this page's memory. */
+function CodeForm({
+  state,
+  pending,
+  onCode,
+}: {
+  /** Asked for the first time, after a wrong code, or after too many. */
+  state: "code" | "codeWrong" | "tooMany";
+  pending: boolean;
+  onCode: (code: string) => void;
+}) {
+  const intl = useIntl();
+  const [text, setText] = useState("");
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (text.trim()) onCode(text.trim());
+  };
+  return (
+    <Form onSubmit={submit} className="flex flex-col gap-3" data-guide="download-code">
+      <p
+        role={state === "code" ? undefined : "alert"}
+        className="text-sm font-medium"
+        data-guide="download-state"
+        data-state={state}
+      >
+        <FormattedMessage {...messages[state]} />
+      </p>
+      <TextField
+        label={intl.formatMessage(messages.codeLabel)}
+        description={intl.formatMessage(messages.codeHelp)}
+        value={text}
+        onChange={setText}
+        autoComplete="off"
+        spellCheck="false"
+        className="font-mono"
+        isRequired
+      />
+      <Button type="submit" variant="primary" isPending={pending} className="self-start">
+        <FormattedMessage {...messages.open} />
+      </Button>
+    </Form>
   );
 }
 
 export function DownloadPage() {
   usePageGuide(TOURS.download);
   const token = window.location.hash.replace(/^#/, "");
+  // Each attempt is its own query, so the same code can be tried again.
+  const [attempt, setAttempt] = useState<{ code: string | null; n: number }>({
+    code: null,
+    n: 0,
+  });
+  const code = attempt.code;
   const outcome = useQuery({
-    queryKey: ["download", token],
-    queryFn: () => readLink(token),
+    queryKey: ["download", token, attempt.n],
+    queryFn: () => readLink(token, code),
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    placeholderData: (previous) => previous,
   });
   const result = outcome.data;
+  // A protected link keeps its code field, also when wrong codes were rate-limited.
+  const asking =
+    result?.kind === "code" ||
+    result?.kind === "codeWrong" ||
+    (result?.kind === "tooMany" && code !== null);
   return (
     <Shell>
       <section
@@ -207,7 +346,7 @@ export function DownloadPage() {
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>
-        {outcome.isPending && (
+        {outcome.isPending && !result && (
           <p role="status" className="text-sm text-fg-muted">
             <FormattedMessage {...messages.loading} />
           </p>
@@ -217,8 +356,15 @@ export function DownloadPage() {
             <FormattedMessage {...messages.failed} />
           </p>
         )}
-        {result?.kind === "index" && <Index token={token} index={result.index} />}
-        {result && result.kind !== "index" && (
+        {result?.kind === "index" && <Index token={token} index={result.index} code={code} />}
+        {asking && (
+          <CodeForm
+            state={result.kind}
+            pending={outcome.isFetching}
+            onCode={(given) => setAttempt((last) => ({ code: given, n: last.n + 1 }))}
+          />
+        )}
+        {result && result.kind !== "index" && !asking && (
           <p
             role="alert"
             className="text-sm font-medium"

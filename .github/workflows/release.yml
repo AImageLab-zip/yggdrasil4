@@ -118,9 +118,9 @@ jobs:
           # The identity Sigstore certifies: this workflow file, on the tag being released.
           workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml"
           {
-            echo "Images (pin these digests in deploy/.env: YGG_API_IMAGE, YGG_WEB_IMAGE and, with"
-            echo "the bundled export worker, YGG_EXPORT_WORKER_IMAGE; institutions run the last one"
-            echo "for their own export workers too):"
+            echo "Images (pin these digests in deploy/.env: YGG_API_IMAGE, YGG_WEB_IMAGE and"
+            echo "YGG_EXPORT_WORKER_IMAGE, the hosting server's export worker, which runs by default;"
+            echo "institutions run the last one for their own export workers too):"
             echo
             echo '```'
             cat release/api.digest release/web.digest release/export-worker.digest
@@ -139,6 +139,11 @@ jobs:
             echo '```'
             echo
             echo "web-app-SHA256SUMS lists the web app's files; rebuilding this tag gives the same."
+            echo
+            echo "Upgrading: run deploy/init-env.sh --missing before 'up' (it adds secret files a"
+            echo "newer release needs, such as export_worker_token). The hosting server's export"
+            echo "worker runs by default; set YGG_EXPORT_WORKER_REPLICAS=0 in deploy/.env to keep it"
+            echo "off (install guide, \"Export worker\")."
           } > release/notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file release/notes.md \

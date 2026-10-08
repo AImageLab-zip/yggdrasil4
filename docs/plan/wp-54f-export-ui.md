@@ -89,3 +89,23 @@ Tables, NIfTI labelmaps and the full card (WP-54g). Phase 2 exporter plugins.
 - React Aria checkboxes in E2E: click the label text (the visual box intercepts the hidden input); tree rows select by clicking their text.
 - The form draft lives in the browser's IndexedDB: a test that signs in in a new context starts from an empty form.
 - `e2e/env.ts` reads `YGG_EXPORT_WORKER_TOKEN` from `deploy/dev.env` for the suite's export worker.
+
+### Owner decisions (follow-up)
+
+Applied after the merge (branch `wp/54f-followup-owner-decisions`); where they differ, they supersede the notes above.
+
+**Confirmed, still valid:** the link page at `/download#<token>` (browser navigations redirected there, curl unchanged); assets chosen per series; the quota note as a statement; labels read from any `label` string; the one-field clinical filter; the form's device draft (it now also keeps the new "Protect the link with a code" option); the link token made in the page. "No new API operation" still holds: the follow-up adds a query parameter and a header, not an operation, so the authz sweep and `a11y-routes.spec.ts` are unchanged.
+
+**A. Optional protected links with a code** (arch §18 "As built: protected links", `specs/export/api-v1.md` §2, §5, §6, Unreleased in `specs/README.md`, spec §4 and §14, the threat model, the install guide's "Export downloads"):
+
+- **API:** `PUT …/link` takes an optional `code`; migration `0023` adds `exports.link_code_hash` (SHA-256 salted with the export ID; listed in spec §4); `ExportOut.linkProtected`. Every `/x/` answer about the export needs the code in `X-Ygg-Link-Code` (403 `link-code-required`, 403 `link-code-invalid`, 429 once the client's or the link's nine misses a minute are used up, the right code included; `ratelimit.check` reads a counter without counting). `export.link-code-refused` is audited once per export, network and hour. A part link with `?format=json` answers `PartDownload {url}` (for the link page, which must send the header).
+- **Code:** made in the browser (`newLinkCode`): 20 characters of Crockford's base32, 100 bits, grouped 5-5-5-5; the server normalises case, hyphens, spaces and O/I/L and refuses other shapes (`invalid-link-code`). Admins cannot choose one: a fixed high-entropy shape keeps a fast salted hash sufficient (arch §18 says why). The sealed `export-link` copy holds `<token>\n<code>`.
+- **Web:** New export option "Protect the link with a code" (host destination; autosaved), the started panel shows the link, code and curl command (the URL-list form, since the part count is not known yet); the exports list shows a "Link with a code" badge, Copy link shows the code, "Copy the link and code" and the curl command with the header; Replace link has a checkbox (preset to the current state). The link page asks for the code (memory only), says when it is wrong, then downloads parts through `?format=json` and a navigation. Messages and guide texts updated; no new `data-guide` anchor is used by a tour.
+- **Scripts:** `node scripts/export.ts start --protect [--code-out <file>]`; `status` prints the code.
+- **Tests:** `test_export_links.py` (`test_protected_links_need_their_code`, `test_wrong_codes_are_rate_limited_per_address_and_per_link`, `test_curl_downloads_with_a_code`, the curl binary with the header through the redirect to Garage); `export.test.ts` (codes, curl commands, the sealed text); `e2e/export.spec.ts` (Replace link with a code: the code shown and shown again by Copy link, the old token unknown, the link page refusing a wrong code and downloading with the right one typed in lower case, curl refused without the header and the shown command downloading the same zip; revoke then needs the code before saying revoked); `deploy/smoke.sh` protects the multi-part export's link, checks 403 without the code on the link, the URL list and a part, and downloads every part with the header.
+
+**B. The bundled export worker on by default:** see WP-54e's follow-up.
+
+**Verification** (follow-up): `make check` green (pytest 1247 passed, 7 skipped; web 390 with the messages check and `tours.test.ts`); `make gen` no drift; `make e2e` on a fresh `ygg_e2e` 109 passed, 2 skipped; `make smoke` green (20 passed) with the export worker started by default (no profile), the protected multi-part link refused without its code (link, URL list, part: 403) and downloaded with it. `docker compose config` and a Compose test project checked that `YGG_EXPORT_WORKER_REPLICAS=0` leaves the service without a container and removes a running one on `up -d --wait`.
+
+**Gotcha:** the New export panel now shows the started export's link (`export-link-value`) next to the Copy link dialog's: E2E reads the dialog's (`getByRole("dialog")`).

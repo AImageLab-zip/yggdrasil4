@@ -362,37 +362,77 @@ export function linkUrl(token: string): string {
   return `${window.location.origin}/x/${token}`;
 }
 
+/** Crockford's base32: no I, L, O or U, so a code read aloud or retyped is hard to get wrong. */
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** The request header a protected link's code travels in (never the URL). */
+export const CODE_HEADER = "X-Ygg-Link-Code";
+
+/**
+ * A new link code (owner decision on WP-54f): 20 characters of Crockford's base32, 100 random
+ * bits, in four groups of five. The server refuses any other shape, so a code is never weak.
+ */
+export function newLinkCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  const chars = Array.from(bytes, (byte) => CROCKFORD[byte & 31]).join("");
+  bytes.fill(0);
+  return [0, 5, 10, 15].map((at) => chars.slice(at, at + 5)).join("-");
+}
+
+/** A link as admins copy it: the URL and, for a protected link, its code. */
+export interface SharedLink {
+  readonly url: string;
+  readonly code: string | null;
+}
+
+/** The sealed copy's plaintext: the token, then the code on a second line when there is one. */
+export function sealedLinkText(token: string, code: string | null): string {
+  return code ? `${token}\n${code}` : token;
+}
+
+/** The token and code of a sealed copy's plaintext (`sealedLinkText`). */
+export function parseSealedLink(text: string): { token: string; code: string | null } {
+  const [token = "", code] = text.split("\n");
+  return { token, code: code || null };
+}
+
 const encoder = new TextEncoder();
 
 /**
- * Sets (or replaces) an export's link: a new token, sent with its copy sealed for the project's
- * admins (an `export-link` small object whose ID is the export's). Returns the link.
+ * Sets (or replaces) an export's link: a new token, and with `protect` a new code, sent with
+ * their copy sealed for the project's admins (an `export-link` small object whose ID is the
+ * export's). Returns the link and its code; the server keeps only their hashes.
  */
 export async function setLink(
   queryClient: QueryClient,
   projectId: string,
   exportId: string,
-): Promise<string> {
+  { protect }: { protect: boolean },
+): Promise<SharedLink> {
   const token = newLinkToken();
+  const code = protect ? newLinkCode() : null;
   await onLatestLog(queryClient, projectId, async () => {
     const { epoch, sealed } = await keyWorker().sealSmall(
       projectId,
       { context: { type: "export-link" }, objectId: exportId },
-      encoder.encode(token),
+      encoder.encode(sealedLinkText(token, code)),
     );
     return unwrap(
       await api.PUT("/v1/projects/{project_id}/exports/{export_id}/link", {
         params: exportPath(projectId, exportId),
-        body: { token, link: { id: exportId, epoch, enc: toBase64(sealed) } },
+        body: {
+          token,
+          ...(code && { code }),
+          link: { id: exportId, epoch, enc: toBase64(sealed) },
+        },
       }),
     );
   });
   await queryClient.invalidateQueries({ queryKey: ["projects", projectId, "exports"] });
-  return linkUrl(token);
+  return { url: linkUrl(token), code };
 }
 
-/** The export's link, from the sealed copy, opened in the worker. */
-export async function openLink(projectId: string, row: ExportRow): Promise<string> {
+/** The export's link and code, from the sealed copy, opened in the worker. */
+export async function openLink(projectId: string, row: ExportRow): Promise<SharedLink> {
   if (!row.link) throw new Error("the export has no link");
   const bytes = await keyWorker().openSmall(
     projectId,
@@ -400,7 +440,8 @@ export async function openLink(projectId: string, row: ExportRow): Promise<strin
     { context: { type: "export-link" }, objectId: row.id },
     fromBase64(row.link.enc),
   );
-  return linkUrl(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  const { token, code } = parseSealedLink(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  return { url: linkUrl(token), code };
 }
 
 export const linkQuery = (projectId: string, row: ExportRow) =>

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test of the production stack (WP-36): builds the images, starts deploy/compose.yml with
-# fresh secrets, Mailpit for email, the bundled export worker (profile `export-worker`) and
+# fresh secrets, Mailpit for email, the bundled export worker (on by default) and
 # self-signed TLS on *.ygg.localhost and ygg-data.localhost (storage), seeds the demo project
 # through the stack and exports part of it with the bundled worker (scripts/export.ts; the
-# downloads with curl), then runs the Playwright suite in apps/web/e2e-prod (security headers,
+# downloads with curl, one link protected with a code), then runs the Playwright suite in apps/web/e2e-prod (security headers,
 # SRI, inert storage downloads, and a member who signs in, uploads files and views them under the
 # production CSP). Tears everything down at the end.
 #
@@ -49,8 +49,7 @@ set_env YGG_SMOKE_MAILPIT_PORT "$mailpit_port"
 set_env YGG_VERSION 0.0.0-smoke
 set_env YGG_COMMIT "$(git -C "$root" rev-parse HEAD)"
 set_env SOURCE_DATE_EPOCH "$(git -C "$root" log -1 --format=%ct)"
-# The hosting server's export worker (WP-54e), as an operator turns it on.
-set_env COMPOSE_PROFILES export-worker
+# The hosting server's export worker runs by default (owner decision on WP-54f): nothing to set.
 # Small archive parts, so that the demo patient's export comes in several (each a complete zip).
 set_env YGG_EXPORT_PART_MAX_ENTRIES 16
 
@@ -178,7 +177,9 @@ echo "smoke: the API sees the client address Caddy received ($seen)"
 
 # WP-54e: the bundled export worker announced itself; an admin registers it, exports part of the
 # demo project to the host, and anyone with the link downloads it with curl through /x/<token>
-# on the app's host, redirected to the storage host's inert answers.
+# on the app's host, redirected to the storage host's inert answers. The multi-part export's link
+# is protected with a code (owner decision on WP-54f): every request sends it in a header, and
+# without it the link answers 403.
 export_check() {
   local seed_env=(
     NODE_EXTRA_CA_CERTS="$work/root.crt"
@@ -189,7 +190,7 @@ export_check() {
     YGG_SEED_ADMIN="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- \
       "${compose[@]}" exec -T api ygg-admin)"
   )
-  local worker export link status tries parts part headers
+  local worker export link status tries parts part headers code protect
   mkdir -p "$work/seed" "$work/downloads"
   env "${seed_env[@]}" node "$root/scripts/seed.ts" | tail -n 1
   worker="$(env "${seed_env[@]}" node "$root/scripts/export.ts" register --bundled \
@@ -199,9 +200,11 @@ export_check() {
   # Two exports: the CT/MR patient (many entries: several archive parts) and the photo patient
   # (one part).
   for shape in multi single; do
+    code=()
     if [[ "$shape" == multi ]]; then
       export="$(env "${seed_env[@]}" node "$root/scripts/export.ts" start --worker "$worker" \
-        --patients 1 --link-out "$work/link-$shape")"
+        --patients 1 --link-out "$work/link-$shape" --protect --code-out "$work/code-$shape")"
+      code=(-H "X-Ygg-Link-Code: $(<"$work/code-$shape")")
     else
       export="$(env "${seed_env[@]}" node "$root/scripts/export.ts" start --worker "$worker" \
         --skip 1 --patients 1 --link-out "$work/link-$shape")"
@@ -210,19 +213,26 @@ export_check() {
       || { echo "smoke: export: not marked operator-visible: $export" >&2; return 1; }
     link="$(<"$work/link-$shape")"
     for tries in $(seq 1 120); do
-      status="$("${curl_tls[@]}" -o /dev/null -w '%{http_code}' "$link?format=json")"
+      status="$("${curl_tls[@]}" "${code[@]}" -o /dev/null -w '%{http_code}' "$link?format=json")"
       [[ "$status" == 200 ]] && break
       sleep 1
     done
     [[ "$status" == 200 ]] || { echo "smoke: export ($shape) not ready: $status" >&2; return 1; }
-    parts="$("${curl_tls[@]}" "$link?format=json" | node -e 'let s="";process.stdin.on("data",
+    parts="$("${curl_tls[@]}" "${code[@]}" "$link?format=json" | node -e 'let s="";process.stdin.on("data",
       d=>s+=d).on("end",()=>console.log(JSON.parse(s).parts.length))')"
     rm -rf "$work/downloads/$shape" && mkdir -p "$work/downloads/$shape"
     if [[ "$shape" == multi ]]; then
       (( parts > 1 )) || { echo "smoke: export: $parts part, expected several" >&2; return 1; }
-      # Every part under its own name, from the plain-text URL list.
+      # Protected: without the code, the link, the URL list and a part answer 403.
+      for protect in "$link" "$link?format=txt" "$link/1"; do
+        status="$("${curl_tls[@]}" -o /dev/null -w '%{http_code}' "$protect")"
+        [[ "$status" == 403 ]] \
+          || { echo "smoke: export: $protect answered $status without its code" >&2; return 1; }
+      done
+      # Every part under its own name, from the plain-text URL list, the code on every request.
       (cd "$work/downloads/$shape" \
-        && "${curl_tls[@]}" -f -L --remote-name-all $("${curl_tls[@]}" -f "$link?format=txt"))
+        && "${curl_tls[@]}" "${code[@]}" -f -L --remote-name-all \
+          $("${curl_tls[@]}" "${code[@]}" -f "$link?format=txt"))
       [[ "$(find "$work/downloads/$shape" -name 'export-*-part-*.zip' | wc -l)" == "$parts" ]] \
         || { echo "smoke: export: not every part downloaded" >&2; return 1; }
     else
@@ -240,7 +250,8 @@ export_check() {
     for part in "$work"/downloads/"$shape"/*.zip; do
       unzip -tq "$part" >/dev/null || { echo "smoke: export: $part is not a valid zip" >&2; return 1; }
     done
-    echo "smoke: export ($shape): $parts part(s) downloaded with curl and valid"
+    echo "smoke: export ($shape): $parts part(s) downloaded with curl and valid" \
+      "$( (( ${#code[@]} )) && echo '(protected link: refused without its code)')"
   done
 }
 export_check

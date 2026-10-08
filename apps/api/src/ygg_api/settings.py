@@ -268,8 +268,9 @@ class Settings(BaseSettings):
     export_link_misses_per_minute: int = Field(
         9,
         ge=1,
-        description="Requests for unknown link tokens one client may make per minute; the next "
-        "answers 429.",
+        description="Requests for unknown link tokens, or with a wrong code for a protected link, "
+        "one client may make per minute, and wrong codes one protected link takes per minute; the "
+        "next answers 429.",
     )
     export_worker_token: SecretStr | None = Field(
         None,

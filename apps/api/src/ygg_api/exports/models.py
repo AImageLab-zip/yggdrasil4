@@ -139,6 +139,9 @@ class Export(IdMixin, TimestampMixin, Base):
     link: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The link token as an `export-link` small object for the project's admins
     (`EncryptedText`, its `id` the export ID)."""
+    link_code_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """A protected link's code, hashed with the export ID as salt (`links.code_hash`); null for
+    a link that works without a code (owner decision on WP-54f)."""
     downloads: Mapped[int] = mapped_column(default=0)
     """Requests through the link that were redirected to a part."""
     location: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

@@ -85,3 +85,10 @@ The Export page and the registration dialog (WP-54f). External S3 and multi-arch
 - The instance routes are under `/v1/export-worker/` (exempt from the `Origin` check); the member route is `GET /v1/export-worker` (no trailing slash).
 - `make export-worker` defaults to the API on :8000; point `YGG_EXPORT_WORKER_URL` at another API when :8000 is not yours.
 - In the smoke stack `scripts/seed.ts` and `scripts/export.ts` sign in through Caddy from the host, a few codes per run; they run before the Playwright suite.
+
+### Owner decisions (follow-up)
+
+Recorded after WP-54f (branch `wp/54f-followup-owner-decisions`); where they differ, they supersede the notes above.
+
+- **The owner confirmed this WP's choices 1–7** as reported at its merge (the deviations and decisions above). One of them is changed by the decision below: the bundled worker is no longer opt-in.
+- **The bundled export worker is an integrated part of the platform:** the `export-worker` service of `deploy/compose.yml` has no profile and runs by default, and the hosted service runs it. Operators turn it off with `YGG_EXPORT_WORKER_REPLICAS=0` in `deploy/.env` (the service's `deploy.replicas`, default 1; Compose then creates no container and removes a running one on the next `up`). A leftover `COMPOSE_PROFILES=export-worker` does nothing. `.env.example`, `init-env.sh` (its `--missing` run says so on upgrades), the install guide, the release notes in `release.yml`, `CLAUDE.md`, the SDK README, arch §17 and §18 and `docs/plan/README.md` (owner's actions) follow; `deploy/smoke.sh` no longer sets the profile, so the smoke proves the default. See WP-54f's follow-up for the verification.

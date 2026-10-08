@@ -2797,6 +2797,11 @@
             ],
             "description": "The link token sealed for the project's admins (an `export-link` small object), once\nset; the server cannot open it."
           },
+          "linkProtected": {
+            "description": "Whether downloads through the link need its code (`X-Ygg-Link-Code`).",
+            "title": "Linkprotected",
+            "type": "boolean"
+          },
           "location": {
             "anyOf": [
               {
@@ -2934,6 +2939,7 @@
           "size",
           "parts",
           "link",
+          "linkProtected",
           "parameters",
           "error",
           "location",
@@ -3337,6 +3343,11 @@
             ],
             "description": "The link token sealed for the project's admins (an `export-link` small object), once\nset; the server cannot open it."
           },
+          "linkProtected": {
+            "description": "Whether downloads through the link need its code (`X-Ygg-Link-Code`).",
+            "title": "Linkprotected",
+            "type": "boolean"
+          },
           "operatorVisible": {
             "description": "Whether the hosting server's worker packages it: the operator can see the data.",
             "title": "Operatorvisible",
@@ -3446,7 +3457,8 @@
           "purged",
           "size",
           "parts",
-          "link"
+          "link",
+          "linkProtected"
         ],
         "title": "ExportOut",
         "type": "object"
@@ -4864,9 +4876,22 @@
       "LinkRequest": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A code that protects the link: 20 characters of Crockford's base32 (100 random bits)\nmade by the client, hyphens allowed. Downloads must then send it in `X-Ygg-Link-Code`.\nThe server stores only a salted hash. Absent or null: the link works without a code (and a\nreplaced link loses its code).",
+            "title": "Code"
+          },
           "link": {
             "$ref": "#/components/schemas/EncryptedText",
-            "description": "The same token sealed for the project's admins: an `export-link` small object whose\n`id` is the export ID, at the current epoch."
+            "description": "The same token sealed for the project's admins: an `export-link` small object whose\n`id` is the export ID, at the current epoch (with the code, when there is one)."
           },
           "token": {
             "description": "The new link token, made by the client: ``ygx_`` and 256 random bits (unpadded URL-safe\nbase64). The server stores only its SHA-256.",
@@ -5623,6 +5648,22 @@
           "chunks"
         ],
         "title": "PartCompleteRequest",
+        "type": "object"
+      },
+      "PartDownload": {
+        "additionalProperties": false,
+        "description": "A part link's answer with `format=json`: the download URL it would redirect to.",
+        "properties": {
+          "url": {
+            "description": "A fresh presigned GET of the part on the storage host.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "PartDownload",
         "type": "object"
       },
       "PartLimits": {
@@ -19271,7 +19312,7 @@
     },
     "/x/{token}": {
       "get": {
-        "description": "Follow an export link, signed out: a browser is sent to the app's link page; otherwise a\nsingle-part export redirects to its download, a multi-part one answers its index (so does\nany export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'\nURLs as plain text, one per line.",
+        "description": "Follow an export link, signed out: a browser is sent to the app's link page; otherwise a\nsingle-part export redirects to its download, a multi-part one answers its index (so does\nany export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'\nURLs as plain text, one per line. A protected link needs its code in `X-Ygg-Link-Code` for\nevery answer but the browser's redirect, which reads nothing of the export.",
         "operationId": "links_open_link",
         "parameters": [
           {
@@ -19357,7 +19398,7 @@
     },
     "/x/{token}/{part}": {
       "get": {
-        "description": "Follow the link of one archive part, signed out: 303 to its download URL.",
+        "description": "Follow the link of one archive part, signed out: 303 to its download URL (with\n`format=json`, the URL as JSON).",
         "operationId": "links_open_part",
         "parameters": [
           {
@@ -19382,9 +19423,38 @@
               "title": "Part",
               "type": "integer"
             }
+          },
+          {
+            "description": "`json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code).",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "json",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code).",
+              "title": "Format"
+            }
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartDownload"
+                }
+              }
+            },
+            "description": "With `format=json`: the download URL."
+          },
           "303": {
             "content": {
               "application/json": {
@@ -19459,9 +19529,38 @@
               "title": "Name",
               "type": "string"
             }
+          },
+          {
+            "description": "`json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code).",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "json",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code).",
+              "title": "Format"
+            }
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartDownload"
+                }
+              }
+            },
+            "description": "With `format=json`: the download URL."
+          },
           "303": {
             "content": {
               "application/json": {

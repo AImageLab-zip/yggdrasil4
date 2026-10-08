@@ -145,6 +145,8 @@ class ExportOut(ApiModel):
     link: EncryptedText | None
     """The link token sealed for the project's admins (an `export-link` small object), once
     set; the server cannot open it."""
+    link_protected: bool
+    """Whether downloads through the link need its code (`X-Ygg-Link-Code`)."""
 
     @classmethod
     def of(cls, row: Export, parts: list[ExportPart] | None = None) -> ExportOut:
@@ -179,6 +181,7 @@ class ExportOut(ApiModel):
             size=sum(part.size for part in done),
             parts=done,
             link=EncryptedText.model_validate(row.link) if row.link is not None else None,
+            link_protected=row.link_code_hash is not None,
         )
 
 

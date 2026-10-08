@@ -62,6 +62,7 @@ import {
   useFormAutosave,
 } from "./form.ts";
 import { matchAnnotations, taskAnnotations } from "./inputs.ts";
+import { LinkFields } from "./LinkFields.tsx";
 import {
   choose,
   countOf,
@@ -133,6 +134,16 @@ const messages = defineMessages({
   destination: { id: "export.new.destination", defaultMessage: "Destination" },
   host: { id: "export.new.host", defaultMessage: "This server's export storage, behind a link" },
   workerStorage: { id: "export.new.workerStorage", defaultMessage: "The export worker's storage" },
+  protectLink: { id: "export.new.protectLink", defaultMessage: "Protect the link with a code" },
+  protectLinkHelp: {
+    id: "export.new.protectLinkHelp",
+    defaultMessage:
+      "Downloads then need the link and a code made here. Send the code by another channel than the link.",
+  },
+  startedLink: {
+    id: "export.new.startedLink",
+    defaultMessage: "The link is ready to share now; the archive downloads once it is ready.",
+  },
   days: { id: "export.new.days", defaultMessage: "Keep the archive for (days)" },
   daysHelp: {
     id: "export.new.daysHelp",
@@ -201,6 +212,11 @@ const decryptsExternal = defineMessage<{ name: string }>({
   id: "export.disclosure.external",
   defaultMessage:
     "Export worker {name}, run by your institution, decrypts this export. This server never holds its keys.",
+});
+const storedHostProtected = defineMessage<{ date: string }>({
+  id: "export.disclosure.hostProtected",
+  defaultMessage:
+    "Stored unencrypted on this server until {date}. Anyone with the link and its code, the server's operator and anyone with access to its storage can read it until then.",
 });
 const storedHost = defineMessage<{ date: string }>({
   id: "export.disclosure.host",
@@ -588,10 +604,13 @@ export function Disclosure({
   worker,
   destination,
   days,
+  protectLink = false,
 }: {
   worker: ExportWorker;
   destination: string;
   days: number;
+  /** The link will need a code. */
+  protectLink?: boolean;
 }) {
   const intl = useIntl();
   const date = intl.formatDate(addDays(days), { dateStyle: "long" });
@@ -614,7 +633,7 @@ export function Disclosure({
         </p>
         <p data-guide="export-disclosure-stored">
           {destination === "host"
-            ? intl.formatMessage(storedHost, { date })
+            ? intl.formatMessage(protectLink ? storedHostProtected : storedHost, { date })
             : intl.formatMessage(messages.storedWorker)}
         </p>
       </div>
@@ -634,6 +653,14 @@ function Started({ created, onAnother }: { created: Created; onAnother: () => vo
       <p className="text-sm">
         <FormattedMessage {...messages.startedText} />
       </p>
+      {created.link && (
+        <div className="flex flex-col gap-2" data-guide="export-started-link">
+          <p className="text-sm">
+            <FormattedMessage {...messages.startedLink} />
+          </p>
+          <LinkFields link={created.link.url} code={created.link.code} />
+        </div>
+      )}
       {left > 0 && (
         <p className="text-sm text-warn-fg">
           {intl.formatMessage(leftOutMessage, { count: left })}
@@ -771,6 +798,7 @@ export function NewExport({
       worker: worker.id,
       destination,
       days: form.days,
+      protectLink: destination === "host" && form.protectLink,
       parameters: parametersOf({ ...form, formats }, protocol.data ? asText(protocol.data) : null),
     };
   };
@@ -792,7 +820,15 @@ export function NewExport({
   const resume = useMutation({
     mutationFn: () => {
       if (!pendingRow) throw new Error("nothing to resume");
-      return resumeExport(queryClient, project.id, pendingRow, resolved, choice, setProgress);
+      return resumeExport(
+        queryClient,
+        project.id,
+        pendingRow,
+        resolved,
+        choice,
+        pendingRow.destination === "host" && form.protectLink,
+        setProgress,
+      );
     },
     onSuccess: (result) => {
       setCreated(result);
@@ -974,6 +1010,19 @@ export function NewExport({
             ))}
           </RadioGroup>
         )}
+        {destination === "host" && (
+          <div className="flex flex-col gap-1" data-guide="export-protect">
+            <Checkbox
+              isSelected={form.protectLink}
+              onChange={(protectLink) => update({ protectLink })}
+            >
+              {intl.formatMessage(messages.protectLink)}
+            </Checkbox>
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.protectLinkHelp} />
+            </p>
+          </div>
+        )}
         <NumberField
           label={intl.formatMessage(messages.days)}
           description={intl.formatMessage(messages.daysHelp)}
@@ -1077,7 +1126,14 @@ export function NewExport({
         )}
       </div>
 
-      {worker && <Disclosure worker={worker} destination={destination} days={form.days} />}
+      {worker && (
+        <Disclosure
+          worker={worker}
+          destination={destination}
+          days={form.days}
+          protectLink={form.protectLink}
+        />
+      )}
 
       {chosen.size === 0 && (
         <p className="text-sm text-fg-muted">

@@ -2476,7 +2476,8 @@ export interface paths {
          * @description Follow an export link, signed out: a browser is sent to the app's link page; otherwise a
          *     single-part export redirects to its download, a multi-part one answers its index (so does
          *     any export to `Accept: application/json` or `format=json`); `format=txt` answers the parts'
-         *     URLs as plain text, one per line.
+         *     URLs as plain text, one per line. A protected link needs its code in `X-Ygg-Link-Code` for
+         *     every answer but the browser's redirect, which reads nothing of the export.
          */
         get: operations["links_open_link"];
         put?: never;
@@ -2496,7 +2497,8 @@ export interface paths {
         };
         /**
          * Open Part
-         * @description Follow the link of one archive part, signed out: 303 to its download URL.
+         * @description Follow the link of one archive part, signed out: 303 to its download URL (with
+         *     `format=json`, the URL as JSON).
          */
         get: operations["links_open_part"];
         put?: never;
@@ -3911,6 +3913,11 @@ export interface components {
              *     set; the server cannot open it.
              */
             link: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Linkprotected
+             * @description Whether downloads through the link need its code (`X-Ygg-Link-Code`).
+             */
+            linkProtected: boolean;
             /** @description `worker` destination: the sealed, signed note of where the worker stored the archive. */
             location: components["schemas"]["JobError"] | null;
             /**
@@ -4144,6 +4151,11 @@ export interface components {
              *     set; the server cannot open it.
              */
             link: components["schemas"]["EncryptedText"] | null;
+            /**
+             * Linkprotected
+             * @description Whether downloads through the link need its code (`X-Ygg-Link-Code`).
+             */
+            linkProtected: boolean;
             /**
              * Operatorvisible
              * @description Whether the hosting server's worker packages it: the operator can see the data.
@@ -4909,8 +4921,16 @@ export interface components {
         /** LinkRequest */
         LinkRequest: {
             /**
+             * Code
+             * @description A code that protects the link: 20 characters of Crockford's base32 (100 random bits)
+             *     made by the client, hyphens allowed. Downloads must then send it in `X-Ygg-Link-Code`.
+             *     The server stores only a salted hash. Absent or null: the link works without a code (and a
+             *     replaced link loses its code).
+             */
+            code?: string | null;
+            /**
              * @description The same token sealed for the project's admins: an `export-link` small object whose
-             *     `id` is the export ID, at the current epoch.
+             *     `id` is the export ID, at the current epoch (with the code, when there is one).
              */
             link: components["schemas"]["EncryptedText"];
             /**
@@ -5285,6 +5305,17 @@ export interface components {
             sha256: string;
             /** Size */
             size: number;
+        };
+        /**
+         * PartDownload
+         * @description A part link's answer with `format=json`: the download URL it would redirect to.
+         */
+        PartDownload: {
+            /**
+             * Url
+             * @description A fresh presigned GET of the part on the storage host.
+             */
+            url: string;
         };
         /** PartLimits */
         PartLimits: {
@@ -13390,7 +13421,10 @@ export interface operations {
     };
     links_open_part: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code). */
+                format?: "json" | null;
+            };
             header?: never;
             path: {
                 /** @description The link token (`ygx_…`). */
@@ -13401,6 +13435,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description With `format=json`: the download URL. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartDownload"];
+                };
+            };
             /** @description The part's download URL. */
             303: {
                 headers: {
@@ -13432,7 +13475,10 @@ export interface operations {
     };
     links_open_named_part: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `json`: answer the download URL as `PartDownload` instead of redirecting (for a page that must send a protected link's code). */
+                format?: "json" | null;
+            };
             header?: never;
             path: {
                 /** @description The link token (`ygx_…`). */
@@ -13445,6 +13491,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description With `format=json`: the download URL. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartDownload"];
+                };
+            };
             /** @description The part's download URL. */
             303: {
                 headers: {
