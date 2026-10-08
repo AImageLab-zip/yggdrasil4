@@ -866,7 +866,7 @@ async def test_progress_counts(lab: Lab) -> None:
     grade = by_task["grade"]
     assert (grade["targets"], grade["completed"], grade["byStatus"]["submitted"]) == (3, 1, 1)
     assert (by_task["visit"]["targets"], by_task["auto"]["targets"]) == (3, 1)
-    assert (by_task["slice"]["targets"], by_task["lesion-type"]["targets"]) == (0, None)
+    assert (by_task["slice"]["targets"], by_task["lesion-type"]["targets"]) == (0, 0)
     assert by_task["mask"]["byStatus"]["draft"] == 0
 
     viewer_like = (await lab.scoped.http.get(f"{lab.url}/annotations/progress")).json()
@@ -938,6 +938,92 @@ async def test_next_item_queue(lab: Lab) -> None:
     assert all("note" not in entry[2] for entry in seen)
     bad = await http.get(f"{lab.url}/annotations/next", params={"after": "nonsense"})
     assert (bad.status_code, problem_type(bad)) == (422, "invalid-cursor")
+
+
+async def test_region_tasks_in_queue_and_progress(
+    lab: Lab, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """A required region-level task is open work on each of the reader's own shapes that lacks
+    its answer; progress counts members' shapes and their answered ones (WP-56)."""
+    # Only the region task is required, so the queue holds nothing else.
+    region_only = [{**task, "required": task["id"] == "lesion-type"} for task in TASKS]
+    published = await lab.publish(3, region_only)
+    assert published.status_code == 201, published.text
+    first, second = await lab.tree(), await lab.tree()
+    http = lab.annotator.http
+
+    async def next_item(member: Member, after: str | None = None) -> Any:
+        params = {"after": after} if after else {}
+        response = await member.http.get(f"{lab.url}/annotations/next", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["item"]
+
+    async def region(task: str = "lesion-type") -> Any:
+        progress = (await http.get(f"{lab.url}/annotations/progress")).json()
+        return {entry["task"]: entry for entry in progress["tasks"]}[task]
+
+    assert await next_item(lab.annotator) is None
+    # Boxes of the reader's on the second series, then the first; another reader's on the first.
+    later = await lab.annotate(http, "lesion", "series", second.series[0], version=3)
+    box = await lab.annotate(http, "lesion", "series", first.series[0], version=3)
+    theirs = await lab.annotate(lab.other.http, "lesion", "series", first.series[0], version=3)
+    item = await next_item(lab.annotator)
+    assert (item["target"], item["tasks"]) == (
+        {"kind": "series", "id": first.series[0]},
+        ["lesion-type"],
+    )
+    assert (item["patientId"], item["studyId"], item["seriesId"], item["assetId"]) == (
+        first.patient,
+        first.studies[0],
+        first.series[0],
+        None,
+    )
+    following = await next_item(lab.annotator, item["after"])
+    assert following["target"]["id"] == second.series[0]
+    assert await next_item(lab.annotator, following["after"]) is None
+    assert await next_item(lab.reviewer) is None
+    assert (await next_item(lab.other))["target"]["id"] == first.series[0]
+    assert ((await region())["targets"], (await region())["completed"]) == (3, 0)
+
+    # Answered (a draft counts as the reader's), the box leaves the queue; submitted, it completes.
+    answer = await lab.annotate(http, "lesion-type", "annotation", box["id"], version=3)
+    assert (await next_item(lab.annotator))["target"]["id"] == second.series[0]
+    await lab.status(http, answer, "submitted")
+    await lab.annotate(
+        http, "lesion-type", "annotation", later["id"], version=3, status="submitted"
+    )
+    assert await next_item(lab.annotator) is None
+    assert ((await region())["targets"], (await region())["completed"]) == (3, 2)
+
+    # A processor's answer on another reader's box neither completes it nor counts as a target.
+    async with sessionmaker() as db:
+        project = await db.get_one(Project, lab.data.ring.setup.id)
+        await insert_processor_result(
+            db,
+            project,
+            annotation_id=uuid.uuid7(),
+            processor="threshold",
+            processor_version="1.0.0",
+            job_id=uuid.uuid7(),
+            parameters_hash=bytes(32),
+            method=Method.AUTOMATIC,
+            task_ref="lesion-type@3",
+            type_=TYPES["lesion-type"],
+            target=Target.model_validate({"kind": "annotation", "id": theirs["id"]}),
+            payload=Payload(
+                enc=os.urandom(64),
+                epoch=1,
+                key_mode=KeyMode.SEALED,
+                sealed_key=bytes(SEALED_KEY_BYTES),
+            ),
+            assets=[],
+        )
+        await db.commit()
+    assert ((await region())["targets"], (await region())["completed"]) == (3, 2)
+    assert (await region())["byStatus"]["proposal"] == 1
+    # Deleting a box deletes its answer: neither counts any more.
+    await http.delete(f"{lab.url}/annotations/{box['id']}")
+    assert ((await region())["targets"], (await region())["completed"]) == (2, 1)
 
 
 # --- Manifest edits ---------------------------------------------------------------------------

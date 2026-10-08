@@ -429,17 +429,7 @@ export class FreshProject {
     plaintext: Uint8Array,
     payload: (assetId: string) => unknown,
   ): Promise<{ annotationId: string; assetId: string }> {
-    const epoch = this.epoch;
-    if (!epoch) throw new Error("the project is not keyed");
-    const sealed = async (objectId: string) => {
-      const key = randomObjectKey();
-      const sealedKey = await sealKey(epoch.publicKey, key, {
-        purpose: "object-key",
-        subjectId: objectId,
-        epoch: 1,
-      });
-      return { key, sealedKey: toBase64(sealedKey) };
-    };
+    if (!this.epoch) throw new Error("the project is not keyed");
     const { api } = this.admin.session;
     const assetId = uuidv7();
     const parts: Uint8Array[] = [];
@@ -486,27 +476,65 @@ export class FreshProject {
       }),
       "completing the proposal's asset",
     );
+    const annotationId = await this.result(
+      file,
+      task,
+      type,
+      { kind: "series", id: seriesId },
+      payload(assetId),
+      [assetId],
+    );
+    return { annotationId, assetId };
+  }
+
+  /**
+   * A processor's answer `payload` (no asset) of `task` on `target`, an annotation for a
+   * region-level task, written as `propose` writes; returns the annotation's ID.
+   */
+  async proposeAnswer(
+    file: string,
+    task: string,
+    type: string,
+    target: { kind: "series" | "annotation"; id: string },
+    payload: unknown,
+  ): Promise<string> {
+    return this.result(file, task, type, target, payload, []);
+  }
+
+  /** Signs and writes a processor result as the registered processor (`dev-processor-result`). */
+  private async result(
+    file: string,
+    task: string,
+    type: string,
+    target: { kind: "series" | "annotation"; id: string },
+    payload: unknown,
+    assets: string[],
+  ): Promise<string> {
+    const epoch = this.epoch;
+    if (!epoch) throw new Error("the project is not keyed");
     const processor = this.processor;
     const state = this.state;
     if (!processor || !state) throw new Error("register a processor first");
     const annotationId = uuidv7();
-    const key = await sealed(annotationId);
-    const target = { kind: "series" as const, id: seriesId };
-    const enc = sealBoundObject(
-      key.key,
-      new TextEncoder().encode(JSON.stringify(payload(assetId))),
-      {
-        context: {
-          type: "annotation-payload",
-          projectId: this.id,
-          targetKind: target.kind,
-          targetId: target.id,
-          task,
-        },
-        objectId: annotationId,
-        revision: 1,
-      },
+    const key = randomObjectKey();
+    const sealedKey = toBase64(
+      await sealKey(epoch.publicKey, key, {
+        purpose: "object-key",
+        subjectId: annotationId,
+        epoch: 1,
+      }),
     );
+    const enc = sealBoundObject(key, new TextEncoder().encode(JSON.stringify(payload)), {
+      context: {
+        type: "annotation-payload",
+        projectId: this.id,
+        targetKind: target.kind,
+        targetId: target.id,
+        task,
+      },
+      objectId: annotationId,
+      revision: 1,
+    });
     // The processor's output signature (YGG1 1.1 §6.2), which members' clients verify.
     const signature = signOutput(processor.identity.ed25519.privateKey, {
       root: state.root,
@@ -515,7 +543,7 @@ export class FreshProject {
       objectId: annotationId,
       revision: 1,
       epoch: 1,
-      sealedKey: fromBase64(key.sealedKey),
+      sealedKey: fromBase64(sealedKey),
       content: enc,
     });
     writeFileSync(
@@ -534,15 +562,15 @@ export class FreshProject {
           enc: toBase64(enc),
           epoch: 1,
           keyMode: "sealed",
-          sealedKey: key.sealedKey,
+          sealedKey,
           signature: toBase64(signature),
         },
-        assets: [assetId],
+        assets,
       }),
     );
     const written = yggAdmin("dev-processor-result", file);
     if (written !== annotationId) throw new Error(`dev-processor-result printed ${written}`);
-    return { annotationId, assetId };
+    return annotationId;
   }
 
   /** The key of an object under epoch 1: derived, or opened from its seal. */

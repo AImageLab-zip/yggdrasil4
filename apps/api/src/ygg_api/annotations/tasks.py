@@ -40,6 +40,12 @@ def several(type_ref: str) -> bool:
     return type_ref.startswith(SEVERAL_PREFIX)
 
 
+def answerable_region(type_ref: str) -> bool:
+    """Whether the task panel answers a region-level task of this type as a field (WP-55): not a
+    shape (`ygg.geometry.*`) or a labelmap drawn on a region, which it does not offer."""
+    return not several(type_ref) and not type_ref.startswith("ygg.segmentation.")
+
+
 _CACHE_SIZE = 64
 _cache: OrderedDict[tuple[uuid.UUID, int], Json] = OrderedDict()
 

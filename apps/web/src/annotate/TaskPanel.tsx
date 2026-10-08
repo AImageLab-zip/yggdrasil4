@@ -866,6 +866,7 @@ export function TaskPanel({
         onVerdict={verdict}
         reviews={reviews}
         labelmaps={labelmaps}
+        regionTasks={regionTasksFor}
       />
     ));
   } else {

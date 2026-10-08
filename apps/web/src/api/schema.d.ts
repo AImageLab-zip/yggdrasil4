@@ -5267,7 +5267,8 @@ export interface components {
             target: components["schemas"]["Target"];
             /**
              * Tasks
-             * @description The required tasks that lack the caller's annotation of this target, in manifest order.
+             * @description The required tasks that lack the caller's annotation of this target, in manifest order;
+             *     a region-level task when a shape or mask of the caller's on it lacks its answer.
              */
             tasks: string[];
         };
@@ -6997,7 +6998,9 @@ export interface components {
             required: boolean;
             /**
              * Targets
-             * @description Live targets at the task's level (and modality entry); null at the region level.
+             * @description Live targets at the task's level (and modality entry); at the region level, the live
+             *     annotations of its `regionOf` task written by members. Null for a task the manifest cannot
+             *     place.
              */
             targets: number | null;
             /**

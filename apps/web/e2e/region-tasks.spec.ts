@@ -5,6 +5,10 @@
  * autosave matrix (tab close, offline, Lock), and Submit refuses a box whose required region
  * task is unanswered, naming the task. The box is marked in the shape list and the viewer until
  * it is answered, and deleting it deletes its region answer.
+ *
+ * WP-56: a processor's answer on a box shows under it as a proposal ("Use this answer"); review
+ * mode lists region answers under their box, to accept or reject; and "Next item" offers the
+ * series while a box of the reader's there lacks its required region answer.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { interrupt, type Place, type Scenario, unlockInPlace, watchErrors } from "./autosave.ts";
@@ -56,7 +60,26 @@ const MANIFEST = JSON.stringify({
       },
     },
   ],
+  // The processor whose answers the proposal test writes (`FreshProject.proposeAnswer`).
+  processors: [
+    {
+      id: "classifier",
+      trigger: "manual",
+      access: "per-job",
+      outputs: [{ output: "kind", task: "kind" }],
+    },
+  ],
 });
+
+const DESCRIPTOR = {
+  id: "ygg.classifier",
+  version: "1.0.0",
+  name: "Classifier",
+  inputs: { level: "series", modalities: ["ygg.volume@1"] },
+  outputs: [{ id: "kind", type: "ygg.classification.single@1" }],
+  triggers: ["manual"],
+  access: "per-job",
+};
 
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 test.describe.configure({ mode: "default" });
@@ -67,6 +90,7 @@ let seriesId = "";
 test.beforeAll(async ({ browser }, testInfo) => {
   testInfo.setTimeout(180_000);
   ({ project } = await FreshProject.createActive("region-tasks", MANIFEST, ["Modena"]));
+  await project.registerProcessor("classifier", DESCRIPTOR);
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
   await unlockWithRecoveryCode(page, project.admin.recoveryCode);
@@ -93,10 +117,12 @@ const saved = (page: Page) =>
   });
 const shapeItem = (page: Page, id: string) =>
   page.locator(`[data-guide="shape-item"][data-annotation="${id}"]`);
+/** The option of the region task's own field (a proposal's read-only answer comes after it). */
 const kind = (scope: Page | Locator, name: string) =>
   scope
     .locator('[data-guide="region-tasks"] [data-guide="task-kind"]')
-    .getByRole("radio", { name });
+    .getByRole("radio", { name })
+    .first();
 
 /** Picks an option of the selected box's region task. */
 const pick = (page: Page, name: string) =>
@@ -112,7 +138,9 @@ async function drawBox(page: Page, n: number): Promise<string> {
     [x, -20, 0],
     [x + 8, -12, 0],
   ];
-  await axialThroughCentre(page, seriesId);
+  // A crosshair click on the plane already through the centre may nudge it a slice away.
+  const [, , z] = await volumeHook(page, seriesId).focalPoint("axial");
+  if (Math.abs(z) >= 0.05) await axialThroughCentre(page, seriesId);
   await page.locator('[data-guide="workspace-viewer"]').hover();
   await page.keyboard.press("o");
   for (const corner of corners) {
@@ -133,7 +161,7 @@ async function answers(): Promise<Record<string, string | undefined>> {
   const rows = await project.annotationsOf({ task: "kind" });
   return Object.fromEntries(
     rows
-      .filter(({ row }) => row.deletedAt === null)
+      .filter(({ row }) => row.deletedAt === null && row.provenance.actor.kind === "user")
       .map(({ row, payload }) => [row.target.id, (payload.body as { choice?: string }).choice]),
   );
 }
@@ -233,5 +261,175 @@ test("Submit names a required region task left unanswered; deleting the box dele
   await shapeItem(page, id).locator('[data-guide="shape-delete"]').click();
   await expect(shapeItem(page, id)).toHaveCount(0);
   await expect.poll(async () => (await answers())[id], { timeout: 30_000 }).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+/** Signs in and opens the workspace with no item open. */
+async function openWorkspace(page: Page): Promise<void> {
+  await page.goto(`/projects/${project.id}/workspace`);
+  await unlockInPlace(page, {
+    ...place(),
+    ready: async (page) => {
+      await expect(page.locator('[data-guide="next-item"]')).toBeVisible({ timeout: 30_000 });
+    },
+  });
+}
+
+/** The box `id` is on the server (its region answers can target it). */
+const boxSaved = (id: string) =>
+  expect
+    .poll(
+      async () =>
+        (await project.annotationsOf({ task: "extent" })).some(
+          ({ row }) => row.id === id && row.deletedAt === null,
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+
+test("a processor's answer on a box shows under it; Use this answer adopts it", async ({
+  context,
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await context.addInitScript(enableViewerHooks);
+  const errors = watchErrors(context);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.goto(place().path);
+  await unlockInPlace(page, place());
+  const id = await drawBox(page, 7);
+  await boxSaved(id);
+  const proposal = await project.proposeAnswer(
+    testInfo.outputPath("proposal.json"),
+    "kind@1",
+    "ygg.classification.single@1",
+    { kind: "annotation", id },
+    { body: { choice: "solid" } },
+  );
+
+  await page.reload();
+  await unlockInPlace(page, place());
+  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  const item = shapeItem(page, id).locator('[data-guide="region-tasks"] [data-guide="proposal"]');
+  await expect(item).toContainText("Processor classifier 1.0.0", { timeout: 30_000 });
+  await expect(item.locator('[data-guide="proposal-status"]')).toHaveText("Proposal");
+  await expect(kind(shapeItem(page, id), "Solid")).not.toBeChecked();
+  await item.locator('[data-guide="proposal-adopt"]').click();
+  await expect(kind(shapeItem(page, id), "Solid")).toBeChecked();
+  await saved(page);
+  await expect.poll(async () => (await answers())[id], { timeout: 30_000 }).toBe("solid");
+  const mine = (await project.annotationsOf({ task: "kind" })).find(
+    ({ row }) => row.target.id === id && row.provenance.actor.kind === "user",
+  );
+  expect(mine?.row.provenance.derivedFrom).toEqual([proposal]);
+  expect(errors).toEqual([]);
+});
+
+test("a reviewer accepts one region answer and rejects another with a reason", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await context.addInitScript(enableViewerHooks);
+  const errors = watchErrors(context);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.goto(place().path);
+  await unlockInPlace(page, place());
+  const good = await drawBox(page, 8);
+  await pick(page, "Cyst");
+  const bad = await drawBox(page, 9);
+  await pick(page, "Solid");
+  await saved(page);
+  await series(page).locator('[data-guide="submit-tasks"]').click();
+  await expect(series(page).locator('[data-guide="submit-tasks"]')).toHaveText("Submitted.", {
+    timeout: 30_000,
+  });
+
+  const region = (page: Page, box: string) =>
+    page.locator(
+      `[data-guide="review-item"][data-annotation="${box}"] [data-guide="review-region-item"]`,
+    );
+  const reviewMode = async (page: Page) => {
+    await page.locator('[data-guide="task-mode"]').getByText("Review", { exact: true }).click();
+    await expect(region(page, good)).toBeVisible({ timeout: 30_000 });
+  };
+  const dialog = page.locator('[data-guide="verdict-dialog"]');
+  await reviewMode(page);
+  await expect(region(page, good)).toContainText("Kind");
+  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
+    "Submitted",
+  );
+  await region(page, good).locator('[data-guide="review-accept"]').click();
+  await dialog.locator('[data-guide="verdict-confirm"]').click();
+  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
+    "Accepted",
+    { timeout: 30_000 },
+  );
+  await region(page, bad).locator('[data-guide="review-reject"]').click();
+  await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("A cyst, not solid");
+  await dialog.locator('[data-guide="verdict-confirm"]').click();
+  await expect(region(page, bad).locator('[data-guide="annotation-status"]')).toHaveText(
+    "Rejected",
+    { timeout: 30_000 },
+  );
+
+  await page.reload();
+  await unlockInPlace(page, place());
+  await reviewMode(page);
+  await expect(region(page, good).locator('[data-guide="annotation-status"]')).toHaveText(
+    "Accepted",
+  );
+  await expect(region(page, bad).locator('[data-guide="annotation-status"]')).toHaveText(
+    "Rejected",
+  );
+  await expect(region(page, bad).locator('[data-guide="review-reason"]')).toContainText(
+    "A cyst, not solid",
+  );
+  const statuses = Object.fromEntries(
+    (await project.annotationsOf({ task: "kind" }))
+      .filter(({ row }) => row.provenance.actor.kind === "user")
+      .map(({ row }) => [row.target.id, row.status]),
+  );
+  expect([statuses[good], statuses[bad]]).toEqual(["accepted", "rejected"]);
+  expect(errors).toEqual([]);
+});
+
+test("Next item offers a series while a box there lacks its required region answer", async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await context.addInitScript(enableViewerHooks);
+  const errors = watchErrors(context);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  // Every box so far is answered: nothing is queued.
+  await openWorkspace(page);
+  await page.locator('[data-guide="next-item"]').click();
+  await expect(page.locator('[data-guide="queue-empty"]')).toBeVisible();
+
+  await page.goto(place().path);
+  await unlockInPlace(page, place());
+  const id = await drawBox(page, 10);
+  await boxSaved(id);
+
+  // The queue opens the series with the unanswered box.
+  await openWorkspace(page);
+  await page.locator('[data-guide="next-item"]').click();
+  await expect(page).toHaveURL(new RegExp(`item=${seriesId}`));
+  await place().ready(page);
+  await expect(page.locator('[data-guide="queue-empty"]')).toHaveCount(0);
+  await expect(shapeItem(page, id)).toHaveAttribute("data-pending", "true");
+  await shapeItem(page, id).locator('[data-guide="shape-select"]').click();
+  await pick(page, "Cyst");
+  await saved(page);
+  await expect.poll(async () => (await answers())[id], { timeout: 30_000 }).toBe("cyst");
+
+  // Answered, it is no longer offered.
+  await openWorkspace(page);
+  await page.locator('[data-guide="next-item"]').click();
+  await expect(page.locator('[data-guide="queue-empty"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

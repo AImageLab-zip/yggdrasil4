@@ -38,6 +38,37 @@ function readable(tour: Parameters<typeof resolveTour>[1]): string[] {
   );
 }
 
+/** `manifest` with a required and an optional region task on its point task (`landmarks`). */
+function withRegionTasks(manifest: Manifest): Manifest {
+  return {
+    ...manifest,
+    tasks: [
+      ...manifest.tasks,
+      {
+        id: "visibility",
+        name: "Visibility",
+        type: "ygg.classification.single@1",
+        level: "region",
+        regionOf: "landmarks",
+        required: true,
+        config: {
+          options: [
+            { id: "clear", name: "Clear" },
+            { id: "faint", name: "Faint" },
+          ],
+        },
+      },
+      {
+        id: "note",
+        name: "Note",
+        type: "ygg.value.text@1",
+        level: "region",
+        regionOf: "landmarks",
+      },
+    ] as Manifest["tasks"],
+  };
+}
+
 describe.each(templates)("the $name template", ({ name, manifest }) => {
   it("generates the workspace tour", () => {
     expect(readable(workspaceTour({ ...options, manifest }))).toMatchSnapshot(`workspace ${name}`);
@@ -82,6 +113,25 @@ describe("generated tours", () => {
       "shape-label-x (in task-a) | A | Pick X, then click the image (P).",
       "shape-label-y (in task-b) | B | Pick Y, then click the image.",
     ]);
+  });
+
+  it("tell the region tasks of a shape task with it, once, after its labels", () => {
+    const dental = templates.find((t) => t.name === "dental-cbct")?.manifest as Manifest;
+    const manifest = withRegionTasks(dental);
+    const lines = readable(workspaceTour({ ...options, manifest }));
+    const at = lines.findIndex((line) => line.startsWith("task-landmarks |"));
+    expect(lines[at]).toBe(
+      "task-landmarks | Mental foramina: region tasks | Each shape or mask of Mental foramina has its own answers: select one, and answer Visibility and Note under it. | A dot marks a shape still missing a required answer. Next item counts them as open work.",
+    );
+    expect(lines[at - 1]).toMatch(/^shape-label-foramen-right/);
+    // The region tasks have no step of their own, and the on-screen tasks give the same step.
+    expect(lines.some((line) => /task-(visibility|note)\b/.test(line))).toBe(false);
+    const onScreen = manifest.tasks.filter((task) => task.level !== "region");
+    expect(readable(workspaceTour({ ...options, manifest, tasks: onScreen }))).toEqual(lines);
+    // A manifest without region tasks has no such step.
+    expect(readable(workspaceTour({ ...options, manifest: dental })).join("\n")).not.toMatch(
+      /region tasks/,
+    );
   });
 
   it("tell viewers they only read, and leave out submitting and the queue", () => {

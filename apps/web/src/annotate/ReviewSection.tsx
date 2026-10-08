@@ -3,7 +3,8 @@
  * each with its body read-only, its review, and Accept and Reject. A reason is optional and is
  * encrypted (`audit-reason`) before it leaves the page. The reason autosaves to a device draft as
  * it is typed (it survives Cancel and reloads), and a verdict that cannot be sent now waits on the
- * device and is retried (`reviews.ts`, WP-52).
+ * device and is retried (`reviews.ts`, WP-52). A shape's or mask's region-level answers (WP-56)
+ * are listed under it, each with its own Accept and Reject.
  */
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
@@ -46,6 +47,7 @@ const messages = defineMessages({
     defaultMessage: "The reason cannot be decrypted.",
   },
   showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
+  regions: { id: "review.regions", defaultMessage: "Region tasks" },
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -121,6 +123,27 @@ export interface ReviewSectionProps {
   reviews: ReviewDrafts;
   /** Labelmap tasks, whose masks the reviewer shows in the viewer. */
   labelmaps?: WorkspaceLabelmaps;
+  /** The region-level tasks of a geometry or labelmap task, whose answers show under its items. */
+  regionTasks?: (taskId: string) => readonly Task[];
+}
+
+/** The reviewable annotations of `tasks` on `targetId`, task by task in their order. */
+function reviewable(
+  annotations: readonly OpenedAnnotation[],
+  tasks: readonly Task[],
+  targetId: string,
+): { item: OpenedAnnotation; task: Task }[] {
+  return tasks.flatMap((task) =>
+    annotations
+      .filter(
+        ({ row }) =>
+          row.deletedAt === null &&
+          row.target.id === targetId &&
+          row.task.split("@")[0] === task.id &&
+          REVIEWABLE.has(row.status),
+      )
+      .map((item) => ({ item, task })),
+  );
 }
 
 function ExistingReason({ projectId, item }: { projectId: string; item: OpenedAnnotation }) {
@@ -230,19 +253,11 @@ export function ReviewSection({
   onVerdict,
   reviews,
   labelmaps,
+  regionTasks = () => [],
 }: ReviewSectionProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
-  const items = section.tasks.flatMap((task) =>
-    annotations
-      .filter(
-        ({ row }) =>
-          row.target.id === section.target.id &&
-          row.task.split("@")[0] === task.id &&
-          REVIEWABLE.has(row.status),
-      )
-      .map((item) => ({ item, task })),
-  );
+  const items = reviewable(annotations, section.tasks, section.target.id);
 
   const author = ({ row }: OpenedAnnotation): string => {
     const actor = row.provenance.actor;
@@ -252,6 +267,88 @@ export function ReviewSection({
     if (actor.id === userId) return intl.formatMessage(messages.you);
     return (
       emails.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })
+    );
+  };
+
+  const article = (item: OpenedAnnotation, task: Task, region?: boolean): ReactNode => {
+    // The answers of the region-level tasks on this shape or mask.
+    const regions = region ? [] : reviewable(annotations, regionTasks(task.id), item.row.id);
+    return (
+      <article
+        key={item.row.id}
+        className="flex flex-col gap-2 rounded-control border border-line p-2"
+        data-guide={region ? "review-region-item" : "review-item"}
+        data-annotation={item.row.id}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">{taskName(task)}</span>
+          <span className="text-fg-muted">·</span>
+          <span className="min-w-0 truncate" data-guide="review-author">
+            {author(item)}
+          </span>
+          <Badge tone={statusTones[item.row.status]} data-guide="annotation-status">
+            {intl.formatMessage(statusMessages[item.row.status])}
+          </Badge>
+        </div>
+        {item.body === undefined ? (
+          <p className="text-sm text-error-fg" data-guide="review-unverifiable">
+            <FormattedMessage {...messages.unreadable} />
+          </p>
+        ) : (
+          <FieldRenderer
+            fields={[{ ...task, showIf: undefined, required: false }]}
+            values={{ [task.id]: item.body }}
+            onChange={() => {}}
+            registry={registry}
+            disabled
+            density="compact"
+          />
+        )}
+        {labelmaps?.tasks.has(task.id) && item.body !== undefined && (
+          <ToggleButton
+            isSelected={labelmaps.shown.has(item.row.id)}
+            onChange={() => labelmaps.toggle(item.row.id)}
+            isDisabled={labelmaps.geometry === null}
+            className="self-start px-2 text-xs"
+            data-guide="review-show-mask"
+          >
+            <FormattedMessage {...messages.showMask} />
+          </ToggleButton>
+        )}
+        <ExistingReason projectId={projectId} item={item} />
+        <VerdictState reviews={reviews} id={item.row.id} />
+        {canReview && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              isDisabled={item.row.status === "accepted" || item.body === undefined}
+              onPress={() => setPending({ item, task, verdict: "accepted" })}
+              data-guide="review-accept"
+            >
+              <FormattedMessage {...messages.accept} />
+            </Button>
+            <Button
+              isDisabled={item.row.status === "rejected"}
+              onPress={() => setPending({ item, task, verdict: "rejected" })}
+              data-guide="review-reject"
+            >
+              <FormattedMessage {...messages.reject} />
+            </Button>
+          </div>
+        )}
+        {regions.length > 0 && (
+          <section
+            className="flex flex-col gap-2 border-t border-line pt-2"
+            aria-label={intl.formatMessage(messages.regions)}
+            data-guide="review-regions"
+          >
+            <h4 className="text-xs font-semibold">
+              <FormattedMessage {...messages.regions} />
+            </h4>
+            {regions.map((entry) => article(entry.item, entry.task, true))}
+          </section>
+        )}
+      </article>
     );
   };
 
@@ -269,70 +366,7 @@ export function ReviewSection({
           data-guide="review-empty"
         />
       )}
-      {items.map(({ item, task }) => (
-        <article
-          key={item.row.id}
-          className="flex flex-col gap-2 rounded-control border border-line p-2"
-          data-guide="review-item"
-        >
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-medium">{taskName(task)}</span>
-            <span className="text-fg-muted">·</span>
-            <span className="min-w-0 truncate" data-guide="review-author">
-              {author(item)}
-            </span>
-            <Badge tone={statusTones[item.row.status]} data-guide="annotation-status">
-              {intl.formatMessage(statusMessages[item.row.status])}
-            </Badge>
-          </div>
-          {item.body === undefined ? (
-            <p className="text-sm text-error-fg" data-guide="review-unverifiable">
-              <FormattedMessage {...messages.unreadable} />
-            </p>
-          ) : (
-            <FieldRenderer
-              fields={[{ ...task, showIf: undefined, required: false }]}
-              values={{ [task.id]: item.body }}
-              onChange={() => {}}
-              registry={registry}
-              disabled
-              density="compact"
-            />
-          )}
-          {labelmaps?.tasks.has(task.id) && item.body !== undefined && (
-            <ToggleButton
-              isSelected={labelmaps.shown.has(item.row.id)}
-              onChange={() => labelmaps.toggle(item.row.id)}
-              isDisabled={labelmaps.geometry === null}
-              className="self-start px-2 text-xs"
-              data-guide="review-show-mask"
-            >
-              <FormattedMessage {...messages.showMask} />
-            </ToggleButton>
-          )}
-          <ExistingReason projectId={projectId} item={item} />
-          <VerdictState reviews={reviews} id={item.row.id} />
-          {canReview && (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="primary"
-                isDisabled={item.row.status === "accepted" || item.body === undefined}
-                onPress={() => setPending({ item, task, verdict: "accepted" })}
-                data-guide="review-accept"
-              >
-                <FormattedMessage {...messages.accept} />
-              </Button>
-              <Button
-                isDisabled={item.row.status === "rejected"}
-                onPress={() => setPending({ item, task, verdict: "rejected" })}
-                data-guide="review-reject"
-              >
-                <FormattedMessage {...messages.reject} />
-              </Button>
-            </div>
-          )}
-        </article>
-      ))}
+      {items.map(({ item, task }) => article(item, task))}
       {pending && (
         <VerdictDialog
           pending={pending}

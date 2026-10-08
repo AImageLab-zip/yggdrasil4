@@ -7,7 +7,13 @@ ordinal and ID, series ID, asset ID, a patient before its studies and a study be
 The next item is the first target of a required task that lacks the caller's annotation of that
 task and still needs readers (fewer users with live annotations than the task's `readers`). Tasks
 with a show-if condition are left out: their conditions read encrypted answers, so only clients
-know whether they apply. Region-level tasks are left out too: they annotate what a reader draws.
+know whether they apply.
+
+**Region-level tasks** (WP-56) annotate what a reader draws: a required one is open work on each
+of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
+the queue offers the target that annotation is on (its series or image). Their progress counts
+those annotations of every reader: `targets` is the live annotations of the `regionOf` task
+written by members, `completed` those with enough submitted or accepted answers.
 """
 
 import base64
@@ -19,6 +25,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from sqlalchemy import Integer, Select, String, and_, cast, exists, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.types import Uuid
 
 from ygg_api.annotations import tasks
@@ -53,7 +60,9 @@ class TaskProgress(ApiModel):
     required: bool
     readers: int
     targets: int | None
-    """Live targets at the task's level (and modality entry); null at the region level."""
+    """Live targets at the task's level (and modality entry); at the region level, the live
+    annotations of its `regionOf` task written by members. Null for a task the manifest cannot
+    place."""
     completed: int
     """Targets with at least `readers` submitted or accepted annotations."""
     by_status: StatusCounts
@@ -74,7 +83,8 @@ class NextItem(ApiModel):
     series_id: uuid.UUID | None
     asset_id: uuid.UUID | None
     tasks: list[str]
-    """The required tasks that lack the caller's annotation of this target, in manifest order."""
+    """The required tasks that lack the caller's annotation of this target, in manifest order;
+    a region-level task when a shape or mask of the caller's on it lacks its answer."""
     after: str
     """Pass as `after` to get the item following this one."""
 
@@ -143,6 +153,43 @@ def targets_of(level: str, modality: str | None, scope: Scope) -> Select[Any] | 
     return None
 
 
+def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
+    """The live annotations a region-level ``task`` annotates (of its `regionOf` task, written by
+    members) in the scope: `target` (the annotation's ID), its own target and the queue-order
+    columns of that target."""
+    parent = aliased(Annotation)
+    return in_scope(
+        select(
+            parent.id.label("target"),
+            parent.author_user_id.label("author"),
+            parent.target_kind.label("kind"),
+            parent.target_id.label("on"),
+            *_key(
+                parent.patient_id,
+                Study.ordinal,
+                parent.study_id,
+                parent.series_id,
+                func.coalesce(parent.asset_id, literal(NIL, Uuid)),
+            ),
+        )
+        .join(Study, Study.id == parent.study_id)
+        .where(parent.task_id == task["regionOf"], parent.author_user_id.is_not(None)),
+        parent,
+        scope,
+    )
+
+
+def queued_region(task: tasks.Json) -> bool:
+    """Whether the queue offers a region-level task: one the task panel answers as a field
+    (geometry and labelmaps on a region are not offered), required and without show-if."""
+    return (
+        task["level"] == "region"
+        and bool(task.get("required"))
+        and "showIf" not in task
+        and tasks.answerable_region(task["type"])
+    )
+
+
 READER = func.coalesce(cast(Annotation.author_user_id, String), Annotation.author_processor)
 """Who wrote an annotation: a user's ID or a processor's manifest ID."""
 
@@ -179,7 +226,11 @@ async def progress(
     result: list[TaskProgress] = []
     for task in tasks.tasks_of(document).values():
         readers = int(task.get("readers", 1))
-        targets = targets_of(task["level"], task.get("modality"), scope)
+        targets = (
+            parents_of(task, scope)
+            if task["level"] == "region" and "regionOf" in task
+            else targets_of(task["level"], task.get("modality"), scope)
+        )
         target_count: int | None = None
         if targets is not None:
             target_count = int(
@@ -192,6 +243,9 @@ async def progress(
             .group_by(Annotation.target_id)
             .having(func.count(func.distinct(READER)) >= readers)
         )
+        if task["level"] == "region" and targets is not None:
+            # Answers on annotations that count: not on a processor's proposal.
+            done = done.where(Annotation.target_id.in_(select(targets.subquery().c.target)))
         completed = int(await db.scalar(select(func.count()).select_from(done.subquery())) or 0)
         result.append(
             TaskProgress(
@@ -250,9 +304,21 @@ async def next_item(
 ) -> NextItem | None:
     scope = Scope(project, site)
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    best: tuple[tuple[Any, ...], str, uuid.UUID] | None = None
+    best: tuple[tuple[Any, ...], TargetKind, uuid.UUID] | None = None
     pending: list[tuple[tuple[Any, ...], str]] = []
+
+    def found_at(found_key: tuple[Any, ...], task_id: str, kind: TargetKind, on: uuid.UUID) -> None:
+        nonlocal best
+        pending.append((found_key, task_id))
+        if best is None or found_key < best[0]:
+            best = (found_key, kind, on)
+
     for task in tasks.tasks_of(document).values():
+        if queued_region(task):
+            found_region = await _next_region(db, task, scope, user_id, after)
+            if found_region is not None:
+                found_at(*found_region)
+            continue
         if not task.get("required") or "showIf" in task or task["level"] not in QUEUE_LEVELS:
             continue
         targets = targets_of(task["level"], task.get("modality"), scope)
@@ -280,16 +346,13 @@ async def next_item(
         if found is None:
             continue
         target_id, *order = found
-        found_key = tuple(order)
-        pending.append((found_key, task["id"]))
-        if best is None or found_key < best[0]:
-            best = (found_key, task["level"], target_id)
+        found_at(tuple(order), task["id"], _KINDS[task["level"]], target_id)
     if best is None:
         return None
-    first, level, target_id = best
+    first, kind, target_id = best
     patient, _, study, series, asset = first
     return NextItem(
-        target=Target(kind=_KINDS[level], id=target_id),
+        target=Target(kind=kind, id=target_id),
         patient_id=patient,
         study_id=None if study == NIL else study,
         series_id=None if series == NIL else series,
@@ -297,6 +360,35 @@ async def next_item(
         tasks=[task_id for found_key, task_id in pending if found_key == first],
         after=_encode_after(first),
     )
+
+
+async def _next_region(
+    db: AsyncSession,
+    task: tasks.Json,
+    scope: Scope,
+    user_id: uuid.UUID,
+    after: tuple[Any, ...] | None,
+) -> tuple[tuple[Any, ...], str, TargetKind, uuid.UUID] | None:
+    """The first target, after ``after``, holding an annotation of the caller's that region-level
+    ``task`` annotates and that lacks the caller's answer: its queue key, the task, the target."""
+    parents = parents_of(task, scope).subquery()
+    key = [parents.c[name] for name in ("patient", "ordinal", "study", "series", "asset")]
+    query = select(parents.c.kind, parents.c.on, *key).where(
+        parents.c.author == user_id,
+        ~exists().where(
+            Annotation.task_id == task["id"],
+            Annotation.target_id == parents.c.target,
+            Annotation.author_user_id == user_id,
+            Annotation.deleted_at.is_(None),
+        ),
+    )
+    if after is not None:
+        query = query.where(tuple_(*key) > tuple_(*after))
+    found = (await db.execute(query.order_by(*key).limit(1))).one_or_none()
+    if found is None:
+        return None
+    kind, on, *order = found
+    return tuple(order), task["id"], kind, on
 
 
 router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotations"])

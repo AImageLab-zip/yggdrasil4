@@ -5541,7 +5541,7 @@
             "$ref": "#/components/schemas/Target"
           },
           "tasks": {
-            "description": "The required tasks that lack the caller's annotation of this target, in manifest order.",
+            "description": "The required tasks that lack the caller's annotation of this target, in manifest order;\na region-level task when a shape or mask of the caller's on it lacks its answer.",
             "items": {
               "type": "string"
             },
@@ -9064,7 +9064,7 @@
                 "type": "null"
               }
             ],
-            "description": "Live targets at the task's level (and modality entry); null at the region level.",
+            "description": "Live targets at the task's level (and modality entry); at the region level, the live\nannotations of its `regionOf` task written by members. Null for a task the manifest cannot\nplace.",
             "title": "Targets"
           },
           "task": {

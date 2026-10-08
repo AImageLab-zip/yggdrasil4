@@ -530,6 +530,20 @@ const generated = defineMessages({
     defaultMessage: "Interpolate ({key}) fills the slices between two slices you painted.",
   },
   "guide.task.other": { id: "guide.task.other", defaultMessage: "Answer it in the task panel." },
+  "guide.task.regionTitle": {
+    id: "guide.task.regionTitle",
+    defaultMessage: "{task}: region tasks",
+  },
+  "guide.task.region": {
+    id: "guide.task.region",
+    defaultMessage:
+      "Each shape or mask of {task} has its own answers: select one, and answer {tasks} under it.",
+  },
+  "guide.task.regionRequired": {
+    id: "guide.task.regionRequired",
+    defaultMessage:
+      "A dot marks a shape still missing a required answer. Next item counts them as open work.",
+  },
   "guide.workspace.introTitle": {
     id: "guide.workspace.introTitle",
     defaultMessage: "About this project",

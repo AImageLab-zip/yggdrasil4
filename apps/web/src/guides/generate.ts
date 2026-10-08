@@ -156,8 +156,37 @@ export function taskSteps(
 }
 
 /**
+ * The step of a geometry or labelmap task's region-level tasks (WP-56), on the task in the panel:
+ * which tasks each of its shapes or masks answers, and, when one is required, the mark on shapes
+ * still missing it. Region tasks the panel does not offer (geometry, labelmaps) are left out.
+ */
+export function regionSteps(task: Task, options: GenerateOptions): TourStep[] {
+  const { manifest, registry, text, list } = options;
+  const regions = manifest.tasks.filter((candidate) => {
+    if (candidate.level !== "region" || candidate.regionOf !== task.id) return false;
+    const type = registry.annotationType(candidate.type);
+    return type !== undefined && !type.shape && !type.assets;
+  });
+  if (regions.length === 0) return [];
+  const name = nameOf(text, task.name, task.id);
+  return step(
+    `task-${task.id}`,
+    [
+      message("task.region", {
+        task: name,
+        tasks: list(regions.map((region) => nameOf(text, region.name, region.id))),
+      }),
+      ...(regions.some((region) => region.required) ? [message("task.regionRequired")] : []),
+      ...regions.flatMap((region) => plain(text, manifest.guides?.tasks?.[region.id])),
+    ],
+    { title: message("task.regionTitle", { task: name }) },
+  );
+}
+
+/**
  * The workspace tour: the project's introduction, the zones, the tasks on screen in the panel's
- * order (with their keys and guidelines), then submitting and the queue.
+ * order (with their keys and guidelines, and the region tasks of their shapes), then submitting
+ * and the queue.
  */
 export function workspaceTour(options: WorkspaceTourOptions): Tour {
   const { manifest, registry, text } = options;
@@ -167,7 +196,9 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
   // labelmap task.
   const toolTaken = new Set<string>();
   let brushTaken = false;
+  // Region-level tasks are told with the task whose shapes they annotate.
   const perTask = tasks.flatMap((task) => {
+    if (task.level === "region") return [];
     const type = registry.annotationType(task.type);
     const geometry = type?.shape?.geometry;
     let tool: string | undefined;
@@ -177,7 +208,10 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     }
     const brush = !!type?.labelmap && !brushTaken;
     if (type?.labelmap) brushTaken = true;
-    return taskSteps(task, options, canWrite ? { tool, brush } : {});
+    return [
+      ...taskSteps(task, options, canWrite ? { tool, brush } : {}),
+      ...regionSteps(task, options),
+    ];
   });
   const steps: TourStep[] = [
     ...step("workspace-top-bar", plain(text, manifest.guides?.intro), {

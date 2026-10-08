@@ -111,6 +111,29 @@ const generated: [string, Tour][] = templates.flatMap(({ name, manifest }) => [
   [`upload of ${name}`, uploadTour({ ...options, manifest })] as [string, Tour],
 ]);
 
+// A box task's region-level tasks get a step of their own (WP-56); no template has any.
+const dental = templates.find(({ name }) => name === "dental-cbct")?.manifest as Manifest;
+generated.push([
+  "workspace with region tasks",
+  workspaceTour({
+    ...options,
+    manifest: {
+      ...dental,
+      tasks: [
+        ...dental.tasks,
+        {
+          id: "visibility",
+          name: "Visibility",
+          type: "ygg.classification.boolean@1",
+          level: "region",
+          regionOf: "landmarks",
+          required: true,
+        },
+      ] as Manifest["tasks"],
+    },
+  }),
+]);
+
 const builtIn = Object.entries(TOURS) as [string, Tour][];
 
 describe("built-in tours", () => {
