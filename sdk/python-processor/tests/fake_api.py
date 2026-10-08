@@ -8,7 +8,7 @@ import base64
 import hashlib
 import json
 import os
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -110,6 +110,13 @@ class FakeApi:
     multipart: bool = False
     failing_downloads: int = 0
     """Storage GETs to answer 503 before serving them."""
+    cuts: list[int] = field(default_factory=list)
+    """Storage GETs to drop after this many bytes of their body, one per GET, in order."""
+    ranges: list[str | None] = field(default_factory=list)
+    """The Range header of each storage GET (None without one)."""
+    ignore_ranges: bool = False
+    """Answer Range requests with the whole object (200), as some servers do."""
+    parts: dict[str, dict[int, bytes]] = field(default_factory=dict)
     bound: dict[str, str] = field(default_factory=dict)
     """The SHA-256 (base64) each single-PUT URL signs, as the server binds them (WP-39)."""
     put_headers: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -549,7 +556,19 @@ class FakeApi:
                 self.failing_downloads -= 1
                 return httpx2.Response(503)
             data = self.objects.get(url)
-            return httpx2.Response(200, content=data) if data is not None else httpx2.Response(404)
+            if data is None:
+                return httpx2.Response(404)
+            wanted = request.headers.get("Range")
+            self.ranges.append(wanted)
+            status, headers, start = 200, {}, 0
+            if wanted is not None and not self.ignore_ranges:
+                start = int(wanted.removeprefix("bytes=").removesuffix("-"))
+                status = 206
+                headers = {"Content-Range": f"bytes {start}-{len(data) - 1}/{len(data)}"}
+            body = data[start:]
+            if self.cuts:
+                return httpx2.Response(status, headers=headers, stream=_Cut(body, self.cuts.pop(0)))
+            return httpx2.Response(status, headers=headers, content=body)
         self.put_headers[url] = dict(request.headers)
         base, _, part = url.partition("?part=")
         checksum = self.bound.get(url)
@@ -560,13 +579,27 @@ class FakeApi:
             # Storage checks the signed checksum against the header and the body.
             return httpx2.Response(400)
         if part:
-            parts = self.objects.setdefault(base + "#parts", b"")
-            # Parts arrive in order in these tests.
-            self.objects[base + "#parts"] = parts + request.content
-            self.objects[base] = self.objects[base + "#parts"]
+            # Parts may arrive in any order (the runner uploads them in parallel).
+            self.parts.setdefault(base, {})[int(part)] = request.content
+            received = self.parts[base]
+            self.objects[base] = b"".join(received[n] for n in sorted(received))
         else:
             self.objects[url] = request.content
         return httpx2.Response(200)
+
+
+class _Cut(httpx2.AsyncByteStream):
+    """A body whose connection drops after ``at`` bytes."""
+
+    def __init__(self, body: bytes, at: int) -> None:
+        self.body = body
+        self.at = at
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        sent = self.body[: self.at]
+        for start in range(0, len(sent), 1000):
+            yield sent[start : start + 1000]
+        raise httpx2.ReadError("connection reset by peer")
 
 
 def random_bytes(n: int) -> bytes:

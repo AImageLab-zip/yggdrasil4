@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1",
+  "title": "SegmentationLabelmapBody",
+  "description": "Annotation body of `ygg.segmentation.labelmap@1`, carried in the encrypted payload. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).",
+  "type": "object",
+  "required": ["mask", "segments"],
+  "properties": {
+    "mask": {
+      "title": "LabelmapMask",
+      "type": "object",
+      "required": ["asset", "encoding"],
+      "properties": {
+        "asset": {
+          "description": "ID of the encrypted asset holding the mask.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+        },
+        "encoding": { "const": "nifti+gzip" }
+      },
+      "additionalProperties": false
+    },
+    "segments": {
+      "description": "Voxel values in the mask and the labels they stand for. Value 0 is background. An empty list means nothing was found.",
+      "type": "array",
+      "items": {
+        "title": "LabelmapSegment",
+        "type": "object",
+        "required": ["value", "label"],
+        "properties": {
+          "value": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "label": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

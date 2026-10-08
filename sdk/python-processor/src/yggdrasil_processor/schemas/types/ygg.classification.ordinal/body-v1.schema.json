@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.ordinal:body:1",
+  "title": "ClassificationOrdinalBody",
+  "description": "Annotation body of `ygg.classification.ordinal@1`, carried in the encrypted payload. Ordinal scale such as Likert, BI-RADS or PI-RADS: one level of an ordered scale.",
+  "type": "object",
+  "required": ["level"],
+  "properties": {
+    "level": {
+      "description": "ID of the chosen level.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

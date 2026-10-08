@@ -33,7 +33,7 @@ import httpx2
 from . import __version__
 from .client import ApiError
 from .keys import KeyFileError, ProcessorKeys
-from .runner import ProcessorFunction, Runner
+from .runner import MAX_JOBS, MAX_TRANSFERS, ProcessorFunction, Runner
 from .trust import TrustError, parse_root
 
 __all__ = ["Config", "load_function", "main"]
@@ -59,6 +59,8 @@ class Config:
     wait: int
     root: bytes | None = None
     tofu: bool = False
+    jobs: int = 1
+    transfers: int = 4
 
     @classmethod
     def from_args(
@@ -101,6 +103,8 @@ class Config:
         wait = int(setting("wait") or 30)
         if not 0 <= wait <= 60:
             raise ConfigError("--wait is 0 to 60 seconds")
+        jobs = _count(setting("jobs"), 1, MAX_JOBS, "--jobs")
+        transfers = _count(setting("transfers"), 4, MAX_TRANSFERS, "--transfers")
         root_text = setting("root")
         tofu = bool(getattr(args, "tofu", False)) or env.get(prefix + "TOFU", "") in ("1", "true")
         root = None
@@ -127,7 +131,21 @@ class Config:
             wait=wait,
             root=root,
             tofu=tofu,
+            jobs=jobs,
+            transfers=transfers,
         )
+
+
+def _count(value: str | None, default: int, maximum: int, flag: str) -> int:
+    if value is None or value == "":
+        return default
+    try:
+        count = int(value)
+    except ValueError:
+        count = 0
+    if not 1 <= count <= maximum:
+        raise ConfigError(f"{flag} is 1 to {maximum}")
+    return count
 
 
 def load_function(spec: str) -> ProcessorFunction:
@@ -170,6 +188,8 @@ def _runner(config: Config, function: ProcessorFunction, http: httpx2.AsyncClien
         tofu=config.tofu,
         work_dir=config.work_dir,
         wait=config.wait,
+        jobs=config.jobs,
+        transfers=config.transfers,
     )
 
 
@@ -217,10 +237,10 @@ async def _run(config: Config, function: ProcessorFunction, once: bool) -> int:
             nonlocal signals
             signals += 1
             if signals == 1:
-                log.warning("stopping after the current job (again to stop at once)")
+                log.warning("stopping after the current jobs (again to stop at once)")
                 runner.stop()
             else:
-                log.warning("stopping now; a job in progress returns to the queue")
+                log.warning("stopping now; jobs in progress return to the queue")
                 task.cancel()
 
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -301,6 +321,18 @@ def build_parser() -> argparse.ArgumentParser:
     _connection(run)
     run.add_argument("--work-dir", help="where jobs decrypt their inputs (YGG_PROCESSOR_WORK_DIR)")
     run.add_argument("--wait", type=int, help="seconds a claim waits for a job (0-60; 30)")
+    run.add_argument(
+        "--jobs",
+        type=int,
+        help=f"jobs run at once in this process, each under its own lease (YGG_PROCESSOR_JOBS; "
+        f"1-{MAX_JOBS}, 1)",
+    )
+    run.add_argument(
+        "--transfers",
+        type=int,
+        help=f"downloads or uploads at once within a job (YGG_PROCESSOR_TRANSFERS; "
+        f"1-{MAX_TRANSFERS}, 4)",
+    )
     run.add_argument("--once", action="store_true", help="exit after one job")
     return parser
 

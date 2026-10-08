@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.value.text:body:1",
+  "title": "ValueTextBody",
+  "description": "Annotation body of `ygg.value.text@1`, carried in the encrypted payload. Free text.",
+  "type": "object",
+  "required": ["text"],
+  "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 20000 } },
+  "additionalProperties": false
+}

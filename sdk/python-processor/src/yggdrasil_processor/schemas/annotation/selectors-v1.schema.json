@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:annotation:selectors:1",
+  "title": "Selector",
+  "description": "Where inside its target an annotation sits (spec §6). Coordinates are continuous and integer values are pixel or voxel centres; specs/geometry/volume-v1.md defines the spaces. Selectors travel in the encrypted payload.",
+  "oneOf": [
+    { "$ref": "#/$defs/pixel" },
+    { "$ref": "#/$defs/voxel" },
+    { "$ref": "#/$defs/patientLps" }
+  ],
+  "$defs": {
+    "pixel": {
+      "title": "PixelSelector",
+      "description": "2D pixel coordinates `[x, y]` of one frame of an asset: x is the column, y the row, and `[0, 0]` is the centre of the top-left pixel. Without geometry the selector designates the whole frame.",
+      "type": "object",
+      "required": ["space"],
+      "properties": {
+        "space": { "const": "pixel" },
+        "frame": {
+          "description": "Zero-based frame index for multi-frame assets.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "geometry": { "$ref": "#/$defs/geometry2d" }
+      },
+      "additionalProperties": false
+    },
+    "voxel": {
+      "title": "VoxelSelector",
+      "description": "3D index coordinates `[i, j, k]` in the canonical volume geometry of the target series. Without geometry (a labelmap, for example) the selector designates the whole volume.",
+      "type": "object",
+      "required": ["space", "frameOfReference"],
+      "properties": {
+        "space": { "const": "voxel" },
+        "frameOfReference": { "const": "series" },
+        "geometry": { "$ref": "#/$defs/geometry3d" }
+      },
+      "additionalProperties": false
+    },
+    "patientLps": {
+      "title": "PatientLpsSelector",
+      "description": "3D patient coordinates `[x, y, z]` in millimetres, LPS axes.",
+      "type": "object",
+      "required": ["space", "frameOfReference", "geometry"],
+      "properties": {
+        "space": { "const": "patient-LPS" },
+        "frameOfReference": {
+          "description": "`series` for the target series' canonical volume geometry, or the de-identified DICOM Frame of Reference UID shared by the series it applies to.",
+          "anyOf": [
+            { "const": "series" },
+            { "type": "string", "maxLength": 64, "pattern": "^[0-9]+(?:\\.[0-9]+)*$(?!\\n)" }
+          ]
+        },
+        "geometry": { "$ref": "#/$defs/geometry3d" }
+      },
+      "additionalProperties": false
+    },
+    "position2d": {
+      "title": "Position2D",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number" }
+    },
+    "position3d": {
+      "title": "Position3D",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "geometry2d": {
+      "title": "Geometry2D",
+      "oneOf": [
+        { "$ref": "#/$defs/point2d" },
+        { "$ref": "#/$defs/box2d" },
+        { "$ref": "#/$defs/polygon2d" }
+      ]
+    },
+    "geometry3d": {
+      "title": "Geometry3D",
+      "oneOf": [
+        { "$ref": "#/$defs/point3d" },
+        { "$ref": "#/$defs/box3d" },
+        { "$ref": "#/$defs/polygon3d" }
+      ]
+    },
+    "point2d": {
+      "title": "Point2D",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Point" },
+        "coordinates": { "$ref": "#/$defs/position2d" }
+      },
+      "additionalProperties": false
+    },
+    "point3d": {
+      "title": "Point3D",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Point" },
+        "coordinates": { "$ref": "#/$defs/position3d" }
+      },
+      "additionalProperties": false
+    },
+    "box2d": {
+      "title": "Box2D",
+      "description": "Axis-aligned rectangle from `min` to `max` (inclusive), with `min` ≤ `max` on every axis. Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "min", "max"],
+      "properties": {
+        "type": { "const": "Box" },
+        "min": { "$ref": "#/$defs/position2d" },
+        "max": { "$ref": "#/$defs/position2d" }
+      },
+      "additionalProperties": false
+    },
+    "box3d": {
+      "title": "Box3D",
+      "description": "Axis-aligned cuboid from `min` to `max` (inclusive), with `min` ≤ `max` on every axis. A box drawn on one slice has equal `min` and `max` on the slice axis. Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "min", "max"],
+      "properties": {
+        "type": { "const": "Box" },
+        "min": { "$ref": "#/$defs/position3d" },
+        "max": { "$ref": "#/$defs/position3d" }
+      },
+      "additionalProperties": false
+    },
+    "polygon2d": {
+      "title": "Polygon2D",
+      "description": "GeoJSON-style polygon: an outer ring, then optional holes. Each ring is closed (its last position equals its first) and has at least four positions.",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Polygon" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/position2d" } }
+        }
+      },
+      "additionalProperties": false
+    },
+    "polygon3d": {
+      "title": "Polygon3D",
+      "description": "Planar GeoJSON-style polygon in 3D: an outer ring, then optional holes, all in one plane (typically one slice). Each ring is closed and has at least four positions.",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Polygon" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/position3d" } }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

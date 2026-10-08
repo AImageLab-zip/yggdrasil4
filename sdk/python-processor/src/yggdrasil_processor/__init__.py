@@ -4,11 +4,18 @@ A processor is one function that takes a :class:`Job`; ``ygg-processor run modul
 claims jobs, decrypts their inputs, calls it, and seals, uploads and posts what it adds.
 """
 
+from importlib.metadata import PackageNotFoundError, version
+
 from .job import Annotation, Asset, Entity, Job, JobCancelled
 from .labelmap import Geometry, read_labelmap, write_labelmap
+from .payloads import PayloadError, validate_payload
 from .runner import Runner
 
-__version__ = "0.1.0"
+try:
+    # The release workflow sets it from the `sdk-v*` tag (.github/workflows/sdk-release.yml).
+    __version__ = version("yggdrasil-processor")
+except PackageNotFoundError:  # pragma: no cover (imported from a source tree, not installed)
+    __version__ = "0.0.0"
 
 __all__ = [
     "Annotation",
@@ -17,8 +24,10 @@ __all__ = [
     "Geometry",
     "Job",
     "JobCancelled",
+    "PayloadError",
     "Runner",
     "__version__",
     "read_labelmap",
+    "validate_payload",
     "write_labelmap",
 ]

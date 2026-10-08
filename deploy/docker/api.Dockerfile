@@ -24,7 +24,7 @@ WORKDIR /app
 # Dependencies first, in their own layer: they change less often than the code.
 COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
-COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/
+COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package ygg-api --no-install-workspace
 # The workspace packages stay editable installs of /app/apps/api/src and the SDK's src:

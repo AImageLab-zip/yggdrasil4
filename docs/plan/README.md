@@ -176,7 +176,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [61](wp-61-touch-labelmap-tools.md) | Touch, stylus and labelmap tools | 58 | M | done-with-followups |
 | [62](wp-62-manifest-edit-checks.md) | Manifest edit checks and hidden-task drafts | 52; after 54g | M | done-with-followups |
 | [63](wp-63-series-geometry.md) | Series geometry for NIfTI and NRRD; SDK volume formats | 42, 49; after 54g | M | done-with-followups |
-| [64](wp-64-sdk-robustness.md) | SDK robustness and packaging | 63 | M | todo |
+| [64](wp-64-sdk-robustness.md) | SDK robustness and packaging | 63 | M | done-with-followups |
 | [65](wp-65-processor-ui.md) | Processor UI and reference processors | 49; after 54g | M | todo |
 | [66](wp-66-multiframe-volumes.md) | Multi-frame DICOM volumes | 63 | M | todo |
 | [67](wp-67-multivolume-series.md) | Multi-volume series and 4D NIfTI | 66 | M | todo |
@@ -199,7 +199,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **G2:** choose the external reviewers and the date (spec §18), tag the reviewed commit after WP-78 (`docs/security/README.md`), send the archive, and track each finding to a fix or a documented limit; then mark G2 passed here.
 - **Terms of use and privacy notice:** review the WP-54 drafts (the privacy notice with a DPO) and remove the draft marks before the hosted service relies on them.
 - **Deployment:** provider and machine, host names and DNS (with the S3 host on a domain separate from the WebAuthn RP ID, WP-38), ACME contact, SMTP provider and sender, the off-site backup target and schedule.
-- **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, and check `cosign verify` and `gh attestation verify`; publish the processor SDK to PyPI (WP-64 prepares the workflow).
+- **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, and check `cosign verify` and `gh attestation verify`; publish the processor SDK to PyPI: set up the trusted publisher and the `pypi` environment, then push an `sdk-vX.Y.Z` tag (`sdk-release.yml`, WP-64).
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
 - **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).

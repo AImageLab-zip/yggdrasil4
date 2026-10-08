@@ -15,7 +15,13 @@ def process(job: Job) -> None:
         job.add_labelmap("mask", series, labelmap_bytes(volume.geometry, mask), {1: "foreground"})
 ```
 
-Python ≥ 3.10. Install with `pip install ./sdk/python-processor`, plus the `volumes` extra (numpy, nibabel, pydicom) for `yggdrasil_processor.volumes`.
+Python ≥ 3.10. Install from PyPI:
+
+```bash
+pip install "yggdrasil-processor[volumes]"   # the volumes extra adds numpy, nibabel and pydicom
+```
+
+The `export` and `parquet` extras are the export worker's (below). From a checkout of the repository, `pip install "./sdk/python-processor[volumes]"` installs the same package from source.
 
 ## Running a processor
 
@@ -25,8 +31,10 @@ Python ≥ 3.10. Install with `pip install ./sdk/python-processor`, plus the `vo
    - On the development seed, `node scripts/processor.ts register` does it as the seed's admin.
 3. **Check.** `ygg-processor check --root <project root>` verifies the registration and the log without claiming a job.
 4. **Run.** `ygg-processor run module:function` claims jobs until stopped. `--once` exits after one job.
-   - The first SIGINT or SIGTERM stops claiming and lets the current job finish.
-   - A second one stops at once; the job's lease expires and the job returns to the queue.
+   - `--jobs N` runs up to N jobs at once in the process, each under its own lease and heartbeats (1 by default). A synchronous function then runs in N threads at once, so it must be thread-safe; give the machine's cores or GPU to as many jobs as it holds.
+   - `--transfers N` is how many downloads or upload parts one job moves at once (4 by default).
+   - The first SIGINT or SIGTERM stops claiming and lets the current jobs finish.
+   - A second one stops at once; the jobs' leases expire and the jobs return to the queue.
 
 | Setting | Flag | Environment | Default |
 | --- | --- | --- | --- |
@@ -40,6 +48,8 @@ Python ≥ 3.10. Install with `pip install ./sdk/python-processor`, plus the `vo
 | Trust state | `--state` | `YGG_PROCESSOR_STATE` | `<keys>.trust.json` |
 | Working directory | `--work-dir` | `YGG_PROCESSOR_WORK_DIR` | the system's temporary directory |
 | Claim wait (0–60 s) | `--wait` | `YGG_PROCESSOR_WAIT` | 30 |
+| Jobs at once (1–64) | `--jobs` | `YGG_PROCESSOR_JOBS` | 1 |
+| Transfers at once per job (1–64) | `--transfers` | `YGG_PROCESSOR_TRANSFERS` | 4 |
 | Function | positional | `YGG_PROCESSOR_FUNCTION` | required for `run` |
 
 Exit codes: 2 for configuration errors (a missing root among them), 3 when the log, the registration or the epoch does not verify, and 4 for an API error.
@@ -64,10 +74,11 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
   - `job.annotations` are the required annotations, with their decrypted payloads.
   - `volumes.load_series(series, job)` reads a volume series as an `[i, j, k]` array on its canonical geometry (`specs/geometry/volume-v1.md`): a NIfTI or attached NRRD file in its own index order, or DICOM sorted along the slice normal, single-frame instances or the frames of an Enhanced CT or MR (per-frame positions from the functional groups). The geometry comes from the series' metadata, which the uploading web app writes, and each file must lie on it. A series without one (uploaded before WP-63, or a multi-frame DICOM series) is read on the geometry its one NIfTI or NRRD file declares, or its instances make; a warning line in the job log says so. Every reader checks the header against the geometry before reading voxels, and inflates no more than it declares.
   - `job.parameters` are validated against the descriptor's schema, with its top-level defaults filled in.
+  - **Downloads resume.** A connection dropped mid-asset resumes with a Range request from the last byte received, up to five times per asset. The decryptor keeps its state, so every YGG1 chunk is still authenticated whole, and the asset's SHA-256 covers every byte. A storage server that ignores the range starts the asset again.
 - **Plaintext on disk.** Decrypted inputs are written under the working directory, which is deleted when the job ends. Run processors on machines trusted with the project's data.
 - **Outputs.**
   - `job.add_asset(target, bytes_or_path)` adds an asset and returns its ID.
-  - `job.add_annotation(output, target, body, selector=…, assets=[…])` adds a result.
+  - `job.add_annotation(output, target, body, selector=…, assets=[…])` adds a result. Its payload is validated against `specs/annotation/payload-v1` and its body against the body schema of the output's type (`specs/types/<type>/body-v1`; the schemas ship in the package): an invalid one raises `PayloadError`, naming the JSON pointer of the problem. The runner validates every payload again after the function returns, before anything is uploaded, and fails the job with that error: the server cannot read payloads, so it cannot refuse them. A type the SDK has no schema for (newer than the SDK) is refused too.
   - `job.add_labelmap(output, series, nifti, segments)` adds both for a `ygg.segmentation.labelmap@1` output. `yggdrasil_processor.labelmap.write_labelmap` writes the §6 NIfTI from raw voxels, and `volumes.labelmap_bytes` writes it from an array. `Geometry.pixel(width, height)` is the pixel grid of a 2D image, which an asset-level mask lies on (volume-v1 §6).
   - The SDK encrypts each output under a fresh key sealed to the epoch, uploads it, posts the results (status `proposal` unless the task auto-accepts) and completes the job.
   - Every output is signed with the processor's Ed25519 key (YGG1 1.1 §6.2): assets over their sealed key and container header, result payloads, log lines and failure details over their sealed key and ciphertext, all for the verified project root. Payloads are bound to their target and task, log lines and failure details to their job. Members' clients show an output that does not verify as unverifiable, and it cannot be accepted.
@@ -172,3 +183,8 @@ docker run -d --name ygg-export-glioma --restart unless-stopped --read-only --ca
 
 - `uv run pytest sdk/python-processor/tests` runs the SDK tests. They use an in-memory API (`tests/fake_api.py`), so they need no server; CI runs them on Python 3.10 to 3.14.
 - `uv run pytest apps/api/tests/test_processor_sdk.py` runs the runner against the real API, database and storage (after `make dev-up`); `apps/api/tests/test_export_worker.py` does the same for the export worker (`YGG_PERF=1` adds a 4 GiB export under a 512 MiB memory budget), and `apps/api/tests/test_export_deployments.py` for its two deployments (bundled; institution-run as a separate process).
+- `make gen` copies the schemas the SDK validates payloads with from `specs/` into `src/yggdrasil_processor/schemas/` (never edit those copies; `tests/test_payloads.py` fails when they differ).
+
+## Releases
+
+`yggdrasil-processor` is published to PyPI by `.github/workflows/sdk-release.yml` when a tag `sdk-vX.Y.Z` is pushed. The workflow sets the package version from the tag, builds the sdist and the wheel twice with `SOURCE_DATE_EPOCH` set to the tagged commit's time and checks that both builds are identical, installs the wheel in a clean environment, and uploads with PyPI's trusted publishing (no token; the PyPI project names this repository, the workflow and the `pypi` environment as its publisher). On pull requests that touch the SDK it runs the same build and checks without uploading. `SHA256SUMS` of the files is attached to the run, so anyone can compare a rebuild of the tag.

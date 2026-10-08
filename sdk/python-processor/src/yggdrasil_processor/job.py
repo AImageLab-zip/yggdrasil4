@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from .crypto import uuid7
 from .labelmap import Geometry
+from .payloads import validate_payload
 
 __all__ = [
     "Annotation",
@@ -243,6 +244,17 @@ class Job:
                 return str(entry["type"])
         raise KeyError(f"output {output!r} is not in the descriptor")
 
+    def check_outputs(self) -> None:
+        """Validates every output annotation's payload against its type's schemas (also after
+        the function changed one it added): raises
+        :class:`~yggdrasil_processor.payloads.PayloadError` on the first that does not hold."""
+        for annotation in self.output_annotations:
+            validate_payload(
+                self.output_type(annotation.output),
+                annotation.payload,
+                f"annotation {annotation.id} of output {annotation.output!r}",
+            )
+
     # --- Progress and cancellation ----------------------------------------------------------
 
     @property
@@ -288,11 +300,14 @@ class Job:
         method: Literal["automatic", "semi-automatic"] = "automatic",
     ) -> str:
         """A result of ``output`` on ``target``; ``assets`` are output assets its body references.
-        Returns the annotation's ID."""
+        Returns the annotation's ID. Raises
+        :class:`~yggdrasil_processor.payloads.PayloadError` when the body (or the selector) is
+        not valid for the output's type; the runner checks every payload again before posting."""
         self.task(output)
         payload: dict[str, Any] = {"body": dict(body)}
         if selector is not None:
             payload["selector"] = dict(selector)
+        validate_payload(self.output_type(output), payload, f"output {output!r}")
         annotation = OutputAnnotation(
             uuid7(),
             output,

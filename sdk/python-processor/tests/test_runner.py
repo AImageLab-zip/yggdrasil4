@@ -70,7 +70,7 @@ def copy(job: Job) -> None:
     data = asset.read_bytes() * int(job.parameters["gain"])
     job.log("copied", progress=0.5)
     job.add_labelmap("mask", series, data, {1: "foreground"})
-    job.add_annotation("note", series, {"value": f"{len(data)} bytes"})
+    job.add_annotation("note", series, {"text": f"{len(data)} bytes"})
 
 
 @pytest.mark.parametrize("access", ["per-job", "full-project"])
@@ -103,7 +103,7 @@ def test_a_job_runs_end_to_end(tmp_path: Path, access: str) -> None:
     assert fake.uploaded[asset_id]["target"] == mask["target"]
     assert fake.uploaded[asset_id]["chunkSize"] == 65536
     assert fake.opened(note["id"], note["payload"], "annotation-payload", revision=1) == {
-        "body": {"value": f"{len(content) * 3} bytes"}
+        "body": {"text": f"{len(content) * 3} bytes"}
     }
     assert "assets" not in note
     assert fake.messages() == ["copied", "uploading 1 assets and 2 results"]

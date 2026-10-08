@@ -3,12 +3,30 @@ name = "yggdrasil-processor"
 version = "0.1.0"
 description = "Yggdrasil 4 processor SDK: claim jobs, decrypt inputs, run one function, seal and post its results; and the export worker"
 license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.10"
+keywords = ["medical imaging", "end-to-end encryption", "annotation", "processor", "yggdrasil"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Healthcare Industry",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Typing :: Typed",
+]
 dependencies = [
     "cryptography>=47",
     "httpx2>=2.13",
     "jsonschema>=4.23",
+    "referencing>=0.36",
     "pynacl>=1.6",
 ]
 
@@ -40,6 +58,10 @@ build-backend = "uv_build"
 # pyproject.toml alone; a persistent cache (self-hosted runners) would then test stale sources.
 [tool.uv]
 cache-keys = [{ file = "pyproject.toml" }, { file = "README.md" }, { file = "src/**/*" }]
+
+# The version is the last release's; the release workflow (.github/workflows/sdk-release.yml)
+# sets it from the `sdk-v*` tag before building, and `yggdrasil_processor.__version__` reads it
+# from the installed metadata.
 
 # The SDK supports Python 3.10: keep ruff from emitting newer syntax.
 [tool.ruff]

@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:common:1",
+  "title": "Common",
+  "description": "Definitions shared by the other Yggdrasil schemas. Not a document type on its own.",
+  "$defs": {
+    "uuid": {
+      "title": "Uuid",
+      "description": "UUIDv7 in canonical lowercase form. Every Yggdrasil ID is a UUIDv7.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)"
+    },
+    "timestamp": {
+      "title": "Timestamp",
+      "description": "RFC 3339 date-time in UTC (`Z` suffix), with optional fractional seconds.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z$(?!\\n)"
+    },
+    "localId": {
+      "title": "LocalId",
+      "description": "Identifier chosen by a person or a plugin and unique within its list: task, label, option, sequence, timepoint, modality entry, processor entry, format, layout or de-identification option. Stable once data refers to it; display names live elsewhere.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$(?!\\n)"
+    },
+    "pluginId": {
+      "title": "PluginId",
+      "description": "Namespaced plugin or processor ID: at least two dot-separated lowercase segments. The `ygg` namespace is reserved for built-in plugins.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$(?!\\n)"
+    },
+    "pluginRef": {
+      "title": "PluginRef",
+      "description": "A plugin ID with its major version, for example `ygg.segmentation.labelmap@1`.",
+      "type": "string",
+      "maxLength": 140,
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+@[1-9][0-9]{0,8}$(?!\\n)"
+    },
+    "taskRef": {
+      "title": "TaskRef",
+      "description": "A task ID with the manifest version it was read from, for example `tumor-seg@3`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,8}$(?!\\n)"
+    },
+    "semver": {
+      "title": "SemVer",
+      "description": "Semantic version, for example `2.4.1` or `1.0.0-rc.1`.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$(?!\\n)"
+    },
+    "manifestVersion": {
+      "title": "ManifestVersion",
+      "description": "Version number of a published manifest. The first version is 1.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "epoch": {
+      "title": "Epoch",
+      "description": "Project key epoch. Epoch 1 is created when the project is keyed. YGG1 encodes epochs as `u32be`.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "color": {
+      "title": "Color",
+      "description": "sRGB colour as `#RRGGBB` in uppercase hexadecimal.",
+      "type": "string",
+      "pattern": "^#[0-9A-F]{6}$(?!\\n)"
+    },
+    "sha256": {
+      "title": "Sha256",
+      "description": "SHA-256 digest in lowercase hexadecimal.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$(?!\\n)"
+    },
+    "base64": {
+      "title": "Base64",
+      "description": "Non-empty bytes in standard base64 (RFC 4648 §4) with padding.",
+      "type": "string",
+      "minLength": 4,
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$(?!\\n)"
+    },
+    "publicKey": {
+      "title": "PublicKey",
+      "description": "A 32-byte X25519 or Ed25519 public key in standard base64.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$(?!\\n)"
+    },
+    "encryptedText": {
+      "title": "EncryptedText",
+      "description": "Manifest text encrypted by a member: a YGG1 small object under the key derived from the epoch secret and `id` (key mode `derived`). See specs/README.md.",
+      "type": "object",
+      "required": ["enc", "id", "epoch"],
+      "properties": {
+        "enc": {
+          "description": "YGG1 small-object ciphertext.",
+          "type": "string",
+          "maxLength": 60000,
+          "$ref": "#/$defs/base64"
+        },
+        "id": { "$ref": "#/$defs/uuid" },
+        "epoch": { "$ref": "#/$defs/epoch" }
+      },
+      "additionalProperties": false
+    },
+    "name": {
+      "title": "Name",
+      "description": "A short display name, in plaintext or encrypted.",
+      "anyOf": [
+        { "type": "string", "minLength": 1, "maxLength": 200 },
+        { "$ref": "#/$defs/encryptedText" }
+      ]
+    },
+    "text": {
+      "title": "Text",
+      "description": "Descriptive text such as a guideline, in plaintext or encrypted.",
+      "anyOf": [
+        { "type": "string", "minLength": 1, "maxLength": 20000 },
+        { "$ref": "#/$defs/encryptedText" }
+      ]
+    },
+    "ontologyCode": {
+      "title": "OntologyCode",
+      "description": "A code from a terminology, for example SNOMED CT or RadLex.",
+      "type": "object",
+      "required": ["system", "code"],
+      "properties": {
+        "system": {
+          "description": "Code system, preferably its canonical URI (for example `http://snomed.info/sct`).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "code": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "display": { "type": "string", "minLength": 1, "maxLength": 256 }
+      },
+      "additionalProperties": false
+    },
+    "option": {
+      "title": "Option",
+      "description": "One answer of a classification task or one level of an ordinal scale.",
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/localId" },
+        "name": { "$ref": "#/$defs/name" },
+        "code": { "$ref": "#/$defs/ontologyCode" },
+        "guideline": { "$ref": "#/$defs/text" }
+      },
+      "additionalProperties": false
+    },
+    "label": {
+      "title": "Label",
+      "description": "One label of a geometry or segmentation task. Default colours come from the label palette (spec §17).",
+      "type": "object",
+      "required": ["id", "name", "color"],
+      "properties": {
+        "id": { "$ref": "#/$defs/localId" },
+        "name": { "$ref": "#/$defs/name" },
+        "color": { "$ref": "#/$defs/color" },
+        "code": { "$ref": "#/$defs/ontologyCode" },
+        "guideline": { "$ref": "#/$defs/text" }
+      },
+      "additionalProperties": false
+    },
+    "labels": {
+      "title": "Labels",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/label" }
+    },
+    "scalar": { "title": "Scalar", "type": ["string", "number", "boolean"] },
+    "condition": {
+      "title": "Condition",
+      "description": "Show-if condition over the values of other tasks (or of other clinical form fields). See specs/README.md for the semantics.",
+      "oneOf": [
+        { "$ref": "#/$defs/conditionEq" },
+        { "$ref": "#/$defs/conditionIn" },
+        { "$ref": "#/$defs/conditionAnd" },
+        { "$ref": "#/$defs/conditionOr" },
+        { "$ref": "#/$defs/conditionNot" }
+      ]
+    },
+    "conditionEq": {
+      "title": "ConditionEq",
+      "type": "object",
+      "required": ["op", "ref", "value"],
+      "properties": {
+        "op": { "const": "eq" },
+        "ref": { "$ref": "#/$defs/localId" },
+        "value": { "$ref": "#/$defs/scalar" }
+      },
+      "additionalProperties": false
+    },
+    "conditionIn": {
+      "title": "ConditionIn",
+      "type": "object",
+      "required": ["op", "ref", "values"],
+      "properties": {
+        "op": { "const": "in" },
+        "ref": { "$ref": "#/$defs/localId" },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/scalar" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "conditionAnd": {
+      "title": "ConditionAnd",
+      "type": "object",
+      "required": ["op", "args"],
+      "properties": {
+        "op": { "const": "and" },
+        "args": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/condition" } }
+      },
+      "additionalProperties": false
+    },
+    "conditionOr": {
+      "title": "ConditionOr",
+      "type": "object",
+      "required": ["op", "args"],
+      "properties": {
+        "op": { "const": "or" },
+        "args": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/condition" } }
+      },
+      "additionalProperties": false
+    },
+    "conditionNot": {
+      "title": "ConditionNot",
+      "type": "object",
+      "required": ["op", "arg"],
+      "properties": { "op": { "const": "not" }, "arg": { "$ref": "#/$defs/condition" } },
+      "additionalProperties": false
+    },
+    "target": {
+      "title": "Target",
+      "description": "What an annotation or a job is about. Region-level annotations target another annotation.",
+      "type": "object",
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "enum": ["patient", "study", "series", "asset", "annotation"] },
+        "id": { "$ref": "#/$defs/uuid" }
+      },
+      "additionalProperties": false
+    },
+    "ed25519Signature": {
+      "title": "Ed25519Signature",
+      "description": "A 64-byte Ed25519 signature in standard base64 with padding.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$(?!\\n)"
+    },
+    "sealedPayload": {
+      "title": "SealedPayload",
+      "description": "An object written by a processor (key mode `sealed`): a YGG1 small object under a random key, and that key HPKE-sealed to the epoch public key. The object ID comes from the enclosing record. Since YGG1 1.1 the processor signs it (`signature`, specs/ygg1 §6.2); readers reject an unsigned one.",
+      "type": "object",
+      "required": ["epoch", "sealedKey", "ciphertext"],
+      "properties": {
+        "epoch": { "$ref": "#/$defs/epoch" },
+        "sealedKey": { "$ref": "#/$defs/base64" },
+        "ciphertext": { "$ref": "#/$defs/base64" },
+        "signature": {
+          "description": "The processor's output signature (specs/ygg1 §6.2, type `annotation-payload` or `job-log`; content the small object in `ciphertext`). Optional in this schema so that version 1.0 documents stay valid; required by YGG1 1.1.",
+          "$ref": "#/$defs/ed25519Signature"
+        }
+      },
+      "additionalProperties": false
+    },
+    "grantedPayload": {
+      "title": "GrantedPayload",
+      "description": "An object a member's client encrypts for one processor job, such as the job's parameters: a YGG1 small object under a random key, and that key HPKE-sealed to the processor's X25519 key (purpose `bound-object-key-grant` bound to the project's log root since YGG1 1.1, `object-key-grant` before; subject `id`, epoch `epoch`).",
+      "type": "object",
+      "required": ["id", "epoch", "key", "ciphertext"],
+      "properties": {
+        "id": {
+          "description": "Object ID bound into the small object and the key grant.",
+          "$ref": "#/$defs/uuid"
+        },
+        "epoch": {
+          "description": "The project's current epoch when the object was written.",
+          "$ref": "#/$defs/epoch"
+        },
+        "key": {
+          "description": "The object key HPKE-sealed to the processor (80 bytes).",
+          "$ref": "#/$defs/base64"
+        },
+        "ciphertext": { "$ref": "#/$defs/base64" }
+      },
+      "additionalProperties": false
+    },
+    "signedRecord": {
+      "title": "SignedRecord",
+      "description": "Exact bytes of a signed record (encoding in specs/ygg1) with the signer's Ed25519 signature over them.",
+      "type": "object",
+      "required": ["record", "signature", "signer"],
+      "properties": {
+        "record": { "$ref": "#/$defs/base64" },
+        "signature": { "$ref": "#/$defs/base64" },
+        "signer": { "description": "User ID of the signing admin.", "$ref": "#/$defs/uuid" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

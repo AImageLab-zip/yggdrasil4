@@ -133,6 +133,8 @@ class Member:
     project_root: bytes = b""
     parameters_keys: dict[str, bytes] = field(default_factory=dict)
     """The key of each job's parameters, by their ID."""
+    plaintexts: dict[str, bytes] = field(default_factory=dict)
+    """The plaintext of each asset it uploaded, by ID."""
 
     @property
     def url(self) -> str:
@@ -211,6 +213,7 @@ class Member:
             },
         )
         plaintext = gzip.compress(image.to_bytes())
+        self.plaintexts[asset] = plaintext
         container = b"".join(
             encrypt_asset(
                 self.key(asset),
@@ -443,9 +446,13 @@ class Setup:
         descriptor: bytes = DESCRIPTOR,
         keys: ProcessorKeys | None = None,
         root: bytes | None = None,
+        storage_transport: httpx2.AsyncBaseTransport | None = None,
+        **options: Any,
     ) -> Runner:
         api = await self.stack.enter_async_context(self.make_client(origin=None))
-        storage = await self.stack.enter_async_context(httpx2.AsyncClient())
+        storage = await self.stack.enter_async_context(
+            httpx2.AsyncClient(transport=storage_transport)
+        )
         return Runner(
             function,
             processor_id=self.processor_id,
@@ -458,6 +465,7 @@ class Setup:
             storage=storage,
             work_dir=self.tmp,
             wait=1,
+            **options,
         )
 
 
@@ -715,3 +723,133 @@ async def test_the_runner_refuses_what_does_not_verify(setup: Setup) -> None:
     assert removal.status_code in (200, 201), removal.text
     with pytest.raises(ApiError, match="invalid-token"):
         await (await setup.runner()).refresh()
+
+
+# --- Robustness (WP-64) -----------------------------------------------------------------------
+
+
+def noisy_phantom() -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+    """The phantom's geometry over a volume of noise, so its gzipped NIfTI spans several YGG1
+    chunks (64 KiB each)."""
+    _, affine = phantom()
+    rng = np.random.default_rng(64)
+    return rng.integers(-1000, 1000, size=(80, 64, 40), dtype=np.int16), affine
+
+
+class _Cut(httpx2.AsyncByteStream):
+    """A response body whose connection drops after ``at`` bytes."""
+
+    def __init__(self, inner: Any, at: int) -> None:
+        self.inner = inner
+        self.at = at
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        sent = 0
+        async for block in self.inner:
+            if sent + len(block) >= self.at:
+                yield block[: self.at - sent]
+                await self.inner.aclose()
+                raise httpx2.ReadError("connection reset by peer")
+            sent += len(block)
+            yield block
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+class CuttingTransport(httpx2.AsyncBaseTransport):
+    """Real HTTP to storage, with the first GETs' bodies cut where ``cuts`` says."""
+
+    def __init__(self, cuts: list[int]) -> None:
+        self.inner = httpx2.AsyncHTTPTransport()
+        self.cuts = list(cuts)
+        self.gets: list[tuple[str | None, int]] = []
+        """The Range header and the status of each GET."""
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        response = await self.inner.handle_async_request(request)
+        if request.method == "GET":
+            self.gets.append((request.headers.get("Range"), response.status_code))
+            if self.cuts:
+                response.stream = _Cut(response.stream, self.cuts.pop(0))
+        return response
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+async def test_an_invalid_payload_fails_the_job_before_posting(setup: Setup) -> None:
+    """The server cannot read payloads: the SDK checks each against its type's body schema and
+    fails the job with the problem before any upload or result."""
+    member = setup.member
+    volume, affine = phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    job_id = await member.job(setup.keys, setup.processor_id, series, [series, asset], b"{}")
+
+    def mislabelled(job: Job) -> None:
+        threshold.process(job)
+        job.output_annotations[0].payload["body"]["segments"][0]["label"] = "Not a local ID"
+
+    await (await setup.runner(mislabelled)).run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert (detail["status"], detail["outputs"]) == ("failed", [])
+    message = member.log_entry(job_id, detail["error"])["message"]
+    assert message.startswith("PayloadError: annotation ")
+    assert "is not a valid ygg.segmentation.labelmap@1 body: body/segments/0/label:" in message
+    assert "uploading" not in " ".join(await member.log_messages(job_id))
+
+
+async def test_a_download_cut_mid_chunk_resumes(setup: Setup) -> None:
+    """Storage drops the connection inside the second YGG1 chunk: the runner asks the real
+    storage for the rest with a Range request, re-verifies every chunk and hands the function
+    the same plaintext the member uploaded."""
+    member = setup.member
+    volume, affine = noisy_phantom()
+    series, asset = await member.nifti_series(volume, affine)
+    assert len(member.plaintexts[asset]) > 4 * 65536
+    job_id = await member.job(
+        setup.keys, setup.processor_id, series, [series, asset], b'{"threshold":0}'
+    )
+    seen: list[bytes] = []
+
+    def reading(job: Job) -> None:
+        seen.extend(a.read_bytes() for a in job.assets.values())
+        threshold.process(job)
+
+    transport = CuttingTransport([100_000, 150_000])
+    await (await setup.runner(reading, storage_transport=transport)).run(max_jobs=1)
+    detail = await member.job_detail(job_id)
+    assert detail["status"] == "succeeded", detail
+    assert seen == [member.plaintexts[asset]]
+    assert transport.gets == [(None, 200), ("bytes=100000-", 206), ("bytes=250000-", 206)]
+    mask_id = detail["outputs"][0]
+    mask = read_labelmap(await member.read_asset(mask_id), None)
+    assert mask.voxels.count(1) == int((volume > 0).sum())
+
+
+async def test_two_jobs_run_at_once_in_one_process(setup: Setup, quick_leases: Settings) -> None:
+    """One runner with ``jobs=2`` claims both jobs and runs them together (each function waits
+    for the other); each lease (4 s here) stays alive through a function that runs longer."""
+    member = setup.member
+    volume, affine = phantom()
+    first = await member.nifti_series(volume, affine)
+    second = await member.nifti_series(volume, affine)
+    jobs = [
+        await member.job(setup.keys, setup.processor_id, s, [s, a], b'{"threshold":300}')
+        for s, a in (first, second)
+    ]
+    barrier = threading.Barrier(2, timeout=20)
+    targets: list[str] = []
+
+    def together(job: Job) -> None:
+        barrier.wait()
+        targets.append(job.targets[0]["id"])
+        threading.Event().wait(6)
+        threshold.process(job)
+
+    await (await setup.runner(together, jobs=2)).run(max_jobs=2)
+    assert sorted(targets) == sorted([first[0], second[0]])
+    for job_id in jobs:
+        detail = await member.job_detail(job_id)
+        assert detail["status"] == "succeeded", detail
+        assert len(detail["outputs"]) == 2

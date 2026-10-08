@@ -27,7 +27,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
-COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/
+COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-install-workspace
 COPY sdk/python-processor/src sdk/python-processor/src

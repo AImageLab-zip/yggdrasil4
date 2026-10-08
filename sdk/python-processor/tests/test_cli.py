@@ -108,7 +108,7 @@ def test_run_once_against_the_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         "def process(job):\n"
         "    (series,) = job.targets_as('series')\n"
         "    text = series.assets[0].read_bytes().decode()\n"
-        "    job.add_annotation('note', series, {'value': text})\n"
+        "    job.add_annotation('note', series, {'text': text})\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     real = httpx2.AsyncClient
@@ -143,7 +143,7 @@ def test_run_once_against_the_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert fake.status[job] == "succeeded"
     (note,) = fake.results
     assert fake.opened(note["id"], note["payload"], "annotation-payload", 1) == {
-        "body": {"value": "payload"}
+        "body": {"text": "payload"}
     }
     assert (tmp_path / "keys.trust.json").exists()
     # `check` verifies without claiming.

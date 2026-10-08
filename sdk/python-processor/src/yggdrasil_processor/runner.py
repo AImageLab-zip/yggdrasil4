@@ -1,10 +1,12 @@
 """The claim loop: claim a job, decrypt its inputs, run the processor's function, seal and upload
 what it produced, post the results and complete the job (processor API §3, §4).
 
-One job runs at a time; run several processes for parallelism. Heartbeats go out every
-``heartbeatSeconds`` while the job runs. A cancelled job, or a lost lease, stops the job: the
-function's outputs are discarded. Shutdown is graceful: :meth:`Runner.stop` (the first SIGINT or
-SIGTERM under ``ygg-processor run``) stops claiming and lets the current job finish.
+``jobs`` jobs run at a time in one process (1 by default), each with its own lease and
+heartbeats, every ``heartbeatSeconds`` while it runs; within a job, ``transfers`` downloads or
+uploads go at once. A dropped download resumes with a Range request. A cancelled job, or a lost
+lease, stops the job: the function's outputs are discarded. Shutdown is graceful:
+:meth:`Runner.stop` (the first SIGINT or SIGTERM under ``ygg-processor run``) stops claiming and
+lets the current jobs finish.
 """
 
 from __future__ import annotations
@@ -17,10 +19,11 @@ import inspect
 import json
 import logging
 import os
+import sys
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +32,7 @@ from typing import Any
 import httpx2
 import jsonschema
 
-from .client import ApiError, Backoff, ProcessorApi, Storage, retrying
+from .client import ApiError, Backoff, ProcessorApi, Storage
 from .crypto import (
     CHUNK_SIZE,
     HEADER_BYTES,
@@ -76,7 +79,8 @@ _BATCH = 50
 """Assets per upload request and annotations per results request."""
 _LOG_FLUSH_SECONDS = 2.0
 _EPOCH_RETRIES = 3
-_DOWNLOADS = 4
+MAX_JOBS = 64
+MAX_TRANSFERS = 64
 
 
 class StopJob(Exception):
@@ -416,30 +420,77 @@ class _Run:
             ) from None
 
     async def download(self, obj: dict[str, Any], key: bytes, path: Path) -> None:
+        """Streams an input asset's ciphertext through the decryptor into ``path``. A dropped
+        connection (or a transient storage answer) resumes with a Range request from the last
+        byte received, at most ``download_retries`` times: the decryptor keeps its state, so
+        every YGG1 chunk is still authenticated whole, and the SHA-256 covers every byte."""
         access = obj["key"]
+        asset_id = obj["id"]
+        total = int(obj["size"])
 
         def header_ok(header: AssetHeader) -> None:
             if header.epoch != int(access["epoch"]):
-                raise TrustError(f"asset {obj['id']} is sealed to another epoch than its key")
+                raise TrustError(f"asset {asset_id} is sealed to another epoch than its key")
             mode = access.get("mode")
             if mode is not None and header.key_mode != mode:
-                raise TrustError(f"asset {obj['id']} has another key mode than its key")
+                raise TrustError(f"asset {asset_id} has another key mode than its key")
 
-        async def once() -> None:
-            digest = hashlib.sha256()
-            decryptor = AssetDecryptor(key, obj["id"], length=int(obj["size"]), on_header=header_ok)
-            async with self.runner.storage.download(obj["url"]) as response:
-                with path.open("wb") as out:
-                    async for block in response.aiter_bytes(CHUNK_SIZE * 4):
-                        digest.update(block)
-                        for part in decryptor.update(block):
-                            out.write(part)
-            decryptor.finish()
-            if digest.hexdigest() != obj["sha256"]:
-                raise TrustError(f"asset {obj['id']} does not have the SHA-256 the lease states")
+        def fresh() -> tuple[Any, AssetDecryptor]:
+            return hashlib.sha256(), AssetDecryptor(
+                key, asset_id, length=total, on_header=header_ok
+            )
 
-        # A transient failure downloads the whole asset again.
-        await retrying(once, f"downloading asset {obj['id']}")
+        digest, decryptor = fresh()
+        received = 0
+        resumes = 0
+        backoff = Backoff(0.5, 30.0)
+        with path.open("wb") as out:
+            while True:
+                self.check()
+                try:
+                    async with self.runner.storage.download(obj["url"], received) as response:
+                        if received and response.status_code == 200:
+                            # Storage ignored the range: start again from the first byte.
+                            digest, decryptor = fresh()
+                            received = 0
+                            out.seek(0)
+                            out.truncate()
+                        # As received, so a drop loses no bytes already read.
+                        async for block in response.aiter_bytes():
+                            if received + len(block) > total:
+                                raise TrustError(f"asset {asset_id} is longer than the lease says")
+                            digest.update(block)
+                            received += len(block)
+                            for part in decryptor.update(block):
+                                out.write(part)
+                    if received < total:
+                        raise httpx2.RemoteProtocolError(
+                            f"the download ended at byte {received} of {total}"
+                        )
+                    break
+                except (ApiError, httpx2.TransportError) as error:
+                    if (isinstance(error, ApiError) and not error.retryable) or (
+                        resumes >= self.runner.download_retries
+                    ):
+                        raise
+                    resumes += 1
+                    delay = backoff.next()
+                    log.warning(
+                        "job %s: downloading asset %s stopped at byte %d of %d (%s); resuming "
+                        "in %.1f s (%d of %d)",
+                        self.job_id,
+                        asset_id,
+                        received,
+                        total,
+                        error,
+                        delay,
+                        resumes,
+                        self.runner.download_retries,
+                    )
+                    await asyncio.sleep(delay)
+        decryptor.finish()
+        if digest.hexdigest() != obj["sha256"]:
+            raise TrustError(f"asset {asset_id} does not have the SHA-256 the lease states")
 
     async def prepare(self) -> Job:
         context = self.runner.context
@@ -448,7 +499,7 @@ class _Run:
         entities: dict[str, Entity] = {}
         assets: dict[str, Asset] = {}
         annotations: list[Annotation] = []
-        downloads: list[Awaitable[None]] = []
+        downloads: list[Coroutine[Any, Any, None]] = []
         inputs = self.work / "inputs"
         inputs.mkdir()
         for obj in self.lease["objects"]:
@@ -483,14 +534,7 @@ class _Run:
                 raise TrustError(f"asset {asset.id} names a {series.kind} as parent")
             if series is not None:
                 series.assets.append(asset)
-        limit = asyncio.Semaphore(_DOWNLOADS)
-
-        async def bounded(download: Awaitable[None]) -> None:
-            async with limit:
-                self.check()
-                await download
-
-        await asyncio.gather(*(bounded(d) for d in downloads))
+        await self.parallel(downloads)
         outputs = {o["output"]: o["task"] for o in self.lease["outputs"]}
         scratch = self.work / "scratch"
         scratch.mkdir()
@@ -566,7 +610,9 @@ class _Run:
             batch = assets[start : start + _BATCH]
             for attempt in range(_EPOCH_RETRIES):
                 context = self.runner.context
-                sealed = [await asyncio.to_thread(self.seal_asset, a, context) for a in batch]
+                sealed = await asyncio.gather(
+                    *(asyncio.to_thread(self.seal_asset, a, context) for a in batch)
+                )
                 request = [
                     {
                         "id": s.asset.id,
@@ -589,9 +635,13 @@ class _Run:
                         await self.runner.refresh()
                         continue
                     raise
-            for item, slot in zip(sealed, slots["slots"], strict=True):
-                self.check()
-                await self.put(item, slot)
+            await self.parallel(
+                [
+                    put
+                    for item, slot in zip(sealed, slots["slots"], strict=True)
+                    for put in self.puts(item, slot)
+                ]
+            )
             try:
                 await self.api.uploads_complete(
                     self.job_id, self.lease_id, [s.asset.id for s in sealed]
@@ -602,22 +652,53 @@ class _Run:
             for item in sealed:
                 item.path.unlink(missing_ok=True)
 
-    async def put(self, item: _Sealed, slot: dict[str, Any]) -> None:
+    def puts(self, item: _Sealed, slot: dict[str, Any]) -> list[Coroutine[Any, Any, None]]:
+        """One PUT per object, or per part of a multipart slot; each reads its bytes only when
+        it starts, so at most ``transfers`` parts are in memory."""
         storage = self.runner.storage
         if slot["mode"] == "put":
-            content = await asyncio.to_thread(item.path.read_bytes)
-            await storage.put(slot["url"], content, slot.get("headers"))
-            return
-        size = int(slot["partSize"])
-        for part in slot["parts"]:
-            offset = (int(part["number"]) - 1) * size
 
-            def read(offset: int = offset) -> bytes:
+            async def whole() -> None:
+                content = await asyncio.to_thread(item.path.read_bytes)
+                await storage.put(slot["url"], content, slot.get("headers"))
+
+            return [whole()]
+        size = int(slot["partSize"])
+
+        async def part(url: str, offset: int) -> None:
+            def read() -> bytes:
                 with item.path.open("rb") as file:
                     file.seek(offset)
                     return file.read(size)
 
-            await storage.put(part["url"], await asyncio.to_thread(read))
+            await storage.put(url, await asyncio.to_thread(read))
+
+        return [part(p["url"], (int(p["number"]) - 1) * size) for p in slot["parts"]]
+
+    async def parallel(self, transfers: list[Coroutine[Any, Any, None]]) -> None:
+        """Runs downloads or uploads at most ``Runner.transfers`` at a time; the first failure
+        cancels the others."""
+        limit = asyncio.Semaphore(self.runner.transfers)
+
+        async def bounded(transfer: Coroutine[Any, Any, None]) -> None:
+            started = False
+            try:
+                async with limit:
+                    self.check()
+                    started = True
+                    await transfer
+            finally:
+                if not started:
+                    transfer.close()
+
+        tasks = [asyncio.ensure_future(bounded(t)) for t in transfers]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
 
     async def post_results(self, job: Job) -> None:
         annotations = job.output_annotations
@@ -702,7 +783,16 @@ class Runner:
         storage: httpx2.AsyncClient | None = None,
         work_dir: Path | None = None,
         wait: int = 30,
+        jobs: int = 1,
+        transfers: int = 4,
+        download_retries: int = 5,
     ) -> None:
+        if not 1 <= jobs <= MAX_JOBS:
+            raise ValueError(f"jobs is 1 to {MAX_JOBS}")
+        if not 1 <= transfers <= MAX_TRANSFERS:
+            raise ValueError(f"transfers is 1 to {MAX_TRANSFERS}")
+        if download_retries < 0:
+            raise ValueError("download_retries is not negative")
         self.function = function
         self.processor_id = processor_id
         self.keys = keys
@@ -717,6 +807,13 @@ class Runner:
         self.storage = Storage(storage or api)
         self.work_dir = work_dir
         self.wait = wait
+        self.jobs = jobs
+        """Jobs run at once in this process, each under its own lease."""
+        self.transfers = transfers
+        """Downloads or uploads at once within one job."""
+        self.download_retries = download_retries
+        """Resumes of one input's download after a dropped connection."""
+        self._refreshing = asyncio.Lock()
         self._stopping = asyncio.Event()
         self._context: Context | None = None
         self.jobs_done = 0
@@ -740,7 +837,12 @@ class Runner:
         return directory.is_dir() and os.access(directory, os.W_OK)
 
     async def refresh(self) -> Context:
-        """Reads the context and the signed log, and verifies them (see :mod:`.trust`)."""
+        """Reads the context and the signed log, and verifies them (see :mod:`.trust`). Jobs
+        running at once refresh one at a time, so the trust file is written by one."""
+        async with self._refreshing:
+            return await self._refresh()
+
+    async def _refresh(self) -> Context:
         if self.root is None and not self.tofu:
             raise TrustError(
                 "no trust anchor: configure the project's root (--root or YGG_PROCESSOR_ROOT, "
@@ -801,25 +903,55 @@ class Runner:
         return self._context
 
     async def run(self, *, max_jobs: int | None = None) -> None:
-        """Claims and runs jobs until :meth:`stop`, or until ``max_jobs`` were handled."""
+        """Claims and runs jobs, up to ``jobs`` at once, until :meth:`stop`, or until
+        ``max_jobs`` were claimed and handled. A job that raises (a trust failure) stops
+        claiming; the others finish, then the error is raised."""
         await self.refresh()
         backoff = Backoff()
-        while not self._stopping.is_set() and (max_jobs is None or self.jobs_done < max_jobs):
-            try:
-                lease = await self._claim()
-                backoff.reset()
-            except (ApiError, httpx2.TransportError) as error:
-                if isinstance(error, ApiError) and error.status in (401, 403):
-                    raise
-                delay = backoff.next()
-                log.warning("claiming failed (%s); retrying in %.0f s", error, delay)
-                with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self._stopping.wait(), delay)
-                continue
-            if lease is None:
-                continue
-            await self.handle(lease)
-            self.jobs_done += 1
+        running: set[asyncio.Task[None]] = set()
+        claimed = 0
+        try:
+            while not self._stopping.is_set() and (max_jobs is None or claimed < max_jobs):
+                if len(running) >= self.jobs:
+                    done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                    running -= done
+                    for task in done:
+                        task.result()
+                    continue
+                try:
+                    lease = await self._claim()
+                    backoff.reset()
+                except (ApiError, httpx2.TransportError) as error:
+                    if isinstance(error, ApiError) and error.status in (401, 403):
+                        raise
+                    delay = backoff.next()
+                    log.warning("claiming failed (%s); retrying in %.0f s", error, delay)
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(self._stopping.wait(), delay)
+                    continue
+                if lease is None:
+                    continue
+                claimed += 1
+                running.add(asyncio.ensure_future(self._handled(lease)))
+                # Reap finished jobs, so an error surfaces before the next claim.
+                for task in [t for t in running if t.done()]:
+                    running.discard(task)
+                    task.result()
+        except asyncio.CancelledError:
+            # Stopping now (a second signal): jobs in progress return to the queue.
+            for task in running:
+                task.cancel()
+            raise
+        finally:
+            if running:
+                results = await asyncio.gather(*running, return_exceptions=True)
+                errors = [r for r in results if isinstance(r, BaseException)]
+                if errors and sys.exc_info()[1] is None:
+                    raise errors[0]
+
+    async def _handled(self, lease: dict[str, Any]) -> None:
+        await self.handle(lease)
+        self.jobs_done += 1
 
     async def _claim(self) -> dict[str, Any] | None:
         claim = asyncio.ensure_future(self.api.claim(self.wait))
@@ -862,6 +994,8 @@ class Runner:
             job = await run.prepare()
             await self._call(job)
             run.check()
+            # The server cannot read payloads: nothing is uploaded unless every one is valid.
+            job.check_outputs()
             run.add_line(
                 {
                     "level": "info",

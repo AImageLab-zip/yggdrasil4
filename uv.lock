@@ -1769,6 +1769,7 @@ dependencies = [
     { name = "httpx2" },
     { name = "jsonschema" },
     { name = "pynacl" },
+    { name = "referencing" },
 ]
 
 [package.optional-dependencies]
@@ -1791,5 +1792,6 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'parquet'", specifier = ">=21" },
     { name = "pydicom", marker = "extra == 'volumes'", specifier = ">=3.0" },
     { name = "pynacl", specifier = ">=1.6" },
+    { name = "referencing", specifier = ">=0.36" },
 ]
 provides-extras = ["volumes", "export", "parquet"]

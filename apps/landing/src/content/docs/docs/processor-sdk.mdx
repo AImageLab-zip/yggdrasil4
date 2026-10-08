@@ -12,10 +12,16 @@ The Python SDK (`yggdrasil-processor`, Python 3.10 or later) does the protocol a
 
 ## 1. Install
 
+```bash
+pip install "yggdrasil-processor[volumes]"   # the volumes extra adds numpy, nibabel and pydicom
+```
+
+To install from source instead:
+
 <Code
   lang="bash"
   code={`git clone ${sourceUrl}
-pip install "./yggdrasil4/sdk/python-processor[volumes]"   # the volumes extra adds numpy, nibabel and pydicom`}
+pip install "./yggdrasil4/sdk/python-processor[volumes]"`}
 />
 
 ## 2. Write the function
@@ -36,7 +42,7 @@ def process(job: Job) -> None:
 - `job.targets_as("series")` lists the series of the job, with their decrypted files and metadata.
 - `job.parameters` are validated against the descriptor's parameter schema, with defaults filled in.
 - `job.log(...)` sends an encrypted log line and the progress the project's members see.
-- `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK encrypts and uploads them, then posts the results.
+- `job.add_labelmap`, `job.add_annotation` and `job.add_asset` add outputs. The SDK checks each result against its type's schema, encrypts and uploads the outputs, then posts the results. The server cannot read results, so an invalid one fails the job before anything is posted.
 - An exception fails the job with its message, encrypted for the project's members. Long functions call `job.check()` to stop when the job is cancelled.
 
 ## 3. Describe it
@@ -92,7 +98,7 @@ A `descriptor.json` declares the processor's inputs, outputs, parameters, trigge
 ygg-processor run threshold:process
 ```
 
-The runner claims jobs until it is stopped; `--once` exits after one job. The first SIGINT or SIGTERM lets the current job finish; a second one stops at once and the job returns to the queue when its lease expires.
+The runner claims jobs until it is stopped; `--once` exits after one job. `--jobs N` runs up to N jobs at once in one process (1 by default), and `--transfers N` sets how many downloads or uploads one job runs at once (4 by default). A download cut off midway resumes where it stopped. The first SIGINT or SIGTERM lets the current jobs finish; a second one stops at once and the jobs return to the queue when their leases expire.
 
 Before decrypting or sealing anything, the SDK replays the project's signed log, checks that its root is the configured one, pins it with the furthest head seen, and checks that the registration names these keys and the exact descriptor. Keys granted to the processor are bound to the project root, so they open only under the real history. Every output the SDK writes (masks, results, log lines, failure details) is signed with the processor's key; members' browsers check that signature against the registration before showing or accepting the output, and grant a job only inputs they verified to lie inside its target. Keep the trust state (`--state`) on persistent storage, such as a Docker volume. Decrypted inputs are written under a working directory that is deleted when the job ends, so run processors on machines trusted with the project's data.
 

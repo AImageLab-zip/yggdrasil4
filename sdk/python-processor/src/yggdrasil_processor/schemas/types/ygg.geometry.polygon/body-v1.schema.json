@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.polygon:body:1",
+  "title": "GeometryPolygonBody",
+  "description": "Annotation body of `ygg.geometry.polygon@1`, carried in the encrypted payload. Polygons, each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The outline travels in the encrypted payload's selector as a `Polygon` geometry.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    }
+  },
+  "additionalProperties": false
+}

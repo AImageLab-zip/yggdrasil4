@@ -235,11 +235,19 @@ class Storage:
         self.http = http
 
     @asynccontextmanager
-    async def download(self, url: str) -> AsyncIterator[httpx2.Response]:
-        async with self.http.stream("GET", url) as response:
-            if response.status_code != 200:
+    async def download(self, url: str, start: int = 0) -> AsyncIterator[httpx2.Response]:
+        """A streamed GET; from byte ``start`` on with a Range request. The answer is 200 (the
+        whole object: storage ignored the range) or 206 from exactly ``start``."""
+        headers = {"Range": f"bytes={start}-"} if start else None
+        async with self.http.stream("GET", url, headers=headers) as response:
+            status = response.status_code
+            if status == 206:
+                served = response.headers.get("Content-Range", "")
+                if not served.startswith(f"bytes {start}-"):
+                    raise ApiError(status, None, f"downloading an input: served {served!r}")
+            elif status != 200:
                 await response.aread()
-                raise ApiError(response.status_code, None, "downloading an input")
+                raise ApiError(status, None, "downloading an input")
             yield response
 
     async def put(self, url: str, content: bytes, headers: dict[str, str] | None = None) -> None:

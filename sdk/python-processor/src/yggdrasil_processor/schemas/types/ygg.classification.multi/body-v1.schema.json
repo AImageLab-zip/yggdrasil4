@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.classification.multi:body:1",
+  "title": "ClassificationMultiBody",
+  "description": "Annotation body of `ygg.classification.multi@1`, carried in the encrypted payload. Multiple choice: any subset of the options, within optional bounds.",
+  "type": "object",
+  "required": ["choices"],
+  "properties": {
+    "choices": {
+      "description": "IDs of the chosen options.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    }
+  },
+  "additionalProperties": false
+}

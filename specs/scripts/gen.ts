@@ -1,7 +1,7 @@
 // Regenerates src/generated/ from the JSON Schemas: TS types (json-schema-to-typescript), a schema
 // index, and Ajv standalone validators. Deterministic; CI fails if the committed output differs.
 // Run with `make gen`.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import standaloneCode from "ajv/dist/standalone/index.js";
@@ -244,6 +244,24 @@ async function main(): Promise<void> {
   await writeFile(path.join(outDir, "types.ts"), tidy(types));
   await writeFile(path.join(outDir, "schemas.ts"), index);
   await writeFile(path.join(outDir, "validators.ts"), validatorsModule(schemas));
+  await copySdkSchemas(schemas);
+}
+
+/** The processor SDK validates the payloads it posts (WP-64): the schemas it needs ship in its
+ * wheel, copied byte for byte (`sdk/python-processor/tests/test_payloads.py` checks they match). */
+const sdkSchemaDir = path.resolve(root, "../sdk/python-processor/src/yggdrasil_processor/schemas");
+const sdkSchema = (file: string) =>
+  file === "common/v1.schema.json" ||
+  file.startsWith("annotation/payload-") ||
+  file.startsWith("annotation/selectors-") ||
+  /^types\/[^/]+\/body-v[0-9]+\.schema\.json$/.test(file);
+
+async function copySdkSchemas(schemas: SchemaFile[]): Promise<void> {
+  await rm(sdkSchemaDir, { recursive: true, force: true });
+  for (const { file } of schemas.filter((s) => sdkSchema(s.file))) {
+    await mkdir(path.dirname(path.join(sdkSchemaDir, file)), { recursive: true });
+    await copyFile(path.join(root, file), path.join(sdkSchemaDir, file));
+  }
 }
 
 await main();
