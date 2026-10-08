@@ -7,7 +7,7 @@
  */
 import type { PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
-import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
+import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
 
 export interface GenerateOptions {
   readonly manifest: Manifest;
@@ -87,20 +87,42 @@ export function taskSteps(
     const geometry = type.shape.geometry.toLowerCase();
     const shape = type.shape;
     const labels = attempt(() => shape.labels(task.config), []);
-    return labels.flatMap((label, index) =>
-      step(
-        `shape-label-${label.id}`,
-        [
-          message(`task.${geometry}`, {
-            label: nameOf(text, label.name, label.id),
-            key: key(index === 0 ? keys.tool : undefined),
-          }),
-          ...(index === 0 ? [...guideline, ...required] : []),
-          ...plain(text, labelGuides.get(label.id)),
-        ],
-        { within, title },
-      ),
-    );
+    return labels
+      .flatMap((label, index) =>
+        step(
+          `shape-label-${label.id}`,
+          [
+            message(`task.${geometry}`, {
+              label: nameOf(text, label.name, label.id),
+              key: key(index === 0 ? keys.tool : undefined),
+            }),
+            ...(index === 0 ? [...guideline, ...required] : []),
+            ...plain(text, labelGuides.get(label.id)),
+          ],
+          { within, title },
+        ),
+      )
+      .concat(
+        // Editing without dragging, and holes (WP-59), once the task has labels to draw.
+        labels.length === 0
+          ? []
+          : step(
+              "shape-labels",
+              [
+                message("task.shapeEdit"),
+                ...(geometry === "polygon"
+                  ? [
+                      message("task.hole", {
+                        key: HOLE_KEY.split("+")
+                          .map((part) => (part === "shift" ? "Shift" : part.toUpperCase()))
+                          .join("+"),
+                      }),
+                    ]
+                  : []),
+              ],
+              { within, title },
+            ),
+      );
   }
   if (type?.labelmap) {
     // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58).

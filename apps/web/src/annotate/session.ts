@@ -221,6 +221,8 @@ export interface Sketch {
   readonly labelId: string;
   readonly geometry: "Box" | "Polygon";
   readonly points: readonly (readonly [number, number, number])[];
+  /** A hole being cut into this shape (its slot key) rather than a new shape (WP-59). */
+  readonly hole?: string;
   readonly savedAt?: string;
 }
 
@@ -233,6 +235,7 @@ export function encodeSketch(sketch: Sketch): string {
     label: sketch.labelId,
     geometry: sketch.geometry,
     points: sketch.points,
+    ...(sketch.hole !== undefined && { hole: sketch.hole }),
     savedAt: new Date().toISOString(),
   });
 }
@@ -252,7 +255,8 @@ function decodeSketch(id: string, value: Record<string, unknown>): Sketch | null
     (value.geometry !== "Box" && value.geometry !== "Polygon") ||
     !Array.isArray(points) ||
     points.length === 0 ||
-    !points.every(isPoint)
+    !points.every(isPoint) ||
+    (value.hole !== undefined && (typeof value.hole !== "string" || value.geometry !== "Polygon"))
   ) {
     return null;
   }
@@ -263,6 +267,7 @@ function decodeSketch(id: string, value: Record<string, unknown>): Sketch | null
     labelId: value.label,
     geometry: value.geometry,
     points: points as [number, number, number][],
+    ...(typeof value.hole === "string" && { hole: value.hole }),
     ...(typeof value.savedAt === "string" && { savedAt: value.savedAt }),
   };
 }

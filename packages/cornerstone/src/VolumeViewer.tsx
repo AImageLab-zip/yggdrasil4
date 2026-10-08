@@ -41,7 +41,13 @@ import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { add, dicomVolume, dot, scaled, sub, type Vec3 } from "./geometry.ts";
 import { LabelmapOverlay, type Sampler } from "./LabelmapOverlay.tsx";
-import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
+import {
+  Drafts,
+  ShapeKeys,
+  ShapeOverlay,
+  type ShapeView,
+  useShapeEditing,
+} from "./ShapeOverlay.tsx";
 import StackViewer from "./StackViewer.tsx";
 import { edgeLabels, NEAREST_FROM, scaleBar, type WindowPreset, windowPresets } from "./stack.ts";
 import { exposeVolume } from "./testHooks.ts";
@@ -237,6 +243,7 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   const [complete, setComplete] = useState(false);
   const [shapeViews, setShapeViews] = useState<ReadonlyMap<string, ShapeView>>(new Map());
   const drafts = useMemo(() => new Drafts(), []);
+  const editingShape = useShapeEditing(drafts);
   /** Image values for the threshold brush, once the volume is in. */
   const [sampler, setSampler] = useState<Sampler | null>(null);
   const labelmaps = useLabelmapLayer();
@@ -661,10 +668,17 @@ function VolumeViews({ target, layout, assets, read }: ViewerProps) {
   useShortcut(shortcut("pan", "h", intl.formatMessage(messages.pan), () => selectTool("pan")));
   useShortcut(shortcut("zoom", "z", intl.formatMessage(messages.zoom), () => selectTool("zoom")));
   useShortcut(shortcut("reset", "r", intl.formatMessage(messages.reset), resetView));
+  // While the selected shape is on screen with no tool armed, the arrow keys move it (WP-59).
   useShortcut(
-    shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1)),
+    editingShape
+      ? null
+      : shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1)),
   );
-  useShortcut(shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)));
+  useShortcut(
+    editingShape
+      ? null
+      : shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1)),
+  );
   useShortcut(
     mpr
       ? null

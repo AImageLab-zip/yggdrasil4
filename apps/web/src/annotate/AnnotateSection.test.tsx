@@ -141,6 +141,7 @@ const noShapes: WorkspaceShapes = {
     sketch: () => {},
     add: () => {},
     change: () => {},
+    cut: () => {},
     remove: () => {},
     disarm: () => {},
   },
@@ -150,6 +151,9 @@ const noShapes: WorkspaceShapes = {
   disarm: () => {},
   remove: () => {},
   select: () => {},
+  relabel: () => {},
+  cutHole: () => {},
+  place: () => false,
   pending: new Set(),
 };
 

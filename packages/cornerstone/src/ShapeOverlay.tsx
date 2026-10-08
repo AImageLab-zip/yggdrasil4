@@ -6,6 +6,13 @@
  * without one, the reader drags a shape's handles or body to edit it. The workspace saves, undoes
  * and deletes; this layer converts between the screen and selectors (`shapes.ts`).
  *
+ * Every edit also has a single-pointer and a keyboard path (WP-59, WCAG 2.5.7 and 2.1.1): a click
+ * on a selected shape's handle (a vertex, a corner, or the centre, which stands for the whole
+ * shape) picks it and the next click on the image puts it there; arrow keys nudge the selected
+ * shape or its picked handle (Shift: ten times further), `.` and `,` pick the next or previous
+ * handle, Delete removes a picked polygon vertex; Enter places the armed shape at the view's
+ * centre. The hole tool draws an inner ring into the selected polygon with the polygon gestures.
+ *
  * A shape in progress (a polygon's vertices, a box's first corner) is the workspace's too
  * (`ShapeLayer.sketches`), kept on the device like a finished one (WP-52): it survives tool and
  * label changes, other items, reloads and the keys locking, and arming its task again continues
@@ -27,7 +34,7 @@ import {
   useShapeLayer,
   useShortcut,
 } from "@yggdrasil/viewer-shell";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessages, useIntl } from "react-intl";
 import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
 import {
@@ -36,6 +43,9 @@ import {
   drawBox,
   drawPoint,
   drawPolygon,
+  type HandleRef,
+  moveTo,
+  nudge as nudgeShape,
   type PixelFrame,
   type ViewPlane,
   type ViewShape,
@@ -44,15 +54,42 @@ import {
 
 const messages = defineMessages({
   group: { id: "shapes.group", defaultMessage: "Drawing" },
-  finish: { id: "shapes.finish", defaultMessage: "Close the polygon" },
+  finish: {
+    id: "shapes.finish",
+    defaultMessage: "Close the polygon, or place the armed shape at the centre of the view",
+  },
   cancel: {
     id: "shapes.cancel",
-    defaultMessage: "Cancel the shape in progress, put the tool down, or deselect",
+    defaultMessage:
+      "Cancel the shape in progress, drop the picked handle, put the tool down, or deselect",
   },
-  delete: { id: "shapes.delete", defaultMessage: "Delete the selected shape" },
+  delete: {
+    id: "shapes.delete",
+    defaultMessage: "Delete the picked vertex, or the selected shape",
+  },
   back: {
     id: "shapes.back",
-    defaultMessage: "Remove the last vertex, or delete the selected shape",
+    defaultMessage: "Remove the last vertex, the picked vertex, or the selected shape",
+  },
+  left: { id: "shapes.left", defaultMessage: "Move the selected shape or handle left" },
+  right: { id: "shapes.right", defaultMessage: "Move the selected shape or handle right" },
+  up: { id: "shapes.up", defaultMessage: "Move the selected shape or handle up" },
+  down: { id: "shapes.down", defaultMessage: "Move the selected shape or handle down" },
+  leftFar: { id: "shapes.leftFar", defaultMessage: "Move it 10 pixels left" },
+  rightFar: { id: "shapes.rightFar", defaultMessage: "Move it 10 pixels right" },
+  upFar: { id: "shapes.upFar", defaultMessage: "Move it 10 pixels up" },
+  downFar: { id: "shapes.downFar", defaultMessage: "Move it 10 pixels down" },
+  nextHandle: {
+    id: "shapes.nextHandle",
+    defaultMessage: "Pick the next handle of the selected shape",
+  },
+  previousHandle: {
+    id: "shapes.previousHandle",
+    defaultMessage: "Pick the previous handle of the selected shape",
+  },
+  holeInvalid: {
+    id: "shapes.holeInvalid",
+    defaultMessage: "A hole must lie inside the shape, apart from its other holes.",
   },
   noBoxes: {
     id: "shapes.noBoxes",
@@ -104,26 +141,91 @@ export interface ShapeView {
   readonly patient: boolean;
 }
 
-/** The shape key handlers of one viewer: Enter, Escape and the delete keys. */
+/** The shape key handlers of one view: drawing keys, and the keyboard's edits. */
 export interface DraftHandle {
   drafting(): boolean;
   finish(): void;
   cancel(): void;
   back(): void;
+  /** Places the armed tool's shape at the view's centre; false when it cannot here. */
+  place(): boolean;
+  /** Whether a handle of the selected shape is picked in this view. */
+  picking(): boolean;
+  release(): void;
+  /** Moves the selected shape, or its picked handle, by canvas pixels. */
+  nudge(dx: number, dy: number): void;
+  /** Removes the picked handle's vertex; false when no vertex is picked (the shape then goes). */
+  removePicked(): boolean;
+  /** Picks the next (1) or previous (-1) handle of the selected shape. */
+  cycle(step: 1 | -1): void;
 }
 
-/** The overlays of one viewer, so its keys reach the one with a shape in progress. */
+/**
+ * The overlays of one viewer, so its keys reach the one with a shape in progress, a picked handle
+ * or the selected shape on screen. Whether one shows the selected shape, editable with no tool
+ * armed, is state: the viewer's arrow keys then nudge it instead of turning slices.
+ */
 export class Drafts {
-  private readonly handles = new Set<DraftHandle>();
+  private readonly handles = new Map<DraftHandle, boolean>();
+  private readonly listeners = new Set<() => void>();
+  private editing = false;
 
   join(handle: DraftHandle): () => void {
-    this.handles.add(handle);
-    return () => this.handles.delete(handle);
+    this.handles.set(handle, false);
+    return () => {
+      this.handles.delete(handle);
+      this.update();
+    };
   }
 
-  active(): DraftHandle | undefined {
-    return [...this.handles].find((handle) => handle.drafting());
+  /** Reports whether `handle`'s view shows the selected shape, editable, with no tool armed. */
+  report(handle: DraftHandle, editing: boolean): void {
+    if (!this.handles.has(handle) || this.handles.get(handle) === editing) return;
+    this.handles.set(handle, editing);
+    this.update();
   }
+
+  private update() {
+    const editing = [...this.handles.values()].some(Boolean);
+    if (editing === this.editing) return;
+    this.editing = editing;
+    for (const listener of this.listeners) listener();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Whether arrow keys edit the selected shape. */
+  isEditing = (): boolean => this.editing;
+
+  active(): DraftHandle | undefined {
+    return [...this.handles.keys()].find((handle) => handle.drafting());
+  }
+
+  /** The view holding a picked handle, else the first showing the selected shape. */
+  editor(): DraftHandle | undefined {
+    const handles = [...this.handles.keys()];
+    return (
+      handles.find((handle) => handle.picking()) ??
+      handles.find((handle) => this.handles.get(handle))
+    );
+  }
+
+  picker(): DraftHandle | undefined {
+    return [...this.handles.keys()].find((handle) => handle.picking());
+  }
+
+  /** Places the armed shape in the first view that can. */
+  place(): boolean {
+    return [...this.handles.keys()].some((handle) => handle.place());
+  }
+}
+
+/** Whether the arrow keys of the viewer owning `drafts` edit its selected shape (see `Drafts`). */
+export function useShapeEditing(drafts: Drafts): boolean {
+  return useSyncExternalStore(drafts.subscribe, drafts.isEditing);
 }
 
 /** Shapes whose target is the series or one of its assets. */
@@ -178,17 +280,31 @@ type Draft =
 interface Drag {
   readonly key: string;
   readonly view: ViewShape;
-  /** The handle dragged; the whole shape when undefined. */
-  readonly handle?: number;
+  /** The handle dragged; the shape's body (a move) when undefined. */
+  readonly handle?: HandleRef;
   readonly from: Vec3;
   readonly to: Vec3;
   readonly start: readonly [number, number];
   readonly moved: boolean;
+  /** The shape was selected before this press (a click on a selected point picks it). */
+  readonly wasSelected: boolean;
+}
+
+/** A handle of the selected shape picked by a click: the next click on the image moves it. */
+interface Picked {
+  readonly key: string;
+  readonly handle: HandleRef;
 }
 
 /** Where the armed tool draws in this view, or why it cannot. */
 type Drawing =
-  | { readonly ok: true; readonly target: Target; readonly space: DrawSpace }
+  | {
+      readonly ok: true;
+      readonly target: Target;
+      readonly space: DrawSpace;
+      /** The polygon a hole is cut into, as this view shows it. */
+      readonly hole?: { readonly key: string; readonly view: ViewShape };
+    }
   | { readonly ok: false; readonly reason: keyof typeof messages };
 
 function drawingIn(
@@ -197,9 +313,21 @@ function drawingIn(
   plane: ViewPlane,
   seriesId: string,
   assets: readonly ViewerAsset[],
+  visible: readonly Visible[],
 ): Drawing | null {
   const { tool } = layer;
   if (!tool || layer.series !== seriesId) return null;
+  if (tool.hole !== undefined) {
+    // A hole is drawn where its polygon shows; other views keep their own tools.
+    const item = visible.find(({ shape }) => shape.key === tool.hole);
+    if (!item?.shape.editable || item.view.geometry !== "Polygon") return null;
+    return {
+      ok: true,
+      target: item.shape.target,
+      space: { space: "patient-LPS", frameOfReference: "series" },
+      hole: { key: item.shape.key, view: item.view },
+    };
+  }
   const image = view.image();
   let drawing: Drawing;
   if (tool.level === "asset") {
@@ -294,6 +422,8 @@ function Overlay({
   const [boxDrag, setBoxDrag] = useState<{ from: Vec3; to: Vec3 } | null>(null);
   const [hover, setHover] = useState<Vec3 | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [holeRefused, setHoleRefused] = useState(false);
   const element = view.viewport.element;
 
   // Redraw whenever the viewport does: the camera, the slice or the image changed.
@@ -305,13 +435,26 @@ function Overlay({
 
   const plane = planeOf(view);
   const image = view.image();
-  const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets) : null;
+
+  const visible: Visible[] = [];
+  if (plane) {
+    for (const shape of seriesShapes(layer.shapes, seriesId, assets)) {
+      const selector = drag?.key === shape.key ? (dragged(drag) ?? shape.selector) : shape.selector;
+      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets));
+      if (shown) visible.push({ shape, view: shown });
+    }
+  }
+
+  const drawing = plane ? drawingIn(layer, view, plane, seriesId, assets, visible) : null;
   const armed = drawing?.ok ? drawing : null;
-  // The armed task's shape in progress here, which presses continue.
+  // The armed task's shape in progress here (a hole's for the hole tool), which presses continue.
   const active =
     armed && layer.tool
       ? layer.sketches.find(
-          (sketch) => sketch.taskId === layer.tool?.taskId && sketch.target.id === armed.target.id,
+          (sketch) =>
+            sketch.taskId === layer.tool?.taskId &&
+            sketch.target.id === armed.target.id &&
+            sketch.hole === layer.tool.hole,
         )
       : undefined;
   const first = active?.points[0];
@@ -322,15 +465,12 @@ function Overlay({
       : active?.geometry === "Polygon"
         ? { kind: "polygon", vertices: active.points.map(vec), hover: hover ?? undefined }
         : null;
-
-  const visible: Visible[] = [];
-  if (plane) {
-    for (const shape of seriesShapes(layer.shapes, seriesId, assets)) {
-      const selector = drag?.key === shape.key ? (dragged(drag) ?? shape.selector) : shape.selector;
-      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets));
-      if (shown) visible.push({ shape, view: shown });
-    }
-  }
+  /** The selected shape, as this view shows it, when the reader may edit it now. */
+  const editable =
+    !armed && !draft
+      ? visible.find(({ shape }) => shape.key === layer.selected && shape.editable)
+      : undefined;
+  const pick = picked && editable?.shape.key === picked.key ? picked : null;
 
   const canvasPoint = (event: { clientX: number; clientY: number }): [number, number] => {
     const box = element.getBoundingClientRect();
@@ -342,42 +482,152 @@ function Overlay({
     const [x = 0, y = 0] = view.viewport.worldToCanvas([...world] as Types.Point3);
     return [x, y];
   };
+  const canvasWorld = (x: number, y: number): Vec3 => vec(view.viewport.canvasToWorld([x, y]));
 
-  // The latest values for the native listeners below.
-  const current = useRef({ armed, draft, layer, toCanvas, worldAt });
-  current.current = { armed, draft, layer, toCanvas, worldAt };
+  // The latest values for the native listeners and key handlers below.
+  const current = useRef({ armed, draft, layer, toCanvas, worldAt, editable, pick, canvasWorld });
+  current.current = { armed, draft, layer, toCanvas, worldAt, editable, pick, canvasWorld };
+
+  // A pick ends when its shape is no longer the selected, editable one here.
+  useEffect(() => {
+    if (picked && !pick) setPicked(null);
+  }, [picked, pick]);
+  // The refusal of a hole goes once the hole in progress or the tool changes.
+  const sketchPoints = active ? active.points.length : 0;
+  const holeKey = layer.tool?.hole;
+  useEffect(() => setHoleRefused(false), [sketchPoints, holeKey]);
 
   const finishPolygon = (vertices: readonly Vec3[]) => {
     const { armed: now, layer: shapes } = current.current;
     if (!now || vertices.length < 3) return;
+    if (now.hole) {
+      const cut = now.hole.view.withHole(vertices);
+      if (!cut) {
+        setHoleRefused(true);
+        return;
+      }
+      setHover(null);
+      shapes.cut(now.hole.key, cut);
+      return;
+    }
     setHover(null);
     shapes.add(now.target, drawPolygon(now.space, vertices));
   };
 
-  useEffect(
-    () =>
-      drafts.join({
-        drafting: () => current.current.draft !== null,
-        finish: () => {
-          const now = current.current.draft;
-          if (now?.kind === "polygon") finishPolygon(now.vertices);
-        },
-        cancel: () => {
-          const { armed: now, draft: inProgress, layer: shapes } = current.current;
-          setBoxDrag(null);
-          setHover(null);
-          if (now && inProgress) {
-            shapes.sketch(now.target, inProgress.kind === "box" ? "Box" : "Polygon", null);
-          }
-        },
-        back: () => {
-          const { armed: now, draft: inProgress, layer: shapes } = current.current;
-          if (!now || inProgress?.kind !== "polygon") return;
-          shapes.sketch(now.target, "Polygon", inProgress.vertices.slice(0, -1));
-        },
-      }),
-    [drafts],
-  );
+  /** Moves the picked handle to a clicked world position. */
+  const putPicked = (world: Vec3): boolean => {
+    const { pick: now, editable: item, layer: shapes } = current.current;
+    if (!now || !item) return false;
+    setPicked(null);
+    shapes.change(item.shape.key, moveTo(item.view, now.handle, world));
+    return true;
+  };
+
+  /** The armed shape at the view's centre (the keyboard's way to draw). */
+  const place = (): boolean => {
+    const { armed: now, draft: inProgress, layer: shapes, toCanvas: project } = current.current;
+    const plane = planeOf(view);
+    const width = element.clientWidth;
+    const height = element.clientHeight;
+    if (!now || inProgress || !plane || !shapes.tool || width === 0 || height === 0) return false;
+    const at = current.current.canvasWorld;
+    const square = (x: number, y: number, side: number): Vec3[] => [
+      at(x - side / 2, y - side / 2),
+      at(x + side / 2, y - side / 2),
+      at(x + side / 2, y + side / 2),
+      at(x - side / 2, y + side / 2),
+    ];
+    const side = Math.min(width, height) / 5;
+    if (now.hole) {
+      // A square around the polygon's centre, smaller until it fits inside.
+      const [x, y] = project(now.hole.view.centre);
+      for (let size = side / 2; size >= 2; size /= 2) {
+        const cut = now.hole.view.withHole(square(x, y, size));
+        if (cut) {
+          shapes.cut(now.hole.key, cut);
+          return true;
+        }
+      }
+      setHoleRefused(true);
+      return true;
+    }
+    const [x, y] = [width / 2, height / 2];
+    const { geometry } = shapes.tool;
+    const selector =
+      geometry === "Point"
+        ? drawPoint(now.space, at(x, y))
+        : geometry === "Box"
+          ? drawBox(
+              now.space,
+              plane,
+              at(x - side / 2, y - side / 2),
+              at(x + side / 2, y + side / 2),
+            )
+          : drawPolygon(now.space, square(x, y, side));
+    shapes.add(now.target, selector);
+    // The new shape is selected: with the tool down, arrow keys move it.
+    shapes.disarm();
+    return true;
+  };
+
+  const [handle] = useState<DraftHandle>(() => ({
+    drafting: () => current.current.draft !== null,
+    finish: () => {
+      const now = current.current.draft;
+      if (now?.kind === "polygon") finishPolygon(now.vertices);
+    },
+    cancel: () => {
+      const { armed: now, draft: inProgress, layer: shapes } = current.current;
+      setBoxDrag(null);
+      setHover(null);
+      if (now && inProgress) {
+        shapes.sketch(now.target, inProgress.kind === "box" ? "Box" : "Polygon", null);
+      }
+    },
+    back: () => {
+      const { armed: now, draft: inProgress, layer: shapes } = current.current;
+      if (!now || inProgress?.kind !== "polygon") return;
+      shapes.sketch(now.target, "Polygon", inProgress.vertices.slice(0, -1));
+    },
+    place: () => place(),
+    picking: () => current.current.pick !== null,
+    release: () => setPicked(null),
+    nudge: (dx, dy) => {
+      const { editable: item, pick: now, layer: shapes, toCanvas: project } = current.current;
+      if (!item) return;
+      const target = now?.handle ?? "centre";
+      const from =
+        target === "centre" ? item.view.centre : (item.view.handles[target] ?? item.view.centre);
+      const [x, y] = project(from);
+      const at = current.current.canvasWorld;
+      shapes.change(
+        item.shape.key,
+        nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y))),
+      );
+    },
+    removePicked: () => {
+      const { editable: item, pick: now, layer: shapes } = current.current;
+      if (!item || !now || now.handle === "centre") return false;
+      // A box's corner cannot go, nor a vertex its ring needs: nothing is removed.
+      const rest = item.view.removeVertex(now.handle);
+      setPicked(null);
+      if (rest) shapes.change(item.shape.key, rest);
+      return true;
+    },
+    cycle: (step) => {
+      const { editable: item, pick: now } = current.current;
+      if (!item) return;
+      const order: HandleRef[] =
+        item.view.geometry === "Point" ? ["centre"] : [...item.view.handles.keys(), "centre"];
+      const at = now ? order.indexOf(now.handle) : -1;
+      const next = order[(at + step + order.length) % order.length] ?? "centre";
+      setPicked({ key: item.shape.key, handle: next });
+    },
+  }));
+  useEffect(() => drafts.join(handle), [drafts, handle]);
+  const editing = editable !== undefined;
+  useEffect(() => drafts.report(handle, editing), [drafts, handle, editing]);
+  useEffect(() => layer.placers?.join(() => handle.place()), [layer.placers, handle]);
 
   // Drawing takes the primary button before Cornerstone's tools see it; the other buttons and
   // the wheel stay theirs, so the reader can pan, zoom and scroll while drawing.
@@ -387,6 +637,13 @@ function Overlay({
       const { armed: now, draft: inProgress, layer: shapes, toCanvas: project } = current.current;
       if (event.button !== 0) return;
       if (!now) {
+        // A picked handle goes where the image is clicked (the single-pointer move).
+        if (current.current.pick) {
+          event.preventDefault();
+          event.stopPropagation();
+          putPicked(current.current.worldAt(event));
+          return;
+        }
         if (shapes.selected !== null) shapes.select(null);
         return;
       }
@@ -396,7 +653,7 @@ function Overlay({
       element.setPointerCapture?.(event.pointerId);
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
-      const { geometry } = shapes.tool ?? {};
+      const geometry = now.hole ? "Polygon" : shapes.tool?.geometry;
       if (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending) {
         // The second click of a box drawn without dragging: its opposite corner.
         const [x, y] = project(inProgress.from);
@@ -475,30 +732,41 @@ function Overlay({
     };
   }, [element, view]);
 
-  // A tool disarmed or changed ends a drag; a shape in progress stays the workspace's.
-  const toolKey = layer.tool ? `${layer.tool.taskId}|${layer.tool.labelId}` : "";
+  // A tool disarmed or changed ends a drag and a pick; a shape in progress stays the workspace's.
+  const toolKey = layer.tool ? `${layer.tool.taskId}|${layer.tool.labelId}|${layer.tool.hole}` : "";
   useEffect(() => {
     setBoxDrag(null);
     setHover(null);
+    setPicked(null);
   }, [toolKey]);
 
-  /** Starts dragging a shape, or one of its handles. */
-  const press = (item: Visible, handle: number | undefined) => (event: React.PointerEvent) => {
+  /** Starts dragging a shape, or one of its handles; with a handle picked, puts it here. */
+  const press = (item: Visible, target: HandleRef | undefined) => (event: React.PointerEvent) => {
     if (event.button !== 0) return;
     event.stopPropagation();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const world = worldAt(event);
+    const onPicked =
+      pick !== null &&
+      pick.key === item.shape.key &&
+      (target === pick.handle || (target === undefined && item.view.geometry === "Point"));
+    if (pick && !onPicked) {
+      putPicked(world);
+      return;
+    }
+    const wasSelected = layer.selected === item.shape.key;
     layer.select(item.shape.key);
     if (!item.shape.editable) return;
     (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-    const world = worldAt(event);
     setDrag({
       key: item.shape.key,
       view: item.view,
-      handle,
+      handle: target,
       from: world,
       to: world,
       start: canvasPoint(event),
       moved: false,
+      wasSelected,
     });
   };
   const dragMove = (event: React.PointerEvent) => {
@@ -512,7 +780,18 @@ function Overlay({
     if (!drag) return;
     setDrag(null);
     const selector = dragged(drag);
-    if (drag.moved && selector) layer.change(drag.key, selector);
+    if (drag.moved && selector) {
+      setPicked(null);
+      layer.change(drag.key, selector);
+      return;
+    }
+    // A click on a handle (or on a selected point) picks it; on the picked one, drops it.
+    const target =
+      drag.handle ?? (drag.view.geometry === "Point" && drag.wasSelected ? "centre" : undefined);
+    if (target === undefined) return;
+    setPicked((now) =>
+      now?.key === drag.key && now.handle === target ? null : { key: drag.key, handle: target },
+    );
   };
   // A move or reshape in progress is kept when the page is hidden or goes away.
   const ending = useRef(dragEnd);
@@ -575,6 +854,7 @@ function Overlay({
             key={sketch.key}
             data-guide="shape-sketch"
             data-task={sketch.taskId}
+            data-hole={sketch.hole}
             data-points={sketch.points.map((point) => toCanvas(vec(point)).join(",")).join(" ")}
             opacity={own ? 1 : 0.7}
           >
@@ -614,6 +894,9 @@ function Overlay({
           const width = selected ? 2.5 : 1.5;
           const dash = shape.own ? undefined : "5 3";
           const ring = item.view.rings[0] ?? [];
+          const handles = selected && shape.editable && item.view.geometry !== "Point";
+          const pickedHere = pick?.key === shape.key ? pick.handle : undefined;
+          const [cx, cy] = toCanvas(item.view.centre);
           return (
             <g
               key={shape.key}
@@ -624,7 +907,10 @@ function Overlay({
               data-label={shape.label}
               data-selected={selected || undefined}
               data-pending={shape.pending || undefined}
+              data-picked={pickedHere}
+              data-rings={item.view.rings.length}
               data-points={item.view.handles.map((p) => toCanvas(p).join(",")).join(" ")}
+              data-centre={`${cx},${cy}`}
               data-selector={testing ? JSON.stringify(shape.selector) : undefined}
             >
               <title>{shape.label}</title>
@@ -634,50 +920,66 @@ function Overlay({
                   cy={toCanvas(ring[0] ?? [0, 0, 0])[1]}
                   r={selected ? 6 : 5}
                   fill={shape.color}
-                  fillOpacity={0.45}
-                  stroke={shape.color}
+                  fillOpacity={pickedHere !== undefined ? 0.9 : 0.45}
+                  stroke={pickedHere !== undefined ? "white" : shape.color}
                   strokeWidth={width}
                   strokeDasharray={dash}
                   style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
                   onPointerDown={press(item, undefined)}
                 />
               ) : (
-                item.view.rings.map((points_, i) => (
-                  <polygon
-                    key={i}
-                    points={points(points_)}
-                    fill={shape.color}
-                    fillOpacity={selected ? 0.18 : 0.08}
-                    stroke={shape.color}
-                    strokeWidth={width}
-                    strokeDasharray={dash}
-                    style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
-                    onPointerDown={press(item, undefined)}
-                  />
-                ))
+                <path
+                  // Every ring in one path, filled even-odd: holes show (and take no presses).
+                  d={item.view.rings.map((r) => `M${points(r).replaceAll(" ", "L")}Z`).join("")}
+                  fillRule="evenodd"
+                  fill={shape.color}
+                  fillOpacity={selected ? 0.18 : 0.08}
+                  stroke={shape.color}
+                  strokeWidth={width}
+                  strokeDasharray={dash}
+                  style={{ pointerEvents: live ? "visiblePainted" : "none", cursor: "move" }}
+                  onPointerDown={press(item, undefined)}
+                />
               )}
               {shape.pending && <PendingMark at={item.view.rings.flat().map(toCanvas)} />}
-              {selected &&
-                shape.editable &&
-                item.view.geometry !== "Point" &&
-                item.view.handles.map((handle, i) => {
-                  const [x, y] = toCanvas(handle);
+              {handles &&
+                item.view.handles.map((point, i) => {
+                  const [x, y] = toCanvas(point);
+                  const on = pickedHere === i;
                   return (
                     <rect
                       key={i}
-                      x={x - 4}
-                      y={y - 4}
-                      width={8}
-                      height={8}
-                      fill="white"
-                      stroke={shape.color}
+                      x={x - (on ? 5 : 4)}
+                      y={y - (on ? 5 : 4)}
+                      width={on ? 10 : 8}
+                      height={on ? 10 : 8}
+                      fill={on ? shape.color : "white"}
+                      stroke={on ? "white" : shape.color}
                       strokeWidth={1.5}
                       data-guide="shape-handle"
+                      data-picked={on || undefined}
                       style={{ pointerEvents: "visiblePainted", cursor: "crosshair" }}
                       onPointerDown={press(item, i)}
                     />
                   );
                 })}
+              {handles && (
+                <rect
+                  // The centre handle: a diamond that moves the whole shape.
+                  x={cx - 4.5}
+                  y={cy - 4.5}
+                  width={9}
+                  height={9}
+                  transform={`rotate(45 ${cx} ${cy})`}
+                  fill={pickedHere === "centre" ? shape.color : "white"}
+                  stroke={pickedHere === "centre" ? "white" : shape.color}
+                  strokeWidth={1.5}
+                  data-guide="shape-centre"
+                  data-picked={pickedHere === "centre" || undefined}
+                  style={{ pointerEvents: "visiblePainted", cursor: "move" }}
+                  onPointerDown={press(item, "centre")}
+                />
+              )}
             </g>
           );
         })}
@@ -690,6 +992,15 @@ function Overlay({
           data-guide="shape-cannot-draw"
         >
           {intl.formatMessage(messages[drawing.reason])}
+        </p>
+      )}
+      {armed?.hole && holeRefused && (
+        <p
+          role="status"
+          className="pointer-events-none absolute inset-x-0 top-8 px-3 text-center text-xs text-white/85 [text-shadow:0_0_2px_black]"
+          data-guide="shape-hole-refused"
+        >
+          {intl.formatMessage(messages.holeInvalid)}
         </p>
       )}
     </>
@@ -723,7 +1034,7 @@ function PendingMark({ at }: { at: readonly [number, number][] }) {
 /** The selector a drag in progress would save. */
 function dragged(drag: Drag): Selector | undefined {
   if (!drag.moved) return undefined;
-  return drag.handle === undefined
+  return drag.handle === undefined || drag.handle === "centre"
     ? drag.view.translate(drag.from, drag.to)
     : drag.view.moveHandle(drag.handle, drag.to);
 }
@@ -737,8 +1048,11 @@ function boxCorners(a: Vec3, b: Vec3, plane: ViewPlane): Vec3[] {
 
 /**
  * The drawing keys of one viewer, while it is the open series' viewer and holds the keys: Enter
- * closes a polygon, Escape cancels, puts the tool down or deselects, Delete removes the selected
- * shape and Backspace removes a polygon's last vertex (or the selected shape).
+ * closes a polygon or places the armed shape at the view's centre, Escape cancels, drops the
+ * picked handle, puts the tool down or deselects, Delete removes the picked vertex or the selected
+ * shape, Backspace a polygon's last vertex (or as Delete). While the selected shape is on screen
+ * with no tool armed, the arrow keys move it or its picked handle (Shift: ten pixels), and `.` and
+ * `,` pick its handles in turn; the viewer's own arrow keys step slices otherwise.
  */
 export function ShapeKeys({
   seriesId,
@@ -751,23 +1065,29 @@ export function ShapeKeys({
 }) {
   const intl = useIntl();
   const layer = useShapeLayer();
+  const editing = useShapeEditing(drafts);
   const on = enabled && layer !== null && layer.series === seriesId;
   const group = intl.formatMessage(messages.group);
   const removeSelected = () => {
+    if (drafts.picker()?.removePicked()) return;
     const selected = layer?.shapes.find(({ key }) => key === layer.selected);
     if (selected?.editable) layer?.remove(selected.key);
   };
   const shortcut = (id: string, keys: string, label: string, run: () => void) =>
     on ? { id: `shapes.${id}`, keys, label, group, run } : null;
   useShortcut(
-    shortcut("finish", "enter", intl.formatMessage(messages.finish), () =>
-      drafts.active()?.finish(),
-    ),
+    shortcut("finish", "enter", intl.formatMessage(messages.finish), () => {
+      const active = drafts.active();
+      if (active) active.finish();
+      else drafts.place();
+    }),
   );
   useShortcut(
     shortcut("cancel", "escape", intl.formatMessage(messages.cancel), () => {
       const active = drafts.active();
+      const picker = drafts.picker();
       if (active) active.cancel();
+      else if (picker) picker.release();
       else if (layer?.tool) layer.disarm();
       else layer?.select(null);
     }),
@@ -779,6 +1099,34 @@ export function ShapeKeys({
       if (active) active.back();
       else removeSelected();
     }),
+  );
+  const move = (id: string, keys: string, label: keyof typeof messages, dx: number, dy: number) =>
+    editing
+      ? shortcut(id, keys, intl.formatMessage(messages[label]), () =>
+          drafts.editor()?.nudge(dx, dy),
+        )
+      : null;
+  useShortcut(move("left", "arrowleft", "left", -1, 0));
+  useShortcut(move("right", "arrowright", "right", 1, 0));
+  useShortcut(move("up", "arrowup", "up", 0, -1));
+  useShortcut(move("down", "arrowdown", "down", 0, 1));
+  useShortcut(move("left-far", "shift+arrowleft", "leftFar", -10, 0));
+  useShortcut(move("right-far", "shift+arrowright", "rightFar", 10, 0));
+  useShortcut(move("up-far", "shift+arrowup", "upFar", 0, -10));
+  useShortcut(move("down-far", "shift+arrowdown", "downFar", 0, 10));
+  useShortcut(
+    editing
+      ? shortcut("next-handle", ".", intl.formatMessage(messages.nextHandle), () =>
+          drafts.editor()?.cycle(1),
+        )
+      : null,
+  );
+  useShortcut(
+    editing
+      ? shortcut("previous-handle", ",", intl.formatMessage(messages.previousHandle), () =>
+          drafts.editor()?.cycle(-1),
+        )
+      : null,
   );
   return null;
 }

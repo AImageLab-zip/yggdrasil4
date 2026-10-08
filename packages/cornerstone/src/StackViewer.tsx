@@ -34,7 +34,13 @@ import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
-import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
+import {
+  Drafts,
+  ShapeKeys,
+  ShapeOverlay,
+  type ShapeView,
+  useShapeEditing,
+} from "./ShapeOverlay.tsx";
 import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
 import {
   edgeLabels,
@@ -150,6 +156,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   const [shapeView, setShapeView] = useState<ShapeView | null>(null);
   const [sampler, setSampler] = useState<PixelSampler | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
+  const editingShape = useShapeEditing(drafts);
   const layer = useShapeLayer();
   /** The workspace's shapes as of the last render, for Cornerstone's event handlers. */
   const layerRef = useRef(layer);
@@ -469,13 +476,15 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   useShortcut(
     controls ? shortcut("reset", "r", intl.formatMessage(messages.reset), resetView) : null,
   );
+  // While the selected shape is on screen with no tool armed, the arrow keys move it (WP-59).
+  const stepping = controls && !editingShape;
   useShortcut(
-    controls
+    stepping
       ? shortcut("previous", "arrowup", intl.formatMessage(messages.previous), () => step(-1))
       : null,
   );
   useShortcut(
-    controls
+    stepping
       ? shortcut("next", "arrowdown", intl.formatMessage(messages.next), () => step(1))
       : null,
   );

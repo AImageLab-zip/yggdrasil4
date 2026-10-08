@@ -235,6 +235,37 @@ describe("geometry tasks in the panel", () => {
   });
 });
 
+describe("relabelling (WP-59)", () => {
+  it("gives the selected shape another label from its row, autosaved and undoable", async () => {
+    const api = backend();
+    const session = new AnnotationSession(api);
+    const undo = new UndoStack();
+    const { layer, container } = renderShapes(session, undo);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Spine" }));
+    act(() => layer.current?.add({ kind: "series", id: seriesId }, point(1)));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    // Drawing selects the new shape: its row offers the label control.
+    const edit = container.querySelector('[data-guide="shape-edit"]') as HTMLElement;
+    expect(edit).toBeTruthy();
+    await user.click(within(edit).getByRole("button", { name: /Label/ }));
+    await user.click(await screen.findByRole("option", { name: "Lesion centre" }));
+    expect(layer.current?.shapes[0]).toMatchObject({ label: "Lesion centre", color: "#E5484D" });
+    await waitFor(() => expect(api.revise).toHaveBeenCalled(), { timeout: 5000 });
+    expect(api.revise.mock.calls.at(-1)?.[2]).toEqual({
+      body: { label: "centre" },
+      selector: point(1),
+    });
+    expect(screen.getByText("Lesion centre 1")).toBeTruthy();
+    await expectNoAxeViolations();
+    act(() => {
+      undo.undo();
+    });
+    expect(layer.current?.shapes[0]).toMatchObject({ label: "Spine" });
+    session.dispose();
+  }, 20_000);
+});
+
 describe("others' shapes", () => {
   /** A saved shape of `author`'s with `status`. */
   const saved = (author: string, status: string, x: number): OpenedAnnotation =>

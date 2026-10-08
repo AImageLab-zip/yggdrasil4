@@ -2,7 +2,8 @@
  * The workspace's shapes (spec §6, §12): geometry annotations as the viewers' `ShapeLayer` sees
  * them, and the drawing tool the reader armed in the task panel. The reader's own shapes are
  * slots of the annotation session (autosaved like every answer); others' are read from the
- * patient's annotations, shown in review mode. Adding, moving and deleting go on the undo stack.
+ * patient's annotations, shown in review mode. Adding, moving, relabelling, cutting holes and
+ * deleting go on the undo stack.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
 import type {
@@ -12,12 +13,13 @@ import type {
   TargetPath,
 } from "@yggdrasil/plugin-api";
 import type { AnnotationPayload, Manifest, Name, Selector, Target, Task } from "@yggdrasil/specs";
-import type {
-  DrawingTool,
-  Shape,
-  ShapeLayer,
-  ShapeSketch,
-  UndoStack,
+import {
+  type DrawingTool,
+  type Shape,
+  type ShapeLayer,
+  ShapePlacers,
+  type ShapeSketch,
+  type UndoStack,
 } from "@yggdrasil/viewer-shell";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
@@ -38,11 +40,21 @@ const removeMessage = defineMessage<{ label: string }>({
   id: "shapes.undo.remove",
   defaultMessage: "Delete {label}",
 });
+const relabelMessage = defineMessage<{ label: string }>({
+  id: "shapes.undo.relabel",
+  defaultMessage: "Relabel as {label}",
+});
+const holeMessage = defineMessage<{ label: string }>({
+  id: "shapes.undo.hole",
+  defaultMessage: "Cut a hole in {label}",
+});
 
-/** The tool the reader armed: a geometry task and one of its labels. */
+/** The tool the reader armed: a geometry task and one of its labels, or a polygon's hole tool. */
 export interface ArmedTool {
   readonly taskId: string;
   readonly labelId: string;
+  /** Cutting a hole into this shape (its slot key) rather than drawing a new one (WP-59). */
+  readonly hole?: string;
 }
 
 /** A geometry task's type, resolved: its shape tool and checked config. */
@@ -94,6 +106,12 @@ export interface WorkspaceShapes {
   /** Deletes a shape of the reader's, on the undo stack. */
   remove(key: string): void;
   select(key: string | null): void;
+  /** Gives a shape of the reader's another label of its task, on the undo stack. */
+  relabel(key: string, labelId: string): void;
+  /** Arms the hole tool on one of the reader's polygons (pressed again: puts it down). */
+  cutHole(key: string): void;
+  /** Places the armed shape at the centre of a view (the keyboard's way to draw). */
+  place(): boolean;
   /** The reader's shapes (slot keys) still missing a required region-level answer (WP-55). */
   readonly pending: ReadonlySet<string>;
 }
@@ -137,6 +155,7 @@ export function useWorkspaceShapes({
   const [selected, setSelected] = useState<string | null>(null);
   // Undo commands follow a shape through deletions and redraws, which give it a new key.
   const [handles] = useState(() => new Map<string, { key: string }>());
+  const [placers] = useState(() => new ShapePlacers());
   const slots = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.getSnapshot(),
@@ -225,6 +244,8 @@ export function useWorkspaceShapes({
     for (const sketch of kept.values()) {
       const entry = tasks.get(sketch.taskId);
       if (!entry || !drawing) continue;
+      // A hole in progress shows with its polygon only.
+      if (sketch.hole !== undefined && !slots.has(sketch.hole)) continue;
       const label = labelInfo(entry, sketch.labelId);
       list.push({
         key: sketch.id,
@@ -234,13 +255,14 @@ export function useWorkspaceShapes({
         points: sketch.points,
         color: label.color,
         label: label.name,
+        ...(sketch.hole !== undefined && { hole: sketch.hole }),
       });
     }
     return list;
-  }, [kept, tasks, drawing]);
-  /** The shape in progress of a task (one per task). */
-  const sketchOf = (taskId: string) =>
-    [...kept.values()].find((sketch) => sketch.taskId === taskId);
+  }, [kept, tasks, drawing, slots]);
+  /** The shape in progress of a task (one per task), or of a hole into one shape. */
+  const sketchOf = (taskId: string, hole?: string) =>
+    [...kept.values()].find((sketch) => sketch.taskId === taskId && sketch.hole === hole);
 
   const handleOf = (key: string) => {
     let handle = handles.get(key);
@@ -287,6 +309,9 @@ export function useWorkspaceShapes({
     // The server deletes its region answers with it; undo draws both again.
     const regions = session.regionsOf(state.id);
     session.change(key, undefined);
+    // A hole in progress into it goes with it.
+    for (const sketch of kept.values()) if (sketch.hole === key) session.dropSketch(sketch.id);
+    if (tool?.hole === key) setTool(null);
     if (selected === key) setSelected(null);
     undo.push({
       label: intl.formatMessage(removeMessage, { label: labelText(state) }),
@@ -298,21 +323,48 @@ export function useWorkspaceShapes({
     });
   };
 
+  /** The reader's shape behind the hole tool, while it can still take one. */
+  const holeState = tool?.hole !== undefined ? slots.get(tool.hole) : undefined;
+  const holeOk =
+    holeState !== undefined &&
+    editable(holeState) &&
+    selectorOf(holeState.value)?.geometry?.type === "Polygon";
   const armedTool = useMemo((): DrawingTool | null => {
     const entry = tool && tasks.get(tool.taskId);
     if (!tool || !entry || !drawing) return null;
+    if (tool.hole !== undefined && !holeOk) return null;
     const level = entry.task.level;
     if (level !== "series" && level !== "asset") return null;
     const label = labelInfo(entry, tool.labelId);
     return {
       taskId: tool.taskId,
-      geometry: entry.type.shape.geometry,
+      geometry: tool.hole !== undefined ? "Polygon" : entry.type.shape.geometry,
       level,
       labelId: tool.labelId,
       color: label.color,
       label: label.name,
+      ...(tool.hole !== undefined && { hole: tool.hole }),
     };
-  }, [tool, tasks, drawing]);
+  }, [tool, tasks, drawing, holeOk]);
+
+  /** A change to a shape's payload of the reader's, on the undo stack under `label`. */
+  const edit = (
+    key: string,
+    update: (before: object) => object,
+    label: (state: SlotState) => string,
+  ) => {
+    const state = session.get(key);
+    if (!state || state.value === undefined || !editable(state)) return;
+    const before = state.value;
+    const after = update(before as object);
+    const handle = handleOf(key);
+    session.change(key, after);
+    undo.push({
+      label: label(state),
+      undo: () => session.change(handle.key, before),
+      redo: () => session.change(handle.key, after),
+    });
+  };
 
   const layer: ShapeLayer = {
     shapes,
@@ -323,7 +375,7 @@ export function useWorkspaceShapes({
     sketches,
     sketch: (target, geometry, points) => {
       if (!tool || !tasks.has(tool.taskId)) return;
-      const current = sketchOf(tool.taskId);
+      const current = sketchOf(tool.taskId, tool.hole);
       if (points === null || points.length === 0) {
         if (current) session.dropSketch(current.id);
         return;
@@ -338,6 +390,7 @@ export function useWorkspaceShapes({
         labelId: tool.labelId,
         geometry,
         points,
+        ...(tool.hole !== undefined && { hole: tool.hole }),
       });
     },
     add: (target, selector) => {
@@ -365,21 +418,27 @@ export function useWorkspaceShapes({
           redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
-    change: (key, selector) => {
+    change: (key, selector) =>
+      edit(
+        key,
+        (before) => ({ ...before, selector }),
+        (state) => intl.formatMessage(changeMessage, { label: labelText(state) }),
+      ),
+    cut: (key, selector) => {
+      edit(
+        key,
+        (before) => ({ ...before, selector }),
+        (state) => intl.formatMessage(holeMessage, { label: labelText(state) }),
+      );
+      // The hole is part of the shape now: its sketch goes, and so does the tool.
       const state = session.get(key);
-      if (!state || state.value === undefined || !editable(state)) return;
-      const before = state.value;
-      const after = { ...(before as object), selector };
-      const handle = handleOf(key);
-      session.change(key, after);
-      undo.push({
-        label: intl.formatMessage(changeMessage, { label: labelText(state) }),
-        undo: () => session.change(handle.key, before),
-        redo: () => session.change(handle.key, after),
-      });
+      const sketch = state && sketchOf(state.info.taskId, key);
+      if (sketch) session.dropSketch(sketch.id);
+      setTool(null);
     },
     remove,
     disarm: () => setTool(null),
+    placers,
     image,
     onImage,
   };
@@ -396,6 +455,30 @@ export function useWorkspaceShapes({
     disarm: () => setTool(null),
     remove,
     select: setSelected,
+    relabel: (key, labelId) => {
+      const state = session.get(key);
+      const entry = state && tasks.get(state.info.taskId);
+      if (!state || !entry?.labels.some(({ id }) => id === labelId)) return;
+      if (labelOf(entry, state.value) === labelId) return;
+      edit(
+        key,
+        (before) => ({ ...before, body: entry.type.shape.body(labelId) }),
+        () => intl.formatMessage(relabelMessage, { label: labelInfo(entry, labelId).name }),
+      );
+    },
+    cutHole: (key) => {
+      const state = session.get(key);
+      const entry = state && tasks.get(state.info.taskId);
+      if (!state || !entry || !drawing || !editable(state)) return;
+      if (selectorOf(state.value)?.geometry?.type !== "Polygon") return;
+      if (tool?.hole === key) {
+        setTool(null);
+        return;
+      }
+      setSelected(key);
+      setTool({ taskId: entry.task.id, labelId: labelOf(entry, state.value) ?? "", hole: key });
+    },
+    place: () => placers.place(),
     pending,
   };
 }

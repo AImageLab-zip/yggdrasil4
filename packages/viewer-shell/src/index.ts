@@ -41,6 +41,7 @@ export {
   type Shape,
   type ShapeLayer,
   ShapeLayerContext,
+  ShapePlacers,
   type ShapeSketch,
   useShapeLayer,
 } from "./shapes.ts";

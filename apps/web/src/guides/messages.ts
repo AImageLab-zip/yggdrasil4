@@ -511,6 +511,16 @@ const generated = defineMessages({
     defaultMessage:
       "{key, select, none {Pick {label}, then click its corners on the image and close it on the first one or with Enter.} other {Pick {label}, then click its corners on the image and close it on the first one or with Enter ({key}).}}",
   },
+  "guide.task.shapeEdit": {
+    id: "guide.task.shapeEdit",
+    defaultMessage:
+      "To change a shape, select it: click a handle, then where it goes, or press the arrow keys (Shift: further). Its row changes its label. Place in the view, or Enter, draws without a pointer.",
+  },
+  "guide.task.hole": {
+    id: "guide.task.hole",
+    defaultMessage:
+      "To cut a hole, select the polygon, press Cut a hole ({key}) and draw the hole inside it.",
+  },
   "guide.task.labelmap": {
     id: "guide.task.labelmap",
     defaultMessage:

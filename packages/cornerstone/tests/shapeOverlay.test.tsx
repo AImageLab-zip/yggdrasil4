@@ -53,6 +53,7 @@ function layerWith(change: Partial<ShapeLayer>): ShapeLayer {
     sketch: () => {},
     add: () => {},
     change: () => {},
+    cut: () => {},
     remove: () => {},
     disarm: () => {},
     ...change,
@@ -168,5 +169,237 @@ describe("ShapeOverlay, edits in progress (WP-52)", () => {
     drag(container);
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(change).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ShapeOverlay, edits without dragging (WP-59)", () => {
+  const box: Selector = {
+    space: "patient-LPS",
+    frameOfReference: "series",
+    geometry: { type: "Box", min: [10, 10, 0], max: [20, 30, 0] },
+  } as Selector;
+  const square: Selector = {
+    space: "patient-LPS",
+    frameOfReference: "series",
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0, 0],
+          [40, 0, 0],
+          [40, 40, 0],
+          [0, 40, 0],
+          [0, 0, 0],
+        ],
+      ],
+    },
+  } as Selector;
+  const shapeOf = (key: string, selector: Selector) => ({
+    key,
+    taskId: "t",
+    target: series,
+    selector,
+    color: "#0091FF",
+    label: "Lesion",
+    editable: true,
+    own: true,
+  });
+  const click = (target: Element, x: number, y: number) => {
+    act(() => target.dispatchEvent(pointer("pointerdown", x, y)));
+    const svg = target.closest('[data-guide="shape-overlay"]') ?? target;
+    act(() => svg.dispatchEvent(pointer("pointerup", x, y)));
+  };
+  const geometryOf = (call: unknown[] | undefined) => (call?.[1] as Selector | undefined)?.geometry;
+
+  function mountWith(layer: ShapeLayer, drafts = new Drafts()) {
+    const element = document.createElement("div");
+    document.body.append(element);
+    const result = render(
+      <IntlProvider locale="en">
+        <ShapeLayerContext.Provider value={layer}>
+          <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={drafts} />
+        </ShapeLayerContext.Provider>
+      </IntlProvider>,
+    );
+    return { element, drafts, ...result };
+  }
+
+  it("moves a box by its centre handle: a click picks it, the next click puts it", () => {
+    const change = vi.fn();
+    const { element, container } = mountWith(
+      layerWith({ shapes: [shapeOf("b", box)], selected: "b", change }),
+    );
+    const centre = container.querySelector('[data-guide="shape-centre"]') as Element;
+    click(centre, 15, 20);
+    expect(container.querySelector('[data-guide="shape"]')?.getAttribute("data-picked")).toBe(
+      "centre",
+    );
+    expect(change).not.toHaveBeenCalled();
+    act(() => element.dispatchEvent(pointer("pointerdown", 50, 60)));
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Box",
+      min: [45, 50, 0],
+      max: [55, 70, 0],
+    });
+  });
+
+  it("moves one corner by two clicks, and a second click on the handle drops it", () => {
+    const change = vi.fn();
+    const { element, container } = mountWith(
+      layerWith({ shapes: [shapeOf("b", box)], selected: "b", change }),
+    );
+    const corner = () => container.querySelectorAll('[data-guide="shape-handle"]')[2] as Element;
+    click(corner(), 20, 30);
+    click(corner(), 20, 30);
+    expect(container.querySelector('[data-picked="true"]')).toBeNull();
+    click(corner(), 20, 30);
+    act(() => element.dispatchEvent(pointer("pointerdown", 25, 35)));
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Box",
+      min: [10, 10, 0],
+      max: [25, 35, 0],
+    });
+  });
+
+  it("nudges the selected shape with the keys, and reports that it can", () => {
+    const change = vi.fn();
+    const { drafts } = mountWith(layerWith({ shapes: [shapeOf("b", box)], selected: "b", change }));
+    expect(drafts.isEditing()).toBe(true);
+    act(() => drafts.editor()?.nudge(0, -10));
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Box",
+      min: [10, 0, 0],
+      max: [20, 20, 0],
+    });
+    // Picking a corner with the keys nudges it alone.
+    act(() => drafts.editor()?.cycle(1));
+    act(() => drafts.editor()?.nudge(1, 0));
+    expect(geometryOf(change.mock.calls[1])).toEqual({
+      type: "Box",
+      min: [11, 10, 0],
+      max: [20, 30, 0],
+    });
+  });
+
+  it("does not edit with a tool armed: the arrows stay the viewer's", () => {
+    const { drafts } = mountWith(
+      layerWith({ shapes: [shapeOf("b", box)], selected: "b", tool: polygonTool }),
+    );
+    expect(drafts.isEditing()).toBe(false);
+  });
+
+  it("removes a picked polygon vertex, never below three", () => {
+    const change = vi.fn();
+    const triangle: Selector = {
+      ...square,
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0, 0],
+            [40, 0, 0],
+            [0, 40, 0],
+            [0, 0, 0],
+          ],
+        ],
+      },
+    } as Selector;
+    const { drafts } = mountWith(
+      layerWith({ shapes: [shapeOf("q", square), shapeOf("t", triangle)], selected: "q", change }),
+    );
+    act(() => drafts.editor()?.cycle(1));
+    act(() => drafts.editor()?.cycle(1));
+    expect(drafts.picker()?.removePicked()).toBe(true);
+    expect(geometryOf(change.mock.calls[0])).toEqual({
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0, 0],
+          [40, 40, 0],
+          [0, 40, 0],
+          [0, 0, 0],
+        ],
+      ],
+    });
+  });
+
+  it("cuts a hole with the hole tool, and refuses one outside the polygon", () => {
+    const cut = vi.fn();
+    const sketch = vi.fn();
+    const holeTool = { ...polygonTool, taskId: "t", hole: "q" };
+    const kept = (points: [number, number, number][]): ShapeSketch => ({
+      key: "h",
+      taskId: "t",
+      target: series,
+      geometry: "Polygon",
+      points,
+      color: "#0091FF",
+      label: "Lesion",
+      hole: "q",
+    });
+    const layer = (points: [number, number, number][]) =>
+      layerWith({
+        shapes: [shapeOf("q", square)],
+        selected: "q",
+        tool: holeTool,
+        sketches: [kept(points)],
+        sketch,
+        cut,
+      });
+    const { element, drafts, container, rerender } = mountWith(
+      layer([
+        [50, 50, 0],
+        [60, 50, 0],
+        [55, 60, 0],
+      ]),
+    );
+    act(() => drafts.active()?.finish());
+    expect(cut).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-guide="shape-hole-refused"]')).not.toBeNull();
+    rerender(
+      <IntlProvider locale="en">
+        <ShapeLayerContext.Provider
+          value={layer([
+            [10, 10, 0],
+            [20, 10, 0],
+            [15, 20, 0],
+          ])}
+        >
+          <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={drafts} />
+        </ShapeLayerContext.Provider>
+      </IntlProvider>,
+    );
+    act(() => drafts.active()?.finish());
+    expect(cut).toHaveBeenCalledTimes(1);
+    const rings = (geometryOf(cut.mock.calls[0]) as { coordinates: unknown[] }).coordinates;
+    expect(rings).toHaveLength(2);
+  });
+
+  it("places the armed shape at the centre of the view", () => {
+    const add = vi.fn();
+    const disarm = vi.fn();
+    const pointTool = { ...polygonTool, geometry: "Point" as const };
+    const element = document.createElement("div");
+    Object.defineProperty(element, "clientWidth", { value: 200 });
+    Object.defineProperty(element, "clientHeight", { value: 100 });
+    document.body.append(element);
+    const drafts = new Drafts();
+    render(
+      <IntlProvider locale="en">
+        <ShapeLayerContext.Provider value={layerWith({ tool: pointTool, add, disarm })}>
+          <ShapeOverlay view={view(element)} seriesId="s" assets={[]} drafts={drafts} />
+        </ShapeLayerContext.Provider>
+      </IntlProvider>,
+    );
+    act(() => {
+      expect(drafts.place()).toBe(true);
+    });
+    expect(add).toHaveBeenCalledWith(series, {
+      space: "patient-LPS",
+      frameOfReference: "series",
+      geometry: { type: "Point", coordinates: [100, 50, 0] },
+    });
+    expect(disarm).toHaveBeenCalled();
   });
 });

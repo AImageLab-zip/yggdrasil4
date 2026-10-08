@@ -1,11 +1,22 @@
 /**
  * A geometry task in the task panel (spec §6, §12): its labels arm the drawing tool (digits pick
  * them, its tool key arms the task), and the reader's shapes on the section's target are listed
- * with their status, to select or delete them. The shapes themselves are drawn in the viewer.
+ * with their status, to select, relabel, cut a hole in (polygons) or delete them. The shapes
+ * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
  */
 import type { Name, Task } from "@yggdrasil/specs";
-import { Badge, Button, cn, IconButton, Kbd, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
-import { Trash2 } from "lucide-react";
+import {
+  Badge,
+  Button,
+  cn,
+  IconButton,
+  Kbd,
+  Select,
+  SelectItem,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@yggdrasil/ui";
+import { Crosshair, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import type { AnnotationSession, SlotState } from "./session.ts";
@@ -35,6 +46,18 @@ const messages = defineMessages({
   keepMine: { id: "shapes.keepMine", defaultMessage: "Keep mine" },
   useSaved: { id: "shapes.useSaved", defaultMessage: "Use the saved one" },
   pending: { id: "shapes.pending", defaultMessage: "Tasks to answer" },
+  place: { id: "shapes.place", defaultMessage: "Place in the view" },
+  label: { id: "shapes.label", defaultMessage: "Label" },
+  hole: { id: "shapes.hole", defaultMessage: "Cut a hole" },
+  editHint: {
+    id: "shapes.editHint",
+    defaultMessage:
+      "Click a handle, then where it goes. Arrow keys move the shape or the picked handle; . and , pick handles.",
+  },
+});
+const holeHint = defineMessage<{ name: string }>({
+  id: "shapes.holeHint",
+  defaultMessage: "Draw the hole inside {name} as a polygon. Esc puts the tool down.",
 });
 const shapeName = defineMessage<{ label: string; n: number }>({
   id: "shapes.item",
@@ -102,7 +125,8 @@ export function ShapeTaskField({
   region,
 }: ShapeTaskFieldProps) {
   const intl = useIntl();
-  const armed = shapes.tool?.taskId === task.id ? shapes.tool.labelId : null;
+  const tool = shapes.tool?.taskId === task.id ? shapes.tool : null;
+  const armed = tool && tool.hole === undefined ? tool.labelId : null;
   const selected = shapes.layer.selected;
   const labels = new Map(entry.labels.map((label) => [label.id, label]));
   const names = shapeNames(intl, entry, states, text);
@@ -148,6 +172,17 @@ export function ShapeTaskField({
         <p className="text-xs text-fg-muted">
           <Kbd aria-hidden>{toolKey.toUpperCase()}</Kbd> {entry.type.name}
         </p>
+      )}
+      {tool?.hole !== undefined && (
+        <p className="text-xs text-fg-muted" data-guide="shape-hole-hint">
+          {intl.formatMessage(holeHint, { name: names.get(tool.hole) ?? "" })}
+        </p>
+      )}
+      {tool && canWrite && (
+        <Button className="self-start" onPress={() => shapes.place()} data-guide="shape-place">
+          <Crosshair aria-hidden />
+          {intl.formatMessage(messages.place)}
+        </Button>
       )}
       {states.length === 0 ? (
         <p className="text-xs text-fg-muted">{intl.formatMessage(messages.none)}</p>
@@ -206,6 +241,50 @@ export function ShapeTaskField({
                     />
                   )}
                 </div>
+                {isSelected && canWrite && editable(state) && (
+                  <div className="flex flex-col gap-2 pb-1" data-guide="shape-edit">
+                    <div className="flex flex-wrap items-end gap-2">
+                      {entry.labels.length > 1 && (
+                        <Select
+                          label={intl.formatMessage(messages.label)}
+                          value={labelOf(entry, state.value) ?? null}
+                          onChange={(id) => id !== null && shapes.relabel(key, String(id))}
+                          className="min-w-32 flex-1"
+                          data-guide="shape-relabel"
+                        >
+                          {entry.labels.map((option) => (
+                            <SelectItem
+                              key={option.id}
+                              id={option.id}
+                              textValue={text(option.name)}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span
+                                  aria-hidden
+                                  className="inline-block size-2.5 rounded-full"
+                                  style={{ backgroundColor: option.color }}
+                                />
+                                {text(option.name)}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </Select>
+                      )}
+                      {entry.type.shape.geometry === "Polygon" && (
+                        <ToggleButton
+                          className="gap-1.5 px-2 text-xs"
+                          isSelected={shapes.tool?.hole === key}
+                          onChange={() => shapes.cutHole(key)}
+                          data-guide="shape-hole"
+                        >
+                          <Scissors aria-hidden className="size-3.5" />
+                          {intl.formatMessage(messages.hole)}
+                        </ToggleButton>
+                      )}
+                    </div>
+                    <p className="text-xs text-fg-muted">{intl.formatMessage(messages.editHint)}</p>
+                  </div>
+                )}
                 {state.conflict && (
                   <div
                     className="flex flex-col gap-1 rounded-control border border-warn/40 bg-warn/10 p-2"

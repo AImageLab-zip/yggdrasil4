@@ -4,6 +4,9 @@
  * open the project and its workspace, answer a task and submit it without the mouse. Every route
  * is also checked for a Save button (WP-52): work autosaves.
  *
+ * Drawing and editing shapes by keyboard alone is the second half of that pass, in
+ * `shape-editing.spec.ts` (it needs a real volume to draw on).
+ *
  * Other specs check the dialogs and states of each page; this one makes sure no route is left out.
  * The route list mirrors `src/router.tsx`: `ROUTES` must name each of its paths.
  */

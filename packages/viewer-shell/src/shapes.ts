@@ -42,6 +42,8 @@ export interface ShapeSketch {
   readonly points: readonly (readonly [number, number, number])[];
   readonly color: string;
   readonly label: string;
+  /** A hole being cut into this polygon (its shape key), rather than a new shape (WP-59). */
+  readonly hole?: string;
 }
 
 /** The drawing tool the reader armed: a task and one of its labels. */
@@ -53,6 +55,32 @@ export interface DrawingTool {
   readonly labelId: string;
   readonly color: string;
   readonly label: string;
+  /**
+   * Set when the tool cuts a hole into this polygon (its shape key): the reader draws an inner
+   * ring with the polygon gestures, and the viewer hands the polygon with its new hole to `cut`.
+   */
+  readonly hole?: string;
+}
+
+/**
+ * The views that can place the armed shape without a pointer (at their centre: the keyboard's
+ * way to draw, WCAG 2.1.1 and 2.5.7). Viewers join; the task panel's Place button asks them in turn.
+ */
+export class ShapePlacers {
+  private readonly placers: (() => boolean)[] = [];
+
+  join(place: () => boolean): () => void {
+    this.placers.push(place);
+    return () => {
+      const index = this.placers.indexOf(place);
+      if (index >= 0) this.placers.splice(index, 1);
+    };
+  }
+
+  /** Places the armed shape in the first view that can; false when none could. */
+  place(): boolean {
+    return this.placers.some((place) => place());
+  }
 }
 
 /** What a viewer reports when the reader draws or edits. */
@@ -80,9 +108,13 @@ export interface ShapeLayer {
   add(target: Target, selector: Selector): void;
   /** The reader finished moving or reshaping a shape. */
   change(key: string, selector: Selector): void;
+  /** The reader cut a hole into polygon `key` with the hole tool: `selector` has the new ring. */
+  cut(key: string, selector: Selector): void;
   remove(key: string): void;
   /** Gives the primary button back to the viewer's tools. */
   disarm(): void;
+  /** Where viewers offer to place the armed shape without a pointer, if the host asks them to. */
+  readonly placers?: ShapePlacers;
   /** The image the host wants shown (an asset of the open series), if any. */
   readonly image?: string;
   /** The viewer of the open series shows another image (asset ID). */

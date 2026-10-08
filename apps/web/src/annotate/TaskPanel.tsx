@@ -38,7 +38,7 @@ import {
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
-import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
+import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
@@ -119,6 +119,7 @@ const toolMessages = defineMessages({
   Point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
   Box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
   Polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
+  hole: { id: "tasks.tool.hole", defaultMessage: "Cut a hole in the selected polygon" },
 });
 
 /** The keys that arm each drawing tool (spec §12: keyboard shortcuts for every tool). */
@@ -572,6 +573,25 @@ export function TaskPanel({
   useShortcut(toolShortcut("Point"));
   useShortcut(toolShortcut("Box"));
   useShortcut(toolShortcut("Polygon"));
+  // Shift+G cuts a hole in the selected polygon of the reader's (again: puts the tool down).
+  const holeTarget = (() => {
+    const key = shapes.layer.selected;
+    const shape = key ? shapes.layer.shapes.find((s) => s.key === key) : undefined;
+    return drawing && shape?.editable && shape.selector.geometry?.type === "Polygon"
+      ? shape.key
+      : undefined;
+  })();
+  useShortcut(
+    holeTarget
+      ? {
+          id: "tasks.tool-hole",
+          keys: HOLE_KEY,
+          label: intl.formatMessage(toolMessages.hole),
+          group: intl.formatMessage(messages.drawingGroup),
+          run: () => shapes.cutHole(holeTarget),
+        }
+      : null,
+  );
   // The brush: B, T and E arm the labelmap task on screen (the armed one, else the first) in that
   // mode, and put it down when pressed again in the same mode; I interpolates, [ and ] resize.
   const brushTarget = drawing
