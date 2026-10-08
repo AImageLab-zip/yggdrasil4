@@ -24,7 +24,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annotate/api.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
-import { useWorkspaceLabelmaps, VOXEL_SELECTOR } from "../annotate/labelmaps.ts";
+import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
 import { AnnotationSession } from "../annotate/session.ts";
@@ -500,7 +500,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     undo,
     path: openPath,
   });
-  // Labelmaps: the reader's masks on the open series, painted in the volume viewer.
+  // Labelmaps: the reader's masks on the open series (painted in the volume viewer) and its images.
   const labelmaps = useWorkspaceLabelmaps({
     projectId: project.id,
     session,
@@ -522,8 +522,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       .run({
         manifest,
         isShape: (task) => shapes.tasks.has(task.id),
-        selectorOf: (task) =>
-          labelmaps.tasks.has(task.id) && task.level === "series" ? VOXEL_SELECTOR : undefined,
+        selectorOf: (task) => (labelmaps.tasks.has(task.id) ? labelmapSelector(task) : undefined),
       })
       .then(() => queryClient.invalidateQueries({ queryKey: progressQuery(project.id).queryKey }));
   };

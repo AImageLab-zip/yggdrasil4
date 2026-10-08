@@ -308,7 +308,7 @@ export function ReviewSection({
           <ToggleButton
             isSelected={labelmaps.shown.has(item.row.id)}
             onChange={() => labelmaps.toggle(item.row.id)}
-            isDisabled={labelmaps.geometry === null}
+            isDisabled={!labelmaps.geometryOf(item.row.target)}
             className="self-start px-2 text-xs"
             data-guide="review-show-mask"
           >

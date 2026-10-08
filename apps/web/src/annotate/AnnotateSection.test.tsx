@@ -63,11 +63,19 @@ const FINDING = slotKey("finding", seriesId);
 
 /** A workspace without labelmap tasks. */
 const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
-  layer: { labelmaps: [], tool: null, geometry: () => {}, stroke: () => {}, disarm: () => {} },
+  layer: {
+    labelmaps: [],
+    opacity: 0.55,
+    tool: null,
+    geometry: () => {},
+    stroke: () => {},
+    disarm: () => {},
+  },
   tasks: new Map(),
   tool: null,
   brush: { mode: "brush", size: 10, range: {} },
   geometry: undefined,
+  geometryOf: () => undefined,
   store: new LabelmapStore(
     {
       read: async () => new Uint8Array(),
@@ -84,9 +92,13 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   arm: () => {},
   disarm: () => {},
   setBrush: () => {},
+  opacity: 0.55,
+  setOpacity: () => {},
   interpolate: () => false,
   shown: new Set(),
   toggle: () => {},
+  visible: () => true,
+  setVisible: () => {},
   start: async () => {},
   unreadable: () => undefined,
 });

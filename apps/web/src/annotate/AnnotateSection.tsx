@@ -582,6 +582,7 @@ export function AnnotateSection({
             >
               <LabelmapTaskField
                 task={task}
+                target={section.target}
                 entry={mask}
                 slotKey={key}
                 state={slots.get(key)}

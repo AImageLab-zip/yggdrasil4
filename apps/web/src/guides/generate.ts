@@ -102,6 +102,13 @@ export function taskSteps(
       ),
     );
   }
+  if (type?.labelmap && task.level === "asset") {
+    // 2D masks are shown, not painted, for now (WP-57).
+    return step("labelmap-task", [message("task.labelmapImage"), ...guideline, ...required], {
+      within,
+      title,
+    });
+  }
   if (type?.labelmap) {
     const tool = type.labelmap;
     const labels = attempt(() => tool.labels(task.config), []);
@@ -206,8 +213,10 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       toolTaken.add(geometry);
       tool = TOOL_KEYS[geometry];
     }
-    const brush = !!type?.labelmap && !brushTaken;
-    if (type?.labelmap) brushTaken = true;
+    // The brush keys reach labelmap tasks on volumes only.
+    const painted = !!type?.labelmap && task.level === "series";
+    const brush = painted && !brushTaken;
+    if (painted) brushTaken = true;
     return [
       ...taskSteps(task, options, canWrite ? { tool, brush } : {}),
       ...regionSteps(task, options),

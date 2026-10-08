@@ -3,7 +3,8 @@
  * slice by slice, radiographs) and PNG or JPEG pictures. Window/level with presets, pan, zoom
  * (nearest-neighbour sampling once image pixels are big), a magnifier loupe, a crosshair cursor,
  * a millimetre scale bar and patient-orientation letters. EXIF orientation turns the camera,
- * never the pixels, so image coordinates stay those of the stored file.
+ * never the pixels, so image coordinates stay those of the stored file. 2D masks (asset-level
+ * labelmaps) show over the image they lie on.
  *
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
@@ -31,6 +32,7 @@ import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
+import { ImageLabelmapOverlay } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
 import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
 import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
@@ -308,6 +310,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             // Stack frames count from 1, selector frames from 0.
             frame: image.frame ? image.frame - 1 : 0,
             pixels: pixelFrame(data.origin, data.direction, data.spacing),
+            size: [data.dimensions[0], data.dimensions[1]],
           };
         },
       });
@@ -547,6 +550,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
+      <ImageLabelmapOverlay view={shapeView} seriesId={target.id} />
       <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {ready && <Overlays overlay={overlay} />}

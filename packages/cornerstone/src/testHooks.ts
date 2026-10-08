@@ -28,6 +28,8 @@ export interface ViewerHook {
   sampleImage(pixel: [number, number]): Sample;
   /** Where pixel `[column, row]` (continuous) of the current image is in the page (client pixels). */
   clientPointOfImage(pixel: [number, number]): [number, number];
+  /** Red, green, blue and alpha of the 2D mask layer at the centre of pixel `[column, row]`. */
+  labelmapImage(pixel: [number, number]): [number, number, number, number];
 }
 
 /** The hooks of a volume viewer: one entry per viewport, by its plane key. */
@@ -50,7 +52,7 @@ declare global {
   var __yggViewers: Record<string, ViewerHook | VolumeHook> | undefined;
 }
 
-/** The labelmap canvases of open volume views, by series ID and plane key. */
+/** The labelmap canvases of open views, by series ID and view (plane key, or `stack`). */
 const labelmapCanvases = new Map<string, HTMLCanvasElement>();
 
 /** Registers (or forgets) the labelmap layer of a view, for `labelmapSample`. */
@@ -136,6 +138,20 @@ export function exposeViewer(
       const [x = 0, y = 0] = viewport.worldToCanvas(world as Types.Point3);
       const box = viewport.canvas.getBoundingClientRect();
       return [box.left + x, box.top + y];
+    },
+    labelmapImage([column, row]) {
+      const canvas = labelmapCanvases.get(`${id}|stack`);
+      const context = canvas?.getContext("2d");
+      const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);
+      if (!canvas || !context || !world) return [0, 0, 0, 0];
+      const [x = 0, y = 0] = viewport.worldToCanvas(world as Types.Point3);
+      const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(
+        Math.floor(x),
+        Math.floor(y),
+        1,
+        1,
+      ).data;
+      return [r, g, b, a];
     },
   };
 }

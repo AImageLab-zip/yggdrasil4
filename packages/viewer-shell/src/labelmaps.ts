@@ -1,6 +1,7 @@
 /**
  * Labelmaps in viewers (spec §6, §12; `specs/geometry/volume-v1.md` §6): multi-label masks on the
- * canonical geometry of a volume, which viewers show over their planes and let the reader paint.
+ * canonical geometry of a volume, which viewers show over their planes and let the reader paint,
+ * and 2D masks on the pixel grid of one image, which the stack viewer shows over that image.
  * The host (the workspace) owns the masks, their saving and undo; a viewer renders them, converts
  * the brush's strokes into voxel changes and reports the series' geometry. Pure code: no
  * rendering library, no API.
@@ -289,6 +290,13 @@ export interface ShownLabelmap {
   /** Stable while it is shown. */
   readonly key: string;
   readonly seriesId: string;
+  /**
+   * A 2D mask (an asset-level labelmap, `pixel` selector): the image of the series it lies on,
+   * on that image's pixel grid (`volume-v1.md` §6, 2D targets). Undefined for a volume mask.
+   */
+  readonly assetId?: string;
+  /** The frame of a multi-frame image a 2D mask covers (0 otherwise). */
+  readonly frame?: number;
   /** Null while it is loading. */
   readonly labelmap: Labelmap | null;
   readonly segments: readonly LabelmapSegment[];
@@ -319,6 +327,11 @@ export interface SegmentationTool {
 export interface LabelmapLayer {
   /** The masks shown; viewers draw those of their series. */
   readonly labelmaps: readonly ShownLabelmap[];
+  /**
+   * How opaque the reader's own masks are drawn (0 to 1); others' masks a fifth less, so the
+   * reader tells them apart.
+   */
+  readonly opacity: number;
   /** The armed tool; null when the primary button belongs to the viewer's own tools. */
   readonly tool: SegmentationTool | null;
   /** The viewer of `seriesId` laid out its volume (`null`: it cannot show one). */

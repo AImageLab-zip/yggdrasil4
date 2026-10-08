@@ -5,7 +5,7 @@
  * readers. Plaintext stays in memory (streams, never a Blob). No Cornerstone import: the host
  * imports this module (`@yggdrasil/cornerstone/labelmap`) to save and load masks.
  */
-import type { VolumeGeometry } from "@yggdrasil/specs";
+import type { AssetMeta, VolumeGeometry } from "@yggdrasil/specs";
 import { EPS_DIR, epsMm, type Vec3 } from "./geometry.ts";
 import { readVolumeFile, VolumeFileError } from "./volumeFile.ts";
 
@@ -176,6 +176,35 @@ export async function writeLabelmap(data: LabelmapData): Promise<Uint8Array<Arra
 }
 
 /**
+ * The pixel grid of a 2D image (§6, "2D targets"): `width` × `height` × 1 with unit spacing, a
+ * zero origin and identity directions, so voxel `[x, y, 0]` is pixel `[x, y]` (column, row).
+ */
+export function pixelGeometry(width: number, height: number): VolumeGeometry {
+  return {
+    dimensions: [width, height, 1],
+    spacing: [1, 1, 1],
+    origin: [0, 0, 0],
+    direction: [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  };
+}
+
+/**
+ * The pixel grid of one frame of an image asset, from its metadata: a DICOM instance's Columns ×
+ * Rows, or a picture's stored width × height (before its EXIF orientation). Null when the
+ * metadata does not say.
+ */
+export function assetPixelGeometry(meta: AssetMeta): VolumeGeometry | null {
+  const { dicom, image } = meta;
+  if (dicom?.columns && dicom.rows) return pixelGeometry(dicom.columns, dicom.rows);
+  if (image?.width && image.height) return pixelGeometry(image.width, image.height);
+  return null;
+}
+
+/**
  * Whether two geometries are the same within §6's tolerances: equal dimensions, origin and
  * spacing within ε_mm of the spacing, directions within ε_dir.
  */
@@ -221,7 +250,7 @@ export async function readLabelmap(
   else if (scalars instanceof Uint16Array) voxels = new Uint16Array(scalars);
   else throw new LabelmapFileError("datatype", "a labelmap holds uint8 or uint16 voxels");
   if (target && !sameGeometry(target, volume.geometry)) {
-    throw new LabelmapFileError("geometry", "the labelmap does not lie on the series' geometry");
+    throw new LabelmapFileError("geometry", "the labelmap does not lie on its target's geometry");
   }
   return { geometry: target ?? volume.geometry, voxels };
 }

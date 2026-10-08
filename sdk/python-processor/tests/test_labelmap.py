@@ -102,6 +102,26 @@ def test_refusals() -> None:
     assert error.value.code == "datatype"
 
 
+def test_pixel_grid_masks() -> None:
+    """A 2D mask (§6, 2D targets) round-trips on the image's pixel grid; other grids refuse it."""
+    grid = Geometry.pixel(7, 5)
+    voxels = bytearray(grid.voxels)
+    voxels[3 + 7 * 2] = 1  # pixel [3, 2]
+    data = write_labelmap(grid, bytes(voxels))
+    raw = gzip.decompress(data)
+    assert struct.unpack_from("<4h", raw, 40) == (3, 7, 5, 1)
+    assert struct.unpack_from("<4f", raw, 280) == (-1.0, 0.0, 0.0, 0.0)
+    assert struct.unpack_from("<4f", raw, 296) == (0.0, -1.0, 0.0, 0.0)
+    assert read_labelmap(data, grid).voxels == bytes(voxels)
+    assert read_labelmap(data).geometry.same_as(grid)
+    for other in (Geometry.pixel(5, 7), Geometry.pixel(7, 6)):
+        with pytest.raises(LabelmapError) as error:
+            read_labelmap(data, other)
+        assert error.value.code == "geometry"
+    with pytest.raises(ValueError):
+        Geometry.pixel(0, 5)
+
+
 def test_geometry_json() -> None:
     document = AXIAL.to_json()
     assert Geometry.from_json(document) == Geometry.from_json({**document, "spacing": [1, 1, 2]})

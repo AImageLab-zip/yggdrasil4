@@ -58,6 +58,15 @@ export function viewerHook(page: Page, id: string) {
     },
     /** Where pixel `[column, row]` of the current image is in the page, for mouse events. */
     clientPointOfImage: (pixel: Point) => call<Point>("clientPointOfImage", pixel),
+    /** Red, green, blue and alpha of the 2D mask layer at pixel `[column, row]`, once drawn. */
+    labelmapImage: async (pixel: Point) => {
+      await call<void>("render");
+      // The layer draws on the next animation frame.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
+      );
+      return call<[number, number, number, number]>("labelmapImage", pixel);
+    },
   };
 }
 

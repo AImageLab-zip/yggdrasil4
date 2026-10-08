@@ -134,6 +134,22 @@ describe("generated tours", () => {
     );
   });
 
+  it("tell 2D labelmap tasks as masks shown on the image, and keep the brush keys for volumes", () => {
+    const seg = brain.tasks.find((task) => task.id === "tumor-seg");
+    if (!seg) throw new Error("no labelmap task");
+    const image = { ...seg, id: "lesion", name: "Lesion", level: "asset" as const };
+    const manifest = { ...brain, tasks: [image, ...brain.tasks] } as Manifest;
+    const lines = readable(workspaceTour({ ...options, manifest }));
+    expect(lines).toContain(
+      "labelmap-task (in task-lesion) | Lesion | Masks of this task lie on one image each and show over it in the viewer; their labels are listed here. | Required before the section can be submitted.",
+    );
+    expect(lines.some((line) => line.includes("in task-lesion") && /brush/.test(line))).toBe(false);
+    // The volume task still gets the brush key, though the image task comes first.
+    expect(lines).toContain(
+      "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush (B). | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
+    );
+  });
+
   it("tell viewers they only read, and leave out submitting and the queue", () => {
     const lines = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
     expect(lines.some((line) => line.includes("not change them"))).toBe(true);

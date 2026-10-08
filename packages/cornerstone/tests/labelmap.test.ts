@@ -9,8 +9,10 @@ import type { VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import { dicomVolume, indexToWorld, type Vec3 } from "../src/geometry.ts";
 import {
+  assetPixelGeometry,
   LabelmapFileError,
   labelmapNifti,
+  pixelGeometry,
   quaternionOf,
   readLabelmap,
   sameGeometry,
@@ -199,5 +201,82 @@ describe("labelmaps on DICOM geometry (volume-v1 §6)", () => {
     new DataView(int16.buffer).setInt16(70, 256, true);
     expect(await code(readLabelmap(int16))).toBe("datatype");
     expect(await code(readLabelmap(new Uint8Array(20)))).toBe("format");
+  });
+});
+
+describe("2D masks on an image's pixel grid (volume-v1 §6, 2D targets)", () => {
+  // A 7 × 5 picture: pixel [x, y] is voxel x + 7·y.
+  const grid = pixelGeometry(7, 5);
+  const code = (promise: Promise<unknown>) =>
+    promise.then(
+      () => "ok",
+      (error: unknown) => (error instanceof LabelmapFileError ? error.code : String(error)),
+    );
+
+  it("takes the grid from the asset's metadata, DICOM or picture, before EXIF orientation", () => {
+    expect(assetPixelGeometry({ kind: "asset", format: "png", mediaType: "image/png" })).toBeNull();
+    expect(
+      assetPixelGeometry({
+        kind: "asset",
+        format: "jpeg",
+        mediaType: "image/jpeg",
+        image: { width: 7, height: 5, orientation: 6 },
+      }),
+    ).toEqual(grid);
+    expect(
+      assetPixelGeometry({
+        kind: "asset",
+        format: "dicom",
+        mediaType: "application/dicom",
+        dicom: { columns: 7, rows: 5, pixelSpacing: [0.2, 0.2] },
+      }),
+    ).toEqual(grid);
+  });
+
+  it("round-trips a mask through write and read with the image's pixel grid", async () => {
+    const voxels = new Uint8Array(7 * 5);
+    voxels[3 + 7 * 2] = 1; // pixel [3, 2]
+    voxels[6 + 7 * 4] = 2; // the bottom-right pixel
+    const file = await writeLabelmap({ geometry: grid, voxels });
+    const nifti = labelmapNifti({ geometry: grid, voxels });
+    const view = new DataView(nifti.buffer);
+    expect([0, 1, 2, 3].map((i) => view.getInt16(40 + 2 * i, true))).toEqual([3, 7, 5, 1]);
+    // RAS affine diag(−1, −1, 1), zero offset, unit spacing.
+    close(
+      [0, 1, 2, 3].map((i) => view.getFloat32(280 + 4 * i, true)),
+      [-1, 0, 0, 0],
+    );
+    close(
+      [0, 1, 2, 3].map((i) => view.getFloat32(296 + 4 * i, true)),
+      [0, -1, 0, 0],
+    );
+    close(
+      [1, 2, 3].map((i) => view.getFloat32(76 + 4 * i, true)),
+      [1, 1, 1],
+    );
+    const back = await readLabelmap(file, grid);
+    expect(back.geometry).toEqual(grid);
+    expect([...back.voxels]).toEqual([...voxels]);
+    // A generic reader (§4) finds the same grid.
+    const read = await readVolumeFile(file, "nifti");
+    expect(sameGeometry(grid, read.geometry)).toBe(true);
+  });
+
+  it("refuses a mask whose grid does not match the image", async () => {
+    const file = await writeLabelmap({ geometry: grid, voxels: new Uint8Array(7 * 5) });
+    expect(await code(readLabelmap(file, pixelGeometry(5, 7)))).toBe("geometry");
+    expect(await code(readLabelmap(file, pixelGeometry(7, 6)))).toBe("geometry");
+    // Two frames' worth (K = 2) is not one frame's mask.
+    const deep = await writeLabelmap({
+      geometry: { ...grid, dimensions: [7, 5, 2] },
+      voxels: new Uint8Array(7 * 5 * 2),
+    });
+    expect(await code(readLabelmap(deep, grid))).toBe("geometry");
+    // The right size with millimetre spacing (a radiograph's) is not the pixel grid either.
+    const spaced = await writeLabelmap({
+      geometry: { ...grid, spacing: [0.2, 0.2, 1] },
+      voxels: new Uint8Array(7 * 5),
+    });
+    expect(await code(readLabelmap(spaced, grid))).toBe("geometry");
   });
 });

@@ -1,10 +1,17 @@
 import { segmentationTypes } from "@yggdrasil/annotation-segmentation";
-import { readLabelmap, writeLabelmap } from "@yggdrasil/cornerstone/labelmap";
+import { pixelGeometry, readLabelmap, writeLabelmap } from "@yggdrasil/cornerstone/labelmap";
 import { uuidv7 } from "@yggdrasil/crypto";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import type { Task, VolumeGeometry } from "@yggdrasil/specs";
 import { describe, expect, it, vi } from "vitest";
-import { type LabelmapIo, LabelmapStore, labelmapTasks, VOXEL_SELECTOR } from "./labelmaps.ts";
+import {
+  type LabelmapIo,
+  LabelmapStore,
+  labelmapSelector,
+  labelmapTasks,
+  PIXEL_SELECTOR,
+  VOXEL_SELECTOR,
+} from "./labelmaps.ts";
 import { AnnotationSession, type Backend, slotKey } from "./session.ts";
 import { slotsOf } from "./tasks.ts";
 
@@ -27,8 +34,13 @@ const tasks: Task[] = [
     },
   },
 ];
+/** The same task on the images of a series (2D masks, WP-57). */
+const imageTasks: Task[] = tasks.map((task) => ({ ...task, level: "asset" }));
 const manifest = { manifestVersion: 1, modalities: [], tasks } as never;
 const seriesId = uuidv7();
+/** An image of the series, 7 × 5 pixels. */
+const imageId = uuidv7();
+const grid = pixelGeometry(7, 5);
 const key = slotKey("tumour", seriesId);
 const geometry: VolumeGeometry = {
   dimensions: [4, 3, 2],
@@ -44,7 +56,7 @@ const geometry: VolumeGeometry = {
 /** Drafts on "the device", shared by the stores of one test (a reload makes a new store). */
 type Drafts = Map<string, { assetId: string; plaintext: Uint8Array }>;
 
-async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0 } = {}) {
+async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0, image = false } = {}) {
   const stamp = () => new Date().toISOString();
   const backend = {
     create: vi.fn<Backend["create"]>(async (_info, id, body, status) => ({
@@ -68,18 +80,17 @@ async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0 } = {
     deleteLocal: vi.fn<Backend["deleteLocal"]>(async () => {}),
   } satisfies Backend;
   const session = new AnnotationSession(backend);
-  const section = {
-    level: "series" as const,
-    target: { kind: "series" as const, id: seriesId },
-    tasks,
-  };
-  const slots = () =>
-    slotsOf(
-      manifest,
-      [section],
-      () => false,
-      () => VOXEL_SELECTOR,
-    );
+  const section = image
+    ? {
+        level: "asset" as const,
+        target: { kind: "asset" as const, id: imageId },
+        tasks: imageTasks,
+      }
+    : { level: "series" as const, target: { kind: "series" as const, id: seriesId }, tasks };
+  const used = image
+    ? ({ manifestVersion: 1, modalities: [], tasks: imageTasks } as never)
+    : manifest;
+  const slots = () => slotsOf(used, [section], () => false, labelmapSelector);
   if (load) session.load(slots(), new Map(), []);
   const assets = new Map<string, Uint8Array>();
   const io = {
@@ -110,7 +121,7 @@ async function setUp(drafts: Drafts = new Map(), { load = true, saveMs = 0 } = {
     }),
   } satisfies LabelmapIo;
   const store = new LabelmapStore(io, session, { saveMs, draftMs: 0 });
-  store.tasks = labelmapTasks(manifest, registry);
+  store.tasks = labelmapTasks(used, registry);
   await store.ready;
   const entry = store.tasks.get("tumour");
   if (!entry) throw new Error("no labelmap task");
@@ -351,5 +362,89 @@ describe("LabelmapStore", () => {
     await store.flush();
     expect(io.write).toHaveBeenCalledTimes(1);
     expect(store.unkept()).toBe(false);
+  });
+});
+
+describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
+  const imageKey = slotKey("tumour", imageId);
+
+  it("gives asset-level slots the pixel selector and loads a saved mask on the image's grid", async () => {
+    const { session, store, entry, assets } = await setUp(new Map(), { image: true });
+    expect(session.get(imageKey)?.info.selector).toEqual(PIXEL_SELECTOR);
+    const voxels = new Uint8Array(7 * 5);
+    voxels[3 + 7 * 2] = 2; // pixel [3, 2], edema
+    const mask = uuidv7();
+    assets.set(mask, await writeLabelmap({ geometry: grid, voxels }));
+    session.change(imageKey, {
+      mask: { asset: mask, encoding: "nifti+gzip" },
+      segments: [{ value: 2, label: "edema" }],
+    });
+    const state = session.get(imageKey);
+    if (!state) throw new Error("no slot");
+    // The mask belongs to the image's series: its copy is kept (and pruned) with that series.
+    await vi.waitFor(() => {
+      const copy = store.workingFor(imageKey, state, entry, grid, seriesId);
+      expect(copy && "voxels" in copy && copy.voxels[3 + 7 * 2]).toBe(2);
+    });
+    store.prune(seriesId);
+    expect(store.labelmap(imageKey)).toBeDefined();
+    store.prune(uuidv7());
+    expect(store.labelmap(imageKey)).toBeUndefined();
+  });
+
+  it("refuses a mask whose grid does not match the image", async () => {
+    const { session, store, entry, assets } = await setUp(new Map(), { image: true });
+    const mask = uuidv7();
+    // 5 × 7 instead of 7 × 5: the same number of pixels, turned.
+    assets.set(
+      mask,
+      await writeLabelmap({ geometry: pixelGeometry(5, 7), voxels: new Uint8Array(35) }),
+    );
+    session.change(imageKey, {
+      mask: { asset: mask, encoding: "nifti+gzip" },
+      segments: [],
+    });
+    const state = session.get(imageKey);
+    if (!state) throw new Error("no slot");
+    await vi.waitFor(() =>
+      expect(store.workingFor(imageKey, state, entry, grid, seriesId)).toEqual({
+        error: "geometry",
+      }),
+    );
+    expect(store.loadError(imageKey)).toBe("geometry");
+  });
+
+  it("autosaves like a volume mask: device draft, then a derived asset of the series", async () => {
+    const drafts: Drafts = new Map();
+    const first = await setUp(drafts, { image: true, saveMs: 60_000 });
+    first.store.create(imageKey, seriesId, first.entry, grid);
+    const labelmap = first.store.labelmap(imageKey);
+    if (!labelmap) throw new Error("no working copy");
+    labelmap.voxels[6 + 7 * 4] = 1;
+    first.store.edited(imageKey);
+    expect(await first.store.keepLocal()).toBe(true);
+    expect(drafts.size).toBe(1);
+    first.store.clear();
+
+    // A new store restores the draft on the image's grid and uploads it.
+    const second = await setUp(drafts, { image: true });
+    const state = second.session.get(imageKey);
+    if (!state) throw new Error("no slot");
+    expect(second.store.workingFor(imageKey, state, second.entry, grid, seriesId)).toBeNull();
+    await vi.waitFor(() => expect(second.io.write).toHaveBeenCalledTimes(1));
+    const [[series, , plaintext] = []] = second.io.write.mock.calls;
+    expect(series).toBe(seriesId);
+    const saved = await readLabelmap(plaintext as Uint8Array, grid);
+    expect(saved.voxels[6 + 7 * 4]).toBe(1);
+    await vi.waitFor(() =>
+      expect((second.session.get(imageKey)?.value as { segments: unknown })?.segments).toEqual([
+        { value: 1, label: "core" },
+      ]),
+    );
+    await second.session.flush();
+    const [info] = second.backend.create.mock.calls[0] ?? [];
+    expect(info?.target).toEqual({ kind: "asset", id: imageId });
+    expect(info?.selector).toEqual(PIXEL_SELECTOR);
+    await vi.waitFor(() => expect(drafts.size).toBe(0));
   });
 });

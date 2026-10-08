@@ -110,6 +110,21 @@ class Geometry:
             ),
         )
 
+    @classmethod
+    def pixel(cls, width: int, height: int) -> Geometry:
+        """The pixel grid of a 2D image (§6, 2D targets): ``width`` x ``height`` x 1, unit
+        spacing, zero origin, identity directions, so voxel ``[x, y, 0]`` is pixel ``[x, y]``.
+        ``width`` and ``height`` are the stored image's (DICOM Columns and Rows, or the picture's
+        size before its EXIF orientation); an asset-level labelmap lies on it."""
+        if width < 1 or height < 1:
+            raise ValueError("an image has at least one pixel")
+        return cls(
+            (width, height, 1),
+            (1.0, 1.0, 1.0),
+            (0.0, 0.0, 0.0),
+            ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+        )
+
     def to_json(self) -> dict[str, Any]:
         return {
             "dimensions": list(self.dimensions),

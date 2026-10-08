@@ -3,14 +3,16 @@
  * B arms the task), the brush's mode, its diameter in millimetres and the threshold range, slice
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
  * be shown in the viewer and taken as the start of the reader's own mask. The mask itself is
- * painted in the volume viewer.
+ * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57): the stack
+ * viewer shows them, read-only for now. Every mask shown lists its segments; the reader hides
+ * their own and sets how opaque masks are drawn.
  */
 import type { Name, Task } from "@yggdrasil/specs";
 import { Badge, Button, Kbd, NumberField, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
 import { useState } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
-import type { OpenedAnnotation } from "./api.ts";
+import type { OpenedAnnotation, Target } from "./api.ts";
 import { MODE_KEYS } from "./keys.ts";
 import { BRUSH_SIZES, type LabelmapTask, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
@@ -47,10 +49,23 @@ const messages = defineMessages({
     id: "labelmap.notVolume",
     defaultMessage: "This series is not one regular volume, so it cannot be segmented.",
   },
-  imagesUnsupported: {
-    id: "labelmap.imagesUnsupported",
-    defaultMessage: "Masks on single images are not supported in this version.",
+  imagesReadOnly: {
+    id: "labelmap.imagesReadOnly",
+    defaultMessage:
+      "Masks on single images are shown read-only: painting them is not available yet.",
   },
+  sizeUnknown: {
+    id: "labelmap.sizeUnknown",
+    defaultMessage: "This image's size is not known, so its masks cannot be shown.",
+  },
+  openImage: {
+    id: "labelmap.openImage",
+    defaultMessage: "Open this image's series to show its masks.",
+  },
+  showMine: { id: "labelmap.showMine", defaultMessage: "Show my mask" },
+  opacity: { id: "labelmap.opacity", defaultMessage: "Mask opacity" },
+  noSegments: { id: "labelmap.noSegments", defaultMessage: "Nothing segmented." },
+  unknownLabel: { id: "labelmap.unknownLabel", defaultMessage: "Unknown label" },
   none: { id: "labelmap.none", defaultMessage: "No mask yet." },
   saving: { id: "labelmap.saving", defaultMessage: "Saving the mask…" },
   unsaved: { id: "labelmap.unsaved", defaultMessage: "Mask not saved yet." },
@@ -100,6 +115,8 @@ const digit = (index: number) => (index < 9 ? String(index + 1) : index === 9 ? 
 
 export interface LabelmapTaskFieldProps {
   task: Task;
+  /** The section's target: the series (volume masks) or an image of it (2D masks). */
+  target: Target;
   entry: LabelmapTask;
   /** The reader's slot of the task on the section's target. */
   slotKey: string;
@@ -119,6 +136,7 @@ export interface LabelmapTaskFieldProps {
 
 export function LabelmapTaskField({
   task,
+  target,
   entry,
   slotKey,
   state,
@@ -140,13 +158,57 @@ export function LabelmapTaskField({
   const loadError = store.loadError(slotKey);
   const status = state?.server?.status;
   const onSeries = task.level === "series";
+  // Where masks of the target lie, once known: the volume, or the image's pixel grid.
+  const on = labelmaps.geometryOf(target);
   const canPaint = canWrite && onSeries && geometry !== undefined && geometry !== null;
   const writable = canPaint && state !== undefined && editable(state);
 
   let place: string | null = null;
-  if (!onSeries) place = intl.formatMessage(messages.imagesUnsupported);
-  else if (geometry === undefined) place = intl.formatMessage(messages.openVolume);
+  if (!onSeries) {
+    if (on === null) place = intl.formatMessage(messages.sizeUnknown);
+    else if (on === undefined) place = intl.formatMessage(messages.openImage);
+    else if (canWrite) place = intl.formatMessage(messages.imagesReadOnly);
+  } else if (geometry === undefined) place = intl.formatMessage(messages.openVolume);
   else if (geometry === null) place = intl.formatMessage(messages.notVolume);
+  const hasMask = state?.value !== undefined || working !== undefined;
+  const anyShown = proposals.some((proposal) => labelmaps.shown.has(proposal.row.id));
+  /** A body's segments with the task's colours and names. */
+  const segmentsOf = (body: object | undefined) =>
+    body === undefined
+      ? []
+      : entry.type.labelmap.segments(body as never).map(({ value, label }) => {
+          const known = entry.labels.find(({ id }) => id === label);
+          return {
+            value,
+            label,
+            color: known?.color ?? "#9A9A9A",
+            name: known ? text(known.name) : intl.formatMessage(messages.unknownLabel),
+          };
+        });
+  const segmentList = (body: object | undefined, guide: string) => {
+    const segments = segmentsOf(body);
+    if (segments.length === 0) {
+      return (
+        <p className="text-xs text-fg-muted" data-guide={guide}>
+          {intl.formatMessage(messages.noSegments)}
+        </p>
+      );
+    }
+    return (
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-guide={guide}>
+        {segments.map((segment) => (
+          <li key={segment.value} className="flex items-center" data-label={segment.label}>
+            <span
+              aria-hidden
+              className="me-1.5 inline-block size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: segment.color }}
+            />
+            {segment.name}
+          </li>
+        ))}
+      </ul>
+    );
+  };
 
   let saveState: string | null = null;
   // A save waiting for its slot (a conflict to settle) is not a failure.
@@ -312,10 +374,38 @@ export function LabelmapTaskField({
           )
         )}
       </div>
+      {state?.value != null && segmentList(state.value as object, "labelmap-mask-segments")}
       {loadError && (
         <p role="alert" className="text-xs text-error-fg">
           {intl.formatMessage(unreadable, { code: loadError })}
         </p>
+      )}
+      {on && (hasMask || anyShown) && (
+        <div className="flex flex-wrap items-end gap-2" data-guide="labelmap-display">
+          {hasMask && (
+            <ToggleButton
+              isSelected={labelmaps.visible(slotKey)}
+              onChange={(visible) => labelmaps.setVisible(slotKey, visible)}
+              className="px-2 text-xs"
+              data-guide="labelmap-visible"
+            >
+              {intl.formatMessage(messages.showMine)}
+            </ToggleButton>
+          )}
+          <NumberField
+            label={intl.formatMessage(messages.opacity)}
+            unit="%"
+            minValue={0}
+            maxValue={100}
+            step={5}
+            value={Math.round(labelmaps.opacity * 100)}
+            onChange={(value) => {
+              if (Number.isFinite(value)) labelmaps.setOpacity(value / 100);
+            }}
+            className="w-36"
+            data-guide="labelmap-opacity"
+          />
+        </div>
       )}
       {state?.conflict && (
         <div
@@ -346,7 +436,7 @@ export function LabelmapTaskField({
           </div>
         </div>
       )}
-      {proposals.length > 0 && onSeries && (
+      {proposals.length > 0 && (
         <section className="flex flex-col gap-1" data-guide="labelmap-proposals">
           <h4 className="text-xs font-semibold">{intl.formatMessage(messages.proposals)}</h4>
           <ul className="flex flex-col gap-1">
@@ -362,6 +452,7 @@ export function LabelmapTaskField({
                   key={proposal.row.id}
                   className="flex flex-wrap items-center gap-2 rounded-control border border-line px-2 py-1 text-xs"
                   data-guide="labelmap-proposal"
+                  data-proposal={proposal.row.id}
                 >
                   <span className="min-w-0 flex-1 truncate">{name}</span>
                   <Badge tone={statusTones[proposal.row.status]}>
@@ -370,13 +461,18 @@ export function LabelmapTaskField({
                   <ToggleButton
                     isSelected={isShown}
                     onChange={() => labelmaps.toggle(proposal.row.id)}
-                    isDisabled={geometry === null || proposal.body === undefined}
+                    isDisabled={!on || proposal.body === undefined}
                     aria-label={intl.formatMessage(showProposal, { name })}
                     className="px-2 text-xs"
                     data-guide="labelmap-proposal-show"
                   >
                     {intl.formatMessage(messages.show)}
                   </ToggleButton>
+                  {isShown && proposal.body !== undefined && (
+                    <div className="basis-full">
+                      {segmentList(proposal.body, "labelmap-proposal-segments")}
+                    </div>
+                  )}
                   {proposal.body === undefined && (
                     <p
                       role="alert"

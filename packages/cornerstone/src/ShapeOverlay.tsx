@@ -79,6 +79,8 @@ export interface ViewImage {
   readonly assetId: string;
   readonly frame: number;
   readonly pixels: PixelFrame;
+  /** Its columns and rows. */
+  readonly size?: readonly [number, number];
 }
 
 /** What the overlay uses of a Cornerstone viewport, stack or volume. */

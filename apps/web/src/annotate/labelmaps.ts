@@ -5,7 +5,8 @@
  *
  * The reader's mask of a labelmap task on the open series is a working copy in page memory,
  * painted by the volume viewer. A moment after the strokes stop it is written as a gzipped NIfTI
- * on the series' geometry, encrypted as a derived asset of the series and uploaded; the slot of
+ * on the series' geometry (or, for an asset-level task, on the pixel grid of the image, WP-57),
+ * encrypted as a derived asset of the series and uploaded; the slot of
  * the annotation session then takes a body naming that asset, and the session saves it as a
  * revision listing the asset. Others' masks (review, processor proposals) are shown read-only
  * when the reader asks for them. Strokes and interpolations go on the undo stack.
@@ -18,8 +19,9 @@
  *
  * Masks are plaintext only in memory: they are dropped when the keys lock, after the drafts.
  */
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  assetPixelGeometry,
   type LabelmapData,
   readLabelmapInWorker,
   sameGeometry,
@@ -50,12 +52,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { ApiError, api, unwrap } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
-import { assetLoader } from "../data/assets.ts";
+import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { isTransient } from "../upload/retry.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
-import { isProblem, type OpenedAnnotation } from "./api.ts";
+import { isProblem, type OpenedAnnotation, type Target } from "./api.ts";
 import {
   decodeLabelmapDraft,
   encodeLabelmapDraft,
@@ -77,6 +79,15 @@ const interpolateMessage = defineMessage<{ label: string }>({
 
 /** The selector of a labelmap of a whole volume (`selectors-v1`). */
 export const VOXEL_SELECTOR: Selector = { space: "voxel", frameOfReference: "series" };
+/** The selector of a 2D labelmap of a whole image (its first frame; `selectors-v1`). */
+export const PIXEL_SELECTOR: Selector = { space: "pixel" };
+
+/** The selector a labelmap task's payloads carry: by its level, voxel or pixel. */
+export function labelmapSelector(task: Task): Selector | undefined {
+  if (task.level === "series") return VOXEL_SELECTOR;
+  if (task.level === "asset") return PIXEL_SELECTOR;
+  return undefined;
+}
 
 /** Brush diameters the panel offers, in millimetres. */
 export const BRUSH_SIZES = { min: 1, max: 100, initial: 10 } as const;
@@ -379,6 +390,7 @@ export class LabelmapStore {
     state: SlotState,
     entry: LabelmapTask,
     geometry: VolumeGeometry,
+    seriesId: string = state.info.target.id,
   ): Labelmap | null | { error: string } {
     const held = this.working.get(key);
     const body = state.value as never;
@@ -391,12 +403,12 @@ export class LabelmapStore {
       const draft = this.draftFor(state);
       if (draft === null || this.restoring.has(key)) return null;
       if (draft) {
-        void this.restore(key, state, draft, geometry);
+        void this.restore(key, state, draft, geometry, seriesId);
         return null;
       }
     }
     if (mask === undefined) return null;
-    const loaded = this.mask(mask, state.info.target.id, geometry);
+    const loaded = this.mask(mask, seriesId, geometry);
     if (!loaded) return null;
     if ("error" in loaded) {
       this.failed.set(key, loaded.error);
@@ -410,7 +422,7 @@ export class LabelmapStore {
         .filter(([, value]) => value > 0),
     );
     const copy = loaded.labelmap.mapped(values, entry.labels.length);
-    this.working.set(key, this.fresh(copy, state.info.target.id, mask, state.derivedFrom));
+    this.working.set(key, this.fresh(copy, seriesId, mask, state.derivedFrom));
     return copy;
   }
 
@@ -445,6 +457,7 @@ export class LabelmapStore {
     state: SlotState,
     draft: Draft,
     geometry: VolumeGeometry,
+    seriesId: string,
   ): Promise<void> {
     this.restoring.add(key);
     const generation = this.generation;
@@ -460,7 +473,7 @@ export class LabelmapStore {
       const held: Working = {
         ...this.fresh(
           new Labelmap(geometry, voxels),
-          state.info.target.id,
+          seriesId,
           mask ?? undefined,
           draft.header.derivedFrom,
         ),
@@ -872,15 +885,27 @@ export interface WorkspaceLabelmaps {
   readonly brush: BrushSettings;
   /** The open series' geometry once its viewer laid it out (null: it shows no volume). */
   readonly geometry: VolumeGeometry | null | undefined;
+  /**
+   * Where a mask of `target` lies, if it can be shown now: the open series' volume geometry, or
+   * the pixel grid of one of its images (null: the image's size is not known; undefined: not
+   * known yet, or not on the open series).
+   */
+  geometryOf(target: Target): VolumeGeometry | null | undefined;
   readonly store: LabelmapStore;
   arm(taskId: string, labelId?: string, mode?: BrushMode): void;
   disarm(): void;
   setBrush(change: Partial<BrushSettings>): void;
+  /** How opaque masks are drawn (0 to 1), a preference of this device. */
+  readonly opacity: number;
+  setOpacity(opacity: number): void;
   /** Interpolates the armed label between the slices it is painted on; false if nothing to do. */
   interpolate(): boolean;
   /** Another annotation's mask shown in the viewer, or hidden. */
   readonly shown: ReadonlySet<string>;
   toggle(annotationId: string): void;
+  /** Whether the reader's own mask of slot `key` is drawn (it is unless they hid it). */
+  visible(key: string): boolean;
+  setVisible(key: string, visible: boolean): void;
   /** Why a shown annotation's mask cannot be read (an error code), if it cannot. */
   unreadable(annotationId: string): string | undefined;
   /** Starts the reader's mask of slot `key` from annotation `from` (an edited proposal). */
@@ -942,6 +967,29 @@ function storeBrush(brush: BrushSettings): void {
   }
 }
 
+/** Where this device keeps the masks' opacity (a preference: no patient data). */
+const OPACITY_KEY = "ygg-mask-opacity";
+/** The masks' opacity until the reader changes it: the fill WP-28 drew with. */
+export const DEFAULT_OPACITY = 0.55;
+
+/** The mask opacity this device used last, or the default. */
+export function storedOpacity(): number {
+  try {
+    const value = Number(localStorage.getItem(OPACITY_KEY) ?? Number.NaN);
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_OPACITY;
+  } catch {
+    return DEFAULT_OPACITY;
+  }
+}
+
+function storeOpacity(opacity: number): void {
+  try {
+    localStorage.setItem(OPACITY_KEY, String(opacity));
+  } catch {
+    // Storage refused (private mode): the default comes back next time.
+  }
+}
+
 export function useWorkspaceLabelmaps({
   projectId,
   session,
@@ -971,7 +1019,10 @@ export function useWorkspaceLabelmaps({
   const [brush, setBrushState] = useState<BrushSettings>(storedBrush);
   // The brush is a preference of this device, not data: it is remembered across reloads.
   useEffect(() => storeBrush(brush), [brush]);
+  const [opacity, setOpacityState] = useState(storedOpacity);
+  useEffect(() => storeOpacity(opacity), [opacity]);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
 
   // Leaving the workspace saves what is pending (after a Lock there is nothing left to save).
   useEffect(() => () => void store.flush(), [store]);
@@ -983,17 +1034,39 @@ export function useWorkspaceLabelmaps({
   const geometry = seriesId === undefined ? undefined : geometries.get(seriesId);
   const painting = canWrite && !review;
 
-  /** The reader's labelmap slots on the open series, by key. */
+  // The pixel grids of the open series' images, for 2D masks (asset-level tasks, WP-57). The
+  // viewer lists the same assets (one query).
+  const seriesAssets = useQuery({
+    ...seriesAssetsQuery(projectId, seriesId ?? ""),
+    enabled: seriesId !== undefined,
+  });
+  const grids = useMemo(() => {
+    const map = new Map<string, VolumeGeometry | null>();
+    for (const { row, meta } of seriesAssets.data?.assets ?? []) {
+      if (row.seriesId === seriesId) map.set(row.id, assetPixelGeometry(meta));
+    }
+    return map;
+  }, [seriesAssets.data, seriesId]);
+  const geometryOf = (target: Target): VolumeGeometry | null | undefined => {
+    if (target.kind === "series") return target.id === seriesId ? geometry : undefined;
+    if (target.kind === "asset") return grids.get(target.id);
+    return undefined;
+  };
+  /** The image a 2D mask lies on, as the layer names it. */
+  const placeOf = (target: Target) => (target.kind === "asset" ? { assetId: target.id } : {});
+
+  /** The reader's labelmap slots on the open series and its images, by key. */
   const ownSlots = useMemo(() => {
     const own = new Map<string, { state: SlotState; entry: LabelmapTask }>();
     for (const [key, state] of slots) {
       const entry = tasks.get(state.info.taskId);
-      if (entry && state.info.target.kind === "series" && state.info.target.id === seriesId) {
-        own.set(key, { state, entry });
-      }
+      const { target } = state.info;
+      const onSeries = target.kind === "series" && target.id === seriesId;
+      const onImage = target.kind === "asset" && grids.has(target.id);
+      if (entry && (onSeries || onImage)) own.set(key, { state, entry });
     }
     return own;
-  }, [slots, tasks, seriesId]);
+  }, [slots, tasks, seriesId, grids]);
 
   const segmentsOf = (entry: LabelmapTask): LabelmapSegment[] =>
     entry.labels.map((label, index) => ({
@@ -1003,32 +1076,42 @@ export function useWorkspaceLabelmaps({
     }));
 
   const labelmaps = useMemo((): ShownLabelmap[] => {
-    if (!seriesId || !geometry) return [];
+    if (!seriesId) return [];
     const list: ShownLabelmap[] = [];
     const held = new Set<string>();
     for (const [key, { state, entry }] of ownSlots) {
       if (state.server) held.add(state.server.id);
-      const labelmap = store.workingFor(key, state, entry, geometry);
+      const target = state.info.target;
+      const on = geometryOf(target);
+      if (!on) continue;
+      const labelmap = store.workingFor(key, state, entry, on, seriesId);
       if (labelmap === null && state.value === undefined && !store.labelmap(key)) continue;
+      if (hidden.has(key)) continue;
       list.push({
         key,
         seriesId,
+        ...placeOf(target),
         labelmap: labelmap instanceof Labelmap ? labelmap : null,
         segments: segmentsOf(entry),
-        editable: painting && editable(state),
+        // Painting is on volumes only for now: 2D masks are shown read-only (WP-58 paints them).
+        editable: painting && editable(state) && target.kind === "series",
         own: true,
       });
     }
-    for (const { row, body } of annotations ?? []) {
+    for (const { row, body, payload } of annotations ?? []) {
       if (!shown.has(row.id) || held.has(row.id) || row.deletedAt !== null) continue;
-      if (row.target.id !== seriesId || body === undefined) continue;
+      const on = geometryOf(row.target);
+      if (!on || body === undefined) continue;
       const entry = tasks.get(row.task.split("@")[0] ?? "");
       if (!entry) continue;
-      const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, geometry);
+      const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
       const actor = row.provenance.actor;
+      const selector = payload?.selector;
       list.push({
         key: `saved|${row.id}`,
         seriesId,
+        ...placeOf(row.target),
+        ...(selector?.space === "pixel" && selector.frame && { frame: selector.frame }),
         labelmap: loaded && "labelmap" in loaded ? loaded.labelmap : null,
         segments: entry.type.labelmap.segments(body as never).map(({ value, label }) => {
           const known = entry.labels.find(({ id }) => id === label);
@@ -1043,12 +1126,28 @@ export function useWorkspaceLabelmaps({
       });
     }
     return list;
-  }, [ownSlots, annotations, shown, tasks, geometry, seriesId, painting, userId, store, version]);
+  }, [
+    ownSlots,
+    annotations,
+    shown,
+    hidden,
+    tasks,
+    geometry,
+    grids,
+    seriesId,
+    painting,
+    userId,
+    store,
+    version,
+  ]);
 
   // The armed task's slot on the open series, and its working copy (an empty one to start).
   const armed = tool && tasks.get(tool.taskId);
   const armedKey = armed
-    ? [...ownSlots].find(([, { entry }]) => entry.task.id === armed.task.id)?.[0]
+    ? [...ownSlots].find(
+        ([, { entry, state }]) =>
+          entry.task.id === armed.task.id && state.info.target.kind === "series",
+      )?.[0]
     : undefined;
   const armedState = armedKey ? ownSlots.get(armedKey)?.state : undefined;
   useEffect(() => {
@@ -1097,6 +1196,7 @@ export function useWorkspaceLabelmaps({
 
   const layer: LabelmapLayer = {
     labelmaps,
+    opacity,
     tool: segmentationTool,
     geometry: (series, next) =>
       setGeometries((previous) => {
@@ -1115,12 +1215,22 @@ export function useWorkspaceLabelmaps({
     disarm: () => setTool(null),
   };
 
+  const setVisible = (key: string, visible: boolean) =>
+    setHidden((previous) => {
+      if (previous.has(key) === !visible) return previous;
+      const next = new Set(previous);
+      if (visible) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   return {
     layer,
     tasks,
     tool: segmentationTool ? tool : null,
     brush,
     geometry,
+    geometryOf,
     store,
     arm: (taskId, labelId, mode) => {
       const entry = tasks.get(taskId);
@@ -1128,9 +1238,17 @@ export function useWorkspaceLabelmaps({
       if (!entry || !label) return;
       setTool({ taskId, labelId: label });
       if (mode) setBrushState((previous) => ({ ...previous, mode }));
+      // The mask painted on is shown.
+      for (const [key, { entry: own, state }] of ownSlots) {
+        if (own.task.id === taskId && state.info.target.kind === "series") setVisible(key, true);
+      }
     },
     disarm: () => setTool(null),
     setBrush: (change) => setBrushState((previous) => ({ ...previous, ...change })),
+    opacity,
+    setOpacity: (next) => {
+      if (Number.isFinite(next)) setOpacityState(Math.min(1, Math.max(0, next)));
+    },
     interpolate: () => {
       if (!segmentationTool || segmentationTool.mode === "eraser") return false;
       const labelmap = store.labelmap(segmentationTool.key);
@@ -1146,12 +1264,15 @@ export function useWorkspaceLabelmaps({
       return true;
     },
     shown,
+    visible: (key) => !hidden.has(key),
+    setVisible,
     unreadable: (annotationId) => {
-      if (!shown.has(annotationId) || !seriesId || !geometry) return undefined;
+      if (!shown.has(annotationId) || !seriesId) return undefined;
       const opened = annotations?.find(({ row }) => row.id === annotationId);
       const entry = opened && tasks.get(opened.row.task.split("@")[0] ?? "");
-      if (!opened?.body || !entry) return undefined;
-      const loaded = store.mask(entry.type.labelmap.mask(opened.body as never), seriesId, geometry);
+      const on = opened && geometryOf(opened.row.target);
+      if (!opened?.body || !entry || !on) return undefined;
+      const loaded = store.mask(entry.type.labelmap.mask(opened.body as never), seriesId, on);
       return loaded && "error" in loaded ? loaded.error : undefined;
     },
     toggle: (annotationId) =>

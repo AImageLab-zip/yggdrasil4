@@ -378,6 +378,7 @@ export class FreshProject {
     type: string,
     target: { kind: "patient" | "study" | "series" | "asset"; id: string },
     payload: unknown,
+    assets: readonly string[] = [],
   ): Promise<string> {
     const id = uuidv7();
     ok(
@@ -406,7 +407,7 @@ export class FreshProject {
             epoch: 1,
             keyMode: "derived",
           },
-          assets: [],
+          assets: [...assets],
         },
       }),
       `annotating ${target.kind} ${target.id} for ${task}`,
@@ -418,8 +419,9 @@ export class FreshProject {
    * A processor's result, as the processor API will take it: `plaintext` uploaded as a derived
    * asset of `seriesId` (through the member routes, so under a derived key: members never write
    * `sealed` keys) and `payload` as the annotation's, under a random key sealed to the epoch's
-   * public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path). Returns
-   * the annotation's and the asset's IDs.
+   * public key; written by `ygg-admin dev-processor-result` (`file` is a scratch path). The
+   * result targets the series, or `target` (an image of it, for a 2D mask). Returns the
+   * annotation's and the asset's IDs.
    */
   async propose(
     file: string,
@@ -428,6 +430,7 @@ export class FreshProject {
     seriesId: string,
     plaintext: Uint8Array,
     payload: (assetId: string) => unknown,
+    target: { kind: "series" | "asset"; id: string } = { kind: "series", id: seriesId },
   ): Promise<{ annotationId: string; assetId: string }> {
     if (!this.epoch) throw new Error("the project is not keyed");
     const { api } = this.admin.session;
@@ -476,14 +479,7 @@ export class FreshProject {
       }),
       "completing the proposal's asset",
     );
-    const annotationId = await this.result(
-      file,
-      task,
-      type,
-      { kind: "series", id: seriesId },
-      payload(assetId),
-      [assetId],
-    );
+    const annotationId = await this.result(file, task, type, target, payload(assetId), [assetId]);
     return { annotationId, assetId };
   }
 
@@ -506,7 +502,7 @@ export class FreshProject {
     file: string,
     task: string,
     type: string,
-    target: { kind: "series" | "annotation"; id: string },
+    target: { kind: "series" | "asset" | "annotation"; id: string },
     payload: unknown,
     assets: string[],
   ): Promise<string> {
@@ -675,16 +671,23 @@ export class FreshProject {
 
   /**
    * Encrypts `plaintext` as a YGG1 container under the asset's derived key, uploads it as a
-   * complete source asset of `seriesId` (as the upload page does) and returns its ID.
+   * complete source asset of `seriesId` (as the upload page does), or a derived one (a mask), and
+   * returns its ID.
    */
   async uploadAsset(
     seriesId: string,
     plaintext: Uint8Array,
-    meta: { kind: "asset"; format: string; mediaType: string } = {
+    meta: {
+      kind: "asset";
+      format: string;
+      mediaType: string;
+      image?: { width: number; height: number; orientation?: number };
+    } = {
       kind: "asset",
       format: "png",
       mediaType: "image/png",
     },
+    role: "source" | "derived" = "source",
   ): Promise<string> {
     const { api } = this.admin.session;
     const assetId = uuidv7();
@@ -706,6 +709,7 @@ export class FreshProject {
             {
               id: assetId,
               seriesId,
+              ...(role === "derived" && { role }),
               size: container.length,
               chunkSize: 65536,
               sha256: createHash("sha256").update(container).digest("base64"),

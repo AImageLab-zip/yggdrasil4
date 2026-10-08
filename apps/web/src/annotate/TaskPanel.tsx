@@ -39,7 +39,7 @@ import {
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
-import { BRUSH_SIZES, VOXEL_SELECTOR, type WorkspaceLabelmaps } from "./labelmaps.ts";
+import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
@@ -402,7 +402,7 @@ export function TaskPanel({
     if (!manifest) return [];
     const isShape = (task: Task) => shapeTasks.has(task.id);
     const selectorOf = (task: Task) =>
-      maskTasks.has(task.id) && task.level === "series" ? VOXEL_SELECTOR : undefined;
+      maskTasks.has(task.id) ? labelmapSelector(task) : undefined;
     return [
       ...slotsOf(manifest, sections, isShape, selectorOf),
       ...shapeSlotsOf(manifest, sections, isShape, mine.shapeRefs, drafts.data?.answers ?? []),
@@ -705,7 +705,14 @@ export function TaskPanel({
         ? undefined
         : () => onOpenItem(target.id);
     const entries: UnsavedEntry[] = syncState.problems
-      .filter((problem) => !(problem.kind === "mask" && problem.target.id === series?.id))
+      // Masks of the series and the image on screen are the labelmap store's to restore.
+      .filter(
+        (problem) =>
+          !(
+            problem.kind === "mask" &&
+            (problem.target.id === series?.id || problem.target.id === item.assetId)
+          ),
+      )
       .map((problem) =>
         problemEntry(
           problem,
@@ -751,6 +758,7 @@ export function TaskPanel({
     reviews.unreadable,
     slots,
     series?.id,
+    item.assetId,
     sync,
     session,
     onOpenItem,

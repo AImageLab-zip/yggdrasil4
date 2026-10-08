@@ -1,6 +1,6 @@
 /**
  * Labelmaps over one volume view (spec §6, §12): the workspace's masks drawn on a canvas over the
- * viewport, and the brush. Each canvas pixel shows the voxel of the mask's canonical geometry
+ * viewport, and the brush; and 2D masks over the image of a stack view (read-only). Each canvas pixel shows the voxel of the mask's canonical geometry
  * (`specs/geometry/volume-v1.md`) it falls in, so what is drawn is exactly what is stored. With a
  * segmentation tool armed, the primary button paints a disc of the tool's diameter (millimetres)
  * in the view's plane: the label, the label where the image's value lies in a range (threshold),
@@ -12,19 +12,19 @@
  */
 import { Enums, type Types } from "@cornerstonejs/core";
 import {
+  type Labelmap,
   LabelmapEdit,
   type LabelmapLayer,
   type ShownLabelmap,
   useLabelmapLayer,
 } from "@yggdrasil/viewer-shell";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { add, dot, indexToWorld, norm, scaled, sub, type Vec3, worldToIndex } from "./geometry.ts";
-import type { ShapeView } from "./ShapeOverlay.tsx";
+import type { ShapeView, ViewImage } from "./ShapeOverlay.tsx";
 import { exposeLabelmapCanvas } from "./testHooks.ts";
 
-/** Opacity of a mask's fill: the reader's own, and others' (review, proposals). */
-const OWN_ALPHA = 140;
-const OTHER_ALPHA = 110;
+/** Others' masks (review, proposals) are drawn this much less opaque than the reader's own. */
+const OTHERS = 0.8;
 
 /** The image value at a world position (LPS mm), for the threshold brush. */
 export type Sampler = (world: Vec3) => number | undefined;
@@ -38,50 +38,46 @@ function rgba(color: string, alpha: number): number {
   return ((alpha << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
-/** The index axis most nearly along the view's normal: the slices a stroke paints across. */
-function axisAlong(shown: ShownLabelmap, normal: Vec3): 0 | 1 | 2 {
-  const direction = shown.labelmap?.geometry.direction ?? [];
-  let best: 0 | 1 | 2 = 2;
-  let score = -1;
-  for (const axis of [0, 1, 2] as const) {
-    const d = direction[axis];
-    const along = d ? Math.abs(dot(d as Vec3, normal)) : 0;
-    if (along > score) [best, score] = [axis, along];
-  }
-  return best;
+/** The alpha (0–255) a mask's fill is drawn with at the layer's opacity. */
+export function maskAlpha(opacity: number, own: boolean): number {
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(opacity) ? opacity : 0));
+  return Math.round(255 * clamped * (own ? 1 : OTHERS));
 }
 
-/** Draws the masks of `shown` on `canvas` as the view shows its plane now. */
-function render(canvas: HTMLCanvasElement, view: ShapeView, shown: readonly ShownLabelmap[]) {
-  const { viewport } = view;
-  const element = viewport.element;
-  const [w, h] = [element.clientWidth, element.clientHeight];
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  const context = canvas.getContext("2d");
-  if (!context || w === 0 || h === 0) return;
-  context.clearRect(0, 0, w, h);
-  const loaded = shown.filter((item) => item.labelmap);
-  if (loaded.length === 0) return;
-  const image = context.createImageData(w, h);
-  const pixels = new Uint32Array(image.data.buffer);
-  const at = (x: number, y: number) => vec(viewport.canvasToWorld([x, y]));
+/** A mask as one view draws it: where a world position falls in its voxels. */
+export interface DrawnMask {
+  readonly labelmap: Labelmap;
+  readonly segments: ShownLabelmap["segments"];
+  readonly own: boolean;
+  /** The continuous voxel index `[i, j, k]` of a world position; must be affine. */
+  readonly toIndex: (world: Vec3) => Vec3;
+}
+
+/**
+ * The fill of a `w`×`h` canvas showing `masks`, as little-endian RGBA words: each pixel shows the
+ * voxel its centre falls in (`at(x, y)` is the world position of canvas point `[x, y]`), so what
+ * is drawn is exactly what is stored.
+ */
+export function maskPixels(
+  w: number,
+  h: number,
+  at: (x: number, y: number) => Vec3,
+  masks: readonly DrawnMask[],
+  opacity: number,
+): Uint32Array {
+  const pixels = new Uint32Array(w * h);
   const [w00, w10, w01] = [at(0.5, 0.5), at(1.5, 0.5), at(0.5, 1.5)];
-  for (const item of loaded) {
-    const labelmap = item.labelmap;
-    if (!labelmap) continue;
+  for (const { labelmap, segments, own, toIndex } of masks) {
     const { geometry, voxels } = labelmap;
     const [I, J, K] = geometry.dimensions;
+    const alpha = maskAlpha(opacity, own);
+    if (alpha === 0) continue;
     const colors = new Map<number, number>();
-    for (const { value, color } of item.segments) {
-      colors.set(value, rgba(color, item.own ? OWN_ALPHA : OTHER_ALPHA));
-    }
-    const unknown = rgba("#9a9a9a", OTHER_ALPHA);
-    const i0 = worldToIndex(geometry, w00);
-    const dx = sub(worldToIndex(geometry, w10), i0);
-    const dy = sub(worldToIndex(geometry, w01), i0);
+    for (const { value, color } of segments) colors.set(value, rgba(color, alpha));
+    const unknown = rgba("#9a9a9a", alpha);
+    const i0 = toIndex(w00);
+    const dx = sub(toIndex(w10), i0);
+    const dy = sub(toIndex(w01), i0);
     for (let y = 0; y < h; y++) {
       let fi = i0[0] + y * dy[0];
       let fj = i0[1] + y * dy[1];
@@ -96,7 +92,182 @@ function render(canvas: HTMLCanvasElement, view: ShapeView, shown: readonly Show
       }
     }
   }
+  return pixels;
+}
+
+/** Draws `masks` on `canvas` as the view shows its plane or image now. */
+function render(
+  canvas: HTMLCanvasElement,
+  view: ShapeView,
+  masks: readonly DrawnMask[],
+  opacity: number,
+) {
+  const element = view.viewport.element;
+  const [w, h] = [element.clientWidth, element.clientHeight];
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const context = canvas.getContext("2d");
+  if (!context || w === 0 || h === 0) return;
+  context.clearRect(0, 0, w, h);
+  if (masks.length === 0) return;
+  const image = context.createImageData(w, h);
+  new Uint32Array(image.data.buffer).set(
+    maskPixels(w, h, (x, y) => vec(view.viewport.canvasToWorld([x, y])), masks, opacity),
+  );
   context.putImageData(image, 0, 0);
+}
+
+/** The volume masks of a volume view: voxels of their canonical geometry. */
+function volumeMasks(shown: readonly ShownLabelmap[]): DrawnMask[] {
+  return shown.flatMap(({ labelmap, segments, own, assetId }) =>
+    labelmap && assetId === undefined
+      ? [
+          {
+            labelmap,
+            segments,
+            own,
+            toIndex: (world: Vec3) => worldToIndex(labelmap.geometry, world),
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * The 2D masks of the image a stack view shows: those on its asset and frame whose pixel grid is
+ * the image's (`volume-v1.md` §6, 2D targets), voxel `[x, y, 0]` at pixel `[x, y]`.
+ */
+export function imageMasks(shown: readonly ShownLabelmap[], image: ViewImage | null): DrawnMask[] {
+  if (!image) return [];
+  return shown.flatMap(({ labelmap, segments, own, assetId, frame = 0 }) => {
+    if (!labelmap || assetId !== image.assetId || frame !== image.frame) return [];
+    const [I, J, K] = labelmap.geometry.dimensions;
+    if (image.size && (image.size[0] !== I || image.size[1] !== J || K !== 1)) return [];
+    const toIndex = (world: Vec3): Vec3 => {
+      const [x, y] = image.pixels.fromWorld(world);
+      return [x, y, 0];
+    };
+    return [{ labelmap, segments, own, toIndex }];
+  });
+}
+
+/**
+ * Keeps `canvas` drawn with what `masks()` returns: again (once per frame at most) when the camera,
+ * the image, the element's size or the masks' voxels change.
+ */
+function useMaskCanvas(
+  canvas: RefObject<HTMLCanvasElement | null>,
+  view: ShapeView,
+  shown: readonly ShownLabelmap[],
+  masks: () => readonly DrawnMask[],
+  opacity: number,
+) {
+  const element = view.viewport.element;
+  const current = useRef({ masks, opacity, shown });
+  current.current = { masks, opacity, shown };
+  const frame = useRef(0);
+  const schedule = useRef(() => {});
+  schedule.current = () => {
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      if (canvas.current)
+        render(canvas.current, view, current.current.masks(), current.current.opacity);
+    });
+  };
+  useEffect(() => {
+    const redraw = () => schedule.current();
+    element.addEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
+    element.addEventListener(Enums.Events.IMAGE_RENDERED, redraw);
+    const resize = new ResizeObserver(redraw);
+    resize.observe(element);
+    return () => {
+      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
+      element.removeEventListener(Enums.Events.IMAGE_RENDERED, redraw);
+      resize.disconnect();
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    };
+  }, [element]);
+  // A different set of masks, of their colours or of the opacity draws again and follows their
+  // changes.
+  const signature = shown
+    .map(
+      (item) =>
+        `${item.labelmap?.id ?? 0}:${item.assetId ?? ""}:${item.own}:${item.segments.map((s) => s.color).join()}`,
+    )
+    .join("|");
+  useEffect(() => {
+    schedule.current();
+    const leave = current.current.shown.map((item) =>
+      item.labelmap?.subscribe(() => schedule.current()),
+    );
+    return () => {
+      for (const unsubscribe of leave) unsubscribe?.();
+    };
+  }, [signature, opacity]);
+}
+
+/**
+ * 2D masks over a stack view (asset-level labelmaps): read-only, on the image they lie on. Painting
+ * on single images is not offered yet.
+ */
+export function ImageLabelmapOverlay({
+  view,
+  seriesId,
+}: {
+  view: ShapeView | null;
+  seriesId: string;
+}) {
+  const layer = useLabelmapLayer();
+  if (!layer || !view) return null;
+  return <ImageOverlay layer={layer} view={view} seriesId={seriesId} />;
+}
+
+function ImageOverlay({
+  layer,
+  view,
+  seriesId,
+}: {
+  layer: LabelmapLayer;
+  view: ShapeView;
+  seriesId: string;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const shown = layer.labelmaps.filter(
+    (item) => item.seriesId === seriesId && item.assetId !== undefined,
+  );
+  useMaskCanvas(canvas, view, shown, () => imageMasks(shown, view.image()), layer.opacity);
+  useEffect(() => {
+    const target = canvas.current;
+    if (!target) return;
+    exposeLabelmapCanvas(seriesId, view.name, target);
+    return () => exposeLabelmapCanvas(seriesId, view.name, null);
+  }, [seriesId, view.name]);
+  return (
+    <canvas
+      ref={canvas}
+      aria-hidden
+      className="pointer-events-none absolute inset-0 size-full [image-rendering:pixelated]"
+      data-guide="labelmap-overlay"
+      data-view={view.name}
+    />
+  );
+}
+
+/** The index axis most nearly along the view's normal: the slices a stroke paints across. */
+function axisAlong(shown: ShownLabelmap, normal: Vec3): 0 | 1 | 2 {
+  const direction = shown.labelmap?.geometry.direction ?? [];
+  let best: 0 | 1 | 2 = 2;
+  let score = -1;
+  for (const axis of [0, 1, 2] as const) {
+    const d = direction[axis];
+    const along = d ? Math.abs(dot(d as Vec3, normal)) : 0;
+    if (along > score) [best, score] = [axis, along];
+  }
+  return best;
 }
 
 export function LabelmapOverlay({
@@ -127,7 +298,9 @@ function Overlay({
   const canvas = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGCircleElement>(null);
   const element = view.viewport.element;
-  const shown = layer.labelmaps.filter((item) => item.seriesId === seriesId);
+  const shown = layer.labelmaps.filter(
+    (item) => item.seriesId === seriesId && item.assetId === undefined,
+  );
   const target = layer.tool
     ? shown.find((item) => item.key === layer.tool?.key && item.editable && item.labelmap)
     : undefined;
@@ -136,44 +309,7 @@ function Overlay({
   // The latest values for the native listeners below.
   const current = useRef({ shown, armed, layer, sample });
   current.current = { shown, armed, layer, sample };
-
-  // Draws again (once per frame at most) when the camera, the masks or the element change.
-  const frame = useRef(0);
-  const schedule = useRef(() => {});
-  schedule.current = () => {
-    if (frame.current) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = 0;
-      if (canvas.current) render(canvas.current, view, current.current.shown);
-    });
-  };
-  useEffect(() => {
-    const redraw = () => schedule.current();
-    element.addEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
-    element.addEventListener(Enums.Events.IMAGE_RENDERED, redraw);
-    const resize = new ResizeObserver(redraw);
-    resize.observe(element);
-    return () => {
-      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, redraw);
-      element.removeEventListener(Enums.Events.IMAGE_RENDERED, redraw);
-      resize.disconnect();
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    };
-  }, [element]);
-  // A different set of masks, or of their colours, draws again and follows their changes.
-  const signature = shown
-    .map((item) => `${item.labelmap?.id ?? 0}:${item.segments.map((s) => s.color).join()}`)
-    .join("|");
-  useEffect(() => {
-    schedule.current();
-    const leave = current.current.shown.map((item) =>
-      item.labelmap?.subscribe(() => schedule.current()),
-    );
-    return () => {
-      for (const unsubscribe of leave) unsubscribe?.();
-    };
-  }, [signature]);
+  useMaskCanvas(canvas, view, shown, () => volumeMasks(shown), layer.opacity);
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;

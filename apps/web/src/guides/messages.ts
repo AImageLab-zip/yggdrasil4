@@ -516,6 +516,11 @@ const generated = defineMessages({
     defaultMessage:
       "{key, select, none {Segment {label} with the brush.} other {Segment {label} with the brush ({key}).}}",
   },
+  "guide.task.labelmapImage": {
+    id: "guide.task.labelmapImage",
+    defaultMessage:
+      "Masks of this task lie on one image each and show over it in the viewer; their labels are listed here.",
+  },
   "guide.task.brushModes": {
     id: "guide.task.brushModes",
     defaultMessage:
