@@ -471,7 +471,7 @@ export function TaskPanel({
   // Digits pick the labels of a labelmap task while its brush is armed or its field has focus.
   const maskTargets = sections.flatMap((section) =>
     section.tasks
-      .filter((task) => maskTasks.has(task.id) && task.level === "series")
+      .filter((task) => maskTasks.has(task.id))
       .map((task) => ({ key: keyOf(section, task), task })),
   );
   const activeMask =
@@ -597,8 +597,11 @@ export function TaskPanel({
   useShortcut(brushShortcut("threshold"));
   useShortcut(brushShortcut("eraser"));
   const segmentation = intl.formatMessage(messages.segmentationGroup);
+  // Interpolation fills slices: volume masks only.
+  const interpolates =
+    labelmaps.tool !== null && maskTasks.get(labelmaps.tool.taskId)?.task.level === "series";
   useShortcut(
-    labelmaps.tool
+    interpolates
       ? {
           id: "tasks.interpolate",
           keys: INTERPOLATE_KEY,

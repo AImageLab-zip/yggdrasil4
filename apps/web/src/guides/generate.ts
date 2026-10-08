@@ -102,14 +102,9 @@ export function taskSteps(
       ),
     );
   }
-  if (type?.labelmap && task.level === "asset") {
-    // 2D masks are shown, not painted, for now (WP-57).
-    return step("labelmap-task", [message("task.labelmapImage"), ...guideline, ...required], {
-      within,
-      title,
-    });
-  }
   if (type?.labelmap) {
+    // Masks of asset-level tasks lie on one image each (WP-57) and are painted on it (WP-58).
+    const image = task.level === "asset";
     const tool = type.labelmap;
     const labels = attempt(() => tool.labels(task.config), []);
     return [
@@ -117,7 +112,7 @@ export function taskSteps(
         step(
           `labelmap-label-${label.id}`,
           [
-            message("task.labelmap", {
+            message(image ? "task.labelmapImage" : "task.labelmap", {
               label: nameOf(text, label.name, label.id),
               key: key(index === 0 && keys.brush ? MODE_KEYS.brush : undefined),
             }),
@@ -138,12 +133,16 @@ export function taskSteps(
         ],
         { within },
       ),
-      ...step("labelmap-size", [message("task.brushSize")], { within }),
-      ...step(
-        "labelmap-interpolate",
-        [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
-        { within },
-      ),
+      ...step("labelmap-size", [message(image ? "task.brushSizeImage" : "task.brushSize")], {
+        within,
+      }),
+      ...(image
+        ? []
+        : step(
+            "labelmap-interpolate",
+            [message("task.interpolate", { key: INTERPOLATE_KEY.toUpperCase() })],
+            { within },
+          )),
     ];
   }
   const keysOf = type?.numberKeys;
@@ -213,8 +212,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
       toolTaken.add(geometry);
       tool = TOOL_KEYS[geometry];
     }
-    // The brush keys reach labelmap tasks on volumes only.
-    const painted = !!type?.labelmap && task.level === "series";
+    // The brush keys reach the first labelmap task, on a volume or on an image.
+    const painted = !!type?.labelmap;
     const brush = painted && !brushTaken;
     if (painted) brushTaken = true;
     return [

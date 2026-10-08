@@ -3,9 +3,10 @@
  * B arms the task), the brush's mode, its diameter in millimetres and the threshold range, slice
  * interpolation, and how far the reader's mask is saved. Processor proposals for the target can
  * be shown in the viewer and taken as the start of the reader's own mask. The mask itself is
- * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57): the stack
- * viewer shows them, read-only for now. Every mask shown lists its segments; the reader hides
- * their own and sets how opaque masks are drawn.
+ * painted in the volume viewer. Masks of asset-level tasks lie on one image (WP-57) and are
+ * painted in the stack viewer (WP-58), with the brush sized in millimetres, or in pixels on
+ * images without a pixel spacing. Every mask shown lists its segments; the reader hides their own
+ * and sets how opaque masks are drawn.
  */
 import type { Name, Task } from "@yggdrasil/specs";
 import { Badge, Button, Kbd, NumberField, ToggleButton, ToggleButtonGroup } from "@yggdrasil/ui";
@@ -49,10 +50,13 @@ const messages = defineMessages({
     id: "labelmap.notVolume",
     defaultMessage: "This series is not one regular volume, so it cannot be segmented.",
   },
-  imagesReadOnly: {
-    id: "labelmap.imagesReadOnly",
-    defaultMessage:
-      "Masks on single images are shown read-only: painting them is not available yet.",
+  hintImage: {
+    id: "labelmap.hintImage",
+    defaultMessage: "Pick a label, then paint on the image. Pick it again to put the brush down.",
+  },
+  sizePixels: {
+    id: "labelmap.sizePixels",
+    defaultMessage: "This image has no pixel spacing, so the brush diameter is in pixels.",
   },
   sizeUnknown: {
     id: "labelmap.sizeUnknown",
@@ -160,14 +164,16 @@ export function LabelmapTaskField({
   const onSeries = task.level === "series";
   // Where masks of the target lie, once known: the volume, or the image's pixel grid.
   const on = labelmaps.geometryOf(target);
-  const canPaint = canWrite && onSeries && geometry !== undefined && geometry !== null;
+  const canPaint =
+    canWrite &&
+    (onSeries ? geometry !== undefined && geometry !== null : on !== undefined && on !== null);
   const writable = canPaint && state !== undefined && editable(state);
+  const millimetres = labelmaps.millimetres(target);
 
   let place: string | null = null;
   if (!onSeries) {
     if (on === null) place = intl.formatMessage(messages.sizeUnknown);
     else if (on === undefined) place = intl.formatMessage(messages.openImage);
-    else if (canWrite) place = intl.formatMessage(messages.imagesReadOnly);
   } else if (geometry === undefined) place = intl.formatMessage(messages.openVolume);
   else if (geometry === null) place = intl.formatMessage(messages.notVolume);
   const hasMask = state?.value !== undefined || working !== undefined;
@@ -234,7 +240,9 @@ export function LabelmapTaskField({
       <ToggleButtonGroup
         label={text(task.name)}
         isRequired={required}
-        description={writable ? intl.formatMessage(messages.hint) : undefined}
+        description={
+          writable ? intl.formatMessage(onSeries ? messages.hint : messages.hintImage) : undefined
+        }
         errorMessage={missing ? intl.formatMessage(messages.missing) : undefined}
         selectionMode="single"
         selectedKeys={armed ? [armed] : []}
@@ -301,7 +309,7 @@ export function LabelmapTaskField({
           </ToggleButtonGroup>
           <NumberField
             label={intl.formatMessage(messages.size)}
-            unit="mm"
+            unit={millimetres ? "mm" : "px"}
             minValue={BRUSH_SIZES.min}
             maxValue={BRUSH_SIZES.max}
             step={1}
@@ -312,6 +320,11 @@ export function LabelmapTaskField({
             description="[ ]"
             data-guide="labelmap-size"
           />
+          {!millimetres && (
+            <p className="text-xs text-fg-muted" data-guide="labelmap-size-pixels">
+              {intl.formatMessage(messages.sizePixels)}
+            </p>
+          )}
           {brush.mode === "threshold" && (
             <div className="grid grid-cols-2 gap-2" data-guide="labelmap-range">
               <NumberField
@@ -335,22 +348,26 @@ export function LabelmapTaskField({
               </p>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              isDisabled={!armed || brush.mode === "eraser"}
-              onPress={() =>
-                setNote(
-                  intl.formatMessage(
-                    labelmaps.interpolate() ? messages.interpolated : messages.nothingToInterpolate,
-                  ),
-                )
-              }
-              data-guide="labelmap-interpolate"
-            >
-              {intl.formatMessage(messages.interpolate)}
-              <Kbd aria-hidden>I</Kbd>
-            </Button>
-          </div>
+          {onSeries && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                isDisabled={!armed || brush.mode === "eraser"}
+                onPress={() =>
+                  setNote(
+                    intl.formatMessage(
+                      labelmaps.interpolate()
+                        ? messages.interpolated
+                        : messages.nothingToInterpolate,
+                    ),
+                  )
+                }
+                data-guide="labelmap-interpolate"
+              >
+                {intl.formatMessage(messages.interpolate)}
+                <Kbd aria-hidden>I</Kbd>
+              </Button>
+            </div>
+          )}
           {note && (
             <p role="status" className="text-xs text-fg-muted" data-guide="labelmap-note">
               {note}

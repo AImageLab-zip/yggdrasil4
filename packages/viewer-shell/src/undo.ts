@@ -1,7 +1,8 @@
 /**
  * The workspace's undo stack (spec §12: unlimited undo and redo). A plugin performs a change, then
  * pushes the command that can undo and redo it; the shell's buttons and `mod+z` / `mod+shift+z`
- * walk the stack.
+ * walk the stack. A stack can keep one history per scope (`use`): the images of a series each have
+ * their own, so undo on an image reverts that image's changes.
  */
 
 export interface UndoCommand {
@@ -25,6 +26,9 @@ export class UndoStack {
   private readonly undone: UndoCommand[] = [];
   private state: UndoState = { canUndo: false, canRedo: false };
   private readonly listeners = new Set<() => void>();
+  /** The histories of the scopes not in use. */
+  private readonly others = new Map<string, { done: UndoCommand[]; undone: UndoCommand[] }>();
+  private scope = "";
 
   /** Records a change that has already been made. Anything that was undone can no longer be redone. */
   push(command: UndoCommand): void {
@@ -58,8 +62,26 @@ export class UndoStack {
     return command;
   }
 
-  /** Forgets every command, for example when the viewer moves to another item. */
+  /**
+   * Switches to the history of `scope` (for example the image on screen): the current one is kept
+   * for when its scope is used again, until `clear()`.
+   */
+  use(scope: string): void {
+    if (scope === this.scope) return;
+    this.others.set(this.scope, { done: [...this.done], undone: [...this.undone] });
+    const next = this.others.get(scope);
+    this.others.delete(scope);
+    this.done.length = 0;
+    this.undone.length = 0;
+    this.done.push(...(next?.done ?? []));
+    this.undone.push(...(next?.undone ?? []));
+    this.scope = scope;
+    this.changed();
+  }
+
+  /** Forgets every command of every scope, for example when the viewer moves to another item. */
   clear(): void {
+    this.others.clear();
     if (this.done.length === 0 && this.undone.length === 0) return;
     this.done.length = 0;
     this.undone.length = 0;

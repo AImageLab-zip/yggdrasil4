@@ -170,7 +170,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [55](wp-55-region-tasks.md) | Region-level tasks I: the panel and annotating | 52; after 54g | M | done-with-followups |
 | [56](wp-56-region-tasks-review.md) | Region-level tasks II: queue, review, proposals and tour | 55 | M | done-with-followups |
 | [57](wp-57-labelmap-2d.md) | 2D labelmaps I: selector, storage and display | 51; after 54g | M | done-with-followups |
-| [58](wp-58-labelmap-2d-paint.md) | 2D labelmaps II: painting on the stack viewer | 57 | M | todo |
+| [58](wp-58-labelmap-2d-paint.md) | 2D labelmaps II: painting on the stack viewer | 57 | M | done-with-followups |
 | [59](wp-59-shape-editing.md) | Shape editing and accessibility: relabel, holes, single-pointer edits | 52; after 54g | M | todo |
 | [60](wp-60-proposals-3d-shapes.md) | Proposals and 3D shapes in annotate mode; viewer ↔ panel link | 59 | M | todo |
 | [61](wp-61-touch-labelmap-tools.md) | Touch, stylus and labelmap tools | 58 | M | todo |

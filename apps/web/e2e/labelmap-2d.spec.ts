@@ -8,13 +8,23 @@
  *   the opacity setting changes how it is drawn, and hiding it clears it;
  * - the reader's own saved 2D mask shows at once, and "Show my mask" hides it;
  * - a proposal whose mask is on another grid is refused (`geometry`), and nothing else breaks.
+ *
+ * And painting them (WP-58): the brush (sized in pixels on a picture), the threshold brush and the
+ * eraser paint the reader's mask of the image on screen, undo and redo walk the strokes, and the
+ * mask is there after a reload and on the server; a proposal's mask is taken as the start of the
+ * reader's, edited and submitted; and a 2D stroke survives a closed tab, a crash, going offline
+ * and a Lock (WP-51's autosave matrix).
  */
-import { expect, type Page, test } from "@playwright/test";
-import { pixelGeometry, writeLabelmap } from "../../../packages/cornerstone/src/labelmapFile.ts";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+  pixelGeometry,
+  readLabelmap,
+  writeLabelmap,
+} from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -228,10 +238,11 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   const field = page.locator('[data-guide="task-lesion"]');
   const proposals = field.locator('[data-guide="labelmap-proposal"]');
 
-  await test.step("the task says its masks are shown read-only, and lists the proposals", async () => {
-    await expect(field.locator('[data-guide="labelmap-unavailable"]')).toHaveText(
-      "Masks on single images are shown read-only: painting them is not available yet.",
+  await test.step("the task offers the brush on the image, and lists the proposals", async () => {
+    await expect(field.locator('[data-guide="labelmap-labels"]')).toContainText(
+      "Pick a label, then paint on the image.",
     );
+    await expect(field.locator('[data-guide="labelmap-unavailable"]')).toHaveCount(0);
     await expect(proposals).toHaveCount(1);
     await expectMask(page, series, RED, null);
   });
@@ -313,6 +324,353 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
 
   await test.step("no Blob, File, object URL, CSP violation or error", async () => {
     expect(await leaks(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
+// --- Painting (WP-58) ---------------------------------------------------------------------------
+
+/** The reader's own masks: drawn at the default opacity, 0.55. */
+const OWN = 140;
+
+/** A project with the manifest and one PNG series; returns the series, image and processor. */
+async function paintProject(label: string) {
+  const { project, sites } = await FreshProject.createActive(label, MANIFEST, ["Modena"]);
+  await project.registerProcessor("segmenter", DESCRIPTOR);
+  const { series } = await project.createSeries(
+    sites.get("Modena") ?? "",
+    "IMG-001",
+    "photo",
+    "ygg.image2d@1",
+  );
+  const image = await project.uploadAsset(series, orientationPng(), {
+    kind: "asset",
+    format: "png",
+    mediaType: "image/png",
+    image: { width, height },
+  });
+  return { project, series, image };
+}
+
+/** Opens the workspace of `series` by URL and unlocks it in place. */
+async function openWorkspace(page: Page, project: FreshProject, series: string) {
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
+  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await viewerState(page);
+}
+
+/** Arms `task`'s label `label` (unless armed) in `mode`. */
+async function arm(page: Page, task: string, label: string, mode = "brush") {
+  const field = page.locator(`[data-guide="task-${task}"]`);
+  // Toggle buttons of a single-selection group are radios.
+  const on = async (selector: string) => {
+    const button = field.locator(selector);
+    if ((await button.getAttribute("aria-checked")) !== "true") await button.click();
+  };
+  await on(`[data-guide="labelmap-label-${label}"]`);
+  await on(`[data-guide="labelmap-mode-${mode}"]`);
+}
+
+/** A stroke through image pixels `pixels` (one click for one pixel). */
+async function stroke(page: Page, series: string, ...pixels: [number, number][]) {
+  const hook = viewerHook(page, series);
+  const [first, ...rest] = pixels;
+  if (!first) return;
+  const [x, y] = await hook.clientPointOfImage(first);
+  await page.mouse.move(x, y);
+  await expect(page.locator('[data-guide="labelmap-brush"]').first()).toBeVisible();
+  await page.mouse.down();
+  for (const pixel of rest) {
+    const [px, py] = await hook.clientPointOfImage(pixel);
+    await page.mouse.move(px, py, { steps: 4 });
+  }
+  await page.mouse.up();
+}
+
+/** Sets the brush diameter in the field of `task`. */
+async function brushSize(page: Page, task: string, size: number) {
+  const input = page
+    .locator(`[data-guide="task-${task}"]`)
+    .getByRole("textbox", { name: "Brush diameter" });
+  await input.fill(String(size));
+  await input.press("Tab");
+}
+
+/** The reader's saved mask of task `task` (its ID) on the image, read back from the server. */
+async function savedMask(project: FreshProject, task: string) {
+  const mine = (await project.annotationsOf({ task })).filter(
+    ({ row }) => row.provenance.actor.kind === "user" && row.deletedAt === null,
+  );
+  const [annotation] = mine;
+  if (!annotation) return null;
+  const body = annotation.payload.body as { mask: { asset: string } };
+  const { voxels } = await readLabelmap(
+    await project.readAsset(body.mask.asset),
+    pixelGeometry(width, height),
+  );
+  return { annotation, at: ([x, y]: [number, number]) => voxels[x + width * y] ?? 0 };
+}
+
+const saveState = (page: Page, task: string) =>
+  page.locator(`[data-guide="task-${task}"] [data-guide="labelmap-save-state"]`);
+
+test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal, edit, submit", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    const signedOut = message.text().includes("status of 401 (Unauthorized)");
+    if (message.type() === "error" && !signedOut) errors.push(message.text());
+  });
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+
+  const { project, series, image } = await paintProject("paint2d");
+  const target = { kind: "asset" as const, id: image };
+  // The processor's outline: the red marker.
+  const proposal = await project.propose(
+    test.info().outputPath("outline.json"),
+    "outline@1",
+    LABELMAP,
+    series,
+    await mask([[(x, y) => x < 12 && y < 8, 3]]),
+    (asset) => ({
+      body: { mask: { asset, encoding: "nifti+gzip" }, segments: [{ value: 3, label: "lesion" }] },
+      selector: { space: "pixel" },
+    }),
+    target,
+  );
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await openWorkspace(page, project, series);
+  const lesion = page.locator('[data-guide="task-lesion"]');
+
+  await test.step("the brush is sized in pixels on a picture and paints the image's pixels", async () => {
+    await arm(page, "lesion", "lesion");
+    await expect(lesion.locator('[data-guide="labelmap-size-pixels"]')).toHaveText(
+      "This image has no pixel spacing, so the brush diameter is in pixels.",
+    );
+    await expect(lesion.locator('[data-guide="labelmap-interpolate"]')).toHaveCount(0);
+    await brushSize(page, "lesion", 1);
+    await stroke(page, series, MIDDLE);
+    await expectMask(page, series, MIDDLE, LESION, OWN);
+    await expectMask(page, series, [MIDDLE[0] + 1, MIDDLE[1]], null);
+    // A stroke along row 20, three pixels across.
+    await brushSize(page, "lesion", 3);
+    await stroke(page, series, [10, 20], [20, 20]);
+    for (const pixel of [
+      [10, 20],
+      [15, 21],
+      [20, 19],
+    ] as [number, number][]) {
+      await expectMask(page, series, pixel, LESION, OWN);
+    }
+    await expectMask(page, series, [15, 23], null);
+    await expectNoViolations(page);
+  });
+
+  await test.step("the threshold brush paints only where the image's value lies in the range", async () => {
+    // Grey background (luma 128), not the red marker (87).
+    await arm(page, "lesion", "scar", "threshold");
+    const range = lesion.locator('[data-guide="labelmap-range"]');
+    await range.getByRole("textbox", { name: "From value" }).fill("120");
+    await range.getByRole("textbox", { name: "To value" }).fill("140");
+    await range.getByRole("textbox", { name: "To value" }).press("Tab");
+    await brushSize(page, "lesion", 9);
+    await stroke(page, series, [12, 8]);
+    await expectMask(page, series, [13, 9], SCAR, OWN);
+    await expectMask(page, series, [12, 8], SCAR, OWN);
+    await expectMask(page, series, [11, 7], null);
+    await expectMask(page, series, [10, 6], null);
+  });
+
+  await test.step("the eraser clears pixels; undo and redo walk the strokes", async () => {
+    await arm(page, "lesion", "lesion", "eraser");
+    await brushSize(page, "lesion", 1);
+    await stroke(page, series, [15, 20]);
+    await expectMask(page, series, [15, 20], null);
+    await expectMask(page, series, [14, 20], LESION, OWN);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectMask(page, series, [15, 20], LESION, OWN);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectMask(page, series, [15, 20], null);
+    await expect(saveState(page, "lesion")).toHaveText("Mask saved.", { timeout: 30_000 });
+  });
+
+  await test.step("after a reload the mask is there, and on the server", async () => {
+    await page.reload();
+    await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
+    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await viewerState(page);
+    await expect(lesion.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText([
+      "Lesion",
+      "Scar",
+    ]);
+    await expectMask(page, series, MIDDLE, LESION, OWN);
+    await expectMask(page, series, [14, 20], LESION, OWN);
+    await expectMask(page, series, [15, 20], null);
+    await expectMask(page, series, [13, 9], SCAR, OWN);
+    const saved = await savedMask(project, "lesion");
+    expect(saved?.annotation.row.target).toEqual(target);
+    expect(saved?.annotation.payload).toMatchObject({ selector: { space: "pixel" } });
+    expect(saved?.at(MIDDLE)).toBe(1);
+    expect(saved?.at([14, 20])).toBe(1);
+    expect(saved?.at([15, 20])).toBe(0);
+    expect(saved?.at([13, 9])).toBe(2);
+    expect(saved?.at([11, 7])).toBe(0);
+  });
+
+  await test.step("start from the proposal's mask, edit it, submit", async () => {
+    const outline = page.locator('[data-guide="task-outline"]');
+    const row = outline.locator(`[data-proposal="${proposal.annotationId}"]`);
+    await row.locator('[data-guide="labelmap-proposal-edit"]').click();
+    await expect(saveState(page, "outline")).toHaveText("Mask saved.", { timeout: 30_000 });
+    await expectMask(page, series, RED, LESION, OWN);
+    // Edit: erase a corner of it, paint a pixel outside it.
+    await arm(page, "outline", "lesion", "eraser");
+    await stroke(page, series, [0, 0]);
+    await arm(page, "outline", "lesion", "brush");
+    await stroke(page, series, [30, 4]);
+    await expectMask(page, series, [0, 0], null);
+    await expectMask(page, series, [30, 4], LESION, OWN);
+    await page.locator('[data-guide="task-section-asset"] [data-guide="submit-tasks"]').click();
+    await expect(outline.locator('[data-guide="annotation-status"]')).toHaveText("Submitted", {
+      timeout: 30_000,
+    });
+    await expect(lesion.locator('[data-guide="annotation-status"]')).toHaveText("Submitted");
+    const saved = await savedMask(project, "outline");
+    expect(saved?.annotation.row.status).toBe("submitted");
+    expect(saved?.annotation.row.provenance.derivedFrom).toEqual([proposal.annotationId]);
+    expect(saved?.at(RED)).toBe(1);
+    expect(saved?.at([0, 0])).toBe(0);
+    expect(saved?.at([30, 4])).toBe(1);
+    await expectNoViolations(page);
+  });
+
+  await test.step("no Blob, File, object URL, CSP violation or error", async () => {
+    expect(await leaks(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
+/**
+ * WP-51's autosave matrix for a 2D stroke: each scenario paints its own pixel and then, without
+ * waiting for the upload, (a) closes the page without `beforeunload`, (b) crashes it, (c) goes
+ * offline and reloads, or (d) locks. After reopening the stroke is on screen and on the server.
+ */
+test.describe("2D strokes autosave", () => {
+  test.describe.configure({ mode: "serial" });
+  let project: FreshProject;
+  let series = "";
+
+  test.beforeAll(async () => {
+    ({ project, series } = await paintProject("autosave2d"));
+  });
+
+  const watch = async (context: BrowserContext) => {
+    const errors: string[] = [];
+    await context.addInitScript(instrumentPlaintext);
+    await context.addInitScript(enableViewerHooks);
+    context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
+    return errors;
+  };
+  const enter = async (page: Page) => {
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await openWorkspace(page, project, series);
+  };
+  const paintAt = async (page: Page, pixel: [number, number]) => {
+    await arm(page, "lesion", "lesion");
+    await stroke(page, series, pixel);
+    await expectMask(page, series, pixel, LESION, OWN);
+  };
+  /** Holds back the mask's upload: its asset slots fail as a lost connection would. */
+  const holdUploads = (page: Page) =>
+    page.route(
+      (url) => /^\/v1\/projects\/[^/]+\/assets$/.test(url.pathname),
+      (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()),
+    );
+  const strokeIsBack = async (page: Page, pixel: [number, number]) => {
+    await expectMask(page, series, pixel, LESION, OWN);
+    await expect(saveState(page, "lesion")).toHaveText("Mask saved.", { timeout: 30_000 });
+    await expect
+      .poll(async () => (await savedMask(project, "lesion"))?.at(pixel), {
+        message: "the server's mask holds the stroke",
+        timeout: 30_000,
+      })
+      .toBe(1);
+    expect(await leaks(page)).toEqual([]);
+  };
+  /** About a second after a stroke: what the device draft may take, the upload not. */
+  const draftTime = (page: Page) => page.waitForTimeout(1200);
+
+  test("(a) closing the page without beforeunload keeps the stroke", async ({ context, page }) => {
+    test.setTimeout(150_000);
+    const errors = await watch(context);
+    await enter(page);
+    await holdUploads(page);
+    await paintAt(page, [10, 12]);
+    await draftTime(page);
+    await page.close({ runBeforeUnload: false });
+    const next = await context.newPage();
+    await openWorkspace(next, project, series);
+    await strokeIsBack(next, [10, 12]);
+    expect(errors).toEqual([]);
+  });
+
+  test("(b) a crashed tab keeps the stroke", async ({ context, page }) => {
+    test.setTimeout(150_000);
+    const errors = await watch(context);
+    await enter(page);
+    await holdUploads(page);
+    await paintAt(page, [20, 12]);
+    await draftTime(page);
+    const cdp = await context.newCDPSession(page);
+    const crashed = page.waitForEvent("crash");
+    void cdp.send("Page.crash").catch(() => {});
+    await crashed;
+    await page.close().catch(() => {});
+    const next = await context.newPage();
+    await openWorkspace(next, project, series);
+    await strokeIsBack(next, [20, 12]);
+    expect(errors).toEqual([]);
+  });
+
+  test("(c) offline, then reloaded, keeps the stroke", async ({ context, page }) => {
+    test.setTimeout(150_000);
+    const errors = await watch(context);
+    await enter(page);
+    // The saved mask (earlier scenarios' strokes) is read before the connection goes.
+    await expect(
+      page.locator('[data-guide="task-lesion"] [data-guide="labelmap-task"]'),
+    ).toHaveAttribute("data-mask", "ready", { timeout: 30_000 });
+    await context.setOffline(true);
+    await paintAt(page, [30, 12]);
+    await draftTime(page);
+    await page.reload().catch(() => {});
+    await context.setOffline(false);
+    await openWorkspace(page, project, series);
+    await strokeIsBack(page, [30, 12]);
+    expect(errors).toEqual([]);
+  });
+
+  test("(d) Lock keeps the stroke", async ({ context, page }) => {
+    test.setTimeout(150_000);
+    const errors = await watch(context);
+    await enter(page);
+    await paintAt(page, [40, 12]);
+    await accountMenu(page, project.admin.email, "Lock");
+    await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
+    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await viewerState(page);
+    await strokeIsBack(page, [40, 12]);
     expect(errors).toEqual([]);
   });
 });

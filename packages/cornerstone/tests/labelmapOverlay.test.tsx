@@ -5,9 +5,17 @@ import {
   type LabelmapDiff,
   type LabelmapLayer,
   LabelmapLayerContext,
+  type SegmentationTool,
 } from "@yggdrasil/viewer-shell";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { imageMasks, LabelmapOverlay, maskAlpha, maskPixels } from "../src/LabelmapOverlay.tsx";
+import {
+  ImageLabelmapOverlay,
+  imageMasks,
+  LabelmapOverlay,
+  maskAlpha,
+  maskPixels,
+  type PixelSampler,
+} from "../src/LabelmapOverlay.tsx";
 import type { ShapeView } from "../src/ShapeOverlay.tsx";
 import { pixelFrame } from "../src/shapes.ts";
 
@@ -174,5 +182,149 @@ describe("2D masks over a stack view", () => {
     expect(imageMasks([shown], { ...image, size: [3, 4] })).toHaveLength(0);
     expect(imageMasks([{ ...shown, assetId: undefined }], image)).toHaveLength(0);
     expect(imageMasks([shown], null)).toHaveLength(0);
+  });
+});
+
+describe("painting 2D masks over a stack view", () => {
+  // A 4 × 3 image shown at 2 CSS pixels per image pixel; pixel [i, j] is centred on canvas
+  // (2i + 1, 2j + 1). `spacing` is the image's pixel size in world units (mm; 1 for pixels).
+  const paint = (
+    tool: Partial<SegmentationTool>,
+    points: readonly (readonly [number, number])[],
+    { spacing = 1, assetId = "a1", sample = null as PixelSampler | null } = {},
+  ) => {
+    const labelmap = Labelmap.empty({ ...geometry, dimensions: [4, 3, 1] }, 2);
+    labelmap.voxels.fill(2, 0, 1);
+    const strokes: LabelmapDiff[] = [];
+    const layer: LabelmapLayer = {
+      labelmaps: [
+        {
+          key: "k",
+          seriesId: "s",
+          assetId: "a1",
+          labelmap,
+          segments: [{ value: 1, color: "#FF0000", label: "Lesion" }],
+          editable: true,
+          own: true,
+        },
+      ],
+      tool: {
+        key: "k",
+        value: 1,
+        color: "#FF0000",
+        label: "Lesion",
+        mode: "brush",
+        size: 1,
+        range: {},
+        ...tool,
+      },
+      opacity: 0.55,
+      geometry: () => {},
+      stroke: (_key, diff) => strokes.push(diff),
+      disarm: () => {},
+    };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const world = ([x, y]: readonly number[]) =>
+      [(x ?? 0) / 2 - 0.5, (y ?? 0) / 2 - 0.5, 0].map((w) => w * spacing);
+    const stack = {
+      ...view(element),
+      name: "stack",
+      viewport: {
+        element,
+        canvasToWorld: world,
+        worldToCanvas: ([x, y]: number[]) => [
+          ((x ?? 0) / spacing + 0.5) * 2,
+          ((y ?? 0) / spacing + 0.5) * 2,
+        ],
+        getCamera: () => ({ viewPlaneNormal: [0, 0, 1] }),
+      },
+      image: () => ({
+        assetId,
+        frame: 0,
+        pixels: pixelFrame([0, 0, 0], [1, 0, 0, 0, 1, 0], [spacing, spacing]),
+        size: [4, 3] as const,
+      }),
+    } as unknown as ShapeView;
+    render(
+      <LabelmapLayerContext.Provider value={layer}>
+        <ImageLabelmapOverlay view={stack} seriesId="s" sample={sample} />
+      </LabelmapLayerContext.Provider>,
+    );
+    const [first, ...rest] = points;
+    const down = pointer("pointerdown", first?.[0] ?? 0, first?.[1] ?? 0, 0);
+    act(() => {
+      element.dispatchEvent(down);
+      for (const [x, y] of rest) element.dispatchEvent(pointer("pointermove", x, y, -1));
+      element.dispatchEvent(pointer("pointerup", rest.at(-1)?.[0] ?? 0, rest.at(-1)?.[1] ?? 0, 0));
+    });
+    const painted = (value: number) =>
+      [...labelmap.voxels.keys()]
+        .filter((n) => labelmap.voxels[n] === value)
+        .map((n) => [n % 4, Math.floor(n / 4)]);
+    return { painted, strokes, taken: down.defaultPrevented };
+  };
+
+  it("paints the pixel under the pointer with the smallest brush, and records the stroke", () => {
+    const { painted, strokes, taken } = paint({}, [[3, 5]]);
+    expect(taken).toBe(true);
+    expect(painted(1)).toEqual([[1, 2]]);
+    expect(strokes).toHaveLength(1);
+  });
+
+  it("sizes the brush in pixels without a pixel spacing, in millimetres with one", () => {
+    // 3 pixels across: the pixel and its eight neighbours (√2 ≤ 1.5), over another label too.
+    expect(paint({ size: 3 }, [[3, 3]]).painted(1)).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+    // 1 mm on 0.5 mm pixels: the pixel and its four edge neighbours (0.5 mm away).
+    expect(paint({ size: 1 }, [[3, 3]], { spacing: 0.5 }).painted(1)).toEqual([
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [1, 2],
+    ]);
+  });
+
+  it("paints along the stroke, erases, and keeps to the range in threshold mode", () => {
+    expect(
+      paint({}, [
+        [1, 3],
+        [7, 3],
+      ]).painted(1),
+    ).toEqual([
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [3, 1],
+    ]);
+    // Pixel [0, 0] holds 2 to start with.
+    expect(paint({ mode: "eraser" }, [[1, 1]]).painted(2)).toEqual([]);
+    const sample: PixelSampler = ([i]) => i * 10;
+    expect(
+      paint({ mode: "threshold", size: 9, range: { lower: 15, upper: 25 } }, [[3, 3]], {
+        sample,
+      }).painted(1),
+    ).toEqual([
+      [2, 0],
+      [2, 1],
+      [2, 2],
+    ]);
+  });
+
+  it("leaves the pointer to the viewer when the armed mask is not the image's on screen", () => {
+    const { painted, strokes, taken } = paint({}, [[3, 5]], { assetId: "a2" });
+    expect(taken).toBe(false);
+    expect(painted(1)).toEqual([]);
+    expect(strokes).toHaveLength(0);
   });
 });

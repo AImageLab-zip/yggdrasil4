@@ -22,6 +22,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   assetPixelGeometry,
+  assetPixelSpacing,
   type LabelmapData,
   readLabelmapInWorker,
   sameGeometry,
@@ -910,6 +911,11 @@ export interface WorkspaceLabelmaps {
   unreadable(annotationId: string): string | undefined;
   /** Starts the reader's mask of slot `key` from annotation `from` (an edited proposal). */
   start(key: string, from: OpenedAnnotation): Promise<void>;
+  /**
+   * Whether the brush's size on masks of `target` is in millimetres: volumes and images with a
+   * pixel spacing; on other images (pictures) it is in pixels.
+   */
+  millimetres(target: Target): boolean;
 }
 
 export interface LabelmapsOptions {
@@ -923,6 +929,11 @@ export interface LabelmapsOptions {
   readonly canWrite: boolean;
   /** The open series: the only one masks are painted on. */
   readonly seriesId: string | undefined;
+  /**
+   * The image of the open series the task panel answers (its asset-level tasks): 2D masks are
+   * painted on it. A series of one image answers them on that image.
+   */
+  readonly image?: string | undefined;
   readonly undo: UndoStack;
 }
 
@@ -1000,6 +1011,7 @@ export function useWorkspaceLabelmaps({
   review,
   canWrite,
   seriesId,
+  image,
   undo,
 }: LabelmapsOptions): WorkspaceLabelmaps {
   const intl = useIntl();
@@ -1044,6 +1056,15 @@ export function useWorkspaceLabelmaps({
     const map = new Map<string, VolumeGeometry | null>();
     for (const { row, meta } of seriesAssets.data?.assets ?? []) {
       if (row.seriesId === seriesId) map.set(row.id, assetPixelGeometry(meta));
+    }
+    return map;
+  }, [seriesAssets.data, seriesId]);
+  // The image the panel answers: the one asked for, or the series' only image.
+  const onImage = image ?? (grids.size === 1 ? [...grids.keys()][0] : undefined);
+  const spacings = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const { row, meta } of seriesAssets.data?.assets ?? []) {
+      if (row.seriesId === seriesId) map.set(row.id, assetPixelSpacing(meta) !== null);
     }
     return map;
   }, [seriesAssets.data, seriesId]);
@@ -1093,8 +1114,11 @@ export function useWorkspaceLabelmaps({
         ...placeOf(target),
         labelmap: labelmap instanceof Labelmap ? labelmap : null,
         segments: segmentsOf(entry),
-        // Painting is on volumes only for now: 2D masks are shown read-only (WP-58 paints them).
-        editable: painting && editable(state) && target.kind === "series",
+        // 2D masks are painted on the image the panel answers.
+        editable:
+          painting &&
+          editable(state) &&
+          (target.kind === "series" || (target.kind === "asset" && target.id === onImage)),
         own: true,
       });
     }
@@ -1134,6 +1158,7 @@ export function useWorkspaceLabelmaps({
     tasks,
     geometry,
     grids,
+    onImage,
     seriesId,
     painting,
     userId,
@@ -1141,22 +1166,27 @@ export function useWorkspaceLabelmaps({
     version,
   ]);
 
-  // The armed task's slot on the open series, and its working copy (an empty one to start).
+  /** Whether the reader paints slot `target`'s mask now: the open series, or the panel's image. */
+  const paintedOn = (target: Target) =>
+    (target.kind === "series" && target.id === seriesId) ||
+    (target.kind === "asset" && target.id === onImage);
+  // The armed task's slot on the open series or the panel's image, and its working copy (an
+  // empty one to start).
   const armed = tool && tasks.get(tool.taskId);
   const armedKey = armed
     ? [...ownSlots].find(
-        ([, { entry, state }]) =>
-          entry.task.id === armed.task.id && state.info.target.kind === "series",
+        ([, { entry, state }]) => entry.task.id === armed.task.id && paintedOn(state.info.target),
       )?.[0]
     : undefined;
   const armedState = armedKey ? ownSlots.get(armedKey)?.state : undefined;
+  const armedOn = armedState ? geometryOf(armedState.info.target) : undefined;
   useEffect(() => {
-    if (!armed || !armedKey || !armedState || !geometry || !seriesId) return;
+    if (!armed || !armedKey || !armedState || !armedOn || !seriesId) return;
     if (armedState.value === undefined && editable(armedState)) {
-      store.create(armedKey, seriesId, armed, geometry);
+      store.create(armedKey, seriesId, armed, armedOn);
     }
     // `version`: once the device drafts are read, a slot without one gets its empty copy.
-  }, [armed, armedKey, armedState, geometry, seriesId, store, version]);
+  }, [armed, armedKey, armedState, armedOn, seriesId, store, version]);
 
   const segmentationTool = useMemo((): SegmentationTool | null => {
     if (!tool || !armed || !armedKey || !painting) return null;
@@ -1240,7 +1270,7 @@ export function useWorkspaceLabelmaps({
       if (mode) setBrushState((previous) => ({ ...previous, mode }));
       // The mask painted on is shown.
       for (const [key, { entry: own, state }] of ownSlots) {
-        if (own.task.id === taskId && state.info.target.kind === "series") setVisible(key, true);
+        if (own.task.id === taskId && paintedOn(state.info.target)) setVisible(key, true);
       }
     },
     disarm: () => setTool(null),
@@ -1252,7 +1282,8 @@ export function useWorkspaceLabelmaps({
     interpolate: () => {
       if (!segmentationTool || segmentationTool.mode === "eraser") return false;
       const labelmap = store.labelmap(segmentationTool.key);
-      if (!labelmap) return false;
+      // A 2D mask has one slice: nothing to interpolate.
+      if (!labelmap || labelmap.geometry.dimensions[2] < 2) return false;
       const axis = labelmap.axis === 0 || labelmap.axis === 1 ? labelmap.axis : 2;
       const diff = interpolateSlices(labelmap, segmentationTool.value, axis);
       if (!diff) return false;
@@ -1285,8 +1316,10 @@ export function useWorkspaceLabelmaps({
     start: async (key, from) => {
       const state = session.get(key);
       const entry = state && tasks.get(state.info.taskId);
-      if (!state || !entry || !geometry || state.info.target.kind !== "series") return;
-      await store.start(key, state.info.target.id, entry, from, geometry);
+      const on = state && geometryOf(state.info.target);
+      if (!state || !entry || !on || !seriesId || !paintedOn(state.info.target)) return;
+      await store.start(key, seriesId, entry, from, on);
     },
+    millimetres: (target) => target.kind !== "asset" || spacings.get(target.id) === true,
   };
 }

@@ -134,19 +134,26 @@ describe("generated tours", () => {
     );
   });
 
-  it("tell 2D labelmap tasks as masks shown on the image, and keep the brush keys for volumes", () => {
+  it("tell 2D labelmap tasks as masks painted on the image, without interpolation", () => {
     const seg = brain.tasks.find((task) => task.id === "tumor-seg");
     if (!seg) throw new Error("no labelmap task");
     const image = { ...seg, id: "lesion", name: "Lesion", level: "asset" as const };
     const manifest = { ...brain, tasks: [image, ...brain.tasks] } as Manifest;
     const lines = readable(workspaceTour({ ...options, manifest }));
-    expect(lines).toContain(
-      "labelmap-task (in task-lesion) | Lesion | Masks of this task lie on one image each and show over it in the viewer; their labels are listed here. | Required before the section can be submitted.",
+    const ofImage = lines.filter((line) => line.includes("(in task-lesion)"));
+    // The first labelmap task on screen takes the brush key, the image's here.
+    expect(ofImage[0]).toBe(
+      "labelmap-label-core (in task-lesion) | Lesion | Segment Necrotic core with the brush (B) on the image shown: each image has its own mask. | Required before the section can be submitted.",
     );
-    expect(lines.some((line) => line.includes("in task-lesion") && /brush/.test(line))).toBe(false);
-    // The volume task still gets the brush key, though the image task comes first.
+    expect(ofImage).toContain(
+      "labelmap-size (in task-lesion) | The brush diameter in millimetres, or in pixels on images without a pixel spacing; [ and ] change it.",
+    );
+    expect(ofImage.some((line) => line.startsWith("labelmap-interpolate"))).toBe(false);
     expect(lines).toContain(
-      "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush (B). | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
+      "labelmap-label-core (in task-tumor-seg) | Tumour segmentation | Segment Necrotic core with the brush. | Segment on T1c and FLAIR. Edema is the FLAIR hyperintensity outside the enhancing rim. | Required before the section can be submitted.",
+    );
+    expect(lines.some((line) => line.startsWith("labelmap-interpolate (in task-tumor-seg)"))).toBe(
+      true,
     );
   });
 

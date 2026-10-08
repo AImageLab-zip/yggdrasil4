@@ -76,6 +76,7 @@ const noLabelmaps = (session: AnnotationSession): WorkspaceLabelmaps => ({
   brush: { mode: "brush", size: 10, range: {} },
   geometry: undefined,
   geometryOf: () => undefined,
+  millimetres: () => true,
   store: new LabelmapStore(
     {
       read: async () => new Uint8Array(),

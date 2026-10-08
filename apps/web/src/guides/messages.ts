@@ -519,7 +519,7 @@ const generated = defineMessages({
   "guide.task.labelmapImage": {
     id: "guide.task.labelmapImage",
     defaultMessage:
-      "Masks of this task lie on one image each and show over it in the viewer; their labels are listed here.",
+      "{key, select, none {Segment {label} with the brush on the image shown: each image has its own mask.} other {Segment {label} with the brush ({key}) on the image shown: each image has its own mask.}}",
   },
   "guide.task.brushModes": {
     id: "guide.task.brushModes",
@@ -529,6 +529,11 @@ const generated = defineMessages({
   "guide.task.brushSize": {
     id: "guide.task.brushSize",
     defaultMessage: "The brush diameter in millimetres; [ and ] change it.",
+  },
+  "guide.task.brushSizeImage": {
+    id: "guide.task.brushSizeImage",
+    defaultMessage:
+      "The brush diameter in millimetres, or in pixels on images without a pixel spacing; [ and ] change it.",
   },
   "guide.task.interpolate": {
     id: "guide.task.interpolate",

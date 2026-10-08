@@ -447,4 +447,32 @@ describe("LabelmapStore, 2D masks on an image's pixel grid", () => {
     expect(info?.selector).toEqual(PIXEL_SELECTOR);
     await vi.waitFor(() => expect(drafts.size).toBe(0));
   });
+
+  it("starts an image's mask from a proposal's: mapped, saved with the pixel selector", async () => {
+    const { backend, session, store, entry, assets } = await setUp(new Map(), { image: true });
+    const voxels = new Uint8Array(7 * 5);
+    voxels[2 + 7 * 1] = 4; // pixel [2, 1]
+    const mask = uuidv7();
+    assets.set(mask, await writeLabelmap({ geometry: grid, voxels }));
+    const proposal = uuidv7();
+    await store.start(
+      imageKey,
+      seriesId,
+      entry,
+      {
+        row: { id: proposal } as never,
+        body: {
+          mask: { asset: mask, encoding: "nifti+gzip" },
+          segments: [{ value: 4, label: "edema" }],
+        },
+      },
+      grid,
+    );
+    expect(store.labelmap(imageKey)?.voxels[2 + 7 * 1]).toBe(2);
+    await session.flush();
+    const [info, , , , derivedFrom] = backend.create.mock.calls[0] ?? [];
+    expect(info?.target).toEqual({ kind: "asset", id: imageId });
+    expect(info?.selector).toEqual(PIXEL_SELECTOR);
+    expect(derivedFrom).toEqual([proposal]);
+  });
 });

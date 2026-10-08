@@ -32,7 +32,7 @@ import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
-import { ImageLabelmapOverlay } from "./LabelmapOverlay.tsx";
+import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
 import { Drafts, ShapeKeys, ShapeOverlay, type ShapeView } from "./ShapeOverlay.tsx";
 import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
@@ -148,6 +148,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   /** An image other than the first one shown failed to load or decode. */
   const [loadFailed, setLoadFailed] = useState(false);
   const [shapeView, setShapeView] = useState<ShapeView | null>(null);
+  const [sampler, setSampler] = useState<PixelSampler | null>(null);
   const drafts = useMemo(() => new Drafts(), []);
   const layer = useShapeLayer();
   /** The workspace's shapes as of the last render, for Cornerstone's event handlers. */
@@ -314,6 +315,10 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
           };
         },
       });
+      setSampler(
+        () => (pixel: readonly [number, number]) =>
+          pixelValue(viewport.getCornerstoneImage(), pixel),
+      );
       publish();
     })().catch((error: unknown) => {
       if (closed) return;
@@ -327,6 +332,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     return () => {
       closed = true;
       setShapeView(null);
+      setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
       exposeViewer(target.id, null, [], host);
       if (toolGroupRef.current) ToolGroupManager.destroyToolGroup(toolGroupRef.current);
@@ -550,7 +556,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
-      <ImageLabelmapOverlay view={shapeView} seriesId={target.id} />
+      <ImageLabelmapOverlay view={shapeView} seriesId={target.id} sample={sampler} />
       <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {ready && <Overlays overlay={overlay} />}
@@ -567,6 +573,30 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
     </div>
   );
+}
+
+/**
+ * The value of pixel `[column, row]` of a decoded image, for the threshold brush on 2D masks: the
+ * modality value (rescaled, as a CT's Hounsfield units) of a grey image, the luma (Rec. 601) of a
+ * colour one.
+ */
+export function pixelValue(
+  image: Types.IImage | undefined,
+  [column, row]: readonly [number, number],
+): number | undefined {
+  if (!image) return undefined;
+  const { columns, rows } = image;
+  if (column < 0 || row < 0 || column >= columns || row >= rows) return undefined;
+  const data = image.getPixelData();
+  const samples = image.numberOfComponents || (image.color ? 3 : 1);
+  const at = (column + columns * row) * samples;
+  if (samples >= 3) {
+    const [r = 0, g = 0, b = 0] = [data[at], data[at + 1], data[at + 2]];
+    return Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+  }
+  const stored = data[at];
+  if (stored === undefined) return undefined;
+  return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
 }
 
 function Overlays({ overlay }: { overlay: Overlay }) {

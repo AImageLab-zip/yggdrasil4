@@ -1,9 +1,10 @@
 /**
  * Labelmaps over one volume view (spec §6, §12): the workspace's masks drawn on a canvas over the
- * viewport, and the brush; and 2D masks over the image of a stack view (read-only). Each canvas pixel shows the voxel of the mask's canonical geometry
- * (`specs/geometry/volume-v1.md`) it falls in, so what is drawn is exactly what is stored. With a
- * segmentation tool armed, the primary button paints a disc of the tool's diameter (millimetres)
- * in the view's plane: the label, the label where the image's value lies in a range (threshold),
+ * viewport, and the brush; and 2D masks over the image of a stack view, painted the same way. Each
+ * canvas pixel shows the voxel of the mask's canonical geometry (`specs/geometry/volume-v1.md`)
+ * or the image pixel it falls in, so what is drawn is exactly what is stored. With a segmentation
+ * tool armed, the primary button paints a disc of the tool's diameter (millimetres; pixels on an
+ * image without a pixel spacing) in the view's plane: the label, the label where the image's value lies in a range (threshold),
  * or background (eraser). The workspace keeps the masks, saves and undoes each stroke.
  *
  * Our own layer rather than Cornerstone's segmentation tools: those keep their own labelmap
@@ -15,6 +16,7 @@ import {
   type Labelmap,
   LabelmapEdit,
   type LabelmapLayer,
+  type SegmentationTool,
   type ShownLabelmap,
   useLabelmapLayer,
 } from "@yggdrasil/viewer-shell";
@@ -210,35 +212,231 @@ function useMaskCanvas(
   }, [signature, opacity]);
 }
 
+/** A stroke's tool and mask, and how it paints them in one view. */
+interface Brush {
+  readonly tool: SegmentationTool;
+  readonly target: ShownLabelmap & { readonly labelmap: Labelmap };
+  readonly layer: LabelmapLayer;
+  /** Paints one disc of the tool centred on world position `centre`. */
+  readonly dab: (edit: LabelmapEdit, centre: Vec3) => void;
+  /** A stroke starts on `labelmap`. */
+  readonly begin?: (labelmap: Labelmap) => void;
+}
+
+/** The view's plane axes (unit, world) and world units (millimetres) per CSS pixel. */
+function axesOf(view: ShapeView) {
+  const origin = vec(view.viewport.canvasToWorld([0, 0]));
+  const right = sub(vec(view.viewport.canvasToWorld([1, 0])), origin);
+  const down = sub(vec(view.viewport.canvasToWorld([0, 1])), origin);
+  const mm = norm(down) || 1;
+  return { u: scaled(right, 1 / (norm(right) || 1)), v: scaled(down, 1 / mm), mm };
+}
+
 /**
- * 2D masks over a stack view (asset-level labelmaps): read-only, on the image they lie on. Painting
- * on single images is not offered yet.
+ * The brush over one view: with a tool armed (`brush()` is not null) the primary button paints
+ * strokes, which go to the layer once finished, and the cursor circle shows the brush's diameter.
+ * It takes the primary button before Cornerstone's tools see it; the other buttons and the wheel
+ * stay theirs, so the reader can pan, zoom and scroll while painting.
+ */
+function useBrush(
+  view: ShapeView,
+  brush: () => Brush | null,
+  cursor: RefObject<SVGCircleElement | null>,
+) {
+  const element = view.viewport.element;
+  const current = useRef(brush);
+  current.current = brush;
+  useEffect(() => {
+    let stroke: { edit: LabelmapEdit; last: Vec3; key: string; brush: Brush } | null = null;
+    const canvasPoint = (event: PointerEvent): [number, number] => {
+      const box = element.getBoundingClientRect();
+      return [event.clientX - box.left, event.clientY - box.top];
+    };
+    const worldAt = (event: PointerEvent) => vec(view.viewport.canvasToWorld(canvasPoint(event)));
+    const showCursor = (event: PointerEvent | null) => {
+      const circle = cursor.current;
+      if (!circle) return;
+      const now = current.current();
+      if (!now || !event) {
+        circle.setAttribute("visibility", "hidden");
+        return;
+      }
+      const [x, y] = canvasPoint(event);
+      circle.setAttribute("cx", String(x));
+      circle.setAttribute("cy", String(y));
+      circle.setAttribute("r", String(now.tool.size / 2 / axesOf(view).mm));
+      circle.setAttribute("stroke", now.tool.mode === "eraser" ? "#ffffff" : now.tool.color);
+      circle.setAttribute("stroke-dasharray", now.tool.mode === "eraser" ? "4 3" : "none");
+      circle.setAttribute("visibility", "visible");
+    };
+    /** Paints from `from` to `to`: discs at most a quarter diameter apart. */
+    const segment = (brush: Brush, edit: LabelmapEdit, from: Vec3, to: Vec3) => {
+      const length = norm(sub(to, from));
+      const count = Math.max(1, Math.ceil(length / Math.max(brush.tool.size / 4, 0.1)));
+      for (let s = 1; s <= count; s++) brush.dab(edit, add(from, scaled(sub(to, from), s / count)));
+    };
+
+    const down = (event: PointerEvent) => {
+      const now = current.current();
+      if (event.button !== 0 || !now) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      element.setPointerCapture?.(event.pointerId);
+      const { labelmap } = now.target;
+      now.begin?.(labelmap);
+      const edit = new LabelmapEdit(labelmap);
+      const world = worldAt(event);
+      now.dab(edit, world);
+      labelmap.changed();
+      stroke = { edit, last: world, key: now.target.key, brush: now };
+    };
+    const move = (event: PointerEvent) => {
+      showCursor(event);
+      if (!stroke) return;
+      const world = worldAt(event);
+      segment(stroke.brush, stroke.edit, stroke.last, world);
+      stroke.last = world;
+      stroke.edit.labelmap.changed();
+    };
+    // A cancelled pointer (a touch taken over by the browser, a pen leaving) ends the stroke too:
+    // what it painted is kept, marked unsaved and undoable. Its `button` is -1.
+    const up = (event: PointerEvent) => {
+      if (!stroke || (event.type === "pointerup" && event.button !== 0)) return;
+      event.stopPropagation();
+      const { edit, key, brush } = stroke;
+      stroke = null;
+      const diff = edit.finish();
+      if (diff) brush.layer.stroke(key, diff);
+    };
+    const leave = () => showCursor(null);
+    element.addEventListener("pointerdown", down, { capture: true });
+    element.addEventListener("pointermove", move);
+    element.addEventListener("pointerup", up, { capture: true });
+    element.addEventListener("pointercancel", up, { capture: true });
+    element.addEventListener("pointerleave", leave);
+    return () => {
+      element.removeEventListener("pointerdown", down, { capture: true });
+      element.removeEventListener("pointermove", move);
+      element.removeEventListener("pointerup", up, { capture: true });
+      element.removeEventListener("pointercancel", up, { capture: true });
+      element.removeEventListener("pointerleave", leave);
+    };
+  }, [element, view, cursor]);
+}
+
+/** The voxel a mask's value is painted only where, in threshold mode, the image's value lies. */
+function inRange(tool: SegmentationTool, found: number | undefined): boolean {
+  const { lower = Number.NEGATIVE_INFINITY, upper = Number.POSITIVE_INFINITY } = tool.range;
+  return found !== undefined && found >= lower && found <= upper;
+}
+
+/** Paints one disc of `tool` centred on `centre` in a volume view's plane. */
+function volumeDab(
+  view: ShapeView,
+  edit: LabelmapEdit,
+  centre: Vec3,
+  tool: SegmentationTool,
+  sample: Sampler | null,
+) {
+  const { geometry } = edit.labelmap;
+  const [I, J, K] = geometry.dimensions;
+  const { u, v } = axesOf(view);
+  const radius = tool.size / 2;
+  const step = Math.min(...geometry.spacing) / 2;
+  const n = Math.ceil(radius / step);
+  const threshold = tool.mode === "threshold" ? sample : null;
+  const value = tool.mode === "eraser" ? 0 : tool.value;
+  const seen = new Set<number>();
+  for (let a = -n; a <= n; a++) {
+    for (let b = -n; b <= n; b++) {
+      if ((a * a + b * b) * step * step > radius * radius) continue;
+      const point = add(centre, add(scaled(u, a * step), scaled(v, b * step)));
+      const [i, j, k] = worldToIndex(geometry, point).map(Math.round) as [number, number, number];
+      if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) continue;
+      const index = i + I * (j + J * k);
+      if (seen.has(index)) continue;
+      seen.add(index);
+      if (threshold && !inRange(tool, threshold(indexToWorld(geometry, [i, j, k])))) continue;
+      edit.set(index, value);
+    }
+  }
+}
+
+/** The value of pixel `[column, row]` of the image on screen, for the threshold brush. */
+export type PixelSampler = (pixel: readonly [number, number]) => number | undefined;
+
+/**
+ * Paints one disc of `tool` centred on world position `centre` on a 2D mask of `image` (its pixel
+ * grid, `volume-v1.md` §6): every pixel whose centre lies within the brush's radius, measured in
+ * world units (millimetres where the image has a pixel spacing, pixels where it has none), and
+ * always the pixel under the centre, so the smallest brush paints one pixel. In threshold mode
+ * only pixels whose image value lies in the range.
+ */
+export function imageDab(
+  image: ViewImage,
+  edit: LabelmapEdit,
+  centre: Vec3,
+  tool: SegmentationTool,
+  sample: PixelSampler | null,
+) {
+  const [I, J] = edit.labelmap.geometry.dimensions;
+  const { pixels } = image;
+  const [cx, cy] = pixels.fromWorld(centre);
+  const origin = pixels.toWorld([0, 0]);
+  const sx = norm(sub(pixels.toWorld([1, 0]), origin)) || 1;
+  const sy = norm(sub(pixels.toWorld([0, 1]), origin)) || 1;
+  const radius = tool.size / 2;
+  const value = tool.mode === "eraser" ? 0 : tool.value;
+  const put = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= I || j >= J) return;
+    if (tool.mode === "threshold" && !inRange(tool, sample?.([i, j]))) return;
+    edit.set(i + I * j, value);
+  };
+  for (let j = Math.ceil(cy - radius / sy); j <= Math.floor(cy + radius / sy); j++) {
+    for (let i = Math.ceil(cx - radius / sx); i <= Math.floor(cx + radius / sx); i++) {
+      if (((i - cx) * sx) ** 2 + ((j - cy) * sy) ** 2 <= radius * radius) put(i, j);
+    }
+  }
+  put(Math.round(cx), Math.round(cy));
+}
+
+/**
+ * 2D masks over a stack view (asset-level labelmaps), on the image they lie on; with the brush
+ * armed on the reader's mask of the image on screen, the primary button paints it.
  */
 export function ImageLabelmapOverlay({
   view,
   seriesId,
+  sample,
 }: {
   view: ShapeView | null;
   seriesId: string;
+  sample: PixelSampler | null;
 }) {
   const layer = useLabelmapLayer();
   if (!layer || !view) return null;
-  return <ImageOverlay layer={layer} view={view} seriesId={seriesId} />;
+  return <ImageOverlay layer={layer} view={view} seriesId={seriesId} sample={sample} />;
 }
 
 function ImageOverlay({
   layer,
   view,
   seriesId,
+  sample,
 }: {
   layer: LabelmapLayer;
   view: ShapeView;
   seriesId: string;
+  sample: PixelSampler | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const cursor = useRef<SVGCircleElement>(null);
   const shown = layer.labelmaps.filter(
     (item) => item.seriesId === seriesId && item.assetId !== undefined,
   );
+  const current = useRef({ shown, layer, sample });
+  current.current = { shown, layer, sample };
   useMaskCanvas(canvas, view, shown, () => imageMasks(shown, view.image()), layer.opacity);
   useEffect(() => {
     const target = canvas.current;
@@ -246,14 +444,45 @@ function ImageOverlay({
     exposeLabelmapCanvas(seriesId, view.name, target);
     return () => exposeLabelmapCanvas(seriesId, view.name, null);
   }, [seriesId, view.name]);
+  // The brush paints the armed mask only while its image is the one on screen, on its grid.
+  const brush = (): Brush | null => {
+    const { layer, shown, sample } = current.current;
+    const tool = layer.tool;
+    const image = view.image();
+    if (!tool || !image) return null;
+    const target = shown.find((item) => item.key === tool.key && item.editable);
+    if (!target?.labelmap || imageMasks([target], image).length === 0) return null;
+    return {
+      tool,
+      target: { ...target, labelmap: target.labelmap },
+      layer,
+      dab: (edit, centre) => imageDab(image, edit, centre, tool, sample),
+    };
+  };
+  useBrush(view, brush, cursor);
+  const armed = layer.tool !== null && shown.some((item) => item.key === layer.tool?.key);
+  useEffect(() => {
+    if (!armed) cursor.current?.setAttribute("visibility", "hidden");
+  }, [armed]);
   return (
-    <canvas
-      ref={canvas}
-      aria-hidden
-      className="pointer-events-none absolute inset-0 size-full [image-rendering:pixelated]"
-      data-guide="labelmap-overlay"
-      data-view={view.name}
-    />
+    <>
+      <canvas
+        ref={canvas}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 size-full [image-rendering:pixelated]"
+        data-guide="labelmap-overlay"
+        data-view={view.name}
+      />
+      <svg aria-hidden className="pointer-events-none absolute inset-0 size-full overflow-hidden">
+        <circle
+          ref={cursor}
+          fill="none"
+          strokeWidth={1.5}
+          visibility="hidden"
+          data-guide="labelmap-brush"
+        />
+      </svg>
+    </>
   );
 }
 
@@ -297,7 +526,6 @@ function Overlay({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGCircleElement>(null);
-  const element = view.viewport.element;
   const shown = layer.labelmaps.filter(
     (item) => item.seriesId === seriesId && item.assetId === undefined,
   );
@@ -317,131 +545,25 @@ function Overlay({
     return () => exposeLabelmapCanvas(seriesId, view.name, null);
   }, [seriesId, view.name]);
 
-  // The brush takes the primary button before Cornerstone's tools see it; the other buttons and
-  // the wheel stay theirs, so the reader can pan, zoom and scroll while painting.
-  useEffect(() => {
-    let stroke: { edit: LabelmapEdit; last: Vec3; key: string } | null = null;
-    const canvasPoint = (event: PointerEvent): [number, number] => {
-      const box = element.getBoundingClientRect();
-      return [event.clientX - box.left, event.clientY - box.top];
-    };
-    const worldAt = (event: PointerEvent) => vec(view.viewport.canvasToWorld(canvasPoint(event)));
-    /** The view's plane axes (unit, world) and millimetres per CSS pixel. */
-    const axes = () => {
-      const origin = vec(view.viewport.canvasToWorld([0, 0]));
-      const right = sub(vec(view.viewport.canvasToWorld([1, 0])), origin);
-      const down = sub(vec(view.viewport.canvasToWorld([0, 1])), origin);
-      const mm = norm(down) || 1;
-      return { u: scaled(right, 1 / (norm(right) || 1)), v: scaled(down, 1 / mm), mm };
-    };
-    const showCursor = (event: PointerEvent | null) => {
-      const circle = cursor.current;
-      if (!circle) return;
-      const now = current.current.armed;
-      if (!now || !event) {
-        circle.setAttribute("visibility", "hidden");
-        return;
-      }
-      const [x, y] = canvasPoint(event);
-      circle.setAttribute("cx", String(x));
-      circle.setAttribute("cy", String(y));
-      circle.setAttribute("r", String(now.tool.size / 2 / axes().mm));
-      circle.setAttribute("stroke", now.tool.mode === "eraser" ? "#ffffff" : now.tool.color);
-      circle.setAttribute("stroke-dasharray", now.tool.mode === "eraser" ? "4 3" : "none");
-      circle.setAttribute("visibility", "visible");
-    };
-    /** Paints one disc centred on `centre`, in the view's plane. */
-    const dab = (edit: LabelmapEdit, centre: Vec3) => {
-      const now = current.current.armed;
-      if (!now) return;
-      const { tool } = now;
-      const { geometry } = edit.labelmap;
-      const [I, J, K] = geometry.dimensions;
-      const { u, v } = axes();
-      const radius = tool.size / 2;
-      const step = Math.min(...geometry.spacing) / 2;
-      const n = Math.ceil(radius / step);
-      const { lower = Number.NEGATIVE_INFINITY, upper = Number.POSITIVE_INFINITY } = tool.range;
-      const threshold = tool.mode === "threshold" ? current.current.sample : null;
-      const value = tool.mode === "eraser" ? 0 : tool.value;
-      const seen = new Set<number>();
-      for (let a = -n; a <= n; a++) {
-        for (let b = -n; b <= n; b++) {
-          if ((a * a + b * b) * step * step > radius * radius) continue;
-          const point = add(centre, add(scaled(u, a * step), scaled(v, b * step)));
-          const [i, j, k] = worldToIndex(geometry, point).map(Math.round) as [
-            number,
-            number,
-            number,
-          ];
-          if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) continue;
-          const index = i + I * (j + J * k);
-          if (seen.has(index)) continue;
-          seen.add(index);
-          if (threshold) {
-            const found = threshold(indexToWorld(geometry, [i, j, k]));
-            if (found === undefined || found < lower || found > upper) continue;
-          }
-          edit.set(index, value);
-        }
-      }
-    };
-    /** Paints from `from` to `to`: discs at most a quarter diameter apart. */
-    const segment = (edit: LabelmapEdit, from: Vec3, to: Vec3) => {
-      const size = current.current.armed?.tool.size ?? 1;
-      const length = norm(sub(to, from));
-      const count = Math.max(1, Math.ceil(length / Math.max(size / 4, 0.1)));
-      for (let s = 1; s <= count; s++) dab(edit, add(from, scaled(sub(to, from), s / count)));
-    };
-
-    const down = (event: PointerEvent) => {
-      const now = current.current.armed;
-      if (event.button !== 0 || !now?.target.labelmap) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      element.setPointerCapture?.(event.pointerId);
-      const labelmap = now.target.labelmap;
-      const normal = view.viewport.getCamera().viewPlaneNormal;
-      if (normal) labelmap.axis = axisAlong(now.target, vec(normal));
-      const edit = new LabelmapEdit(labelmap);
-      const world = worldAt(event);
-      dab(edit, world);
-      labelmap.changed();
-      stroke = { edit, last: world, key: now.target.key };
-    };
-    const move = (event: PointerEvent) => {
-      showCursor(event);
-      if (!stroke) return;
-      const world = worldAt(event);
-      segment(stroke.edit, stroke.last, world);
-      stroke.last = world;
-      stroke.edit.labelmap.changed();
-    };
-    // A cancelled pointer (a touch taken over by the browser, a pen leaving) ends the stroke too:
-    // what it painted is kept, marked unsaved and undoable. Its `button` is -1.
-    const up = (event: PointerEvent) => {
-      if (!stroke || (event.type === "pointerup" && event.button !== 0)) return;
-      event.stopPropagation();
-      const { edit, key } = stroke;
-      stroke = null;
-      const diff = edit.finish();
-      if (diff) current.current.layer.stroke(key, diff);
-    };
-    const leave = () => showCursor(null);
-    element.addEventListener("pointerdown", down, { capture: true });
-    element.addEventListener("pointermove", move);
-    element.addEventListener("pointerup", up, { capture: true });
-    element.addEventListener("pointercancel", up, { capture: true });
-    element.addEventListener("pointerleave", leave);
-    return () => {
-      element.removeEventListener("pointerdown", down, { capture: true });
-      element.removeEventListener("pointermove", move);
-      element.removeEventListener("pointerup", up, { capture: true });
-      element.removeEventListener("pointercancel", up, { capture: true });
-      element.removeEventListener("pointerleave", leave);
-    };
-  }, [element, view]);
+  useBrush(
+    view,
+    () => {
+      const { armed: now, sample: sampler } = current.current;
+      const labelmap = now?.target.labelmap;
+      if (!now || !labelmap) return null;
+      return {
+        tool: now.tool,
+        target: { ...now.target, labelmap },
+        layer: current.current.layer,
+        dab: (edit, centre) => volumeDab(view, edit, centre, now.tool, sampler),
+        begin: (painted) => {
+          const normal = view.viewport.getCamera().viewPlaneNormal;
+          if (normal) painted.axis = axisAlong(now.target, vec(normal));
+        },
+      };
+    },
+    cursor,
+  );
 
   // The cursor goes when the tool is put down.
   useEffect(() => {

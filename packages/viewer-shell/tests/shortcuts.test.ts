@@ -187,4 +187,21 @@ describe("UndoStack", () => {
       redoLabel: undefined,
     });
   });
+
+  test("keeps one history per scope until cleared", () => {
+    const stack = new UndoStack();
+    stack.use("a");
+    stack.push({ label: "on a", undo: noop, redo: noop });
+    stack.use("b");
+    expect(stack.getState()).toMatchObject({ canUndo: false, canRedo: false });
+    stack.push({ label: "on b", undo: noop, redo: noop });
+    stack.undo();
+    stack.use("a");
+    expect(stack.getState()).toMatchObject({ undoLabel: "on a", canRedo: false });
+    stack.use("b");
+    expect(stack.getState()).toMatchObject({ canUndo: false, redoLabel: "on b" });
+    stack.clear();
+    stack.use("a");
+    expect(stack.getState()).toMatchObject({ canUndo: false, canRedo: false });
+  });
 });

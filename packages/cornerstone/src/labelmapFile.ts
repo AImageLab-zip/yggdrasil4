@@ -205,6 +205,15 @@ export function assetPixelGeometry(meta: AssetMeta): VolumeGeometry | null {
 }
 
 /**
+ * The size of an image's pixels in millimetres, `[column, row]` spacing (DICOM Pixel Spacing), or
+ * null when it has none (pictures): a brush on its 2D masks is then sized in pixels.
+ */
+export function assetPixelSpacing(meta: AssetMeta): readonly [number, number] | null {
+  const [row, column] = meta.dicom?.pixelSpacing ?? [];
+  return row !== undefined && column !== undefined && row > 0 && column > 0 ? [column, row] : null;
+}
+
+/**
  * Whether two geometries are the same within §6's tolerances: equal dimensions, origin and
  * spacing within ε_mm of the spacing, directions within ε_dir.
  */

@@ -485,6 +485,9 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
       250,
     );
   };
+  // Undo and redo per image where the panel follows the viewer's image (asset-level tasks):
+  // each image keeps its history while the item is open.
+  useEffect(() => undo.use(followsViewer ? (asset ?? "") : ""), [undo, followsViewer, asset]);
   const openPath = useMemo(() => pathOf(open), [open]);
   const shapes = useWorkspaceShapes({
     session,
@@ -511,6 +514,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     review: mode === "review",
     canWrite,
     seriesId: series?.id,
+    image: series ? asset : undefined,
     undo,
   });
   // Background sync: every device draft of the project reaches the server, after unlocking (the
