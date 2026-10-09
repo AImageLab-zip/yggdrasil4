@@ -9,7 +9,9 @@
  *   `active` by admitting the second admin, with two sites, a manifest and a de-identification
  *   UID secret.
  * - Synthetic data, encrypted and uploaded: a DICOM CT series and a NIfTI MR volume for a patient
- *   of one site, and a PNG photo uploaded by the annotator for a patient of the other.
+ *   of one site, a PNG photo uploaded by the annotator for a patient of the other, and a brain MR
+ *   study of four sequences (T1, T1c, T2, FLAIR) for a third patient, which opens in the
+ *   `t1-t1c-t2-flair` hanging protocol.
  *
  * Each step checks what already exists, so running it again changes nothing. Data is created
  * only while the project has no patients. Data, texts and the secret written before YGG1 1.1
@@ -55,7 +57,13 @@ import {
   USERS_FILE,
   withApi,
 } from "./seed/project.ts";
-import { ctSeries, niftiVolume, photoPng } from "./seed/synthetic.ts";
+import {
+  type BrainSequence,
+  brainSeries,
+  ctSeries,
+  niftiVolume,
+  photoPng,
+} from "./seed/synthetic.ts";
 
 const API_PORT = 8190;
 
@@ -496,6 +504,82 @@ async function seedData(
   log("patient SEED-002: photo (PNG), uploaded by the annotator");
 }
 
+const BRAIN_SEQUENCES: readonly { id: BrainSequence; description: string }[] = [
+  { id: "t1", description: "Synthetic T1" },
+  { id: "t1c", description: "Synthetic T1 post-contrast" },
+  { id: "t2", description: "Synthetic T2" },
+  { id: "flair", description: "Synthetic FLAIR" },
+];
+
+/**
+ * A brain MR study of four sequences (WP-73) for patient SEED-003 of Modena, filed under the
+ * `brain` entry, so the `t1-t1c-t2-flair` hanging protocol opens on seeded data. Added once: when
+ * no series of that entry exists (databases seeded before it get it on the next `make seed`).
+ */
+async function seedBrain(project: Project, ada: Person, siteIds: Map<string, string>) {
+  const listed = ok(
+    await ada.session.api.GET("/v1/projects/{project_id}/series", {
+      params: { path: { project_id: project.id }, query: { limit: 500 } },
+    }),
+    "listing series",
+  );
+  if (listed.items.some((series) => series.modality === "brain")) return;
+  const key = await project.epochKey();
+  const asAda = new Uploader(ada, project, key.epoch, await epochSecret(project.id, key));
+  const patient = await asAda.patient(siteIds.get("Modena") ?? "", {
+    kind: "patient",
+    pseudonym: "SEED-003",
+    form: { sex: { choice: "male" }, age: { value: 47 } },
+  });
+  const study = await asAda.study(patient, 0, {
+    kind: "study",
+    timepoint: "baseline",
+    date: "2022-05-10",
+    label: "brain MRI",
+  });
+  // brainSeries's geometry: 32×32 pixels of 4 mm, 12 slices 5 mm apart, centred on the origin.
+  const origin = -(31 * 4) / 2;
+  for (const { id: sequence, description } of BRAIN_SEQUENCES) {
+    const files = brainSeries("SEED-003", sequence, { description }).files;
+    const seriesId = await asAda.series(study, "brain", "ygg.volume@1", {
+      kind: "series",
+      description,
+      sequence,
+      header: { Modality: "MR", SliceThickness: 5 },
+      geometry: {
+        dimensions: [32, 32, 12],
+        spacing: [4, 4, 5],
+        origin: [origin, origin, -30],
+        direction: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ],
+      },
+    });
+    await asAda.assets(
+      seriesId,
+      files.map((bytes, index) => ({
+        bytes,
+        meta: {
+          kind: "asset",
+          format: "dicom",
+          mediaType: "application/dicom",
+          dicom: {
+            instanceNumber: index + 1,
+            rows: 32,
+            columns: 32,
+            imagePositionPatient: [origin, origin, (index - 6) * 5],
+            imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+            pixelSpacing: [4, 4],
+          },
+        },
+      })),
+    );
+  }
+  log("patient SEED-003: brain MR study (T1, T1c, T2, FLAIR as DICOM)");
+}
+
 /** Whether a small object (base64) is of version 1: written before YGG1 1.1. */
 function isVersion1(enc: string): boolean {
   return Buffer.from(enc, "base64")[0] === 1;
@@ -625,6 +709,7 @@ async function seed(apiUrl: string): Promise<void> {
   await seedSecret(project);
   await seedTexts(project);
   await seedData(project, ada, chiara, siteIds);
+  await seedBrain(project, ada, siteIds);
   await project.replay();
   log(`done: ${SLUG} is active at epoch ${project.log.epoch}; recovery codes in ${USERS_FILE}`);
 }

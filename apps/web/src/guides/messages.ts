@@ -420,6 +420,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Per modality: accepted formats, de-identification, layout and hanging protocol.",
   },
+  "guide.setup.preview": {
+    id: "guide.setup.preview",
+    defaultMessage:
+      "The workspace this draft generates, on synthetic sample images, updated as you edit.",
+  },
   "guide.setup.tasks.list": {
     id: "guide.setup.tasks.list",
     defaultMessage: "The tasks readers answer, in the order the task panel shows them.",

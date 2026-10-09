@@ -47,6 +47,7 @@ import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { AccountMenu } from "../shell/Layout.tsx";
+import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
 import { type Located, locate, progress } from "../workspace/worklist.ts";
 
@@ -438,10 +439,15 @@ function TopBar({
   );
 }
 
+type WorkspaceSearch = { item?: string; asset?: string; volume?: number; form?: UrlFormFilters };
+
 function Workspace({ project, userId }: { project: Project; userId: string }) {
   const intl = useIntl();
-  const { item, asset, volume } = route.useSearch();
-  const navigate = route.useNavigate();
+  const { item, asset, volume, form } = route.useSearch();
+  const routeNavigate = route.useNavigate();
+  // Every move keeps the worklist's clinical form filters (`?form=`).
+  const navigate = ({ search, replace }: { search: WorkspaceSearch; replace?: boolean }) =>
+    routeNavigate({ search: { ...search, ...(form && { form }) }, ...(replace && { replace }) });
   const index = useQuery(projectIndexQuery(project.id));
   const sites = useQuery(sitesQuery(project.id));
   const manifest = usePublishedManifest(project);
@@ -451,6 +457,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     [manifest],
   );
   const [view, setView] = useState<WorklistView | null>(null);
+  const formControls = useMemo(() => formFilterControls(manifest, registry), [manifest]);
+  const formTypes = useMemo(() => fieldTypes(manifest, registry), [manifest]);
   const located = useMemo(() => (index.data ? locate(index.data, item) : {}), [index.data, item]);
   const open = useMemo(
     () => ({ ...located, assetId: located.series ? asset : undefined }),
@@ -597,6 +605,16 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
         onViewChange={setView}
         syncing={index.isFetching}
         onRefresh={() => void index.refetch()}
+        form={{
+          controls: formControls,
+          types: formTypes,
+          filters: form,
+          onFiltersChange: (next) =>
+            void routeNavigate({
+              search: { item, asset, volume, ...(next && { form: next }) },
+              replace: true,
+            }),
+        }}
       />
     );
   }

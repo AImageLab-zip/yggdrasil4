@@ -32,12 +32,14 @@ import {
   dropRefs,
   freshId,
   type Named,
+  readDraft,
   renamed,
   renameRefs,
   useDraft,
 } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
   enabledTitle: { id: "wizard.modalities.enabledTitle", defaultMessage: "Project modalities" },
@@ -507,9 +509,12 @@ function Catalog({ wizard }: { wizard: WizardState }) {
 
 export function ModalitiesStep({ wizard }: { wizard: WizardState }) {
   return (
-    <ReadOnly wizard={wizard}>
-      <Entries wizard={wizard} />
-      <Catalog wizard={wizard} />
-    </ReadOnly>
+    <div className="flex flex-col gap-4">
+      <ReadOnly wizard={wizard}>
+        <Entries wizard={wizard} />
+        <Catalog wizard={wizard} />
+      </ReadOnly>
+      <WorkspacePreview draft={readDraft(wizard.text)} />
+    </div>
   );
 }

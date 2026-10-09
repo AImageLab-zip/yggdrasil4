@@ -29,6 +29,7 @@ import {
   dropRefs,
   freshId,
   type Named,
+  readDraft,
   renamed,
   renameRefs,
   structureOf,
@@ -36,6 +37,7 @@ import {
 } from "./model.ts";
 import { ProblemList } from "./ProblemList.tsx";
 import { ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
   timepointsTitle: { id: "wizard.structure.timepointsTitle", defaultMessage: "Timepoints" },
@@ -451,10 +453,13 @@ function FormFields({ wizard }: { wizard: WizardState }) {
 
 export function StructureStep({ wizard }: { wizard: WizardState }) {
   return (
-    <ReadOnly wizard={wizard}>
-      <Timepoints wizard={wizard} />
-      <RequiredSeries wizard={wizard} />
-      <FormFields wizard={wizard} />
-    </ReadOnly>
+    <div className="flex flex-col gap-4">
+      <ReadOnly wizard={wizard}>
+        <Timepoints wizard={wizard} />
+        <RequiredSeries wizard={wizard} />
+        <FormFields wizard={wizard} />
+      </ReadOnly>
+      <WorkspacePreview draft={readDraft(wizard.text)} />
+    </div>
   );
 }

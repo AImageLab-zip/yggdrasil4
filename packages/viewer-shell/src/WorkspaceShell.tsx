@@ -73,6 +73,12 @@ export interface WorkspaceShellProps {
   undoScope?: string;
   /** The page's own undo stack, when code outside the shell pushes to it too; else the shell's. */
   undo?: UndoStack;
+  /**
+   * Inside another page (the setup wizard's preview, WP-73): the shell fills its container rather
+   * than the window, takes keys only while the focus is inside it, uses no landmarks (the page has
+   * its own) and has no Guide button (the page's covers it).
+   */
+  embedded?: boolean;
 }
 
 /** Undo and redo buttons, the toolbar's first group. */
@@ -153,6 +159,7 @@ export function WorkspaceShell({
   onGuide,
   undoScope,
   undo: pageUndo,
+  embedded = false,
 }: WorkspaceShellProps) {
   const intl = useIntl();
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -169,12 +176,18 @@ export function WorkspaceShell({
   const [sidePanels, setSidePanels] = useState<HTMLElement | null>(null);
   const worklistId = useId();
   const tasksId = useId();
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => shortcuts.handle(event);
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [shortcuts]);
+    const target: Window | HTMLElement | null = embedded ? root : window;
+    if (!target) return;
+    const onKeyDown = (event: Event) => shortcuts.handle(event as KeyboardEvent);
+    target.addEventListener("keydown", onKeyDown);
+    return () => target.removeEventListener("keydown", onKeyDown);
+  }, [shortcuts, embedded, root]);
+  // Landmarks belong to the page around an embedded shell.
+  const Main = embedded ? "section" : "main";
+  const Aside = embedded ? "section" : "aside";
 
   // A new scope (another item on screen) clears the stack.
   useEffect(() => undo.clear(), [undo, undoScope]);
@@ -205,7 +218,11 @@ export function WorkspaceShell({
     <ShellContext.Provider value={value}>
       <ShellShortcuts onCheatSheet={() => setCheatSheet(true)} />
       <div
-        className="flex h-dvh flex-col overflow-hidden bg-canvas text-fg"
+        ref={setRoot}
+        className={cn(
+          "flex flex-col overflow-hidden bg-canvas text-fg",
+          embedded ? "h-full" : "h-dvh",
+        )}
         data-guide="workspace"
         data-focus-mode={focusMode || undefined}
         data-layout={compact ? "phone" : "desktop"}
@@ -251,16 +268,18 @@ export function WorkspaceShell({
               data-guide="open-shortcuts"
             />
           )}
-          <Button
-            variant="ghost"
-            onPress={onGuide ?? (() => setCheatSheet(true))}
-            data-guide="guide-button"
-          >
-            <CircleHelp aria-hidden />
-            <span className="max-sm:sr-only">
-              <FormattedMessage {...messages.guide} />
-            </span>
-          </Button>
+          {!embedded && (
+            <Button
+              variant="ghost"
+              onPress={onGuide ?? (() => setCheatSheet(true))}
+              data-guide="guide-button"
+            >
+              <CircleHelp aria-hidden />
+              <span className="max-sm:sr-only">
+                <FormattedMessage {...messages.guide} />
+              </span>
+            </Button>
+          )}
           {compact ? (
             <IconButton
               icon={SquareCheckBig}
@@ -281,7 +300,7 @@ export function WorkspaceShell({
         </header>
         <div className="flex min-h-0 flex-1">
           {!compact && (
-            <aside
+            <Aside
               id={worklistId}
               aria-label={intl.formatMessage(messages.worklist)}
               hidden={focusMode || !worklistOpen}
@@ -289,9 +308,9 @@ export function WorkspaceShell({
               data-guide="workspace-worklist"
             >
               {worklist}
-            </aside>
+            </Aside>
           )}
-          <main
+          <Main
             aria-label={intl.formatMessage(messages.viewer)}
             data-theme="dark"
             className="relative flex min-w-0 flex-1 flex-col bg-bark-950"
@@ -320,9 +339,9 @@ export function WorkspaceShell({
               )}
             </Toolbar>
             <div className="relative min-h-0 flex-1 overflow-hidden">{children}</div>
-          </main>
+          </Main>
           {!compact && (
-            <aside
+            <Aside
               id={tasksId}
               aria-label={intl.formatMessage(messages.tasks)}
               hidden={focusMode || !tasksOpen}
@@ -330,7 +349,7 @@ export function WorkspaceShell({
               data-guide="workspace-task-panel"
             >
               {taskZone}
-            </aside>
+            </Aside>
           )}
         </div>
       </div>

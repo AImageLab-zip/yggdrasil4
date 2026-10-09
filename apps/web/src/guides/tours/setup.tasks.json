@@ -40,6 +40,14 @@
           "message": "guide.setup.tasks.add"
         }
       ]
+    },
+    {
+      "anchor": "workspace-preview",
+      "body": [
+        {
+          "message": "guide.setup.preview"
+        }
+      ]
     }
   ]
 }

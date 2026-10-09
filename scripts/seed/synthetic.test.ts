@@ -1,6 +1,7 @@
 import { crc32, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
+  brainSeries,
   ctSeries,
   newUid,
   niftiVolume,
@@ -169,5 +170,23 @@ describe("orientationPng", () => {
     expect(pixel(width - 1, 0)).toEqual([...ORIENTATION_PNG.blue]);
     expect(pixel(32, 20)).toEqual([...ORIENTATION_PNG.background]);
     expect(chunks(orientationPng()).types).toEqual(["IHDR", "IDAT", "IEND"]);
+  });
+});
+
+describe("brainSeries", () => {
+  it("writes four MR sequences whose contrasts differ: CSF bright on T2, dark on FLAIR", () => {
+    const middle = (sequence: "t1" | "t1c" | "t2" | "flair") => {
+      const series = brainSeries("SEED-003", sequence);
+      expect(series.files).toHaveLength(12);
+      const elements = parseDicom(series.files[6] as Uint8Array);
+      expect(text(elements.get(0x0008_0060)?.[1])).toBe("MR");
+      const pixels = elements.get(0x7fe0_0010)?.[1] as Uint8Array;
+      const view = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+      // The ventricle, at the centre of the 32×32 slice; values are stored with intercept −1024.
+      return view.getUint16((15 * 32 + 15) * 2, true) - 1024;
+    };
+    expect(middle("t2")).toBeGreaterThan(middle("t1"));
+    expect(middle("flair")).toBeLessThan(middle("t2"));
+    expect(middle("t1c")).toBe(middle("t1"));
   });
 });

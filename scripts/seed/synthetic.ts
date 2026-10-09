@@ -287,6 +287,61 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
   return { studyUid, seriesUid, files };
 }
 
+/** The MR sequences of {@link brainSeries}: the `t1-t1c-t2-flair` hanging protocol's. */
+export type BrainSequence = "t1" | "t1c" | "t2" | "flair";
+
+type BrainTissue = "fat" | "bone" | "brain" | "csf" | "lesion" | "rim";
+
+/** Signal of each tissue (0–1) per sequence, roughly as these contrasts show them. */
+const BRAIN_SIGNAL: Record<BrainSequence, Record<BrainTissue, number>> = {
+  t1: { fat: 0.95, bone: 0.05, brain: 0.6, csf: 0.15, lesion: 0.35, rim: 0.4 },
+  t1c: { fat: 0.95, bone: 0.05, brain: 0.6, csf: 0.15, lesion: 0.35, rim: 1 },
+  t2: { fat: 0.7, bone: 0.05, brain: 0.45, csf: 1, lesion: 0.85, rim: 0.75 },
+  flair: { fat: 0.6, bone: 0.05, brain: 0.5, csf: 0.08, lesion: 1, rim: 0.9 },
+};
+
+/** The tissue at normalized head coordinates (each axis −1 to 1), or null outside the head. */
+function brainTissue(x: number, y: number, z: number): BrainTissue | null {
+  const r = Math.hypot(x / 0.9, y, z / 1.1);
+  if (r > 1) return null;
+  if (r > 0.92) return "fat";
+  if (r > 0.84) return "bone";
+  if (Math.hypot(x / 0.12, (y + 0.05) / 0.3, z / 0.45) < 1) return "csf";
+  const lesion = Math.hypot(x - 0.38, y + 0.25, z - 0.1);
+  if (lesion < 0.14) return "lesion";
+  if (lesion < 0.2) return "rim";
+  return "brain";
+}
+
+/**
+ * One sequence of a synthetic brain MR study (WP-73): a head of scalp, skull, brain, ventricles and
+ * an enhancing lesion, each tissue at its sequence's signal, as an MR {@link ctSeries} (32×32
+ * pixels of 4 mm, 12 slices 5 mm apart, centred on the origin). The signal spans the series'
+ * stored window (centre 40, width 400); outside the head is −1000.
+ */
+export function brainSeries(
+  pseudonym: string,
+  sequence: BrainSequence,
+  options: Pick<CtSeriesOptions, "description" | "studyUid" | "patientId"> = {},
+): CtSeries {
+  const size = 32;
+  const slices = 12;
+  return ctSeries(pseudonym, {
+    ...options,
+    modality: "MR",
+    size,
+    slices,
+    value: (x, y, slice) => {
+      const tissue = brainTissue(
+        (x - (size - 1) / 2) / (size / 2),
+        (y - (size - 1) / 2) / (size / 2),
+        (slice - (slices - 1) / 2) / (slices / 2),
+      );
+      return tissue === null ? -1000 : Math.round(-160 + 400 * BRAIN_SIGNAL[sequence][tissue]);
+    },
+  });
+}
+
 /**
  * A Part 10 file without its 128-byte preamble and `DICM` (WP-70): starting with its file meta
  * information (`meta`), or with its data set alone (`bare`, group 0008 first).

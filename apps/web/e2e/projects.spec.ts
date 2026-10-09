@@ -219,17 +219,23 @@ test("the seed's rows decrypt into entity metadata for Ada, at both sites", asyn
   expect(index.patients.map((p) => [p.pseudonym, p.site]).sort()).toEqual([
     ["SEED-001", "Modena"],
     ["SEED-002", "Bologna"],
+    ["SEED-003", "Modena"],
   ]);
   expect(index.patients.find((p) => p.pseudonym === "SEED-001")?.meta).toMatchObject({
     form: { sex: { choice: "female" }, age: { value: 54 } },
   });
-  expect(index.studies).toHaveLength(2);
+  expect(index.studies).toHaveLength(3);
   expect(index.series.map((s) => s.description).sort()).toEqual([
     "Synthetic CT phantom",
+    "Synthetic FLAIR",
     "Synthetic MR volume",
+    "Synthetic T1",
+    "Synthetic T1 post-contrast",
+    "Synthetic T2",
     "Synthetic lesion photo",
   ]);
-  expect(index.assets).toHaveLength(18);
+  // 16 CT slices, one NIfTI, one photo, and 12 slices of each of the four brain sequences.
+  expect(index.assets).toHaveLength(66);
   expectEntityMeta([
     ...index.patients.map((p) => p.meta),
     ...index.studies,
@@ -330,10 +336,10 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await signInSeeded(page, ADA);
   await openWorkspace(page);
   const tree = page.locator('[data-guide="worklist-tree"]');
-  await expect(tree.getByRole("row")).toHaveCount(2);
+  await expect(tree.getByRole("row")).toHaveCount(3);
   await expect(worklistRow(page, "SEED-001")).toContainText("Modena");
   await expect(worklistRow(page, "SEED-002")).toContainText("Bologna");
-  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("2 patients");
+  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("3 patients");
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveCount(0);
   await expect(page.locator('[data-guide="workspace-progress"]')).toBeVisible();
   // The viewer canvas is dark whatever the app theme.
@@ -347,7 +353,7 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await page.locator('[data-guide="worklist-site"]').getByRole("button").click();
   await page.getByRole("option", { name: "Bologna" }).click();
   await expect(tree.getByRole("row")).toHaveCount(1);
-  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("1 of 2 patients");
+  await expect(page.locator('[data-guide="worklist-count"]')).toHaveText("1 of 3 patients");
   await page.locator('[data-guide="worklist-site"]').getByRole("button").click();
   await page.getByRole("option", { name: "All sites" }).click();
   await page.getByRole("searchbox", { name: "Search pseudonyms" }).fill("001");
@@ -476,6 +482,84 @@ test("Ada browses the seed project in the workspace: worklist, viewer, focus mod
   await page.getByRole("button", { name: "Show the worklist" }).click();
   // The selection survives: the CT series is still selected.
   await expect(worklistRow(page, "Synthetic CT phantom")).toHaveAttribute("aria-selected", "true");
+});
+
+test("Ada filters the worklist by clinical form answers; a reload keeps the filters", async ({
+  page,
+}) => {
+  await signInSeeded(page, ADA);
+  await openWorkspace(page);
+  const tree = page.locator('[data-guide="worklist-tree"]');
+  const count = page.locator('[data-guide="worklist-count"]');
+  await expect(tree.getByRole("row")).toHaveCount(3);
+  await page.locator('[data-guide="worklist-filters-toggle"]').click();
+  // A choice: SEED-002 and SEED-003 are male.
+  await page.locator('[data-guide="worklist-filter-sex"]').getByRole("button").click();
+  await page.getByRole("option", { name: "Male", exact: true }).click();
+  await expect(tree.getByRole("row")).toHaveCount(2);
+  await expect(count).toHaveText("2 of 3 patients");
+  // And a number range: only SEED-003 (47) is between 40 and 50.
+  const age = page.locator('[data-guide="worklist-filter-age"]');
+  await age.getByRole("textbox", { name: "Age from" }).fill("40");
+  await age.getByRole("textbox", { name: "Age to" }).fill("50");
+  await age.getByRole("textbox", { name: "Age to" }).press("Enter");
+  await expect(tree.getByRole("row")).toHaveCount(1);
+  await expect(worklistRow(page, "SEED-003")).toBeVisible();
+  await expect(count).toHaveText("1 of 3 patients");
+  await expect(page.locator('[data-guide="worklist-filters-toggle"]')).toHaveText("Filters (2)");
+  await expect(page).toHaveURL(/[?&]form=/);
+  await expectNoViolations(page);
+
+  // A reload (and opening an item) keeps both filters: they live in the URL.
+  await page.reload();
+  await unlockAgain(page, ADA);
+  await expect(tree.getByRole("row")).toHaveCount(1, { timeout: 30_000 });
+  await expect(worklistRow(page, "SEED-003")).toBeVisible();
+  await expect(page.locator('[data-guide="worklist-filter-sex"]')).toContainText("Male");
+  await expect(age.getByRole("textbox", { name: "Age from" })).toHaveValue("40");
+  await worklistRow(page, "SEED-003").click();
+  await expect(page).toHaveURL(/[?&]item=/);
+  await expect(page).toHaveURL(/[?&]form=/);
+  await expect(tree.getByRole("row")).toHaveCount(1);
+
+  await page.locator('[data-guide="worklist-filters-clear"]').click();
+  await expect(tree.getByRole("row")).toHaveCount(3);
+  await expect(page).not.toHaveURL(/[?&]form=/);
+});
+
+test("the seeded brain MR study opens in the four-sequence hanging protocol", async ({ page }) => {
+  await page.addInitScript(enableViewerHooks);
+  await signInSeeded(page, ADA);
+  await openWorkspace(page);
+  await expand(page, "SEED-003");
+  await worklistRow(page, "brain MRI").click();
+  const protocol = page.locator('[data-guide="hanging-protocol"]');
+  await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
+  const cells = protocol.locator('[data-guide="hanging-cell"]');
+  await expect(cells).toHaveCount(4);
+  await expect(cells.locator('[data-guide="hanging-cell-label"]')).toHaveText([
+    "T1",
+    "T1c",
+    "T2",
+    "FLAIR",
+  ]);
+  for (const cell of await cells.all()) {
+    await expect(cell.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
+      "data-loaded",
+      "true",
+      { timeout: 30_000 },
+    );
+  }
+  // Each cell shows its own sequence: the ventricles (the volume's centre) are bright on T2 only.
+  const ids = await cells.evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("data-series") ?? ""),
+  );
+  const grey = async (id: string) =>
+    (await volumeHook(page, id).sampleWorld("plane", [-2, -2, -2.5])).rgb[0];
+  const [t1 = 0, , t2 = 0, flair = 0] = await Promise.all(ids.map(grey));
+  expect(t2).toBeGreaterThan(t1 + 50);
+  expect(t2).toBeGreaterThan(flair + 50);
+  await expectNoViolations(page);
 });
 
 test("Chiara's worklist is Bologna's only, her photo displays; on a phone the panels are bottom sheets", async ({

@@ -191,6 +191,82 @@ test("the brain tumour MRI template, built in the wizard", async ({ browser }) =
   await expectDraft(page, template("brain-tumour-mri"));
 });
 
+test("the workspace preview follows the draft, on sample images only", async ({ browser }) => {
+  const [page] = await openWizard(browser, "preview");
+  // What the page fetches from here on: no project data, no storage.
+  const fetched: string[] = [];
+  page.on("request", (request) => fetched.push(request.url()));
+
+  await goToStep(page, "modalities", "Modalities");
+  const mri = await addModality(page, "Volumes");
+  await mri.getByRole("textbox", { name: "Display name" }).fill("Brain MRI");
+  await mri.getByRole("textbox", { name: "ID", exact: true }).first().fill("mri");
+  await fillRows(group(mri, "Sequences"), "Add sequence", [
+    ["T1", "t1"],
+    ["T1c", "t1c"],
+    ["T2", "t2"],
+    ["FLAIR", "flair"],
+  ]);
+  await pick(mri, "Default hanging protocol", "t1-t1c-t2-flair");
+
+  await goToStep(page, "tasks", "Annotation tasks");
+  const grade = await addTask(page, "Single choice", "Grade", "grade");
+  await pick(grade, "Level", "Patient");
+  await fillRows(group(grade, "Options"), "Add", [
+    ["Low grade", "low"],
+    ["High grade", "high"],
+  ]);
+  const toggle = page.locator('[data-guide="workspace-preview-toggle"]');
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  const preview = page.locator('[data-guide="workspace-preview-shell"]');
+  const panel = preview.locator('[data-guide="preview-tasks"]');
+  await expect(panel.locator('[data-guide="preview-task-grade"]')).toContainText("Grade");
+  await expect(panel.getByRole("radio", { name: "High grade" })).toBeVisible();
+
+  // The entry's hanging protocol, on the four sample sequences.
+  const protocol = preview.locator('[data-guide="hanging-protocol"]');
+  await expect(protocol).toHaveAttribute("data-protocol", "t1-t1c-t2-flair", { timeout: 30_000 });
+  const cells = protocol.locator('[data-guide="hanging-cell"]');
+  await expect(cells.locator('[data-guide="hanging-cell-label"]')).toHaveText([
+    "T1",
+    "T1c",
+    "T2",
+    "FLAIR",
+  ]);
+  for (const cell of await cells.all()) {
+    await expect(cell.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
+      "data-loaded",
+      "true",
+      { timeout: 30_000 },
+    );
+  }
+
+  // Editing the task updates the panel at once.
+  await grade.getByRole("textbox", { name: "Name", exact: true }).first().fill("Tumour grade");
+  await expect(panel.locator('[data-guide="preview-task-grade"]')).toContainText("Tumour grade");
+  await fillRows(group(grade, "Options"), "Add", [
+    ["Low grade", "low"],
+    ["High grade", "high"],
+    ["Not assessable", "na"],
+  ]);
+  await expect(panel.getByRole("radio", { name: "Not assessable" })).toBeVisible();
+  const seg = await addTask(page, "Labelmap", "Tumour", "tumour");
+  await expect(seg).toBeVisible();
+  await expect(panel.locator('[data-guide="preview-task-tumour"]')).toBeVisible();
+  await expectNoViolations(page);
+
+  // The preview stays open across steps (a device preference), and reads nothing of the project.
+  await goToStep(page, "structure", "Data structure");
+  await expect(page.locator('[data-guide="workspace-preview-shell"]')).toBeVisible();
+  const projectData = fetched.filter(
+    (url) =>
+      /\/v1\/projects\/[^/]+\/(patients|studies|series|assets|annotations)/.test(url) ||
+      url.startsWith("http://127.0.0.1:3900"),
+  );
+  expect(projectData).toEqual([]);
+});
+
 test("the dental CBCT template, built in the wizard", async ({ browser }) => {
   const [page] = await openWizard(browser, "dental");
 

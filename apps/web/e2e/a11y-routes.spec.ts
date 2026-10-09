@@ -140,6 +140,14 @@ test("axe on every member route, with content", async ({ page }) => {
     `${base}/setup`,
     page.getByRole("heading", { name: `Set up ${project.title}` }),
   );
+  // The wizard's workspace preview (WP-73), open on the tasks step with its sample volume.
+  await page.locator('[data-guide="wizard-step-tasks"]').click();
+  await page.locator('[data-guide="workspace-preview-toggle"]').click();
+  await expect(
+    page.locator('[data-guide="workspace-preview-shell"] [data-guide="volume-viewer"]'),
+  ).toHaveAttribute("data-loaded", "true", { timeout: 30_000 });
+  await expect(page.locator('[data-guide="preview-task-grade"]')).toBeVisible();
+  await expectNoViolations(page);
   await visit(page, "/devices", page.getByText("This device"));
   await visit(page, "/passkeys", page.getByRole("heading", { name: "Passkeys" }));
   await visit(page, "/security", page.locator('[data-guide="key-slot"]').first());

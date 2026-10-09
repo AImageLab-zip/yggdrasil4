@@ -112,6 +112,26 @@ function renderShell(ui: ReactNode) {
 const zone = (guide: string) => document.querySelector<HTMLElement>(`[data-guide="${guide}"]`);
 
 describe("WorkspaceShell", () => {
+  test("embedded: no landmarks or Guide button, and keys only while the focus is inside", async () => {
+    renderShell(
+      <>
+        <button type="button">Outside</button>
+        <Shell embedded />
+      </>,
+    );
+    expect(screen.queryByRole("main")).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getByRole("region", { name: "Viewer" })).toBeDefined();
+    expect(zone("guide-button")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Outside" }));
+    await userEvent.keyboard("f");
+    expect(zone("workspace")?.hasAttribute("data-focus-mode")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Hide the worklist" }));
+    await userEvent.keyboard("f");
+    expect(zone("workspace")?.hasAttribute("data-focus-mode")).toBe(true);
+    await expectNoAxeViolations();
+  });
+
   test("lays out the four zones with guide anchors; the side zones collapse", async () => {
     renderShell(<Shell />);
     expect(zone("workspace-top-bar")?.textContent).toContain("Demo project");

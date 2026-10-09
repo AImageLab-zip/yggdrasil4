@@ -42,6 +42,7 @@ import { parseManifest, problemsAt } from "./manifest.ts";
 import { type Draft, type DraftTask, dropRefs, freshId, renameRefs, useDraft } from "./model.ts";
 import { describeProblem, ProblemList } from "./ProblemList.tsx";
 import { Notice, ReadOnly, Section, type WizardState } from "./parts.tsx";
+import { WorkspacePreview } from "./preview/WorkspacePreview.tsx";
 
 const messages = defineMessages({
   tasksTitle: { id: "wizard.tasks.tasksTitle", defaultMessage: "Tasks" },
@@ -515,84 +516,87 @@ export function TasksStep({ wizard }: { wizard: WizardState }) {
       d.tasks.push(task);
     });
   return (
-    <ReadOnly wizard={wizard}>
-      <Section title={intl.formatMessage(messages.tasksTitle)} guide="wizard-task-list">
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.tasksText} />
-        </p>
-        {draft.modalities.length === 0 && (
-          <Notice>
-            <FormattedMessage {...messages.noModalities} />
-          </Notice>
-        )}
-        {draft.tasks.length === 0 ? (
-          <EmptyState
-            size="compact"
-            title={<FormattedMessage {...messages.none} />}
-            description={<FormattedMessage {...messages.noneNext} />}
-            data-guide="tasks-empty"
-          />
-        ) : (
-          <ol className="flex flex-col gap-3">
-            {draft.tasks.map((task, index) => (
-              <ItemCard
-                // Keyed by position: keying by the ID would remount a card while its ID is typed.
-                key={index}
-                title={text(task.name) || task.id}
-                guide={`task-${index}`}
-                index={index}
-                count={draft.tasks.length}
-                onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
-                onRemove={() =>
-                  edit((d) => {
-                    const [removed] = d.tasks.splice(index, 1);
-                    if (removed) dropRefs(d, "task", removed.id);
-                  })
-                }
-                problems={problemsAt(wizard.problems, `/tasks/${index}`).filter(
-                  (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
-                )}
-              >
-                <TaskFields
-                  wizard={wizard}
-                  draft={draft}
-                  task={task}
+    <div className="flex flex-col gap-4">
+      <ReadOnly wizard={wizard}>
+        <Section title={intl.formatMessage(messages.tasksTitle)} guide="wizard-task-list">
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.tasksText} />
+          </p>
+          {draft.modalities.length === 0 && (
+            <Notice>
+              <FormattedMessage {...messages.noModalities} />
+            </Notice>
+          )}
+          {draft.tasks.length === 0 ? (
+            <EmptyState
+              size="compact"
+              title={<FormattedMessage {...messages.none} />}
+              description={<FormattedMessage {...messages.noneNext} />}
+              data-guide="tasks-empty"
+            />
+          ) : (
+            <ol className="flex flex-col gap-3">
+              {draft.tasks.map((task, index) => (
+                <ItemCard
+                  // Keyed by position: keying by the ID would remount a card while its ID is typed.
+                  key={index}
+                  title={text(task.name) || task.id}
+                  guide={`task-${index}`}
                   index={index}
-                  update={(change) =>
+                  count={draft.tasks.length}
+                  onMove={(to) => edit((d) => moveItem(d.tasks, index, to))}
+                  onRemove={() =>
                     edit((d) => {
-                      const target = d.tasks[index];
-                      if (target) change(target, d);
+                      const [removed] = d.tasks.splice(index, 1);
+                      if (removed) dropRefs(d, "task", removed.id);
                     })
                   }
-                />
-              </ItemCard>
-            ))}
-          </ol>
-        )}
-        <div className="flex flex-wrap items-end gap-2" data-guide="add-task">
-          <Select
-            label={intl.formatMessage(messages.taskType)}
-            value={type}
-            onChange={(key) => key !== null && setType(String(key))}
-            className="min-w-48"
-          >
-            {TYPES.map(({ ref, type: plugin }) => (
-              <SelectItem key={ref} id={ref}>
-                {plugin.name}
-              </SelectItem>
-            ))}
-          </Select>
-          <Button onPress={add}>
-            <Plus aria-hidden />
-            <FormattedMessage {...messages.addTask} />
-          </Button>
-        </div>
-        <ProblemList
-          problems={problemsAt(wizard.problems, "/tasks").filter(
-            (p) => !/^\/tasks\/[0-9]/.test(p.pointer),
+                  problems={problemsAt(wizard.problems, `/tasks/${index}`).filter(
+                    (p) => !FIELDS.some((member) => p.pointer === fieldPointer(index, member)),
+                  )}
+                >
+                  <TaskFields
+                    wizard={wizard}
+                    draft={draft}
+                    task={task}
+                    index={index}
+                    update={(change) =>
+                      edit((d) => {
+                        const target = d.tasks[index];
+                        if (target) change(target, d);
+                      })
+                    }
+                  />
+                </ItemCard>
+              ))}
+            </ol>
           )}
-        />
-      </Section>
-    </ReadOnly>
+          <div className="flex flex-wrap items-end gap-2" data-guide="add-task">
+            <Select
+              label={intl.formatMessage(messages.taskType)}
+              value={type}
+              onChange={(key) => key !== null && setType(String(key))}
+              className="min-w-48"
+            >
+              {TYPES.map(({ ref, type: plugin }) => (
+                <SelectItem key={ref} id={ref}>
+                  {plugin.name}
+                </SelectItem>
+              ))}
+            </Select>
+            <Button onPress={add}>
+              <Plus aria-hidden />
+              <FormattedMessage {...messages.addTask} />
+            </Button>
+          </div>
+          <ProblemList
+            problems={problemsAt(wizard.problems, "/tasks").filter(
+              (p) => !/^\/tasks\/[0-9]/.test(p.pointer),
+            )}
+          />
+        </Section>
+      </ReadOnly>
+      <WorkspacePreview draft={draft} />
+    </div>
   );
 }

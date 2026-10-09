@@ -24,6 +24,21 @@
       "formats": ["png", "jpeg"],
       "deid": { "profile": "strip-metadata" },
       "layout": "single"
+    },
+    {
+      "id": "brain",
+      "plugin": "ygg.volume@1",
+      "name": "Brain MRI",
+      "sequences": [
+        { "id": "t1", "name": "T1" },
+        { "id": "t1c", "name": "T1c" },
+        { "id": "t2", "name": "T2" },
+        { "id": "flair", "name": "FLAIR" }
+      ],
+      "formats": ["dicom"],
+      "deid": { "profile": "ps3.15-basic" },
+      "layout": "mpr",
+      "hangingProtocol": "t1-t1c-t2-flair"
     }
   ],
   "structure": {

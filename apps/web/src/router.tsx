@@ -18,6 +18,7 @@ import { KeyGate } from "./keys/KeyGate.tsx";
 import { Layout } from "./shell/Layout.tsx";
 import { NotFound, RouteError } from "./shell/RouteStates.tsx";
 import { isStep, type StepId } from "./wizard/steps.ts";
+import { parseUrlFormFilters, type UrlFormFilters } from "./workspace/formFilters.ts";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -134,7 +135,8 @@ const exportRoute = createRoute({
 /**
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
- * (`volume`, from 0; volume-v1.md §7).
+ * (`volume`, from 0; volume-v1.md §7), and the worklist's clinical-form filters (`form`: choices and
+ * number ranges, WP-73).
  */
 const workspaceRoute = createRoute({
   getParentRoute: () => keysRoute,
@@ -142,12 +144,14 @@ const workspaceRoute = createRoute({
   staticData: { immersive: true },
   validateSearch: (
     search: Record<string, unknown>,
-  ): { item?: string; asset?: string; volume?: number } => {
+  ): { item?: string; asset?: string; volume?: number; form?: UrlFormFilters } => {
     const volume = Number(search.volume);
+    const form = parseUrlFormFilters(search.form);
     return {
       ...(typeof search.item === "string" && { item: search.item }),
       ...(typeof search.asset === "string" && { asset: search.asset }),
       ...(search.volume !== undefined && Number.isSafeInteger(volume) && volume > 0 && { volume }),
+      ...(form && { form }),
     };
   },
   component: lazyRouteComponent(() => import("./pages/Workspace.tsx"), "WorkspacePage"),

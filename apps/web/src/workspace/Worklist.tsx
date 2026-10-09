@@ -1,6 +1,10 @@
+import type { AnnotationTypePlugin } from "@yggdrasil/plugin-api";
+import type { Name } from "@yggdrasil/specs";
 import {
+  Button,
   EmptyState,
   IconButton,
+  NumberField,
   Select,
   SelectItem,
   TextField,
@@ -8,12 +12,18 @@ import {
   TreeItem,
 } from "@yggdrasil/ui";
 import { useShell } from "@yggdrasil/viewer-shell";
-import { Circle, CircleCheck, CircleDot, RefreshCw } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { Circle, CircleCheck, CircleDot, Filter, RefreshCw } from "lucide-react";
+import { type ReactNode, useId, useMemo } from "react";
 import { Collection, type Key } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
+import {
+  type FormFilterControl,
+  formPredicates,
+  type UrlFormFilters,
+  withUrlFilter,
+} from "./formFilters.ts";
 import {
   ancestorKeys,
   locate,
@@ -39,6 +49,28 @@ const messages = defineMessages({
   started: { id: "workspace.worklist.started", defaultMessage: "In progress" },
   todo: { id: "workspace.worklist.todo", defaultMessage: "Not started" },
   noImages: { id: "workspace.worklist.noImages", defaultMessage: "No images" },
+  filtersTitle: { id: "workspace.worklist.filtersTitle", defaultMessage: "Clinical form filters" },
+  any: { id: "workspace.worklist.any", defaultMessage: "Any" },
+  yes: { id: "workspace.worklist.yes", defaultMessage: "Yes" },
+  no: { id: "workspace.worklist.no", defaultMessage: "No" },
+  clearFilters: { id: "workspace.worklist.clearFilters", defaultMessage: "Clear filters" },
+});
+
+const filtersMessage = defineMessage<{ count: number }>({
+  id: "workspace.worklist.filters",
+  defaultMessage: "{count, plural, =0 {Filters} other {Filters (#)}}",
+});
+const fromMessage = defineMessage<{ field: string }>({
+  id: "workspace.worklist.from",
+  defaultMessage: "{field} from",
+});
+const toMessage = defineMessage<{ field: string }>({
+  id: "workspace.worklist.to",
+  defaultMessage: "{field} to",
+});
+const containsMessage = defineMessage<{ field: string }>({
+  id: "workspace.worklist.contains",
+  defaultMessage: "{field} contains",
 });
 
 const scopeMessage = defineMessage<{ site: string }>({
@@ -69,11 +101,28 @@ const statusIcons: Record<PatientStatus, ReactNode> = {
   todo: <Circle aria-hidden className="text-fg-muted" />,
 };
 
+const NO_CONTROLS: readonly FormFilterControl[] = [];
+const NO_TYPES: ReadonlyMap<string, AnnotationTypePlugin | undefined> = new Map();
+
 /** What the worklist shows; kept by the page, so it survives the phone layout's sheet. */
 export interface WorklistView {
   readonly text: string;
   readonly siteId: string;
   readonly expanded: ReadonlySet<Key>;
+  /** "Contains" texts of clinical form fields, by field ID (never in the URL). */
+  readonly formText: Readonly<Record<string, string>>;
+  /** Whether the clinical form filters are shown; null until toggled (open when some are set). */
+  readonly filtersOpen: boolean | null;
+}
+
+/** The clinical form filters (WP-73): the controls of the manifest's fields and the URL's values. */
+export interface WorklistForm {
+  readonly controls: readonly FormFilterControl[];
+  /** The type plugin of each field, by field ID. */
+  readonly types: ReadonlyMap<string, AnnotationTypePlugin | undefined>;
+  /** The choices and ranges, kept in the URL. */
+  readonly filters: UrlFormFilters | undefined;
+  readonly onFiltersChange: (filters: UrlFormFilters | undefined) => void;
 }
 
 export interface WorklistProps {
@@ -88,6 +137,8 @@ export interface WorklistProps {
   onViewChange: (view: WorklistView) => void;
   syncing: boolean;
   onRefresh: () => void;
+  /** Clinical form filters; none when the manifest has no form. */
+  form?: WorklistForm;
 }
 
 /** The worklist zone: search and site filter over the decrypted index, as a virtualized tree. */
@@ -101,6 +152,7 @@ export function Worklist({
   onViewChange,
   syncing,
   onRefresh,
+  form,
 }: WorklistProps) {
   const intl = useIntl();
   const { dismissPanels } = useShell();
@@ -108,14 +160,25 @@ export function Worklist({
     text: "",
     siteId: "",
     expanded: new Set(ancestorKeys(locate(index, selected))),
+    formText: {},
+    filtersOpen: null,
   };
-  const { text, siteId, expanded } = current;
+  const { text, siteId, expanded, formText } = current;
   const update = (change: Partial<WorklistView>) => onViewChange({ ...current, ...change });
   const siteNames = new Map(sites.map((site) => [site.id, site.name]));
   const filterable = scopedSiteId === null && sites.length > 1;
+  const controls = form?.controls ?? NO_CONTROLS;
+  const types = form?.types ?? NO_TYPES;
+  const urlFilters = form?.filters;
+  const predicates = useMemo(
+    () => formPredicates(controls, types, urlFilters ?? {}, formText),
+    [controls, types, urlFilters, formText],
+  );
+  const activeFilters = Object.keys(predicates).length;
+  const filtersOpen = current.filtersOpen ?? activeFilters > 0;
   const nodes = useMemo(
-    () => worklistTree(index, { text, siteId: siteId || undefined }),
-    [index, text, siteId],
+    () => worklistTree(index, { text, siteId: siteId || undefined, form: predicates }),
+    [index, text, siteId, predicates],
   );
 
   const renderNode = (node: WorklistNode): ReactNode => {
@@ -227,6 +290,18 @@ export function Worklist({
           ))}
         </Select>
       )}
+      {controls.length > 0 && form && (
+        <FormFilters
+          controls={controls}
+          filters={urlFilters}
+          onFiltersChange={form.onFiltersChange}
+          texts={formText}
+          onTextsChange={(next) => update({ formText: next })}
+          open={filtersOpen}
+          onOpenChange={(open) => update({ filtersOpen: open })}
+          active={activeFilters}
+        />
+      )}
       <div className="flex items-center justify-between gap-2 text-xs text-fg-muted">
         <span data-guide="worklist-count">
           {nodes.length === index.patients.size ? (
@@ -285,6 +360,139 @@ export function Worklist({
       >
         {renderNode}
       </Tree>
+    </div>
+  );
+}
+
+/** The display text of a manifest name: an encrypted one this member could not open shows its ID. */
+function plain(name: Name, fallback: string): string {
+  return typeof name === "string" && name !== "" ? name : fallback;
+}
+
+/** The clinical form filters: a toggle with the count, and a control per field. */
+function FormFilters({
+  controls,
+  filters,
+  onFiltersChange,
+  texts,
+  onTextsChange,
+  open,
+  onOpenChange,
+  active,
+}: {
+  controls: readonly FormFilterControl[];
+  filters: UrlFormFilters | undefined;
+  onFiltersChange: (filters: UrlFormFilters | undefined) => void;
+  texts: Readonly<Record<string, string>>;
+  onTextsChange: (texts: Readonly<Record<string, string>>) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  active: number;
+}) {
+  const intl = useIntl();
+  const panelId = useId();
+  const set = (field: string, filter: Parameters<typeof withUrlFilter>[2]) =>
+    onFiltersChange(withUrlFilter(filters, field, filter));
+  return (
+    <div className="flex flex-col gap-2" data-guide="worklist-filters">
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="ghost"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onPress={() => onOpenChange(!open)}
+          data-guide="worklist-filters-toggle"
+        >
+          <Filter aria-hidden />
+          <FormattedMessage {...filtersMessage} values={{ count: active }} />
+        </Button>
+        {active > 0 && (
+          <Button
+            variant="ghost"
+            onPress={() => {
+              onFiltersChange(undefined);
+              onTextsChange({});
+            }}
+            data-guide="worklist-filters-clear"
+          >
+            <FormattedMessage {...messages.clearFilters} />
+          </Button>
+        )}
+      </div>
+      <fieldset
+        id={panelId}
+        aria-label={intl.formatMessage(messages.filtersTitle)}
+        hidden={!open}
+        className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+      >
+        {controls.map((control) => {
+          const name = plain(control.name, control.field);
+          const filter = filters?.[control.field];
+          if (control.kind === "choice") {
+            const chosen = filter && "choice" in filter ? filter.choice : "";
+            return (
+              <Select
+                key={control.field}
+                label={name}
+                selectedKey={chosen}
+                onSelectionChange={(key) =>
+                  set(control.field, typeof key === "string" && key ? { choice: key } : undefined)
+                }
+                data-guide={`worklist-filter-${control.field}`}
+              >
+                <SelectItem id="">{intl.formatMessage(messages.any)}</SelectItem>
+                {control.options.map((option) => (
+                  <SelectItem key={option.id} id={option.id}>
+                    {control.boolean
+                      ? intl.formatMessage(option.id === "yes" ? messages.yes : messages.no)
+                      : plain(option.name, option.id)}
+                  </SelectItem>
+                ))}
+              </Select>
+            );
+          }
+          if (control.kind === "range") {
+            const range = filter && !("choice" in filter) ? filter : {};
+            const change = (bound: "min" | "max", value: number) => {
+              const next = { ...range, [bound]: Number.isFinite(value) ? value : undefined };
+              if (next.min === undefined) delete next.min;
+              if (next.max === undefined) delete next.max;
+              set(
+                control.field,
+                next.min === undefined && next.max === undefined ? undefined : next,
+              );
+            };
+            return (
+              <div
+                key={control.field}
+                className="grid grid-cols-2 gap-2"
+                data-guide={`worklist-filter-${control.field}`}
+              >
+                <NumberField
+                  label={intl.formatMessage(fromMessage, { field: name })}
+                  value={range.min ?? Number.NaN}
+                  onChange={(value) => change("min", value)}
+                />
+                <NumberField
+                  label={intl.formatMessage(toMessage, { field: name })}
+                  value={range.max ?? Number.NaN}
+                  onChange={(value) => change("max", value)}
+                />
+              </div>
+            );
+          }
+          return (
+            <TextField
+              key={control.field}
+              label={intl.formatMessage(containsMessage, { field: name })}
+              value={texts[control.field] ?? ""}
+              onChange={(next) => onTextsChange({ ...texts, [control.field]: next })}
+              type="search"
+              data-guide={`worklist-filter-${control.field}`}
+            />
+          );
+        })}
+      </fieldset>
     </div>
   );
 }

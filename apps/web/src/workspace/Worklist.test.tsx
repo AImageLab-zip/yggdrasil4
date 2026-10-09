@@ -8,6 +8,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { OpenedRow } from "../crypto/service.ts";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
 import { messages } from "../i18n/index.ts";
+import { registry } from "../plugins.ts";
+import {
+  fieldTypes,
+  formFilterControls,
+  formPredicates,
+  parseUrlFormFilters,
+  type UrlFormFilters,
+} from "./formFilters.ts";
 import { Worklist, type WorklistProps, type WorklistView } from "./Worklist.tsx";
 import { ancestorKeys, locate, patientStatus, progress, worklistTree } from "./worklist.ts";
 
@@ -66,13 +74,92 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Keeps the worklist's view as the workspace page does. */
-function Host(props: Omit<WorklistProps, "view" | "onViewChange">) {
-  const [view, setView] = useState<WorklistView | null>(null);
-  return <Worklist {...props} view={view} onViewChange={setView} />;
+/** A clinical form of each filter kind. */
+const FORM_MANIFEST = {
+  manifestVersion: 1,
+  modalities: [],
+  structure: {
+    clinicalForm: [
+      {
+        id: "sex",
+        name: "Sex",
+        type: "ygg.classification.single@1",
+        config: {
+          options: [
+            { id: "female", name: "Female" },
+            { id: "male", name: "Male" },
+          ],
+        },
+      },
+      { id: "age", name: "Age", type: "ygg.value.number@1", config: {} },
+      { id: "smoker", name: "Smoker", type: "ygg.classification.boolean@1", config: {} },
+      { id: "notes", name: "Notes", type: "ygg.value.text@1", config: {} },
+      { id: "outline", name: "Outline", type: "ygg.geometry.box@1", config: { labels: [] } },
+    ],
+  },
+  tasks: [],
+} as unknown as Parameters<typeof formFilterControls>[0];
+
+/** Three patients with clinical form answers (BO-003 answered nothing). */
+function formIndex(): ProjectIndex {
+  const index = new ProjectIndex();
+  index.apply(
+    "patient",
+    [
+      { ...row, id: "p1", siteId: MODENA, completion: {} },
+      { ...row, id: "p2", siteId: MODENA, completion: {} },
+      { ...row, id: "p3", siteId: MODENA, completion: {} },
+    ] satisfies ListedRow[],
+    [
+      {
+        id: "p1",
+        meta: {
+          kind: "patient",
+          pseudonym: "MO-001",
+          form: {
+            sex: { choice: "female" },
+            age: { value: 54 },
+            smoker: { value: true },
+            notes: { text: "Prior surgery" },
+          },
+        },
+        revision: 0,
+      },
+      {
+        id: "p2",
+        meta: {
+          kind: "patient",
+          pseudonym: "MO-002",
+          form: { sex: { choice: "male" }, age: { value: 61 }, smoker: { value: false } },
+        },
+        revision: 0,
+      },
+      { id: "p3", meta: { kind: "patient", pseudonym: "BO-003" }, revision: 0 },
+    ] satisfies OpenedRow[],
+  );
+  return index;
 }
 
-function renderWorklist(props: Partial<WorklistProps> = {}) {
+/** Keeps the worklist's view as the workspace page does, and its URL filters as the route. */
+function Host(props: Omit<WorklistProps, "view" | "onViewChange"> & { withForm?: boolean }) {
+  const { withForm, ...rest } = props;
+  const [view, setView] = useState<WorklistView | null>(null);
+  const [filters, setFilters] = useState<UrlFormFilters | undefined>(undefined);
+  const form = withForm
+    ? {
+        controls: FORM_CONTROLS,
+        types: FORM_TYPES,
+        filters,
+        onFiltersChange: setFilters,
+      }
+    : undefined;
+  return <Worklist {...rest} view={view} onViewChange={setView} {...(form && { form })} />;
+}
+
+const FORM_CONTROLS = formFilterControls(FORM_MANIFEST, registry);
+const FORM_TYPES = fieldTypes(FORM_MANIFEST, registry);
+
+function renderWorklist(props: Partial<WorklistProps> & { withForm?: boolean } = {}) {
   const onSelect = vi.fn();
   const onRefresh = vi.fn();
   const index = props.index ?? seedIndex();
@@ -187,5 +274,75 @@ describe("Worklist", () => {
     expect(selected.getAttribute("aria-selected")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Refresh the worklist" }));
     expect(onRefresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("clinical form filters", () => {
+  test("controls follow the field types; fields without a comparable value have none", () => {
+    expect(FORM_CONTROLS.map((c) => [c.field, c.kind])).toEqual([
+      ["sex", "choice"],
+      ["age", "range"],
+      ["smoker", "choice"],
+      ["notes", "text"],
+    ]);
+  });
+
+  test("predicates match answers; unanswered fields match no filter", () => {
+    const index = formIndex();
+    const names = (url: UrlFormFilters, texts: Record<string, string> = {}) =>
+      index
+        .searchPatients({ form: formPredicates(FORM_CONTROLS, FORM_TYPES, url, texts) })
+        .map((p) => p.meta.pseudonym);
+    expect(names({})).toEqual(["BO-003", "MO-001", "MO-002"]);
+    expect(names({ sex: { choice: "male" } })).toEqual(["MO-002"]);
+    expect(names({ age: { min: 50, max: 60 } })).toEqual(["MO-001"]);
+    expect(names({ age: { min: 55 } })).toEqual(["MO-002"]);
+    expect(names({ smoker: { choice: "no" } })).toEqual(["MO-002"]);
+    expect(names({ sex: { choice: "female" }, smoker: { choice: "yes" } })).toEqual(["MO-001"]);
+    expect(names({}, { notes: "SURG" })).toEqual(["MO-001"]);
+    // A filter of a field the manifest no longer has is ignored.
+    expect(names({ gone: { choice: "x" } })).toEqual(["BO-003", "MO-001", "MO-002"]);
+  });
+
+  test("the URL parameter keeps only well-formed filters", () => {
+    expect(parseUrlFormFilters(undefined)).toBeUndefined();
+    expect(parseUrlFormFilters("sex")).toBeUndefined();
+    expect(
+      parseUrlFormFilters({
+        sex: { choice: "male" },
+        age: { min: 10, max: "x" },
+        bad: { choice: "../x" },
+        "../x": { choice: "a" },
+        empty: {},
+      }),
+    ).toEqual({ sex: { choice: "male" }, age: { min: 10 } });
+  });
+
+  test("the worklist filters by a choice, a range and text", async () => {
+    const { tree } = renderWorklist({ index: formIndex(), withForm: true });
+    const rows = () =>
+      within(tree)
+        .queryAllByRole("row")
+        .map((r) => r.textContent);
+    const toggle = screen.getByRole("button", { name: "Filters" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: /Sex/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Female" }));
+    expect(rows()).toEqual(["MO-001Not startedModena"]);
+    expect(screen.getByRole("button", { name: "Filters (1)" })).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: /Sex/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Any" }));
+
+    const from = screen.getByRole("textbox", { name: "Age from" });
+    await userEvent.type(from, "60");
+    await userEvent.tab();
+    expect(rows()).toEqual(["MO-002Not startedModena"]);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Notes contains" }), "surgery");
+    expect(within(tree).getByText("No patient matches.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Filters (2)" })).toBeDefined();
+    await expectNoAxeViolations();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(rows()).toHaveLength(3);
   });
 });
