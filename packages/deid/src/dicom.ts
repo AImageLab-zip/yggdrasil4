@@ -13,6 +13,7 @@ import {
   SUPPLEMENTARY_RULES,
 } from "./generated/rules.ts";
 import { checkPart10 } from "./part10.ts";
+import { safePrivate } from "./private.ts";
 import { dicomPseudonym } from "./pseudonym.ts";
 import { TOOL } from "./tool.ts";
 import { remapUid } from "./uid.ts";
@@ -22,16 +23,18 @@ import { NOT_IN_DATA_SETS, unlistedAction } from "./unlisted.ts";
 export const PROFILE = "ps3.15-basic" as const;
 
 /**
- * The options of Table E.1-1 this module implements. Retain Safe Private, Clean Structured
- * Content and Clean Graphics need tables or tools it lacks; Retain UIDs and Retain Full Dates
- * would defeat the UID mapping and the date shift.
+ * The options of Table E.1-1 this module implements. Retain UIDs and Retain Full Dates would
+ * defeat the UID mapping and the date shift.
  */
 export const SUPPORTED_OPTIONS = [
+  "retain-safe-private",
   "retain-long-modified-dates",
   "retain-patient-chars",
   "retain-device-id",
   "retain-institution-id",
   "clean-descriptors",
+  "clean-structured-content",
+  "clean-graphics",
 ] as const satisfies readonly OptionColumn[];
 export type DeidOption = (typeof SUPPORTED_OPTIONS)[number];
 
@@ -46,6 +49,9 @@ const METHOD_CODES: Record<typeof PROFILE | DeidOption, readonly [string, string
   "retain-patient-chars": ["113108", "Retain Patient Characteristics Option"],
   "retain-device-id": ["113109", "Retain Device Identity Option"],
   "retain-institution-id": ["113112", "Retain Institution Identity Option"],
+  "retain-safe-private": ["113111", "Retain Safe Private Option"],
+  "clean-structured-content": ["113104", "Clean Structured Content Option"],
+  "clean-graphics": ["113103", "Clean Graphics Option"],
 };
 
 /**
@@ -82,8 +88,11 @@ const EXACT = new Map(
 const REPEATING = ALL_RULES.filter((rule) => rule.tag.includes("x")).map(
   (rule) => [new RegExp(`^${rule.tag.replace(/x/g, "[0-9A-F]")}$`), rule] as const,
 );
-const PRIVATE = RULES.find((rule) => rule.tag === "private");
-if (!PRIVATE) throw new Error("Table E.1-1 has no rule for private attributes");
+const PRIVATE: AnnexERule = (() => {
+  const rule = RULES.find((r) => r.tag === "private");
+  if (!rule) throw new Error("Table E.1-1 has no rule for private attributes");
+  return rule;
+})();
 
 /** The rule for a tag (eight uppercase hex digits): Table E.1-1's, or a supplementary one. */
 export function ruleFor(tag: string): AnnexERule | undefined {
@@ -148,7 +157,19 @@ interface Context {
   readonly changes: DeidChange[];
   /** Inside a sequence an option retains (K): its unlisted coded text is that identity, kept. */
   readonly retained?: boolean;
+  /**
+   * Inside a sequence an option cleans (C), such as Content Sequence with Clean Structured
+   * Content: its unlisted text (codes, meanings, text values) is cleaned instead of removed.
+   */
+  readonly cleaning?: boolean;
 }
+
+/**
+ * Listed attributes that a cleaned sequence cleans rather than replaces: the text of graphic and
+ * waveform annotations (Unformatted Text Value, D in the Basic Profile), which Clean Graphics and
+ * Clean Structured Content keep cleaned.
+ */
+const CLEANED_IN_SEQUENCES = new Set(["00700006"]);
 
 /** De-identifies a dcmjs dataset (file meta information and data set). */
 export async function deidentify(dicom: DicomDict, settings: DeidSettings): Promise<DeidResult> {
@@ -299,6 +320,11 @@ export function dicomRiskFlags(dict: DicomDataset): string[] {
 
 // --- Attributes ----------------------------------------------------------------------------------
 
+/** Free text, whose cleaned value the review screen always shows. */
+const FREE_TEXT_VRS = new Set(["LT", "ST", "UT"]);
+/** Unlisted text a cleaned sequence cleans instead of removing: codes, meanings and text values. */
+const CLEANED_TEXT_VRS = new Set(["LO", "LT", "SH", "ST", "UC", "UR", "UT"]);
+
 const TEXT_VRS = new Set(["AE", "CS", "LO", "LT", "PN", "SH", "ST", "UC", "UR", "UT"]);
 const BINARY_VRS = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "UN"]);
 const NUMBER_VRS = new Set(["DS", "FD", "FL", "IS", "SL", "SS", "SV", "UL", "US", "UV"]);
@@ -367,6 +393,7 @@ function keywordOf(tag: string): string {
 
 async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Promise<DicomDataset> {
   const out: DicomDataset = {};
+  const safe = ctx.options.includes("retain-safe-private") ? safePrivate(dict) : undefined;
   for (const tag of Object.keys(dict).sort()) {
     const element = dict[tag];
     // Group lengths (gggg,0000) are retired in data sets and would no longer match.
@@ -379,12 +406,51 @@ async function cleanDataset(dict: DicomDataset, path: string, ctx: Context): Pro
       continue;
     }
     const rule = ruleFor(tag);
-    const result = rule
-      ? await apply(rule, actionFor(rule, ctx.options), element, at, ctx)
-      : await unlisted(tag, element, at, ctx);
+    let result: DicomElement | undefined;
+    if (safe && rule === PRIVATE) {
+      result = await retainPrivate(tag, safe, at, ctx);
+    } else if (rule) {
+      const action =
+        ctx.cleaning && CLEANED_IN_SEQUENCES.has(tag) ? "C" : actionFor(rule, ctx.options);
+      result = await apply(rule, action, element, at, ctx);
+    } else {
+      result = await unlisted(tag, element, at, ctx);
+    }
     if (result) out[tag] = result;
   }
   return out;
+}
+
+/**
+ * A private attribute under Retain Safe Private (WP-72): kept only when Table E.3.10-1 lists its
+ * group, element and its block's Private Creator, and its value has the listed VR (implicit VR
+ * values are read as that VR). Text is cleaned like C, UIDs are replaced, sequences are walked
+ * with every nested attribute handled on its own merits (PS3.15 E.3.10). A Private Creator stays
+ * when its block keeps an attribute.
+ */
+async function retainPrivate(
+  tag: string,
+  safe: ReturnType<typeof safePrivate>,
+  at: string,
+  ctx: Context,
+): Promise<DicomElement | undefined> {
+  const changed = (action: Exclude<Action, "K">, value?: string) =>
+    ctx.changes.push({ path: at, keyword: "", action, ...(value === undefined ? {} : { value }) });
+  const creator = safe.creators.get(tag);
+  if (creator !== undefined) {
+    if (safe.reserved.has(tag)) return { vr: "LO", Value: [creator] };
+    changed("X");
+    return undefined;
+  }
+  const typed = safe.typed.get(tag);
+  if (!typed) {
+    changed("X");
+    return undefined;
+  }
+  if (typed.vr === "SQ") return sequence(typed, at, ctx);
+  if (typed.vr === "UI") return uids(typed, changed, ctx);
+  if (TEXT_VRS.has(typed.vr)) return (await clean(typed, typed.vr, changed, at, ctx)) ?? undefined;
+  return typed;
 }
 
 /** An attribute no rule lists ({@link unlistedAction}). */
@@ -399,7 +465,8 @@ async function unlisted(
     ctx.changes.push({ path: at, keyword: keywordOf(tag), action: "X" });
     return undefined;
   };
-  switch (unlistedAction(tag, element.vr, strings(element), ctx.options, ctx.retained)) {
+  const action = unlistedAction(tag, element.vr, strings(element), ctx.options, ctx.retained);
+  switch (ctx.cleaning && action === "X" && CLEANED_TEXT_VRS.has(element.vr) ? "C" : action) {
     case "K":
       return element;
     case "X":
@@ -532,7 +599,9 @@ async function clean(
   at: string,
   ctx: Context,
 ): Promise<DicomElement | undefined> {
-  if (vr === "SQ") return element.vr === "SQ" ? sequence(element, at, ctx) : undefined;
+  if (vr === "SQ") {
+    return element.vr === "SQ" ? sequence(element, at, { ...ctx, cleaning: true }) : undefined;
+  }
   // The shift is a whole number of days: times of day stay.
   if (vr === "TM") return element;
   if (vr === "DA" || vr === "DT") {
@@ -568,7 +637,10 @@ async function clean(
     shown = values as string[];
   }
   const before = JSON.stringify(element.vr === "UN" ? strings(element) : (element.Value ?? []));
-  if (JSON.stringify(values) !== before) changed("C", shown.join("\\"));
+  // Free text that stays is listed even when nothing was scrubbed: only the uploader can tell
+  // whether it names someone the profile does not know of.
+  const free = FREE_TEXT_VRS.has(vr) && shown.some((text) => text.trim() !== "");
+  if (free || JSON.stringify(values) !== before) changed("C", shown.join("\\"));
   return { vr, Value: values };
 }
 
@@ -598,8 +670,14 @@ function collectWords(
   options: readonly OptionColumn[],
   words: Set<string>,
 ): void {
+  // Private attributes Retain Safe Private keeps are not removed values; the others are.
+  const safe = options.includes("retain-safe-private") ? safePrivate(dict) : undefined;
   for (const [tag, element] of Object.entries(dict)) {
-    const rule = ruleFor(tag);
+    let rule = ruleFor(tag);
+    if (rule === PRIVATE && safe) {
+      if (safe.typed.has(tag) || safe.reserved.has(tag)) continue;
+      rule = { ...rule, options: {} };
+    }
     if (element.vr === "SQ") {
       for (const item of element.Value ?? []) collectWords(item as DicomDataset, options, words);
       continue;

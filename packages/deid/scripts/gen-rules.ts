@@ -1,6 +1,7 @@
 // Regenerates src/generated/rules.ts from a pinned edition of the DICOM standard: the actions of
 // PS3.15 Table E.1-1 (Application Level Confidentiality Profile Attributes), with keywords and VRs
-// from the PS3.6 registries, and the reviewed supplementary rules below. The DocBook sources are
+// from the PS3.6 registries, the reviewed supplementary rules below, and the safe private
+// attributes of PS3.15 Table E.3.10-1 (for Retain Safe Private). The DocBook sources are
 // downloaded once into .cache/ and checked against their SHA-256. Deterministic; CI fails if the
 // committed output differs. Run with `make gen`.
 import { createHash } from "node:crypto";
@@ -64,13 +65,31 @@ const EXTRA_ELEMENTS: Record<string, { keyword: string; vr: string }> = {
  * registries that the table does not list, retired ones included, is added too. Keywords and VRs
  * come from the registries, so a wrong tag fails generation.
  */
-const SUPPLEMENT: readonly (readonly [tag: string, basic: string, reason: string])[] = [
+const SUPPLEMENT: readonly (readonly [
+  tag: string,
+  basic: string,
+  reason: string,
+  options?: Record<string, string>,
+])[] = [
   ["00100033", "X", "a date of birth, in another calendar (LO)"],
   ["00100034", "X", "a date of death, in another calendar (LO)"],
   ["00321031", "X", "the requesting physician's name, IDs and institution"],
-  ["60xx0022", "X", "an overlay's description: free text"],
-  ["60xx1500", "X", "an overlay's label: free text"],
+  // Overlay text, which Clean Graphics cleans like the table's Overlay Comments (WP-72).
+  ["60xx0022", "X", "an overlay's description: free text", { "clean-graphics": "C" }],
+  ["60xx1500", "X", "an overlay's label: free text", { "clean-graphics": "C" }],
 ];
+
+/**
+ * VRs of Table E.3.10-1 that Retain Safe Private leaves out, with the reason (WP-72): a value that
+ * cannot be checked is not kept, whatever the table says of it.
+ */
+const SAFE_PRIVATE_EXCLUDED_VRS: Record<string, string> = {
+  OB: "opaque bytes: vendor files and state that cannot be checked for text",
+  OW: "opaque words: vendor pixel or file data that cannot be checked for text",
+  "OW/OB": "opaque bytes: vendor pixel data that cannot be checked for text",
+  "": "the table gives no VR, so the value's type cannot be checked",
+};
+const SAFE_PRIVATE_HEADER = ["Data Element", "Private Creator", "VR", "VM", "Meaning"];
 const PERSON_NAME_REASON = "a person's name";
 
 async function source(name: keyof typeof SOURCES): Promise<string> {
@@ -172,23 +191,72 @@ const rules = rows(e11, "tbody").map((cells) => {
 const tags = new Set(rules.map((rule) => rule.tag));
 if (tags.size !== rules.length) throw new Error("Table E.1-1 repeats a tag");
 
-const supplement = new Map<string, { basic: string; reason: string }>();
-for (const [tag, basic, reason] of SUPPLEMENT) {
+const optionIds: readonly string[] = OPTION_COLUMNS.map(([, id]) => id);
+const supplement = new Map<
+  string,
+  { basic: string; reason: string; options: Record<string, string> }
+>();
+for (const [tag, basic, reason, options = {}] of SUPPLEMENT) {
   if (tags.has(tag)) throw new Error(`Supplementary ${tag} is in Table E.1-1`);
   if (!elements.has(tag)) throw new Error(`Supplementary ${tag} is not in the PS3.6 registries`);
-  supplement.set(tag, { basic, reason });
+  for (const [option, code] of Object.entries(options)) {
+    if (!optionIds.includes(option) || !ACTION_CODES.includes(code)) {
+      throw new Error(`Supplementary ${tag}: unknown option action ${option} ${code}`);
+    }
+  }
+  supplement.set(tag, { basic, reason, options });
 }
 for (const [tag, { vr }] of elements) {
   if (vr === "PN" && !tags.has(tag) && !supplement.has(tag)) {
-    supplement.set(tag, { basic: "X", reason: PERSON_NAME_REASON });
+    supplement.set(tag, { basic: "X", reason: PERSON_NAME_REASON, options: {} });
   }
 }
 const supplementary = [...supplement]
   .sort(([a], [b]) => (a < b ? -1 : 1))
-  .map(([tag, { basic, reason }]) => {
+  .map(([tag, { basic, reason, options }]) => {
     const { keyword, vr } = elements.get(tag) ?? { keyword: "", vr: "" };
-    return { tag, keyword, vr, basic, options: {}, reason };
+    return { tag, keyword, vr, basic, options, reason };
   });
+
+// Table E.3.10-1: private attributes "thought to be safe", by group, creator and element byte.
+const e310 = table(part15, "table_E.3.10-1");
+if (JSON.stringify(rows(e310, "thead")[0]) !== JSON.stringify(SAFE_PRIVATE_HEADER)) {
+  throw new Error(`Table E.3.10-1 has columns ${JSON.stringify(rows(e310, "thead")[0])}`);
+}
+const safeKeys = new Set<string>();
+let excluded = 0;
+const safePrivate = rows(e310, "tbody").flatMap((cells) => {
+  const [tagCell = "", creator = "", vr = "", , meaning = ""] = cells;
+  if (cells.length !== SAFE_PRIVATE_HEADER.length) throw new Error(`Row ${tagCell} of E.3.10-1`);
+  const match = /^\(([0-9A-Fa-f]{4}),xx([0-9A-Fa-f]{2})\)$/.exec(tagCell);
+  if (!match?.[1] || !match[2]) throw new Error(`Unexpected private tag ${tagCell}`);
+  const group = match[1].toUpperCase();
+  const element = match[2].toUpperCase();
+  if (Number.parseInt(group, 16) % 2 !== 1) throw new Error(`${tagCell} is not private`);
+  if (creator === "") throw new Error(`${tagCell} has no private creator`);
+  if (vr in SAFE_PRIVATE_EXCLUDED_VRS) {
+    excluded++;
+    return [];
+  }
+  if (!/^[A-Z]{2}$/.test(vr)) throw new Error(`${tagCell} ${creator}: unexpected VR ${vr}`);
+  const key = `${group}|${creator}|${element}`;
+  if (safeKeys.has(key)) throw new Error(`Table E.3.10-1 repeats ${key}`);
+  safeKeys.add(key);
+  return [{ group, creator, element, vr, meaning }];
+});
+safePrivate.sort((a, b) =>
+  a.group !== b.group
+    ? a.group < b.group
+      ? -1
+      : 1
+    : a.creator !== b.creator
+      ? a.creator < b.creator
+        ? -1
+        : 1
+      : a.element < b.element
+        ? -1
+        : 1,
+);
 
 const out = `// Generated by packages/deid/scripts/gen-rules.ts from DICOM PS3.15 Table E.1-1 and the PS3.6
 // registries, edition ${EDITION}. Do not edit; run \`make gen\`.
@@ -242,9 +310,30 @@ export interface SupplementaryRule extends AnnexERule {
 export const SUPPLEMENTARY_RULES: readonly SupplementaryRule[] = [
 ${supplementary.map((rule) => `  ${JSON.stringify(rule)},`).join("\n")}
 ];
+
+/** A private attribute PS3.15 Table E.3.10-1 lists as safe. */
+export interface SafePrivateAttribute {
+  /** The odd group, four uppercase hex digits. */
+  readonly group: string;
+  /** The Private Creator its block must be reserved for, exactly. */
+  readonly creator: string;
+  /** The element's low byte within the block (\`xx\` in \`(gggg,xxee)\`), two uppercase hex digits. */
+  readonly element: string;
+  readonly vr: string;
+  readonly meaning: string;
+}
+
+/**
+ * PS3.15 Table E.3.10-1 (Safe Private Attributes), by group, creator and element, without the
+ * rows whose values cannot be checked (scripts/gen-rules.ts \`SAFE_PRIVATE_EXCLUDED_VRS\`: ${excluded} rows
+ * of opaque bytes or no VR).
+ */
+export const SAFE_PRIVATE: readonly SafePrivateAttribute[] = [
+${safePrivate.map((row) => `  ${JSON.stringify(row)},`).join("\n")}
+];
 `;
 await mkdir(path.dirname(outFile), { recursive: true });
 await writeFile(outFile, out);
 console.log(
-  `${path.relative(process.cwd(), outFile)}: ${rules.length} rules and ${supplementary.length} supplementary (DICOM ${EDITION})`,
+  `${path.relative(process.cwd(), outFile)}: ${rules.length} rules, ${supplementary.length} supplementary and ${safePrivate.length} safe private (${excluded} left out) (DICOM ${EDITION})`,
 );

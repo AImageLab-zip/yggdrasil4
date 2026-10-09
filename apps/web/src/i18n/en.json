@@ -1893,7 +1893,7 @@
   "wizard.modalities.noneNext": "Add one from the catalog below; forms-only projects add Forms.",
   "wizard.modalities.notSet": "Not set",
   "wizard.modalities.options": "De-identification options",
-  "wizard.modalities.optionsText": "Each option keeps data the profile would otherwise remove.",
+  "wizard.modalities.optionsText": "Each option keeps data the profile would otherwise remove or replace. Cleaned text loses only the words of the values the profile removes: uploaders check it on the review screen.",
   "wizard.modalities.plugin": "Plugin {plugin}",
   "wizard.modalities.profile": "De-identification profile",
   "wizard.modalities.search": "Search the catalog",

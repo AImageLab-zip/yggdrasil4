@@ -63,7 +63,8 @@ const messages = defineMessages({
   options: { id: "wizard.modalities.options", defaultMessage: "De-identification options" },
   optionsText: {
     id: "wizard.modalities.optionsText",
-    defaultMessage: "Each option keeps data the profile would otherwise remove.",
+    defaultMessage:
+      "Each option keeps data the profile would otherwise remove or replace. Cleaned text loses only the words of the values the profile removes: uploaders check it on the review screen.",
   },
   layout: { id: "wizard.modalities.layout", defaultMessage: "Default layout" },
   hangingProtocol: {

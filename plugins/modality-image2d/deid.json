@@ -41,6 +41,24 @@
       "name": "Keep cleaned descriptions",
       "description": "Clean Descriptors: keeps study, series and protocol descriptions after cleaning them, instead of removing them.",
       "default": false
+    },
+    {
+      "id": "retain-safe-private",
+      "name": "Keep safe private tags",
+      "description": "Retain Safe Private: keeps the vendor private attributes that PS3.15 Table E.3.10-1 lists as safe (such as PET SUV factors), only where their block's private creator and VR match, with text cleaned and UIDs remapped. Opaque binary private data and every other private tag are still removed. Vendors do not guarantee the list.",
+      "default": false
+    },
+    {
+      "id": "clean-structured-content",
+      "name": "Keep cleaned structured content",
+      "description": "Clean Structured Content: keeps structured report and acquisition context content (codes, measurements, units) instead of replacing it, and cleans its text by removing the words of the names, IDs, institutions and dates the profile removes. Other names typed in free text stay.",
+      "default": false
+    },
+    {
+      "id": "clean-graphics",
+      "name": "Keep cleaned graphics",
+      "description": "Clean Graphics: keeps graphic annotations (shapes and text positions) and overlay labels, descriptions and comments, with their text cleaned like descriptions. Overlay bitmaps are still removed: text drawn in them cannot be found without reading pixels.",
+      "default": false
     }
   ]
 }

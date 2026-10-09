@@ -200,6 +200,8 @@ const latin1 = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("latin1");
 const OPTION_SETS: (readonly string[])[] = [
   [],
   ["clean-descriptors", "retain-long-modified-dates", "retain-patient-chars"],
+  // No planted private attribute is in Table E.3.10-1 (WP-72).
+  ["retain-safe-private", "clean-descriptors"],
 ];
 
 describe.each(OPTION_SETS.map((options) => ({ options, name: options.join(", ") || "none" })))(

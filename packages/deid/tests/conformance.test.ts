@@ -65,9 +65,13 @@ describe.each(optionSets.map((options) => ({ options, name: options.join(", ") |
           await expectAction(rule.tag, out[rule.tag], options, where);
         }
       }
-      for (const tag of ["00090010", "00091010", "50000010", "60003000", "60024000"]) {
+      for (const tag of ["00090010", "00091010", "50000010", "60003000"]) {
         expect(dataset.dict[tag], tag).toBeUndefined();
       }
+      // Clean Graphics keeps overlay comments, cleaned; the overlay's bitmap cannot be cleaned.
+      expect(dataset.dict["60024000"]?.Value).toEqual(
+        options.includes("clean-graphics") ? ["overlay comment"] : undefined,
+      );
       expect(dataset.dict["00280010"]?.Value).toEqual([64]);
     });
   },

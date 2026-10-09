@@ -28,6 +28,8 @@ export {
   OPTION_COLUMNS,
   type OptionColumn,
   RULES,
+  SAFE_PRIVATE,
+  type SafePrivateAttribute,
   STANDARD,
   SUPPLEMENTARY_RULES,
   type SupplementaryRule,

@@ -103,7 +103,17 @@ describe("deidentifyPart10", () => {
     const codes = ((read(bytes).dict["00120064"]?.Value ?? []) as DicomDataset[]).map((item) =>
       first(item, "00080100"),
     );
-    expect(codes).toEqual(["113100", "113107", "113108", "113109", "113112", "113105"]);
+    expect(codes).toEqual([
+      "113100",
+      "113111",
+      "113107",
+      "113108",
+      "113109",
+      "113112",
+      "113105",
+      "113104",
+      "113103",
+    ]);
   });
 });
 

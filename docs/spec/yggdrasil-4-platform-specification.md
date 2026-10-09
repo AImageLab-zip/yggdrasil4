@@ -270,7 +270,7 @@ The **Attachment** type is the escape hatch: a processor can return literally an
 1. Select files or folders (drag and drop, folder picker, or the CLI uploader for bulk data).
 2. The modality plugin parses and groups them into patients, studies and series.
 3. **Metadata de-identification** with the project's profile:
-   - DICOM: PS3.15 Annex E Basic Application Confidentiality Profile, plus options chosen at project creation (retain longitudinal dates with shifting, retain patient age and sex, clean descriptors). Private tags removed. UIDs remapped with an HMAC keyed by a project secret, so re-uploading the same study maps to the same new UIDs.
+   - DICOM: PS3.15 Annex E Basic Application Confidentiality Profile, plus options chosen at project creation (retain longitudinal dates with shifting, retain patient age and sex, retain device and institution identity, retain safe private tags, clean descriptors, clean structured content, clean graphics). Private tags removed. UIDs remapped with an HMAC keyed by a project secret, so re-uploading the same study maps to the same new UIDs.
    - NIfTI/NRRD: header text fields (`descrip`, `aux_file`, `db_name`, custom keys) cleared.
    - Photos and video: EXIF, XMP, IPTC, GPS and container metadata stripped.
    - Filenames replaced by random IDs. Original names are dropped because they often hold patient names.

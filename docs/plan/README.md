@@ -184,7 +184,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [69](wp-69-decode-memory.md) | Decode paths and viewer memory | 38, 68 | M | done |
 | [70](wp-70-ingest-review.md) | Ingest review and grouping | 41; after 54g | M | done-with-followups |
 | [71](wp-71-ingest-resume.md) | Ingest cost and resume | 70 | M | done-with-followups |
-| [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54g | M | todo |
+| [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54g | M | done-with-followups |
 | [73](wp-73-worklist-preview.md) | Worklist form filters, wizard live preview, multi-sequence seed | after 54g | M | todo |
 | [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54g | M | todo |
 | [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | todo |

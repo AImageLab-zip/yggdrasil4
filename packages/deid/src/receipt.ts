@@ -9,9 +9,11 @@ import { TOOL } from "./tool.ts";
  * profile, options and standard edition give a different result in any format (2: WP-41, sequences
  * replaced as a whole and unlisted identifying attributes removed; 3: WP-42, NRRD headers and
  * text data written again, JPEG and PNG allowlists tightened, Clean Descriptors matching more;
- * 4: WP-68, NRRD hex data written as raw bytes, NIfTI pairs and multi-file NRRD joined).
+ * 4: WP-68, NRRD hex data written as raw bytes, NIfTI pairs and multi-file NRRD joined; 5: WP-72,
+ * the text of sequences an option cleans is cleaned rather than removed, and free text that stays
+ * is always listed for review).
  */
-export const PROFILE_VERSION = 4;
+export const PROFILE_VERSION = 5;
 
 /**
  * The receipt of a series de-identified with {@link deidentify} (`specs/deid/receipt-v1`), with

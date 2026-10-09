@@ -32,7 +32,10 @@
       "retain-patient-chars",
       "retain-device-id",
       "retain-institution-id",
-      "clean-descriptors"
+      "clean-descriptors",
+      "retain-safe-private",
+      "clean-structured-content",
+      "clean-graphics"
     ]
   },
   "layouts": ["mpr", "stack", "plane", "mpr-3d"],
