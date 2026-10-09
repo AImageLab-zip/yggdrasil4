@@ -1,7 +1,7 @@
 /**
  * The in-page guides of the app (spec §12): every page registers its tour (`usePageGuide`), the
  * Guide button starts it, and the page's first-run tour or the "what's new" tour is offered once
- * per account and device, in the header, without starting on its own.
+ * per account (on any of its devices, WP-77), in the header, without starting on its own.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
@@ -23,8 +23,12 @@ import { meQuery } from "../auth/session.ts";
 import { guideMessages } from "./messages.ts";
 import { concatTours, guideLabels, resolveTour } from "./resolve.ts";
 import {
+  type GuideRemote,
   type GuideState,
+  guideChange,
+  mergeGuideStates,
   readGuideState,
+  serverGuides,
   unseenNews,
   withNewsSeen,
   withSeen,
@@ -49,6 +53,8 @@ interface GuideApi {
   readonly offer: GuideOfferKind | null;
   takeOffer: () => void;
   dismissOffer: () => void;
+  /** A walkthrough is on screen (pages may show examples for it, `useGuideRunning`). */
+  readonly running: boolean;
 }
 
 const GuideContext = createContext<GuideApi | null>(null);
@@ -58,10 +64,13 @@ const APP_GUIDE: PageGuide = { tour: TOURS.app };
 export function GuideProvider({
   children,
   news = WHATS_NEW,
+  remote = serverGuides,
 }: {
   children: ReactNode;
   /** The "what's new" entries (tests pass their own). */
   news?: readonly WhatsNew[];
+  /** The account's state on the server (tests pass their own). */
+  remote?: GuideRemote;
 }) {
   const intl = useIntl();
   const { data: me } = useQuery(meQuery);
@@ -69,28 +78,48 @@ export function GuideProvider({
   const [pages, setPages] = useState<ReadonlyMap<symbol, PageGuide>>(new Map());
   const [running, setRunning] = useState<readonly GuideStep[] | null>(null);
   const [state, setState] = useState<GuideState | null>(null);
+  const stateRef = useRef<GuideState | null>(null);
+  stateRef.current = state;
 
+  // Offers wait for the server's state, so a tour seen on another device is not offered here;
+  // without an answer this device's copy decides.
+  const signedIn = me != null && !me.passkeyRequired;
   useEffect(() => {
     if (!userId) {
       setState(null);
       return;
     }
-    const read = readGuideState(userId);
-    const { start } = unseenNews(read, news);
-    if (start) writeGuideState(userId, start);
-    setState(start ?? read);
-  }, [userId, news]);
+    let current = true;
+    setState(null);
+    void (async () => {
+      const local = readGuideState(userId);
+      const server = signedIn ? await remote.read() : undefined;
+      if (!current) return;
+      const merged = server ? mergeGuideStates(local, server, news) : local;
+      const { start } = unseenNews(merged, news);
+      const next = start ?? merged;
+      writeGuideState(userId, next);
+      setState(next);
+      const change = server && guideChange(server, next);
+      if (change) void remote.change(change);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [userId, signedIn, news, remote]);
 
   const update = useCallback(
     (change: (state: GuideState) => GuideState) => {
       if (!userId) return;
-      setState((previous) => {
-        const next = change(previous ?? readGuideState(userId));
-        writeGuideState(userId, next);
-        return next;
-      });
+      const before = stateRef.current ?? readGuideState(userId);
+      const next = change(before);
+      stateRef.current = next;
+      writeGuideState(userId, next);
+      setState(next);
+      const diff = guideChange(before, next);
+      if (diff && signedIn) void remote.change(diff);
     },
-    [userId],
+    [userId, signedIn, remote],
   );
 
   const register = useCallback((id: symbol, guide: PageGuide | null) => {
@@ -156,6 +185,7 @@ export function GuideProvider({
       if (offer === "whats-new") update((s) => withNewsSeen(s, news));
       else if (offer === "first-run" && firstRun) update((s) => withSeen(s, firstRun));
     },
+    running: running !== null,
   };
 
   return (
@@ -174,6 +204,7 @@ const NO_GUIDES: GuideApi = {
   offer: null,
   takeOffer: () => {},
   dismissOffer: () => {},
+  running: false,
 };
 
 function useGuideApi(): GuideApi {
@@ -202,6 +233,11 @@ export function usePageGuide(tour: Tour | null | undefined, firstRun?: string): 
 /** Starts the current page's tour (or `tour`), for buttons outside the app header. */
 export function useStartGuide(): (tour?: Tour) => void {
   return useGuideApi().start;
+}
+
+/** Whether a walkthrough is on screen: pages show examples of what their tour points at. */
+export function useGuideRunning(): boolean {
+  return useGuideApi().running;
 }
 
 /** The header's Guide button. */

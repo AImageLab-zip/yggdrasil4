@@ -64,6 +64,8 @@ describe.each(themes)("%s theme", (theme) => {
     }
     for (const bg of ["ash-600", "ash-700", "ash-800", "error-fg"]) pairs.push(["on-fill", bg]);
     pairs.push(["ash-700", "ash-50"]);
+    // Tooltips: inverted, the surface colour on the text colour.
+    pairs.push(["surface", "fg"]);
     const failing = pairs
       .map(([fg, bg]) => ({ pair: `${fg} on ${bg}`, ratio: contrast(c(fg), c(bg)) }))
       .filter((p) => p.ratio < 4.5);

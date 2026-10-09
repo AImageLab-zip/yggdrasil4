@@ -86,6 +86,39 @@ function driveSteps(steps: readonly GuideStep[]): DriveStep[] {
   }));
 }
 
+/** Roles that may say they open a popup (WAI-ARIA `aria-expanded`, `aria-haspopup`). */
+const POPUP_ROLES = new Set([
+  "application",
+  "button",
+  "checkbox",
+  "combobox",
+  "gridcell",
+  "link",
+  "menuitem",
+  "row",
+  "tab",
+  "treeitem",
+]);
+
+function mayOpenPopup(element: Element): boolean {
+  const role = element.getAttribute("role");
+  if (role) return POPUP_ROLES.has(role);
+  const tag = element.tagName.toLowerCase();
+  return tag === "button" || tag === "summary" || (tag === "a" && element.hasAttribute("href"));
+}
+
+/**
+ * Driver.js marks the highlighted element as opening the popover (`aria-haspopup`,
+ * `aria-expanded`, `aria-controls`), which ARIA forbids on most roles (a panel, a list): those
+ * elements lose the marks again. Driver.js puts back what the element had when the step ends.
+ */
+function unmarkPopup(element: Element | undefined): void {
+  if (!element || mayOpenPopup(element)) return;
+  for (const name of ["aria-haspopup", "aria-expanded", "aria-controls"]) {
+    element.removeAttribute(name);
+  }
+}
+
 function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -119,6 +152,7 @@ export function startGuide(
     doneBtnText: escapeHtml(labels.done),
     closeBtnLabel: labels.close,
     popoverClass: "ygg-guide",
+    onHighlighted: unmarkPopup,
     // Driver.js names the dialog by its title, which a step may not have (it then hides the
     // title element, which keeps a placeholder text).
     onPopoverRender: (popover) => {

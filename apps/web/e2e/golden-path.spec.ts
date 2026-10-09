@@ -384,8 +384,8 @@ test("golden path: request, approve, set up, invite, upload, annotate, process, 
     await expect.poll(async () => (await ct.focalPoint("axial"))[2]).toBeCloseTo(0, 1);
     const tumour = series.locator('[data-guide="task-tumour"]');
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
-    await tumour.getByRole("textbox", { name: "Brush diameter" }).fill("10");
-    await tumour.getByRole("textbox", { name: "Brush diameter" }).press("Tab");
+    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("10");
+    await tumour.getByRole("slider", { name: "Brush diameter" }).press("Tab");
     const [mx, my] = await ct.clientPoint("axial", MARKER);
     await requester.mouse.move(mx, my);
     await requester.mouse.down();

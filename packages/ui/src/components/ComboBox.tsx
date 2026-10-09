@@ -1,0 +1,81 @@
+import { ChevronDown } from "lucide-react";
+import type { ReactNode } from "react";
+import {
+  Button,
+  FieldError,
+  Group,
+  Input,
+  ListBox,
+  Popover,
+  ComboBox as RACComboBox,
+  type ComboBoxProps as RACComboBoxProps,
+  Text,
+  type ValidationResult,
+} from "react-aria-components";
+import { cn, type GuideProps, withClassName } from "../cn.ts";
+import { FieldLabel } from "./FieldLabel.tsx";
+import { descriptionClasses, errorClasses, fieldClasses, overlayClasses } from "./fields.ts";
+
+export interface ComboBoxProps<T extends object>
+  extends Omit<RACComboBoxProps<T>, "children">,
+    GuideProps {
+  label: string;
+  description?: string;
+  placeholder?: string;
+  errorMessage?: string | ((validation: ValidationResult) => string);
+  /** What the list shows when the typed text matches nothing. */
+  emptyText?: string;
+  items?: Iterable<T>;
+  /** Items are `SelectItem`s, which give the text the box filters on (`textValue`). */
+  children: ReactNode | ((item: T) => ReactNode);
+}
+
+/**
+ * A text box with a list that narrows as one types (spec §17), for picking one of many: labels,
+ * entries, people. Arrow keys open and move through the list, Enter picks, Escape closes.
+ */
+export function ComboBox<T extends object>({
+  label,
+  description,
+  placeholder,
+  errorMessage,
+  emptyText,
+  items,
+  children,
+  className,
+  ...props
+}: ComboBoxProps<T>) {
+  return (
+    <RACComboBox {...props} className={withClassName(className, fieldClasses)}>
+      <FieldLabel label={label} required={props.isRequired} />
+      <Group className="relative flex h-control w-full min-w-0 items-center rounded-control border border-line-strong bg-surface text-sm text-fg data-focus-within:focus-ring data-invalid:border-error data-disabled:opacity-50">
+        <Input
+          placeholder={placeholder}
+          className="h-full min-w-0 flex-1 rounded-control bg-transparent ps-control-x text-sm text-fg outline-none placeholder:text-fg-muted"
+        />
+        <Button className="flex h-full w-control shrink-0 items-center justify-center text-fg-muted outline-none data-hovered:text-fg">
+          <ChevronDown aria-hidden className="size-4" />
+        </Button>
+      </Group>
+      {description && (
+        <Text slot="description" className={descriptionClasses}>
+          {description}
+        </Text>
+      )}
+      <FieldError className={errorClasses}>{errorMessage}</FieldError>
+      <Popover className={cn(overlayClasses, "min-w-(--trigger-width)")}>
+        <ListBox
+          items={items}
+          className="max-h-72 overflow-auto p-1 outline-none"
+          renderEmptyState={() =>
+            emptyText ? (
+              <p className="px-control-x py-2 text-sm text-fg-muted">{emptyText}</p>
+            ) : null
+          }
+        >
+          {children}
+        </ListBox>
+      </Popover>
+    </RACComboBox>
+  );
+}

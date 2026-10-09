@@ -173,7 +173,7 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
     await axialThroughCentre(page, seriesId);
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
     await tumour.locator('[data-guide="labelmap-mode-threshold"]').click();
-    await tumour.getByRole("textbox", { name: "Brush diameter" }).fill("40");
+    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");
     await tumour.getByRole("textbox", { name: "To value" }).fill("450");
     await tumour.getByRole("textbox", { name: "To value" }).press("Tab");
@@ -424,7 +424,7 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
   await test.step("the threshold brush paints the marker; its voxels are the marker's", async () => {
     await tumour.locator('[data-guide="labelmap-label-core"]').click();
     await tumour.locator('[data-guide="labelmap-mode-threshold"]').click();
-    await tumour.getByRole("textbox", { name: "Brush diameter" }).fill("40");
+    await tumour.getByRole("slider", { name: "Brush diameter" }).fill("40");
     // Hounsfield units: the shared rescale of the functional groups applies.
     await tumour.getByRole("textbox", { name: "From value" }).fill("350");
     await tumour.getByRole("textbox", { name: "To value" }).fill("450");

@@ -509,6 +509,41 @@ const pageTours = defineMessages({
     defaultMessage:
       "New: every page has a guide. The workspace's speaks your project's tasks and labels.",
   },
+  "guide.whatsNew.phase1b.autosave": {
+    id: "guide.whatsNew.phase1b.autosave",
+    defaultMessage:
+      "Work saves itself: every answer, shape and stroke is kept on this device at once and on the server seconds later, through reloads, crashes, Lock and sign-out. There is no Save button.",
+  },
+  "guide.whatsNew.phase1b.annotate": {
+    id: "guide.whatsNew.phase1b.annotate",
+    defaultMessage:
+      "Region tasks ask about each shape or labelled region. Shapes can be relabelled and given holes, masks painted on 2D images, and tools used with a finger or a stylus.",
+  },
+  "guide.whatsNew.phase1b.upload": {
+    id: "guide.whatsNew.phase1b.upload",
+    defaultMessage:
+      "Uploads read more formats, let you merge or split series before sending, and resume after a reload or a crash once you choose the same files again.",
+  },
+  "guide.whatsNew.phase1b.processors": {
+    id: "guide.whatsNew.phase1b.processors",
+    defaultMessage:
+      "Processor results are signed by the processor, and this app checks the signature before showing them.",
+  },
+  "guide.whatsNew.phase1b.export": {
+    id: "guide.whatsNew.phase1b.export",
+    defaultMessage:
+      "Admins export a project's data as an archive with a dataset card, downloaded through a link that expires.",
+  },
+  "guide.whatsNew.phase1b.keys": {
+    id: "guide.whatsNew.phase1b.keys",
+    defaultMessage:
+      "The Members page lists each member's key changes. A project whose signed history stops matching is trusted again by comparing a safety code with an admin.",
+  },
+  "guide.whatsNew.phase1b.guides": {
+    id: "guide.whatsNew.phase1b.guides",
+    defaultMessage:
+      "Guides remember what you have seen on every device, and the upload guide shows an example patient on an empty page.",
+  },
 });
 
 /** The messages of the tours generated from a manifest (`generate.ts`). */
@@ -642,6 +677,10 @@ const generated = defineMessages({
     defaultMessage:
       "Drop files or folders here, or choose them. Nothing is sent before you review it.",
   },
+  "guide.upload.scan": {
+    id: "guide.upload.scan",
+    defaultMessage: "A bar counts the files as they are scanned.",
+  },
   "guide.upload.entry": { id: "guide.upload.entry", defaultMessage: "{entry}: {formats}." },
   "guide.upload.sequences": {
     id: "guide.upload.sequences",
@@ -678,6 +717,11 @@ const generated = defineMessages({
     id: "guide.upload.review",
     defaultMessage:
       "Review lists what de-identification removes from each series before anything is sent.",
+  },
+  "guide.upload.kept": {
+    id: "guide.upload.kept",
+    defaultMessage:
+      "An upload that stopped before it was complete (a reload, a crash, a sign-out) opens here stopped. Choose the same files again, then Resume; Discard drops it.",
   },
   "guide.upload.start": {
     id: "guide.upload.start",

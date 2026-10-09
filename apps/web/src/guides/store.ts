@@ -1,8 +1,12 @@
 /**
- * What each account has seen of the guides on this device: the first-run tours it was offered
- * (taken or declined) and the last "what's new" entry. Kept in localStorage per account: tour IDs
- * and roles only, nothing about projects or patients.
+ * What each account has seen of the guides: the first-run tours it was offered (taken or
+ * declined) and the last "what's new" entry. The account's state lives on the server
+ * (`/v1/me/guides`, WP-77), so a tour seen on one device is not offered on another; this device
+ * keeps a copy in localStorage per account, used until the server answers and when it cannot,
+ * and sends what it learned offline the next time. Tour keys and roles only, nothing about
+ * projects or patients.
  */
+import { api, unwrap } from "../api/client.ts";
 import type { WhatsNew } from "./whatsNew.ts";
 
 export interface GuideState {
@@ -73,3 +77,77 @@ export function withNewsSeen(state: GuideState, entries: readonly WhatsNew[]): G
   const latest = entries.at(-1)?.id;
   return latest === undefined ? state : { ...state, whatsNew: latest };
 }
+
+/** The later of two "what's new" IDs in `entries`; an ID this build does not know wins (a newer
+ * build recorded it, and it shows nothing here). */
+function laterNews(
+  a: string | undefined,
+  b: string | undefined,
+  entries: readonly WhatsNew[],
+): string | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  const ia = entries.findIndex((entry) => entry.id === a);
+  const ib = entries.findIndex((entry) => entry.id === b);
+  if (ia === -1) return a;
+  if (ib === -1) return b;
+  return ia >= ib ? a : b;
+}
+
+/** This device's copy and the server's together: every key either saw, and the later entry. */
+export function mergeGuideStates(
+  local: GuideState,
+  remote: GuideState,
+  entries: readonly WhatsNew[],
+): GuideState {
+  const seen = [...new Set([...remote.seen, ...local.seen])];
+  const whatsNew = laterNews(local.whatsNew, remote.whatsNew, entries);
+  return { seen, ...(whatsNew !== undefined && { whatsNew }) };
+}
+
+/** What `next` holds that `remote` lacks, as a change for the server; null when nothing. */
+export function guideChange(remote: GuideState, next: GuideState): GuideChange | null {
+  const tours = next.seen.filter((key) => !remote.seen.includes(key));
+  const news = next.whatsNew !== remote.whatsNew ? next.whatsNew : undefined;
+  if (tours.length === 0 && news === undefined) return null;
+  return { ...(tours.length > 0 && { tours }), ...(news !== undefined && { news }) };
+}
+
+export interface GuideChange {
+  readonly tours?: readonly string[];
+  readonly news?: string;
+}
+
+/** Where the account's state is kept besides this device (tests pass their own). */
+export interface GuideRemote {
+  /** The account's state, or undefined when the server cannot say (offline, refused). */
+  read: () => Promise<GuideState | undefined>;
+  /** Adds keys and sets the entry; failures are dropped (the device copy sends them later). */
+  change: (change: GuideChange) => Promise<void>;
+}
+
+/** The server batches at most this many keys per change. */
+const MAX_KEYS_PER_CHANGE = 50;
+
+export const serverGuides: GuideRemote = {
+  read: async () => {
+    try {
+      const { tours, news } = unwrap(await api.GET("/v1/me/guides"));
+      return { seen: tours, ...(news != null && { whatsNew: news }) };
+    } catch {
+      return undefined;
+    }
+  },
+  change: async ({ tours = [], news }) => {
+    try {
+      for (let i = 0; i === 0 || i < tours.length; i += MAX_KEYS_PER_CHANGE) {
+        const batch = tours.slice(i, i + MAX_KEYS_PER_CHANGE);
+        await api.PATCH("/v1/me/guides", {
+          body: { tours: batch, ...(i === 0 && news !== undefined && { news }) },
+        });
+      }
+    } catch {
+      // Offline or refused: this device's copy still holds it and sends it next time.
+    }
+  },
+};

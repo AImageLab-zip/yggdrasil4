@@ -8,6 +8,7 @@ import type { Name, Task } from "@yggdrasil/specs";
 import {
   Badge,
   Button,
+  ComboBox,
   cn,
   IconButton,
   Kbd,
@@ -245,12 +246,11 @@ export function ShapeTaskField({
                   <div className="flex flex-col gap-2 pb-1" data-guide="shape-edit">
                     <div className="flex flex-wrap items-end gap-2">
                       {entry.labels.length > 1 && (
-                        <Select
+                        <LabelPicker
                           label={intl.formatMessage(messages.label)}
-                          value={labelOf(entry, state.value) ?? null}
-                          onChange={(id) => id !== null && shapes.relabel(key, String(id))}
-                          className="min-w-32 flex-1"
-                          data-guide="shape-relabel"
+                          count={entry.labels.length}
+                          selectedKey={labelOf(entry, state.value) ?? null}
+                          onSelect={(id) => shapes.relabel(key, id)}
                         >
                           {entry.labels.map((option) => (
                             <SelectItem
@@ -268,7 +268,7 @@ export function ShapeTaskField({
                               </span>
                             </SelectItem>
                           ))}
-                        </Select>
+                        </LabelPicker>
                       )}
                       {entry.type.shape.geometry === "Polygon" && (
                         <ToggleButton
@@ -314,5 +314,38 @@ export function ShapeTaskField({
         </ul>
       )}
     </div>
+  );
+}
+
+/** Above this many labels the picker filters as one types (a long anatomy list); below it, a
+ * select keeps the workspace's keys working once a label is picked (no text box keeps focus). */
+const FILTERED_LABELS = 8;
+
+function LabelPicker({
+  label,
+  count,
+  selectedKey,
+  onSelect,
+  children,
+}: {
+  label: string;
+  count: number;
+  selectedKey: string | null;
+  onSelect: (id: string) => void;
+  children: ReactNode;
+}) {
+  const props = { label, className: "min-w-32 flex-1", "data-guide": "shape-relabel" } as const;
+  return count > FILTERED_LABELS ? (
+    <ComboBox
+      {...props}
+      selectedKey={selectedKey}
+      onSelectionChange={(id) => id !== null && onSelect(String(id))}
+    >
+      {children}
+    </ComboBox>
+  ) : (
+    <Select {...props} value={selectedKey} onChange={(id) => id !== null && onSelect(String(id))}>
+      {children}
+    </Select>
   );
 }

@@ -4020,6 +4020,70 @@
         "title": "GrantedPayload",
         "type": "object"
       },
+      "GuideState": {
+        "additionalProperties": false,
+        "description": "The guides the signed-in account has seen.",
+        "properties": {
+          "news": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last \"what's new\" entry seen; null before the account's first visit.",
+            "title": "News"
+          },
+          "tours": {
+            "description": "First-run tour keys already offered (taken or declined).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tours",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tours",
+          "news"
+        ],
+        "title": "GuideState",
+        "type": "object"
+      },
+      "GuideStateChange": {
+        "additionalProperties": false,
+        "properties": {
+          "news": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last \"what's new\" entry seen now, when it changed.",
+            "title": "News"
+          },
+          "tours": {
+            "description": "Keys to add to those already seen.",
+            "items": {
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tours",
+            "type": "array"
+          }
+        },
+        "title": "GuideStateChange",
+        "type": "object"
+      },
       "HealthProbe": {
         "additionalProperties": false,
         "properties": {
@@ -12069,6 +12133,98 @@
           }
         },
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/guides": {
+      "get": {
+        "description": "The guides this account has seen, on any device.",
+        "operationId": "me_get_guides",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Guides",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Record tours offered and the \"what's new\" entry seen (an account setting: not audited).",
+        "operationId": "me_change_guides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuideStateChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change Guides",
         "tags": [
           "me"
         ]

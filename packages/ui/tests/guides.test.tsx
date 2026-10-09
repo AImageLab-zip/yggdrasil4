@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FolderOpen } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -119,6 +119,36 @@ describe("GuideHighlight", () => {
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("marks only controls as opening the popover, and restores them after", async () => {
+    const user = userEvent.setup();
+    const steps: GuideStep[] = [
+      { anchor: "panel", body: ["A panel."] },
+      { anchor: "button", body: ["A button."] },
+    ];
+    render(
+      <div>
+        <section data-guide="panel" aria-label="Panel">
+          Panel
+        </section>
+        <button type="button" data-guide="button" aria-expanded="false">
+          B
+        </button>
+        <GuideHighlight steps={steps} labels={LABELS} onClose={() => {}} />
+      </div>,
+    );
+    await screen.findByRole("dialog");
+    const panel = document.querySelector('[data-guide="panel"]');
+    const button = document.querySelector('[data-guide="button"]');
+    expect(panel?.classList).toContain("driver-active-element");
+    // Driver.js marks it when the step is drawn; the step's end of transition unmarks it.
+    await waitFor(() => expect(panel?.hasAttribute("aria-expanded")).toBe(false));
+    expect(panel?.hasAttribute("aria-haspopup")).toBe(false);
+    await expectNoAxeViolations();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(button?.getAttribute("aria-expanded")).toBe("false"));
   });
 
   test("closes with Escape and ends at once when nothing is on the page", async () => {

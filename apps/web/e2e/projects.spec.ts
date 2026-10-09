@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
-import { setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import { operatorSql, setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
 import {
   ADA,
   BRUNO,
@@ -966,7 +966,10 @@ async function walkGuide(page: Page): Promise<{ anchor: string | null; text: str
     await expect(popover).toBeVisible();
     const active = page.locator(".driver-active-element");
     await expect(active).toHaveCount(1);
-    const text = (await popover.locator(".driver-popover-description").textContent()) ?? "";
+    // Driver.js writes the step's text after showing the popover.
+    const description = popover.locator(".driver-popover-description");
+    await expect(description).not.toBeEmpty();
+    const text = (await description.textContent()) ?? "";
     steps.push({ anchor: await active.getAttribute("data-guide"), text });
     const next = popover.locator(".driver-popover-next-btn");
     const last = (await next.textContent())?.trim() === "Done";
@@ -981,11 +984,23 @@ async function walkGuide(page: Page): Promise<{ anchor: string | null; text: str
   throw new Error("the walkthrough did not end");
 }
 
+/** Forgets which guides an account has seen, on the server (as a new account starts). */
+function forgetGuides(email: string): void {
+  operatorSql("UPDATE users SET guide_tours = '{}', guide_news = NULL WHERE email = %s", [email]);
+}
+
+/**
+ * A browser context for the guides: without motion, so Driver.js moves between steps at once
+ * rather than over an animation the test would race.
+ */
+const guideContext = (browser: Browser) => browser.newContext({ reducedMotion: "reduce" });
+
 test("guides: first-run offers, the project's role, and the workspace tour in the project's words", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
-  const context = await browser.newContext();
+  forgetGuides(ADA);
+  const context = await guideContext(browser);
   const page = await context.newPage();
   await signInSeeded(page, ADA);
 
@@ -1054,5 +1069,83 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
     "LesionAny focal density that differs from the surrounding tissue.",
   );
   await expectNoViolations(page);
+  await context.close();
+});
+
+test("guides: a tour offered in one browser is not offered again in another of the account", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  forgetGuides(ADA);
+  const offer = (page: Page) => page.locator('[data-guide="guide-offer"]');
+
+  // The first browser declines the projects page's tour.
+  const first = await guideContext(browser);
+  const laptop = await first.newPage();
+  await signInSeeded(laptop, ADA);
+  await expect(offer(laptop)).toBeVisible();
+  // The server answers each change with the account's state: wait for the one holding it.
+  const recorded = laptop.waitForResponse(
+    async (response) =>
+      response.url().endsWith("/v1/me/guides") &&
+      response.request().method() === "PATCH" &&
+      ((await response.json()) as { tours: string[] }).tours.includes("projects"),
+  );
+  await offer(laptop).getByRole("button", { name: "No thanks" }).click();
+  expect((await recorded).status()).toBe(200);
+  await expect(offer(laptop)).toHaveCount(0);
+  await first.close();
+
+  // Another browser, with nothing on its device: the project page's tour is still offered (the
+  // account's state has loaded), the projects page's is not.
+  const second = await guideContext(browser);
+  const tablet = await second.newPage();
+  await signInSeeded(tablet, ADA);
+  await card(tablet).getByRole("link", { name: SEED_TITLE }).click();
+  await expect(tablet.getByRole("heading", { name: SEED_TITLE })).toBeVisible();
+  await expect(offer(tablet)).toBeVisible();
+  await tablet.getByRole("link", { name: "Projects" }).click();
+  await expect(card(tablet)).toBeVisible();
+  await expect(offer(tablet)).toHaveCount(0);
+  await second.close();
+});
+
+test("guides: the upload tour on an empty page shows an example patient for its later steps", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const context = await guideContext(browser);
+  const page = await context.newPage();
+  await signInSeeded(page, ADA);
+  await card(page).getByRole("link", { name: SEED_TITLE }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  await expect(page.locator('[data-guide="upload-drop"]')).toBeVisible();
+  await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
+
+  await page.locator('[data-guide="guide-button"]').click();
+  await expect(page.locator('[data-guide="upload-example"]')).toBeVisible();
+  await expectNoViolations(page);
+  const steps = await walkGuide(page);
+  const anchors = steps.map((step) => step.anchor);
+  expect(anchors).toEqual(
+    expect.arrayContaining([
+      "upload-drop",
+      "upload-pseudonym",
+      "upload-form",
+      "upload-timepoint",
+      "upload-series-modality",
+      "upload-review",
+    ]),
+  );
+  expect(anchors.indexOf("upload-pseudonym")).toBeGreaterThan(anchors.indexOf("upload-drop"));
+  const texts = steps.map((step) => step.text);
+  expect(texts).toContain("A pseudonym for each patient, never a real name or ID.");
+  expect(texts).toContain("The clinical form: Sex and Age.");
+  expect(texts.find((text) => text.startsWith("Drop files"))).toContain(
+    "A bar counts the files as they are scanned.",
+  );
+  // The example goes with the guide.
+  await expect(page.locator('[data-guide="upload-example"]')).toHaveCount(0);
+  await expect(page.locator('[data-guide="upload-patient"]')).toHaveCount(0);
   await context.close();
 });

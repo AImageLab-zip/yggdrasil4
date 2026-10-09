@@ -89,6 +89,15 @@ class User(IdMixin, TimestampMixin, Base):
     requests_seen_at: Mapped[datetime | None] = _ts(nullable=True)
     """When this superadmin last opened the requests inbox: newer open requests are unread."""
 
+    # In-page guides the account has seen (WP-77, spec §12): first-run tour keys and roles
+    # (`projects`, `project.admin`, …) and the last "what's new" entry, nothing about projects.
+    guide_tours: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), server_default="{}", default=list
+    )
+    """First-run tours offered to this account (taken or declined), on any device."""
+    guide_news: Mapped[str | None] = mapped_column(String(64))
+    """The last "what's new" entry this account saw; null before its first visit."""
+
 
 class KeySlot(Base):
     """One way to open the key bundle (specs/ygg1 §11.2)."""

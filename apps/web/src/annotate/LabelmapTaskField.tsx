@@ -16,6 +16,7 @@ import {
   Checkbox,
   Kbd,
   NumberField,
+  Slider,
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
@@ -325,16 +326,14 @@ export function LabelmapTaskField({
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          <NumberField
+          <Slider
             label={intl.formatMessage(messages.size)}
             unit={millimetres ? "mm" : "px"}
             minValue={BRUSH_SIZES.min}
             maxValue={BRUSH_SIZES.max}
             step={1}
             value={brush.size}
-            onChange={(value) => {
-              if (Number.isFinite(value)) labelmaps.setBrush({ size: value });
-            }}
+            onChange={(value) => labelmaps.setBrush({ size: value })}
             description="[ ]"
             data-guide="labelmap-size"
           />
@@ -440,16 +439,14 @@ export function LabelmapTaskField({
               {intl.formatMessage(messages.showMine)}
             </ToggleButton>
           )}
-          <NumberField
+          <Slider
             label={intl.formatMessage(messages.opacity)}
             unit="%"
             minValue={0}
             maxValue={100}
             step={5}
             value={Math.round(labelmaps.opacity * 100)}
-            onChange={(value) => {
-              if (Number.isFinite(value)) labelmaps.setOpacity(value / 100);
-            }}
+            onChange={(value) => labelmaps.setOpacity(value / 100)}
             className="w-36"
             data-guide="labelmap-opacity"
           />

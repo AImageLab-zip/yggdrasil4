@@ -1,0 +1,41 @@
+{
+  "id": "whats-new.phase-1b",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.phase1b.autosave"
+        },
+        {
+          "message": "guide.whatsNew.phase1b.annotate"
+        }
+      ]
+    },
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.phase1b.upload"
+        },
+        {
+          "message": "guide.whatsNew.phase1b.processors"
+        },
+        {
+          "message": "guide.whatsNew.phase1b.export"
+        },
+        {
+          "message": "guide.whatsNew.phase1b.keys"
+        }
+      ]
+    },
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.phase1b.guides"
+        }
+      ]
+    }
+  ]
+}

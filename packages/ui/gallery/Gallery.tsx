@@ -9,6 +9,7 @@ import {
   Checkbox,
   CheckboxGroup,
   Column,
+  ComboBox,
   Dialog,
   DialogTrigger,
   DropZone,
@@ -25,6 +26,8 @@ import {
   Meter,
   Modal,
   NumberField,
+  Popover,
+  PopoverTrigger,
   ProgressBar,
   Radio,
   RadioGroup,
@@ -32,6 +35,7 @@ import {
   Select,
   SelectItem,
   Sheet,
+  Slider,
   Tab,
   TabList,
   Table,
@@ -45,6 +49,7 @@ import {
   ToastRegion,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Tree,
   TreeItem,
 } from "../src/index.ts";
@@ -254,6 +259,60 @@ function Showcase() {
           <SelectItem id="pet">PET/CT</SelectItem>
           <SelectItem id="cbct">CBCT</SelectItem>
         </Select>
+      </Section>
+
+      <Section title="ComboBox">
+        <ComboBox
+          label="Label"
+          placeholder="Type to filter"
+          emptyText="No label matches."
+          className="w-56"
+        >
+          {["Liver", "Spleen", "Left kidney", "Right kidney", "Pancreas", "Aorta"].map((name) => (
+            <SelectItem key={name} id={name}>
+              {name}
+            </SelectItem>
+          ))}
+        </ComboBox>
+      </Section>
+
+      <Section title="Slider">
+        <Slider
+          label="Brush diameter"
+          unit="mm"
+          minValue={1}
+          maxValue={100}
+          defaultValue={10}
+          className="w-56"
+        />
+        <Slider
+          label="Window"
+          description="Hounsfield units."
+          thumbLabels={["Lower", "Upper"]}
+          minValue={-1000}
+          maxValue={3000}
+          step={10}
+          defaultValue={[-160, 240]}
+          className="w-56"
+        />
+        <Slider label="Opacity" unit="%" defaultValue={50} isDisabled className="w-40" />
+      </Section>
+
+      <Section title="Popover">
+        <PopoverTrigger>
+          <Button>Display</Button>
+          <Popover title="Display">
+            <p className="text-sm">Shown next to the button that opened it.</p>
+            <Slider label="Opacity" unit="%" defaultValue={70} />
+          </Popover>
+        </PopoverTrigger>
+      </Section>
+
+      <Section title="Tooltip">
+        <Tooltip content="Encrypts every file in this browser, then sends it.">
+          <Button variant="primary">Upload</Button>
+        </Tooltip>
+        <IconButton label="Copy ID (tooltip on hover and focus)" icon={Copy} />
       </Section>
 
       <Section title="Menu">

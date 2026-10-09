@@ -189,7 +189,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54g | M | done-with-followups |
 | [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | done |
 | [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54g | M | done-with-followups |
-| [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | todo |
+| [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | done-with-followups |
 | [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | todo |
 
 #### Owner's actions (no WPs)

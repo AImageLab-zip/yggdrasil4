@@ -24,7 +24,7 @@ This notice explains how personal data is processed by the hosted Yggdrasil serv
 
 **Readable metadata.** To route data, enforce permissions and report usage, the service keeps some metadata readable. The [privacy and security model](/docs/privacy-security/) and the platform specification (section 4) list it in full. In short:
 
-- **Your account:** email address, status, sign-in times, your public keys, your sessions (browser user agent, a coarse network address such as an IPv4 /24, times, the passkey used), your passkeys' public keys and whether they support key unlocking. Your private keys are stored only encrypted, in a bundle that your passkey, a known device or your recovery code opens.
+- **Your account:** email address, status, sign-in times, your public keys, your sessions (browser user agent, a coarse network address such as an IPv4 /24, times, the passkey used), your passkeys' public keys and whether they support key unlocking, and which in-page guides you have been offered (page names and roles such as "project, admin", and the last "what's new" note you saw), so they are not offered again on another device. Your private keys are stored only encrypted, in a bundle that your passkey, a known device or your recovery code opens.
 - **Projects and memberships:** your role and permissions in each project, invitations (with the invitee's email address), and a signed log of membership changes.
 - **Project structure:** IDs, sizes, counts, times, modality types, the de-identification receipt and annotation progress. No names, dates of birth or other direct identifiers are part of it.
 - **The audit log:** who did what and when (actor, action, object, time).

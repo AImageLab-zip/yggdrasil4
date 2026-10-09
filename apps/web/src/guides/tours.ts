@@ -36,6 +36,7 @@ import setupTasks from "./tours/setup.tasks.json";
 import signIn from "./tours/sign-in.json";
 import unlock from "./tours/unlock.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
+import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
 
 /** Every built-in tour, by ID. */
 export const TOURS = {
@@ -71,6 +72,7 @@ export const TOURS = {
   "sign-in": signIn as Tour,
   unlock: unlock as Tour,
   "whats-new.guides": whatsNewGuides as Tour,
+  "whats-new.phase-1b": whatsNewPhase1b as Tour,
 } as const satisfies Record<string, Tour>;
 
 export type TourId = keyof typeof TOURS;

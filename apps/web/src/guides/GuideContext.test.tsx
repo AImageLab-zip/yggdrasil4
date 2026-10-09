@@ -12,7 +12,17 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { meQuery } from "../auth/session.ts";
 import { GuideButton, GuideOffer, GuideProvider, usePageGuide } from "./GuideContext.tsx";
-import { readGuideState, unseenNews, withNewsSeen, withSeen, writeGuideState } from "./store.ts";
+import {
+  type GuideChange,
+  type GuideRemote,
+  type GuideState,
+  mergeGuideStates,
+  readGuideState,
+  unseenNews,
+  withNewsSeen,
+  withSeen,
+  writeGuideState,
+} from "./store.ts";
 import type { WhatsNew } from "./whatsNew.ts";
 
 const page: Tour = { id: "test", steps: [{ anchor: "thing", body: [{ text: "The thing." }] }] };
@@ -51,6 +61,21 @@ describe("guide state", () => {
     localStorage.setItem("ygg-guides:u3", "{not json");
     expect(readGuideState("u3")).toEqual({ seen: [] });
   });
+
+  it("merges this device's copy with the server's: every key, the later entry", () => {
+    expect(
+      mergeGuideStates({ seen: ["a"], whatsNew: "one" }, { seen: ["b"], whatsNew: "two" }, news),
+    ).toEqual({ seen: ["b", "a"], whatsNew: "two" });
+    expect(mergeGuideStates({ seen: [], whatsNew: "two" }, { seen: [] }, news)).toEqual({
+      seen: [],
+      whatsNew: "two",
+    });
+    // An entry this build does not know was written by a newer one.
+    expect(
+      mergeGuideStates({ seen: [], whatsNew: "two" }, { seen: [], whatsNew: "three" }, news)
+        .whatsNew,
+    ).toBe("three");
+  });
 });
 
 function Page({ firstRun }: { firstRun?: string }) {
@@ -64,12 +89,39 @@ function Page({ firstRun }: { firstRun?: string }) {
   );
 }
 
+/** A server that keeps the account's state in memory, as `/v1/me/guides` does. */
+function fakeServer(initial: GuideState | null = { seen: [] }) {
+  // null: the server cannot say (offline); its changes are still recorded.
+  let state = initial ?? undefined;
+  const changes: GuideChange[] = [];
+  const remote: GuideRemote = {
+    read: async () => state,
+    change: async (change) => {
+      changes.push(change);
+      const base = state ?? { seen: [] };
+      state = {
+        seen: [...new Set([...base.seen, ...(change.tours ?? [])])],
+        ...((change.news ?? base.whatsNew) !== undefined && {
+          whatsNew: change.news ?? base.whatsNew,
+        }),
+      };
+    },
+  };
+  return { remote, changes, state: () => state };
+}
+
+let server = fakeServer();
+
+beforeEach(() => {
+  server = fakeServer();
+});
+
 function renderPage(firstRun?: string, entries: readonly WhatsNew[] = news) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(meQuery.queryKey, { id: "u1" } as never);
   const rootRoute = createRootRoute({
     component: () => (
-      <GuideProvider news={entries}>
+      <GuideProvider news={entries} remote={server.remote}>
         <Page firstRun={firstRun} />
       </GuideProvider>
     ),
@@ -129,6 +181,34 @@ describe("GuideProvider", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Take the tour" })).toBeDefined(),
     );
+  });
+
+  it("does not offer a tour the account saw on another device", async () => {
+    server = fakeServer({ seen: ["test.admin"], whatsNew: "two" });
+    renderPage("test.admin");
+    await screen.findByRole("button", { name: "Guide" });
+    await waitFor(() => expect(readGuideState("u1").seen).toEqual(["test.admin"]));
+    expect(screen.queryByRole("button", { name: "Take the tour" })).toBeNull();
+  });
+
+  it("sends the server what this device saw, and every new offer", async () => {
+    const user = userEvent.setup();
+    writeGuideState("u1", { seen: ["projects"], whatsNew: "two" });
+    renderPage("test.viewer");
+    await waitFor(() => expect(server.changes).toEqual([{ tours: ["projects"], news: "two" }]));
+    await user.click(await screen.findByRole("button", { name: "No thanks" }));
+    await waitFor(() => expect(server.state()?.seen).toEqual(["projects", "test.viewer"]));
+  });
+
+  it("falls back to this device's copy when the server cannot say", async () => {
+    server = fakeServer(null);
+    writeGuideState("u1", { seen: ["test.admin"], whatsNew: "two" });
+    renderPage("test.admin");
+    await screen.findByRole("button", { name: "Guide" });
+    await waitFor(() => expect(readGuideState("u1").seen).toEqual(["test.admin"]));
+    expect(screen.queryByRole("button", { name: "Take the tour" })).toBeNull();
+    // Nothing to compare with: what this device learned goes up with the next change.
+    expect(server.changes).toEqual([]);
   });
 
   it("shows no news to a new account", async () => {

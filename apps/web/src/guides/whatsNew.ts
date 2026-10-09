@@ -12,4 +12,8 @@ export interface WhatsNew {
   readonly tour: Tour;
 }
 
-export const WHATS_NEW: readonly WhatsNew[] = [{ id: "guides", tour: TOURS["whats-new.guides"] }];
+export const WHATS_NEW: readonly WhatsNew[] = [
+  { id: "guides", tour: TOURS["whats-new.guides"] },
+  // Phase 1b (WP-77): autosave, region tasks, signed processor outputs, exports and the rest.
+  { id: "phase-1b", tour: TOURS["whats-new.phase-1b"] },
+];

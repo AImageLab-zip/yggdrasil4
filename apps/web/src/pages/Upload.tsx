@@ -26,7 +26,7 @@ import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
-import { usePageGuide } from "../guides/GuideContext.tsx";
+import { useGuideRunning, usePageGuide } from "../guides/GuideContext.tsx";
 import { uploadTour } from "../guides/generate.ts";
 import { useTourOptions } from "../guides/hooks.ts";
 import { registry } from "../plugins.ts";
@@ -34,6 +34,7 @@ import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
 import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
+import { ExamplePatient } from "../upload/ExamplePatient.tsx";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
 import { forgetInterrupted, interruptedUpload, keepInterrupted } from "../upload/interrupted.ts";
 import {
@@ -481,6 +482,8 @@ function UploadJobs({ report }: { report: TriggerReport }) {
 
 function Uploader({ project, manifest, sites, index, kept: keptUpload }: UploaderProps) {
   const intl = useIntl();
+  // While the guide runs, an empty page shows an example patient for the tour to point at.
+  const guiding = useGuideRunning();
   const queryClient = useQueryClient();
   const membership = project.membership;
   const fixedSite = membership?.siteId ?? undefined;
@@ -988,11 +991,14 @@ function Uploader({ project, manifest, sites, index, kept: keptUpload }: Uploade
         )}
         {editing ? (
           <>
-            {patients.length === 0 && (
-              <p className="text-sm text-fg-muted">
-                <FormattedMessage {...messages.noPatients} />
-              </p>
-            )}
+            {patients.length === 0 &&
+              (guiding ? (
+                <ExamplePatient index={index} entries={entries} structure={structure} form={form} />
+              ) : (
+                <p className="text-sm text-fg-muted">
+                  <FormattedMessage {...messages.noPatients} />
+                </p>
+              ))}
             {patients.map((patient) => (
               <PatientCard
                 key={patient.key}

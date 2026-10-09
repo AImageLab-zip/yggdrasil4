@@ -10,6 +10,7 @@ export {
 } from "./components/Button.tsx";
 export { Checkbox, type CheckboxProps } from "./components/Checkbox.tsx";
 export { CheckboxGroup, type CheckboxGroupProps } from "./components/CheckboxGroup.tsx";
+export { ComboBox, type ComboBoxProps } from "./components/ComboBox.tsx";
 export {
   Dialog,
   type DialogProps,
@@ -51,6 +52,7 @@ export {
 } from "./components/Menu.tsx";
 export { Meter, type MeterProps, type MeterTone, meterTone } from "./components/Meter.tsx";
 export { NumberField, type NumberFieldProps } from "./components/NumberField.tsx";
+export { Popover, type PopoverProps, PopoverTrigger } from "./components/Popover.tsx";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar.tsx";
 export {
   Radio,
@@ -65,6 +67,7 @@ export {
   type SelectProps,
 } from "./components/Select.tsx";
 export { Sheet, type SheetProps } from "./components/Sheet.tsx";
+export { Slider, type SliderProps } from "./components/Slider.tsx";
 export {
   Cell,
   type CellProps,
@@ -104,5 +107,6 @@ export {
   type ToggleButtonGroupProps,
   type ToggleButtonProps,
 } from "./components/ToggleButtonGroup.tsx";
+export { Tooltip, type TooltipProps } from "./components/Tooltip.tsx";
 export { Tree, TreeItem, type TreeItemProps, type TreeProps } from "./components/Tree.tsx";
 export { LABEL_PALETTE, nextLabelColor } from "./palette.ts";

@@ -303,7 +303,7 @@ export function uploadTour(options: GenerateOptions): Tour {
   });
   const steps: TourStep[] = [
     ...(imaging.length > 0
-      ? step("upload-drop", [message("upload.drop"), ...entries])
+      ? step("upload-drop", [message("upload.drop"), ...entries, message("upload.scan")])
       : step("upload-add-patient", [message("upload.addPatient")])),
     ...step("upload-pseudonym", [message("upload.pseudonym")]),
     ...step("upload-import-mapping", [message("upload.mapping")]),
@@ -319,6 +319,7 @@ export function uploadTour(options: GenerateOptions): Tour {
     ...(imaging.length > 0 ? step("upload-series-modality", [message("upload.assign")]) : []),
     ...(imaging.length > 0 ? step("upload-review", [message("upload.review")]) : []),
     ...step("upload-start", [message("upload.start")]),
+    ...(imaging.length > 0 ? step("upload-resume", [message("upload.kept")]) : []),
   ];
   return { id: "upload", steps: steps as Tour["steps"] };
 }

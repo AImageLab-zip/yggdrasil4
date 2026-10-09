@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Button as RACButton, type ButtonProps as RACButtonProps } from "react-aria-components";
 import { cn, type GuideProps, withClassName } from "../cn.ts";
+import { Tooltip } from "./Tooltip.tsx";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -32,20 +33,23 @@ export function Button({ variant = "secondary", className, ...props }: ButtonPro
 }
 
 export interface IconButtonProps extends Omit<RACButtonProps, "children">, GuideProps {
-  /** Accessible name; also shown as the native tooltip. */
+  /** Accessible name; also shown in a tooltip on hover and keyboard focus. */
   label: string;
   icon: LucideIcon;
   variant?: ButtonVariant;
+  /** Leaves the tooltip out (a label shown next to the button already). */
+  noTooltip?: boolean;
 }
 
 export function IconButton({
   label,
   icon: Icon,
   variant = "ghost",
+  noTooltip = false,
   className,
   ...props
 }: IconButtonProps) {
-  return (
+  const button = (
     <RACButton
       {...props}
       aria-label={label}
@@ -54,4 +58,5 @@ export function IconButton({
       <Icon aria-hidden />
     </RACButton>
   );
+  return noTooltip ? button : <Tooltip content={label}>{button}</Tooltip>;
 }

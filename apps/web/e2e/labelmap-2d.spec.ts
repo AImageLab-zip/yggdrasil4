@@ -262,7 +262,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   });
 
   await test.step("the opacity setting redraws the mask; hiding it clears it", async () => {
-    const opacity = field.getByRole("textbox", { name: "Mask opacity" });
+    const opacity = field.getByRole("slider", { name: "Mask opacity" });
     await opacity.fill("100");
     await opacity.press("Tab");
     await expectMask(page, series, RED, LESION, 204);
@@ -393,7 +393,7 @@ async function stroke(page: Page, series: string, ...pixels: [number, number][])
 async function brushSize(page: Page, task: string, size: number) {
   const input = page
     .locator(`[data-guide="task-${task}"]`)
-    .getByRole("textbox", { name: "Brush diameter" });
+    .getByRole("slider", { name: "Brush diameter" });
   await input.fill(String(size));
   await input.press("Tab");
 }

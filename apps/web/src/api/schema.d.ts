@@ -717,6 +717,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/guides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Guides
+         * @description The guides this account has seen, on any device.
+         */
+        get: operations["me_get_guides"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Guides
+         * @description Record tours offered and the "what's new" entry seen (an account setting: not audited).
+         */
+        patch: operations["me_change_guides"];
+        trace?: never;
+    };
     "/v1/me/invitations": {
         parameters: {
             query?: never;
@@ -4565,6 +4589,35 @@ export interface components {
             id: string;
             /** Key */
             key: string;
+        };
+        /**
+         * GuideState
+         * @description The guides the signed-in account has seen.
+         */
+        GuideState: {
+            /**
+             * News
+             * @description The last "what's new" entry seen; null before the account's first visit.
+             */
+            news: string | null;
+            /**
+             * Tours
+             * @description First-run tour keys already offered (taken or declined).
+             */
+            tours: string[];
+        };
+        /** GuideStateChange */
+        GuideStateChange: {
+            /**
+             * News
+             * @description The last "what's new" entry seen now, when it changed.
+             */
+            news?: string | null;
+            /**
+             * Tours
+             * @description Keys to add to those already seen.
+             */
+            tours?: string[];
         };
         /** HealthProbe */
         HealthProbe: {
@@ -8939,6 +8992,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_get_guides: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideState"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_change_guides: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideStateChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideState"];
                 };
             };
             /** @description Client error */
