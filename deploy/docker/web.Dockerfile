@@ -47,8 +47,17 @@ ARG YGG_SITE_URL=
 ARG YGG_APP_URL=
 ARG YGG_STATUS_URL=
 ARG YGG_SECURITY_CONTACT=
+# The operator named in the legal texts (unset in released images: drafts with placeholders).
+ARG YGG_OPERATOR=
+ARG YGG_OPERATOR_ADDRESS=
+ARG YGG_OPERATOR_EMAIL=
+ARG YGG_OPERATOR_COURTS=
+ARG YGG_TERMS_DATE=
 RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="${YGG_SOURCE_URL}" \
     YGG_STATUS_URL="${YGG_STATUS_URL}" YGG_SECURITY_CONTACT="${YGG_SECURITY_CONTACT}" \
+    YGG_OPERATOR="${YGG_OPERATOR}" YGG_OPERATOR_ADDRESS="${YGG_OPERATOR_ADDRESS}" \
+    YGG_OPERATOR_EMAIL="${YGG_OPERATOR_EMAIL}" YGG_OPERATOR_COURTS="${YGG_OPERATOR_COURTS}" \
+    YGG_TERMS_DATE="${YGG_TERMS_DATE}" \
     SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
     pnpm --filter @yggdrasil/landing build \
     && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes

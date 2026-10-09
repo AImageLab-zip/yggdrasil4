@@ -6,7 +6,7 @@ description: Run a Yggdrasil instance on one machine; configure DNS, TLS, email 
 import { Code } from "@astrojs/starlight/components";
 import { sourceFile, sourceUrl } from "../../../config.ts";
 
-Yggdrasil runs on one machine with Docker Compose. The hosted service at AImageLab runs the same release, with no closed features.
+Yggdrasil runs on one machine with Docker Compose. Each installation belongs to one institution and holds only that institution's projects; every installation runs the same release, with no closed features.
 
 :::caution[Synthetic data only, for now]
 The encryption has not had its external cryptography review yet. Until it has, use only public or synthetic data on any instance.
@@ -81,7 +81,9 @@ Then edit `deploy/.env` (its comments explain every line):
 - `YGG_APP_URL`: the web app, for example `https://ygg.example.org`. The API answers on the same host under `/v1`.
 - `YGG_WEBAUTHN_RP_ID`: the app's host name, or a parent domain of it. Passkeys are bound to it: changing it later invalidates every passkey.
 - `YGG_S3_URL`: the storage host browsers reach, for example `https://ygg-data.example.net`. Put it on a separate registrable domain, never on `YGG_WEBAUTHN_RP_ID` or a name under it: a page served from the storage host could otherwise ask for your users' passkeys and set cookies for the app. The API refuses to start with a storage host under the RP ID. Caddy serves every object on it as a download (an `application/octet-stream` attachment under a sandbox CSP).
-- `YGG_SITE_URL`: optional, the landing site and docs on their own host. With it set, the web app links the site's terms of use (`/terms/`) and privacy notice (`/privacy/`) from its footer, the sign-in page and the request form; without it, the app shows neither link. Both pages are drafts with placeholders (the operator, contacts, the data protection officer, applicable law): fill them in and have them reviewed before you rely on them.
+- `YGG_SITE_URL`: optional, the landing site and docs on their own host. With it set, the web app links the site's terms of use (`/terms/`) and privacy notice (`/privacy/`) from its footer, the sign-in page and the request form; without it, the app shows neither link. Both pages name the operator from the build-time settings below; without them they show placeholders and a draft banner.
+- `YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL` and `YGG_OPERATOR_COURTS`: your institution, which runs this installation for its own projects: its name, postal address, contact email, and the courts with jurisdiction over the terms of use (for example `Modena, Italy`). The landing site's terms of use and privacy notice name it; the released images name no operator.
+- `YGG_TERMS_DATE`: the date (`YYYY-MM-DD`) your reviewed terms of use take effect. Unset, the terms carry a "DRAFT, pending review" banner; set, the build requires the four operator settings. The privacy notice stays a draft whatever you set: its data protection officer, providers and retention periods are placeholders to fill in from your DPO's review, in your copy of `apps/landing/src/content/docs/privacy.mdx`.
 - `YGG_ACME_EMAIL`: optional, where Let's Encrypt writes about your certificates.
 - `YGG_SMTP_*`: the SMTP server: host, port, `starttls` or `tls`, user name and the sender. Its password goes in `deploy/secrets/smtp_password`.
 - `YGG_API_IMAGE` and `YGG_WEB_IMAGE`: the images to run (see the next step).

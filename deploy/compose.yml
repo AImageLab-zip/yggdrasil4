@@ -77,6 +77,12 @@ services:
         YGG_APP_URL: ${YGG_APP_URL}
         YGG_STATUS_URL: ${YGG_STATUS_URL:-}
         YGG_SECURITY_CONTACT: ${YGG_SECURITY_CONTACT:-}
+        # The operator named in the terms of use and privacy notice (unset: drafts).
+        YGG_OPERATOR: ${YGG_OPERATOR:-}
+        YGG_OPERATOR_ADDRESS: ${YGG_OPERATOR_ADDRESS:-}
+        YGG_OPERATOR_EMAIL: ${YGG_OPERATOR_EMAIL:-}
+        YGG_OPERATOR_COURTS: ${YGG_OPERATOR_COURTS:-}
+        YGG_TERMS_DATE: ${YGG_TERMS_DATE:-}
     environment:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}

@@ -96,7 +96,7 @@ const messages = defineMessages({
   responsibility: {
     id: "request.responsibility",
     defaultMessage:
-      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The project's institution decides how its data is processed; the operator of this instance hosts it on the institution's behalf.",
+      "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. This installation holds only the projects of the institution that runs it, which is responsible for their data.",
   },
   verify: { id: "request.verify", defaultMessage: "Verify email and continue" },
   send: { id: "request.send", defaultMessage: "Send request" },

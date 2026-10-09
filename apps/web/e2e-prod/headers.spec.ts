@@ -220,7 +220,7 @@ test("the landing site: its own host, CSP with hashed inline scripts", async ({ 
   expectPageHeaders(response);
   const scripts = csp(response).get("script-src") ?? [];
   expect(scripts).not.toContain("'unsafe-inline'");
-  // "Request a hosted project" opens this instance's form.
+  // "Request a project" opens this instance's form.
   expect(await response.text()).toContain(`${smoke.appUrl}/request`);
 
   const docs = await request.get(`${smoke.siteUrl}/docs/install/`);

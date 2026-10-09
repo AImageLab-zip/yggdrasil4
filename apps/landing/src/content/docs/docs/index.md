@@ -18,11 +18,9 @@ Yggdrasil 4 is pre-release software. Until an external review of its cryptograph
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
 - [Exporting data](/docs/export/): choose what to export, who decrypts it, and how to download and check the archive.
 
-## Two ways to run it
+## One institution per installation
 
-**Self-hosted.** One codebase, installed on your own machine with Docker Compose. Every feature is in the open-source release.
-
-**Hosted by AImageLab.** AImageLab hosts research projects on its infrastructure in Italy, on a non-profit, best-effort basis. Request a project from the [landing page](/#request).
+Each installation of Yggdrasil belongs to one institution and holds only that institution's research projects; partners from other institutions join them as invited members. Another institution [installs its own](/docs/install/) with Docker Compose: the same release, with no closed features, and none of the other installations' data. Researchers of an institution that runs one request a project from its [landing page](/#request).
 
 ## Words used in these pages
 

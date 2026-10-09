@@ -3,7 +3,7 @@
 import citation from "../../../../CITATION.cff?raw";
 import Lockup from "../components/Lockup.astro";
 import Section from "../components/Section.astro";
-import { requestUrl, sourceFile, sourceUrl } from "../config.ts";
+import { operatorName, requestUrl, sourceFile, sourceUrl } from "../config.ts";
 import { donate, funders, lab, partners, sponsors, team } from "../data/people.ts";
 import Landing from "../layouts/Landing.astro";
 
@@ -90,7 +90,7 @@ const secondaryButton =
           ciphertext; only the members of a project can read its images and annotations.
         </p>
         <div class="flex flex-wrap gap-3">
-          <a href={requestUrl} class={primaryButton}>Request a hosted project</a>
+          <a href={requestUrl} class={primaryButton}>Request a project</a>
           <a href="/docs/install/" class={secondaryButton}>Self-host it</a>
         </div>
         <p class="rounded-panel border border-warn bg-warn/10 px-4 py-3 text-sm">
@@ -214,28 +214,29 @@ const secondaryButton =
     </div>
   </Section>
 
-  <Section id="request" title="Request a hosted project" tone="surface">
+  <Section id="request" title="Request a project" tone="surface">
     <div class="grid gap-8 lg:grid-cols-[3fr_2fr] lg:items-start">
       <div class="flex flex-col gap-4 text-fg-muted">
         <p>
-          AImageLab hosts research projects on its own infrastructure in Italy, in the EU. The
-          hosted service runs the same release as everyone else, with no closed features. It is
-          non-profit: there is no price list, and storage, members, processors and duration are
-          agreed for each project.
+          Each installation of Yggdrasil belongs to one institution and holds only that
+          institution's projects.{" "}
+          {operatorName ? `This one is run by ${operatorName} for its own research projects.` : ""}
+          Other institutions run their own installation of the same release, with no closed
+          features: their data never reaches this one.
         </p>
         <p>
-          The service runs on a best-effort basis; maintenance and known risks are announced in
-          advance. Every project admin and uploader is responsible for the data they upload,
-          including its de-identification and its legal basis.
+          Storage, members, processors and duration are agreed for each project. Every project admin
+          and uploader is responsible for the data they upload, including its de-identification and
+          its legal basis.
         </p>
         <p>
-          The form asks about you, your institution, the project, its modalities, data volume,
-          annotators, ethics approval and duration. Your email is verified with a code, and AImageLab
-          replies by email.
+          The form asks about you, the project, its modalities, data volume, annotators, ethics
+          approval and duration. Your email is verified with a code, and the operator replies by
+          email.
         </p>
       </div>
       <div class="flex flex-col items-start gap-3 rounded-panel border border-line p-5">
-        <a href={requestUrl} class={primaryButton}>Request a hosted project</a>
+        <a href={requestUrl} class={primaryButton}>Request a project</a>
         <p class="text-sm text-fg-muted">
           Prefer your own servers? <a href="/docs/install/" class={linkClass}>Self-host it</a> with
           Docker Compose.
@@ -325,7 +326,7 @@ const secondaryButton =
       <div class="flex flex-col gap-3">
         <h3 class="text-lg font-semibold">Sponsors and funding</h3>
         <p class="text-fg-muted">
-          Donations and sponsorships fund development and the hosted service. Sponsors at the
+          Donations and sponsorships fund development. Sponsors at the
           Supporter, Lab and Institution tiers are listed here and in the README, never inside the
           annotation workspace, and sponsorship confers no control over the roadmap.
         </p>

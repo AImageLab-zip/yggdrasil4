@@ -30,6 +30,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 - The exports list shows a draft another tab is still creating as "Interrupted"; grants list every row of a very large project instead of listing by ID (WP-54f).
 - A liveness hint on `GET /v1/export-worker` (WP-54e).
 - Export tables use the latest exported manifest version's clinical form; encrypted names of older manifest versions appear as IDs; an E2E of region tasks' tables (WP-54g). Asset-level masks are exported without a grid check (WP-57).
+- The privacy notice's DPO items (the DPO, providers, retention, legal bases) are edited in `privacy.mdx`, not build settings like the terms' operator; make them settings if other institutions' installations need it (10 October 2026).
 - Legal texts elsewhere than the landing site (`YGG_TERMS_URL`, `YGG_PRIVACY_URL`), and the notices the terms promise (before a project ends, terms changes) sent by the platform rather than by hand (WP-54).
 
 **Annotation**
@@ -70,7 +71,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 - The arm64 smoke has never run, and a GitHub-built image has not been compared with a local `deploy/reproducible.sh` build (owner's actions in `README.md`; WP-76).
 - Direct-mode external S3 (`YGG_S3_UPSTREAM=none`) is documented, not exercised; `deploy/smoke.sh` has pre-existing shellcheck findings (WP-76).
 - Action and image pins are updated by hand (no Dependabot or Renovate; WP-45).
-- Translations of the tour texts (Phase 3; WP-77).
+- Translations of the tour texts (Phase 2 item 22; WP-77).
 
 ## Phase 2 — Parity and migration
 
@@ -96,21 +97,26 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 17. **Yggdrasil 3 re-upload guide**, and the re-upload of v3 projects through the new client.
 18. **Thumbnails** generated at ingest for worklists, and **example images** in label guideline cards (deferred at G1: thumbnails need one more asset role, and example images are not patient data although every asset belongs to a patient's series; `docs/architecture.md` §15, deviation 8).
 19. **Annotation migration:** archive or migrate annotations so a manifest edit can remove a label, option or task in use (WP-16b only blocks it).
+20. **Parity with Yggdrasil 3** (owner, 10 October 2026: "at least feature parity"): the gaps P1–P12 of [y3-parity.md](y3-parity.md), beside the items above that already cover Yggdrasil 3 features (1, 7, 8, 10, 13). Gate G3 needs them.
+21. **"Made by AImageLab" processors** (owner, 10 October 2026). AImageLab's own algorithms (the dental models of P10 first) become processors that the wizard's processor step (spec §11 step 6) and the project's Processors page list with a "Made by AImageLab" badge, for an admin to declare as the project's processing steps:
+    - a catalog entry is a processor descriptor, the image reference by digest and its source, **signed by AImageLab's Ed25519 key, which the web build ships**; the browser verifies the signature before it shows the badge, so the server cannot give the badge to another processor (the same reason processor registration is signed in the admin's browser, WP-48);
+    - declaring one registers it like any processor (its own keys, bound grants, trust anchor, audit); the badge says who made the algorithm, never who runs it;
+    - the institution runs the published image on its own machine, or asks AImageLab to run it on AImageLab's GPUs: a custom request per project (owner, 10 October 2026), never a default, because that processor decrypts the data;
+    - the catalog is a file of the web build, not an AImageLab service a running installation calls; each installation shows the entries of the release it runs.
+22. **Italian UI** (moved from Phase 3; owner, 10 October 2026: one of the next things to do, not required for G2 or G3): an `it` FormatJS catalog of every message, tour text and the landing site, a language switch, and RTL readiness checks.
 
 **Gate G3:** the Yggdrasil 3 projects have been re-uploaded.
 
 ## Phase 3 — Ecosystem and 1.0
 
-- Plugin catalog and processor catalog (AImageLab GPU processors as explicit per-project opt-ins).
+- Plugin catalog and a community processor catalog (AImageLab's own processors are Phase 2 item 21; running them on AImageLab's GPUs is a custom request per project).
 - Institutional SSO (OIDC/SAML) replacing the OTP step only.
-- Italian UI (translation catalogs and RTL readiness checks).
-- Interactive AI tools: SAM-style click-to-segment processors over a persistent connection.
+- Interactive AI tools: SAM-style click-to-segment processors over a persistent connection (a future release, owner 10 October 2026; Yggdrasil 3's SAM2 video prompts wait for it).
 - Helm chart for Kubernetes.
 - Zenodo DOIs for snapshots; read-only DICOMweb and FHIR ImagingStudy through a local key-holding gateway.
 - 1.0 release.
 
 ## Still open in the spec (§18)
 
-- Write the terms of use: drafted in WP-54 (marked draft, pending the owner's and the DPO's review).
 - Who performs the external cryptography review, and when.
-- Will AImageLab offer shared GPU processors, and on what terms?
+- (Decided 10 October 2026: the terms of use are reviewed and in force for UNIMORE's installation; AImageLab runs processors on its GPUs only on a custom request per project; one institution per installation.)

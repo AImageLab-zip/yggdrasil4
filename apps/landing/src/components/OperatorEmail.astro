@@ -1,0 +1,12 @@
+---
+/** The operator's contact address (`YGG_OPERATOR_EMAIL`), or its placeholder while unset. */
+import { operator } from "../config.ts";
+---
+
+{
+  operator.email ? (
+    <a href={`mailto:${operator.email}`}>{operator.email}</a>
+  ) : (
+    "[PLACEHOLDER: the operator's contact email]"
+  )
+}

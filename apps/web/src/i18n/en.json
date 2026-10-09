@@ -1378,7 +1378,7 @@
   "request.receivedAt": "Received {when}.",
   "request.resend": "Send a new code",
   "request.resent": "New code sent",
-  "request.responsibility": "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The project's institution decides how its data is processed; the operator of this instance hosts it on the institution's behalf.",
+  "request.responsibility": "Every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. This installation holds only the projects of the institution that runs it, which is responsible for their data.",
   "request.send": "Send request",
   "request.sentText": "The administrators of this instance reply to {email} to agree on quotas and duration. Answer by replying to their email. Once the project is approved, an invitation to set it up follows at the same address.",
   "request.sentTitle": "Request sent",

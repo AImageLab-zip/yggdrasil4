@@ -14,6 +14,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { JSDOM } from "jsdom";
+import { termsInForce } from "../src/config.ts";
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const SITE = "http://site.invalid";
@@ -107,12 +108,27 @@ for (const file of files) {
   }
 }
 
-// The legal texts are drafts until the owner's review (WP-54): each shows the draft banner.
-for (const path of ["/terms/", "/privacy/"]) {
+// The legal texts carry a draft banner until the operator's review: the terms of use until the
+// build sets `YGG_TERMS_DATE` (with every operator setting), the privacy notice always (its DPO
+// placeholders are filled in by hand). A text in force has no banner and no placeholder.
+for (const [path, draft] of [
+  ["/terms/", !termsInForce],
+  ["/privacy/", true],
+] as const) {
   const file = target(path);
-  if (!file) problems.push(`${path}: the page does not exist`);
-  else if (!load(file).querySelector(".sl-banner [data-legal-draft]")) {
+  if (!file) {
+    problems.push(`${path}: the page does not exist`);
+    continue;
+  }
+  const page = load(file);
+  if (draft && !page.querySelector(".sl-banner [data-legal-draft], main [data-legal-draft]")) {
     problems.push(`${path}: no "DRAFT, pending review" banner`);
+  }
+  if (
+    !draft &&
+    (page.querySelector("[data-legal-draft]") || page.body.textContent?.includes("PLACEHOLDER"))
+  ) {
+    problems.push(`${path}: in force, but still a draft banner or a placeholder`);
   }
 }
 

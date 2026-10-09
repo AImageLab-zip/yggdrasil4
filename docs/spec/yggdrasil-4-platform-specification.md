@@ -357,7 +357,7 @@ There are no passwords. **Signing in takes an email and a 6-digit code; unlockin
 - Only project admins register processors. Registration is signed in the admin's browser, so the server cannot silently attach a processor.
 - Tokens are scoped to one project and one processor, stored hashed, rotatable, and revocable instantly.
 - Every job and every key grant appears in the project audit log, visible to all members.
-- AImageLab may offer shared catalog processors on its GPUs, but each one is an explicit per-project opt-in, because it decrypts data.
+- AImageLab offers its own algorithms as **processors marked "Made by AImageLab"**: the wizard's processor step (section 11) lists them, with the badge, for an admin to declare as a project's processing steps. The badge is verified in the browser against AImageLab's signing key shipped with the web app, so the server cannot give it to another processor. The institution runs the published image itself, or asks AImageLab to run it on its GPUs (a custom request, decided 10 Oct 2026). Either way it is an explicit per-project opt-in, because it decrypts data.
 
 **SDK**: a Python package (`yggdrasil-processor`) handles claim, decryption, upload and result posting, so authors write one function. A Docker template and examples ship with it: nnU-Net or TotalSegmentator segmentation, Whisper transcription of voice captions, WSI tissue detection, MRI defacing, DICOM-to-NIfTI conversion, QC checks.
 
@@ -509,7 +509,7 @@ The first release of export (Phase 1b, built in WP-54g) writes the Yggdrasil Nat
 
 ## 16. Deployment, hosting offer, landing page and sponsors
 
-**One codebase, two ways to run it: self-hosted from a public install guide, or hosted by AImageLab on UNIMORE infrastructure in Italy.** The hosted service runs the same release as everyone else, with no closed features.
+**One codebase, one installation per institution: each institution self-hosts it from the public install guide for its own projects; AImageLab's installation, on UNIMORE infrastructure in Italy, holds UNIMORE's projects.** Every installation runs the same release, with no closed features.
 
 **Self-hosted**
 
@@ -518,11 +518,16 @@ The first release of export (Phase 1b, built in WP-54g) writes the Yggdrasil Nat
 - Backups: PostgreSQL dumps plus bucket replication. Backups are useless without keys, so the guide stresses project recovery modes. The bucket's `exports/` prefix holds plaintext archives and is excluded from backups and replication (section 14).
 - The hosting server's export worker is optional; an operator who runs it can see exports while they are packaged (section 14).
 
-**Hosted by AImageLab**
+**One institution per installation (owner's decision, 10 Oct 2026)**
+
+- Each installation belongs to one institution and holds only that institution's projects; partners from other institutions join them as invited members. Another institution runs its own installation of the same release, which holds none of the others' data. **AImageLab's installation holds only UNIMORE's projects.**
+- The software ships no operator's details: the landing site's legal texts name the operator from build-time settings (`YGG_OPERATOR`, `YGG_OPERATOR_ADDRESS`, `YGG_OPERATOR_EMAIL`, `YGG_OPERATOR_COURTS`, `YGG_TERMS_DATE`), and show placeholders and a draft banner without them. Released images set none.
+
+**Hosted by AImageLab (UNIMORE's installation)**
 
 - EU data residency on AImageLab infrastructure, redundant and secured, run on a best-effort basis. Users are told in advance about maintenance and known risks.
 - **Responsibility (decided):** every project admin and uploader is responsible for the data they upload, including its anonymization and its legal basis. The terms of use and the request form say this explicitly.
-- **GDPR roles (owner's decision, 6 Oct 2026; replaces "no formal GDPR roles"):** each project's institution is the controller of its project data, and the hosting party processes it on the institution's behalf as a **processor**, under a data processing agreement concluded when the project is approved. The role for account, sign-in and request data is left to the DPO. The terms of use and the privacy notice (drafts, WP-54) are pages of the landing site (`/terms/`, `/privacy/`), marked "DRAFT, pending review" until the owner, and for the privacy notice a DPO, has reviewed them.
+- **GDPR roles (owner's decision, 10 Oct 2026; replaces the 6 Oct "institution as controller, host as processor" model):** the institution that runs an installation is the controller of its projects' data and of its users' account, sign-in and request data; data a partner institution contributes is covered by an agreement between the two, concluded before upload. The DPO confirms the roles in the privacy notice. The terms of use and the privacy notice (WP-54) are pages of the landing site (`/terms/`, `/privacy/`). **The terms of use are reviewed and in force** for UNIMORE's installation from 10 Oct 2026 (operator AImageLab, University of Modena and Reggio Emilia, contact yggdrasil@unimore.it, set at its build); the privacy notice stays marked "DRAFT, pending review" until a DPO has reviewed it.
 - **Retention (owner's decision):** deleted rows are kept as tombstones for 90 days and handled project requests for 365 days by default (`YGG_TOMBSTONE_RETENTION_DAYS`, `YGG_PROJECT_REQUEST_RETENTION_DAYS`); the privacy notice states these periods.
 - **Non-profit hosting (decided):** there is no price list. Requesters ask to be contacted, and quotas and duration are agreed case by case.
 - Quotas per project (storage, members, processors), set at approval.
@@ -591,9 +596,9 @@ flowchart LR
   G1{{"Gate: specs v1 frozen"}}
   P1["<b>Phase 1 · MVP</b><br/>Volumes + 2D images<br/>Core annotation types<br/>Browser de-id upload<br/>Processor API + SDK<br/>Admin console, guides<br/>Landing + requests"]
   G2{{"Gate: crypto review passed<br/>(real patient data allowed)"}}
-  P2["<b>Phase 2 · Parity + migration</b><br/>Video, US, mesh, ECG<br/>v3 re-upload guide<br/>DICOM SEG/SR, nnU-Net<br/>Multi-reader review<br/>Dataset snapshots<br/>Whole-slide images"]
+  P2["<b>Phase 2 · Parity + migration</b><br/>Video, US, mesh, ECG<br/>v3 re-upload guide<br/>DICOM SEG/SR, nnU-Net<br/>Multi-reader review<br/>Dataset snapshots<br/>Whole-slide images<br/>Yggdrasil 3 parity<br/>Made by AImageLab processors<br/>Italian UI"]
   G3{{"Gate: v3 projects re-uploaded"}}
-  P3["<b>Phase 3 · Ecosystem + 1.0</b><br/>Plugin catalog<br/>Processor catalog<br/>Institutional SSO<br/>Italian UI<br/>Interactive AI tools<br/>1.0 release"]
+  P3["<b>Phase 3 · Ecosystem + 1.0</b><br/>Plugin catalog<br/>Processor catalog<br/>Institutional SSO<br/>Interactive AI tools<br/>1.0 release"]
   P0 --> G1 --> P1 --> G2 --> P2 --> G3 --> P3
   classDef gate fill:#FFF8EC,stroke:#F5A524,stroke-width:2px,color:#111716
   class G1,G3 gate
@@ -622,7 +627,7 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 | Team and timeline | One developer; MVP as soon as possible, with the lean scope above |
 | Key recovery | Re-share by project admins only; no escrow and no UNIMORE custodian |
 | Service promise | Best-effort hosting on redundant, secured infrastructure; users warned in advance; no responsibility for lost keys or data |
-| Data responsibility | Uploaders and project admins are responsible for their data. GDPR roles (6 Oct 2026): the project's institution is the controller and the hosting party its processor, under a data processing agreement (section 16) |
+| Data responsibility | Uploaders and project admins are responsible for their data. GDPR roles (10 Oct 2026): one institution per installation, the controller of its projects' data; partners' contributions under agreements with it (section 16) |
 | De-identification | One TypeScript core for browser and CLI (section 7) |
 | Licensing | AGPL-3.0 only, DCO sign-off, no CLA, no dual licensing |
 | Yggdrasil 3 data | Re-upload through the new client |
@@ -633,10 +638,10 @@ Phases are sequential but not to scale. The crypto review gate decides when the 
 
 **Still open**
 
-- [x] Write the terms of use: data responsibility, best-effort service, the processor role and data processing agreement (the owner's decision replaced "no GDPR role guarantee"), unrecoverable data if all admins lose access. **Drafted** (WP-54, with the privacy notice); pending the owner's legal review and, for the privacy notice, a DPO's, before the hosted service relies on them.
+- [x] Write the terms of use: data responsibility, best-effort service, the processor role and data processing agreement (the owner's decisions replaced "no GDPR role guarantee"), unrecoverable data if all admins lose access. **In force** from 10 Oct 2026 (drafted in WP-54, reviewed by the owner); the privacy notice still awaits a DPO's review.
 - [ ] Who performs the external cryptography review, and when?
 - [x] Should manifest label names be encrypted by default, at the cost of per-label progress in the admin console? **No** (decided at gate G1, 4 Oct 2026): the manifest stays plaintext by default, and a project can opt in to encrypting names and guideline texts.
-- [ ] Will AImageLab offer shared GPU processors, and on what terms?
+- [x] Will AImageLab offer shared GPU processors, and on what terms? **Yes, optionally, on a custom request** (decided 10 Oct 2026): a project asks AImageLab, which runs the agreed processors on its GPUs for that project only; each stays an explicit per-project opt-in (section 10), because it decrypts data. AImageLab's own algorithms are offered to every project as processors marked "Made by AImageLab" (section 10), which the institution runs itself or asks AImageLab to run.
 
 ## Appendix A. Sources
 
