@@ -67,6 +67,17 @@ class Walker {
     return ((this.view.getUint16(at, little) << 16) | this.view.getUint16(at + 2, little)) >>> 0;
   }
 
+  /** The tag of the element at `at` (its header must lie before `end`). */
+  tagAt(at: number, end: number): number {
+    return this.tag(at, end);
+  }
+
+  /** Where the top-level element at `at`, of tag `tag`, ends, its value checked as `elements` does. */
+  skip(tag: number, at: number, end: number): number {
+    if (tag >>> 16 === 0xfffe) throw invalid("an item outside a sequence");
+    return this.element(tag, at, end, 0);
+  }
+
   /** Walks elements from `at` to `end`; inside an undefined-length item, until its delimiter. */
   elements(at: number, end: number, depth: number, untilItemEnd: boolean): number {
     if (depth > MAX_DEPTH) throw invalid("sequences are nested too deeply");
@@ -195,6 +206,55 @@ export function checkPart10(file: Uint8Array): void {
     little: syntax !== BIG_ENDIAN,
   });
   walker.elements(at, file.length, 0, false);
+}
+
+/** Pixel Data, Float Pixel Data and Double Float Pixel Data (group 7FE0). */
+const PIXEL_TAGS = new Set([0x7fe00010, 0x7fe00008, 0x7fe00009]);
+
+/**
+ * How many leading bytes of a DICOM Part 10 file come before its pixel data (WP-71): the offset
+ * of the top-level Pixel Data element (or Float or Double Float Pixel Data), or `size` when the
+ * file has none. `prefix` is the file's first bytes and `size` the whole file's length. Returns
+ * undefined when `prefix` ends before that can be told, so the caller reads more, and for a
+ * deflated data set unless `prefix` is the whole file. Every element before the pixel data is
+ * checked as {@link checkPart10} checks it, so the bytes up to the result parse with
+ * `readPart10(…, true)`. Fails with `DeidError("format")` on a whole file that does not walk.
+ */
+export function headerLength(prefix: Uint8Array, size: number): number | undefined {
+  const whole = prefix.length >= size;
+  const view = new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength);
+  try {
+    if (prefix.length < 132 || text(view, 128, 4) !== "DICM") throw invalid("no DICM prefix");
+    const meta = new Walker(view, { explicit: true, little: true });
+    let at = 132;
+    let syntax = "";
+    while (at + 8 <= prefix.length && view.getUint16(at, true) === 0x0002) {
+      const element = view.getUint16(at + 2, true);
+      const next = meta.elements(at, Math.min(prefix.length, nextElement(view, at)), 0, false);
+      if (element === 0x0010) syntax = text(view, at + 8, view.getUint16(at + 6, true));
+      at = next;
+    }
+    if (at + 8 > prefix.length && !whole) return undefined;
+    if (syntax === DEFLATED) {
+      if (!whole) return undefined;
+      checkPart10(prefix);
+      return size;
+    }
+    const walker = new Walker(view, {
+      explicit: syntax !== IMPLICIT,
+      little: syntax !== BIG_ENDIAN,
+    });
+    while (at < prefix.length) {
+      const tag = walker.tagAt(at, prefix.length);
+      if (PIXEL_TAGS.has(tag)) return at;
+      at = walker.skip(tag, at, prefix.length);
+    }
+    return whole ? size : undefined;
+  } catch (error) {
+    if (whole) throw error;
+    // The prefix may end inside an element: read more before calling the file invalid.
+    return undefined;
+  }
 }
 
 /** Where the explicit VR little endian element at `at` ends, by its header alone. */

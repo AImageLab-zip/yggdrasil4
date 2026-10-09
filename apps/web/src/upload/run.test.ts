@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { UploadSource } from "./client.ts";
-import { type SealedMeta, seriesLayout, UploadRun } from "./run.ts";
+import { assetIdentity, type SealedMeta, seriesLayout, UploadRun } from "./run.ts";
 
 const source = (id: string) => ({ slot: { id, size: 10 } }) as unknown as UploadSource;
 
@@ -10,12 +10,12 @@ describe("UploadRun", () => {
     const run = new UploadRun();
     const patient = run.id("patient:file:MRN-1");
     run.written.add("patient:file:MRN-1");
-    run.complete.add("s#0");
-    run.assetIds.set("s#0", "done");
-    run.assetMetas.set("s#0", { id: "done", meta: { kind: "asset" } as never });
-    run.assetIds.set("s#1", "in-flight");
-    run.assetMetas.set("s#1", { id: "in-flight", meta: { kind: "asset" } as never });
-    run.batches.set("s", { indices: [1], sources: [source("in-flight")] });
+    run.complete.add("s#uid:1");
+    run.assetIds.set("s#uid:1", "done");
+    run.assetMetas.set("s#uid:1", { id: "done", meta: { kind: "asset" } as never });
+    run.assetIds.set("s#uid:2", "in-flight");
+    run.assetMetas.set("s#uid:2", { id: "in-flight", meta: { kind: "asset" } as never });
+    run.batches.set("s", { indices: [1], keys: ["s#uid:2"], sources: [source("in-flight")] });
     run.parts.set("in-flight", new Set([1, 2]));
     run.parts.set("done", new Set([1]));
 
@@ -23,13 +23,55 @@ describe("UploadRun", () => {
 
     expect(run.batches.size).toBe(0);
     expect(run.assetMetas.size).toBe(0);
-    expect([...run.abandoned]).toEqual(["in-flight"]);
+    expect([...run.pending]).toEqual([["s#uid:2", "in-flight"]]);
     expect(run.parts.has("in-flight")).toBe(false);
     expect(run.parts.has("done")).toBe(true);
-    expect(run.assetIds.get("s#0")).toBe("done");
+    expect(run.assetIds.get("s#uid:1")).toBe("done");
     expect(run.id("patient:file:MRN-1")).toBe(patient);
     expect(run.written.has("patient:file:MRN-1")).toBe(true);
-    expect(run.complete.has("s#0")).toBe(true);
+    expect(run.complete.has("s#uid:1")).toBe(true);
+  });
+
+  it("keeps its state as JSON, the batches in flight as pending", () => {
+    const run = new UploadRun();
+    const series = run.id("series:s");
+    run.written.add("series:s");
+    run.complete.add("s#uid:1");
+    run.assetIds.set("s#uid:1", "a1");
+    run.assetMetas.set("s#uid:1", { id: "a1", meta: { kind: "asset" } as never });
+    run.assetIds.set("s#sha256:ff", "a2");
+    run.assetMetas.set("s#sha256:ff", { id: "a2", meta: { kind: "asset" } as never });
+    run.batches.set("s", { indices: [1], keys: ["s#sha256:ff"], sources: [source("a2")] });
+    run.identities.set("s@0", "uid:1");
+    run.finished.add("t");
+    run.uploaded.set("t", { patientId: "p", studyId: "st", seriesId: "se", plugin: "x@1" });
+
+    const restored = UploadRun.restore(JSON.parse(JSON.stringify(run.snapshot())));
+
+    expect(restored.id("series:s")).toBe(series);
+    expect(restored.written.has("series:s")).toBe(true);
+    expect([...restored.complete]).toEqual(["s#uid:1"]);
+    expect([...restored.pending]).toEqual([["s#sha256:ff", "a2"]]);
+    expect(restored.assetMetas.get("s#uid:1")?.id).toBe("a1");
+    expect(restored.assetMetas.get("s#sha256:ff")?.id).toBe("a2");
+    expect(restored.batches.size).toBe(0);
+    // Indices belong to the files of one page.
+    expect(restored.identities.size).toBe(0);
+    expect(restored.finished.has("t")).toBe(true);
+    expect(restored.uploaded.get("t")?.seriesId).toBe("se");
+  });
+});
+
+describe("assetIdentity", () => {
+  it("is the remapped SOP Instance UID, else the hash of the bytes", async () => {
+    const bytes = new TextEncoder().encode("abc").buffer as ArrayBuffer;
+    const dicom = { kind: "asset", format: "dicom", mediaType: "application/dicom" } as const;
+    expect(await assetIdentity(bytes, { ...dicom, dicom: { sopInstanceUid: "2.25.1" } })).toBe(
+      "uid:2.25.1",
+    );
+    expect(await assetIdentity(bytes, dicom)).toBe(
+      "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 });
 

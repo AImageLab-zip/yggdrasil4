@@ -8,20 +8,28 @@
  * that holds it stands for the patient and the study (`BraTS_001/BraTS_001_t1.nii.gz`); loose
  * files share one patient and study. A detached NRRD header and its data files are one asset, and so
  * are the two files of a NIfTI `.hdr`/`.img` pair (WP-68).
+ *
+ * Cost (WP-71): the scan reads a DICOM file only up to its pixel data, and the review, `describe`
+ * and `identify` de-identify or read that header alone; only `prepare` reads and de-identifies
+ * the whole file, once per upload of it.
  */
 import {
+  type DeidResult,
+  deidentify,
   deidentifyJpeg,
   deidentifyNifti,
   deidentifyNiftiPair,
   deidentifyNrrd,
   deidentifyPart10,
   deidentifyPng,
+  dicomHeaderLength,
   dicomReceipt,
   fileReceipt,
   importUidKey,
   nrrdDataFiles,
   nrrdEncoding,
   readPart10,
+  remapUid,
 } from "@yggdrasil/deid";
 import type {
   AssetChange,
@@ -44,7 +52,7 @@ import {
   niftiKind,
 } from "./accept.ts";
 import { dicomLayout, wrapPart10 } from "./bare.ts";
-import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf } from "./dicom.ts";
+import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf, text } from "./dicom.ts";
 import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
 
 /** Why a file the plugin was given is not ingested (`ScanResult.rejected`). */
@@ -90,6 +98,27 @@ export const MAX_FILE_BYTES = 2 ** 31;
 /** The DICOM fields the pseudonym is written over. */
 const PSEUDONYM_FIELDS = ["PatientName", "PatientID"] as const;
 
+/** Leading bytes the scan reads of every file, for the accept rules and most DICOM headers. */
+const HEAD_BYTES = 16 * 1024;
+/** Leading bytes an NRRD's header is read from (its fields end at the first blank line). */
+const NRRD_HEADER_BYTES = 1024 * 1024;
+
+/**
+ * What de-identifying a DICOM instance changed, for the review: Patient's Name and ID first as
+ * replaced by the pseudonym (the profile empties them, then the pseudonym is written over them;
+ * top level only, nested copies are removed or emptied as listed), then the profile's changes.
+ */
+function dicomChanges(result: DeidResult): AssetChange[] {
+  const changes: AssetChange[] = result.changes
+    .filter(({ path }) => path !== "00100010" && path !== "00100020")
+    .map(({ path, keyword, action, value }) => ({
+      field: keyword || path,
+      action,
+      ...(value === undefined ? {} : { value }),
+    }));
+  return [...PSEUDONYM_FIELDS.map((field) => ({ field, action: "P" as const })), ...changes];
+}
+
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -134,13 +163,47 @@ export function createIngest(config: IngestConfig): IngestPipeline {
   let paths: readonly string[] = [];
   const uidKeys = new Map<string, Promise<CryptoKey>>();
 
-  const read = async (index: number) => {
+  /** How many leading bytes held each DICOM file's header when it was last read. */
+  const headerReads = new Map<number, number>();
+
+  const fileAt = (index: number) => {
     const file = files[index];
     if (!file) throw new Error(`No file ${index}`);
-    return new Uint8Array(await file.arrayBuffer());
+    return file;
   };
+  const read = async (index: number) => new Uint8Array(await fileAt(index).arrayBuffer());
+  const readStart = async (index: number, length: number) =>
+    new Uint8Array(await fileAt(index).slice(0, length).arrayBuffer());
   /** A DICOM file as Part 10, wrapped when it has no preamble (WP-70). */
   const readDicom = async (index: number) => wrapPart10(await read(index));
+
+  /**
+   * A DICOM file's header as Part 10 (wrapped when it has no preamble): its bytes up to the pixel
+   * data, read from the start of the file in growing slices (`head` first, when given). The
+   * slice that held it is remembered, so reading the header again takes one read.
+   */
+  async function readHeader(index: number, head?: Uint8Array): Promise<Uint8Array> {
+    const { size } = fileAt(index);
+    let length = headerReads.get(index) ?? Math.min(size, head?.length || HEAD_BYTES);
+    let prefix =
+      head && head.length >= length ? head.subarray(0, length) : await readStart(index, length);
+    for (;;) {
+      const wrapped = wrapPart10(prefix, size);
+      const added = wrapped.length - prefix.length;
+      const end = dicomHeaderLength(wrapped, size + added);
+      if (end !== undefined) {
+        headerReads.set(index, length);
+        return wrapped.subarray(0, end);
+      }
+      length = Math.min(size, Math.max(length * 4, 64 * 1024));
+      prefix = await readStart(index, length);
+    }
+  }
+
+  /** De-identifies a DICOM file's header alone: what changes, without reading its pixels. */
+  async function deidentifyHeader(index: number, context: IngestContext): Promise<DeidResult> {
+    return deidentify(readPart10(await readHeader(index), true), await dicomSettings(context));
+  }
 
   function uidKey(secret: Uint8Array): Promise<CryptoKey> {
     const id = Array.from(secret, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -178,21 +241,9 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     switch (format) {
       case "dicom": {
         const result = await deidentifyPart10(input, await dicomSettings(context));
-        // The profile empties Patient's Name and ID, then the pseudonym is written over them:
-        // list them as such (top level only; nested copies are removed or emptied as listed).
-        const changes: AssetChange[] = result.changes
-          .filter(({ path }) => path !== "00100010" && path !== "00100020")
-          .map(({ path, keyword, action, value }) => ({
-            field: keyword || path,
-            action,
-            ...(value === undefined ? {} : { value }),
-          }));
         return {
           bytes: new Uint8Array(result.bytes),
-          changes: [
-            ...PSEUDONYM_FIELDS.map((field) => ({ field, action: "P" as const })),
-            ...changes,
-          ],
+          changes: dicomChanges(result),
           meta: { ...meta, dicom: structureOf(result.dataset.dict) },
         };
       }
@@ -230,7 +281,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       paths = opened.map((file, i) => openedPaths[i] || file.name);
     },
 
-    async scan(entries) {
+    async scan(entries, progress) {
       const rejected: { file: number; code: RejectCode }[] = [];
       const dicom = new Map<string, { info: DicomFileInfo; files: number[]; bytes: number }>();
       const order = new Map<number, number>();
@@ -244,56 +295,65 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       const niftiImages = new Map<string, number>();
 
       for (const [index, file] of files.entries()) {
-        const head = new Uint8Array(await file.slice(0, 16 * 1024).arrayBuffer());
+        try {
+          await scanFile(index, file);
+        } finally {
+          // The host counts files done for the scan's progress.
+          progress?.postMessage(index);
+        }
+      }
+
+      async function scanFile(index: number, file: File): Promise<void> {
+        const head = await readStart(index, HEAD_BYTES);
         const probe: FileProbe = { name: file.name, size: file.size, head };
         const format = rules.find((rule) => rule.matches(probe))?.format as FileFormat | undefined;
         if (!format) {
           rejected.push({ file: index, code: "format" });
-          continue;
+          return;
         }
         if (file.size > MAX_FILE_BYTES) {
           rejected.push({ file: index, code: "too-large" });
-          continue;
+          return;
         }
         if (format === "nrrd") {
           if (isNrrd(head)) nrrdHeaders.push(index);
           else if (isNrrdData(file.name)) nrrdData.set(paths[index] ?? file.name, index);
-          continue;
+          return;
         }
         if (format === "nifti") {
           const kind = niftiKind(probe);
           if (kind === "header") {
             niftiHeaders.push(index);
-            continue;
+            return;
           }
           if (kind === "image") {
             niftiImages.set(paths[index] ?? file.name, index);
-            continue;
+            return;
           }
         }
         if (format !== "dicom") {
           singles.push({ file: index, format, files: [index] });
-          continue;
+          return;
         }
         if (!dicomLayout(head, file.size)) {
           rejected.push({ file: index, code: "not-part10" });
-          continue;
+          return;
         }
         let info: DicomFileInfo;
         try {
-          info = fileInfo(readPart10(await readDicom(index), true).dict);
+          info = fileInfo(readPart10(await readHeader(index, head), true).dict);
         } catch {
           rejected.push({ file: index, code: "unreadable" });
-          continue;
+          return;
         }
         if (!config.dicomModalities.includes(info.modality ?? "")) {
           rejected.push({ file: index, code: "modality" });
-          continue;
+          return;
         }
         if (info.instance !== undefined) {
           if (instances.has(info.instance)) {
             rejected.push({ file: index, code: "duplicate" });
-            continue;
+            return;
           }
           instances.add(info.instance);
         }
@@ -313,7 +373,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         let dataNames: string[] | undefined;
         let encoding: string | undefined;
         try {
-          const header = await read(index);
+          const header = await readStart(index, NRRD_HEADER_BYTES);
           encoding = nrrdEncoding(header);
           dataNames = nrrdDataFiles(header);
         } catch {
@@ -406,14 +466,19 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         });
       }
 
+      const singleKeys = new Set<string>();
       for (const single of singles.sort((a, b) => a.file - b.file)) {
         const path = paths[single.file] ?? "";
+        // Keyed by path, so the same folder picked again after a reload gives the same keys.
+        let key = `file ${path}`;
+        if (singleKeys.has(key)) key = `${key}#${single.file}`;
+        singleKeys.add(key);
         const folder = folderOf(path);
         const label = baseName(path);
         const assigned = assign(single.format, label, undefined, single.files);
         if (!assigned) continue;
         series.push({
-          key: `file ${single.file}`,
+          key,
           patient: folder ? baseName(folder) : null,
           study: folder,
           ...assigned,
@@ -438,10 +503,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       }
       const first = series.assets[0]?.[0];
       if (first === undefined) throw new Error(`No asset in ${series.key}`);
-      const { dataset } = await deidentifyPart10(
-        await readDicom(first),
-        await dicomSettings(context),
-      );
+      const { dataset } = await deidentifyHeader(first, context);
       return {
         study: studyOf(dataset.dict),
         meta: seriesOf(dataset.dict),
@@ -452,13 +514,32 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     async review(series, context) {
       const reviews: AssetReview[] = [];
       for (const [index, asset] of series.assets.entries()) {
-        const { changes } = await deidentifyAsset(series, index, context);
+        // DICOM: the header alone, so the whole file is read and de-identified only to upload.
+        const first = asset[0];
+        const changes =
+          series.format === "dicom" && first !== undefined
+            ? dicomChanges(await deidentifyHeader(first, context))
+            : (await deidentifyAsset(series, index, context)).changes;
         reviews.push({
           files: asset.map((file) => paths[file] ?? ""),
           changes: unique(changes),
         });
       }
       return reviews;
+    },
+
+    async identify(series, context) {
+      if (series.format !== "dicom") return series.assets.map(() => null);
+      const key = await uidKey(context.uidKey);
+      const uids: (string | null)[] = [];
+      for (const [first] of series.assets) {
+        const uid =
+          first === undefined
+            ? undefined
+            : text(readPart10(await readHeader(first), true).dict, "00080018");
+        uids.push(uid ? await remapUid(key, uid) : null);
+      }
+      return uids;
     },
 
     async prepare(series, index, context): Promise<PreparedAsset> {

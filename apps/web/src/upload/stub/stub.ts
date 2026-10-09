@@ -168,6 +168,10 @@ export function createStubIngest(): IngestPipeline {
       }));
     },
 
+    async identify(series) {
+      return series.assets.map(() => null);
+    },
+
     async prepare(series, index) {
       const file = files[series.assets[index]?.[0] ?? -1];
       const parsed = file && (await read(series.assets[index]?.[0] ?? -1));
@@ -199,8 +203,12 @@ export function withStub(real: IngestPipeline): IngestPipeline {
     async open(opened, openedPaths) {
       await Promise.all([stub.open(opened, openedPaths), real.open(opened, openedPaths)]);
     },
-    async scan(entries): Promise<ScanResult> {
-      const [fromStub, fromReal] = await Promise.all([stub.scan(entries), real.scan(entries)]);
+    async scan(entries, progress): Promise<ScanResult> {
+      // Both post the files they are done with; the real pipeline looks at every file.
+      const [fromStub, fromReal] = await Promise.all([
+        stub.scan(entries),
+        real.scan(entries, progress),
+      ]);
       const prefixed = (prefix: string, result: ScanResult) =>
         result.series.map((series) => ({ ...series, key: `${prefix} ${series.key}` }));
       const series = [...prefixed("stub", fromStub), ...prefixed("real", fromReal)];
@@ -222,6 +230,10 @@ export function withStub(real: IngestPipeline): IngestPipeline {
     prepare: (series, index, context) => {
       const target = of(series);
       return target.pipeline.prepare(target.series, index, context);
+    },
+    identify: (series, context) => {
+      const target = of(series);
+      return target.pipeline.identify(target.series, context);
     },
   };
 }

@@ -142,11 +142,11 @@ function part10(meta: readonly Uint8Array[], rest: Uint8Array): Uint8Array {
  * The file as DICOM Part 10: unchanged when it is one; a file starting with its meta gets the
  * preamble and (again) its group length; a bare data set gets the preamble and minimal meta
  * information naming its transfer syntax. De-identification then writes new meta information
- * (`@yggdrasil/deid`), so what is wrapped here never reaches the output. Throws when the file is
- * not DICOM.
+ * (`@yggdrasil/deid`), so what is wrapped here never reaches the output. `file` may be the first
+ * bytes of a file of `size` bytes (its header, WP-71). Throws when the file is not DICOM.
  */
-export function wrapPart10(file: Uint8Array): Uint8Array {
-  const layout = dicomLayout(file.subarray(0, 64 * 1024), file.length);
+export function wrapPart10(file: Uint8Array, size = file.length): Uint8Array {
+  const layout = dicomLayout(file.subarray(0, 64 * 1024), size);
   if (!layout) throw new Error("Not a DICOM file");
   if (layout.kind === "part10") return file;
   if (layout.kind === "bare") {

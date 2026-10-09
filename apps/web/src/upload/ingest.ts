@@ -16,7 +16,7 @@ import {
   type PluginRegistry,
   type PreparedAsset,
 } from "@yggdrasil/plugin-api";
-import type { Remote } from "@yggdrasil/plugin-api/rpc";
+import { type Remote, transfer } from "@yggdrasil/plugin-api/rpc";
 import type { ManifestModality } from "@yggdrasil/specs";
 import type { DroppedFile } from "@yggdrasil/ui";
 import { type PlanSeries, planSeries } from "./plan.ts";
@@ -132,17 +132,30 @@ export class IngestHost {
     return { unrouted: dicom && dicomModality(head, file.size) ? "modality" : "format" };
   }
 
-  /** Routes the files and scans them, replacing the workers of an earlier scan. */
-  async scan(files: readonly UploadFile[]): Promise<HostScan> {
+  /**
+   * Routes the files and scans them, replacing the workers of an earlier scan. `onProgress`
+   * hears how many of the files are done (routed elsewhere, or scanned by their plugin).
+   */
+  async scan(
+    files: readonly UploadFile[],
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<HostScan> {
     this.dispose();
     const routed = new Map<string, UploadFile[]>();
     const unrecognized: File[] = [];
     const rejected: HostScan["rejected"] = [];
+    let unrouted = 0;
+    let scanned = 0;
+    const report = () => onProgress?.(unrouted + scanned, files.length);
     for (const upload of files) {
       const ref = await this.route(upload.file);
       if (typeof ref === "string") routed.set(ref, [...(routed.get(ref) ?? []), upload]);
-      else if (ref.unrouted === "modality") rejected.push({ file: upload.file, code: "modality" });
-      else unrecognized.push(upload.file);
+      else {
+        if (ref.unrouted === "modality") rejected.push({ file: upload.file, code: "modality" });
+        else unrecognized.push(upload.file);
+        unrouted++;
+        report();
+      }
     }
     const series: PlanSeries[] = [];
     for (const { ref, plugin } of this.plugins) {
@@ -152,7 +165,21 @@ export class IngestHost {
       this.pools.set(ref, pool);
       await pool.open(own);
       const entries = this.entries.filter((entry) => entry.plugin === ref);
-      const result = await pool.run((pipeline) => pipeline.scan(entries));
+      // The worker posts each file's index once it is done with it.
+      const channel = new MessageChannel();
+      const done = new Set<number>();
+      const before = scanned;
+      channel.port1.onmessage = (event: MessageEvent<number>) => {
+        done.add(event.data);
+        scanned = before + done.size;
+        report();
+      };
+      const port = channel.port2;
+      const result = await pool
+        .run((pipeline) => pipeline.scan(entries, transfer(port, [port])))
+        .finally(() => channel.port1.close());
+      scanned = before + own.length;
+      report();
       for (const scanned of result.series) {
         series.push(planSeries(ref, scanned));
       }
@@ -176,6 +203,11 @@ export class IngestHost {
 
   review(series: PlanSeries, context: IngestContext): Promise<AssetReview[]> {
     return this.pool(series).run((pipeline) => pipeline.review(series.scanned, context));
+  }
+
+  /** Each asset's SOP Instance UID once de-identified, when known without de-identifying. */
+  identify(series: PlanSeries, context: IngestContext): Promise<readonly (string | null)[]> {
+    return this.pool(series).run((pipeline) => pipeline.identify(series.scanned, context));
   }
 
   prepare(series: PlanSeries, index: number, context: IngestContext): Promise<PreparedAsset> {

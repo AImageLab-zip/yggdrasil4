@@ -105,14 +105,25 @@ export type IngestPipeline = {
    * name: plugins may group files by folder. Paths stay on the device like the files.
    */
   open(files: readonly File[], paths: readonly string[]): void | Promise<void>;
-  /** Parses and groups the opened files into series of the given manifest entries. */
-  scan(entries: readonly ManifestModality[]): Promise<ScanResult>;
+  /**
+   * Parses and groups the opened files into series of the given manifest entries. With
+   * `progress`, the index of each file is posted on that port once the scan is done with it, so
+   * the host shows how far it got (WP-71); the host transfers the port.
+   */
+  scan(entries: readonly ManifestModality[], progress?: MessagePort): Promise<ScanResult>;
   /** The de-identified study and series metadata and the receipt of one scanned series. */
   describe(series: ScannedSeries, context: IngestContext): Promise<DescribedSeries>;
   /** What de-identifying each asset of a scanned series removes, for the review screen. */
   review(series: ScannedSeries, context: IngestContext): Promise<AssetReview[]>;
   /** De-identifies asset `index` of a scanned series; its buffer is transferred. */
   prepare(series: ScannedSeries, index: number, context: IngestContext): Promise<PreparedAsset>;
+  /**
+   * The SOP Instance UID each asset of a DICOM series will carry once de-identified (remapped
+   * with the context's key), read without de-identifying the files; null for an asset without
+   * one and for every asset of other formats. The host matches assets uploaded before a reload
+   * by it (WP-71), and the other formats by a hash of their prepared bytes.
+   */
+  identify(series: ScannedSeries, context: IngestContext): Promise<readonly (string | null)[]>;
 };
 
 export interface ScanResult {

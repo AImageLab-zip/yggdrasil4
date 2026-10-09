@@ -6,6 +6,11 @@
  * interruption returns the same row. Assets go in batches; a batch keeps its sealed sources in
  * memory until it is complete, so resuming sends the same bytes under the same IDs and skips
  * parts already stored. Plaintext never outlives its batch.
+ *
+ * Assets are known by their identity (WP-71): a DICOM instance's SOP Instance UID once remapped,
+ * else the SHA-256 of its prepared bytes. The run's state without plaintext (`snapshot`) is kept
+ * in the encrypted draft store (`resume.ts`), so after a reload or a crash the same files, picked
+ * again, map to the rows and assets already written and only the others are uploaded.
  */
 import { dicomVolume, splitVolumes } from "@yggdrasil/cornerstone/geometry";
 import { readVolumeLayout } from "@yggdrasil/cornerstone/volume-file";
@@ -80,6 +85,14 @@ export interface RunDeps {
    * on-upload trigger creates processors' jobs for them (spec §10). Its failures are its own.
    */
   readonly onUploaded?: (series: readonly UploadedSeries[]) => Promise<void>;
+  /**
+   * Keeps the run's {@link UploadRun.snapshot} (and the plan) to resume after a reload. Awaited
+   * once the rows' IDs are assigned and before each batch is uploaded, so nothing is written to
+   * the server under an ID the kept state does not know.
+   */
+  readonly save?: () => Promise<void>;
+  /** The run's state changed (an asset completed, a row was written): save it soon. */
+  readonly changed?: () => void;
 }
 
 /** A series whose assets are all uploaded, with the rows it lies in. */
@@ -156,10 +169,34 @@ export function seriesLayout(
   return {};
 }
 
-/** A batch in flight: its asset indices and their sealed sources. */
+/** A batch in flight: its asset indices, their keys (`<series key>#<identity>`) and sources. */
 interface Batch {
   readonly indices: readonly number[];
+  readonly keys: readonly string[];
   readonly sources: readonly UploadSource[];
+}
+
+/** An asset's identity: its remapped SOP Instance UID, else the SHA-256 of its plaintext. */
+export async function assetIdentity(bytes: ArrayBuffer, meta: AssetMeta): Promise<string> {
+  const uid = meta.dicom?.sopInstanceUid;
+  if (uid) return `uid:${uid}`;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** What `UploadRun.snapshot` keeps: JSON, no plaintext and no keys. */
+export interface RunSnapshot {
+  readonly v: 1;
+  readonly ids: readonly (readonly [string, string])[];
+  readonly written: readonly string[];
+  readonly complete: readonly string[];
+  readonly finished: readonly string[];
+  readonly completion: readonly (readonly [string, Record<string, boolean>])[];
+  readonly assetMetas: readonly (readonly [string, SealedMeta])[];
+  readonly assetIds: readonly (readonly [string, string])[];
+  readonly pending: readonly (readonly [string, string])[];
+  readonly uploaded: readonly (readonly [string, UploadedSeries])[];
+  readonly announced: readonly string[];
 }
 
 /** What an upload has written so far; keep it to resume. */
@@ -168,7 +205,7 @@ export class UploadRun {
   private readonly ids = new Map<string, string>();
   /** Plan keys of rows written (and of patients whose form was rewritten). */
   readonly written = new Set<string>();
-  /** Complete assets, as `<series key>#<index>`. */
+  /** Complete assets, as `<series key>#<identity>` ({@link assetIdentity}). */
   readonly complete = new Set<string>();
   /** The batch in flight of each series. */
   readonly batches = new Map<string, Batch>();
@@ -179,33 +216,53 @@ export class UploadRun {
   /** Completion flags written, by patient row ID. */
   readonly completion = new Map<string, Record<string, boolean>>();
   /**
-   * The ID and metadata of each asset sealed, as `<series key>#<index>`, with the canonical
+   * The ID and metadata of each asset sealed, as `<series key>#<identity>`, with the canonical
    * geometry its header gives when it is a NIfTI or NRRD volume.
    */
   readonly assetMetas = new Map<string, SealedMeta>();
-  /** The ID of each asset sealed, as `<series key>#<index>`; kept when the metadata is dropped. */
+  /** The ID of each asset sealed, as `<series key>#<identity>`; kept when the metadata is dropped. */
   readonly assetIds = new Map<string, string>();
-  /** Assets of batches dropped by `dropPlaintext`, to tombstone before resuming. */
-  readonly abandoned = new Set<string>();
+  /**
+   * Assets sealed in batches whose sources are gone (a Lock, a reload), by key: before resuming,
+   * those the server holds complete count as complete, and the others are tombstoned and go
+   * again under new IDs.
+   */
+  readonly pending = new Map<string, string>();
   /** Series finished, by plan key, and whether `onUploaded` has named them. */
   readonly uploaded = new Map<string, UploadedSeries>();
   readonly announced = new Set<string>();
+  /** The identity of asset `<series key>@<index>` in this page's files; never kept. */
+  readonly identities = new Map<string, string>();
+  /** Series whose assets' identities were asked of the ingest (`IngestHost.identify`). */
+  readonly identified = new Set<string>();
 
   /**
    * Drops everything that holds plaintext (the keys are being locked): the batches in flight,
    * whose sealed sources keep the de-identified bytes, and the assets' metadata. Resuming
-   * tombstones the dropped batches' assets and prepares them again from the files; complete
-   * assets whose metadata a series still needs are read again for it.
+   * settles the dropped batches' assets with the server and prepares the others again from the
+   * files; complete assets whose metadata a series still needs are read again for it.
    */
   dropPlaintext(): void {
+    this.dropBatches();
+    this.assetMetas.clear();
+  }
+
+  /** Moves the batches in flight to `pending`: their sources are dropped. */
+  private dropBatches(): void {
     for (const batch of this.batches.values()) {
-      for (const source of batch.sources) {
-        this.abandoned.add(source.slot.id);
+      batch.sources.forEach((source, i) => {
+        const key = batch.keys[i];
+        if (key !== undefined && !this.complete.has(key)) this.pending.set(key, source.slot.id);
         this.parts.delete(source.slot.id);
-      }
+      });
     }
     this.batches.clear();
-    this.assetMetas.clear();
+  }
+
+  /** The files were scanned again: assets' indices may have changed. */
+  forgetIdentities(): void {
+    this.identities.clear();
+    this.identified.clear();
   }
 
   id(key: string): string {
@@ -215,6 +272,49 @@ export class UploadRun {
       this.ids.set(key, id);
     }
     return id;
+  }
+
+  /** The run as JSON to keep: batches in flight count as pending, since their sources are not kept. */
+  snapshot(): RunSnapshot {
+    const pending = new Map(this.pending);
+    for (const batch of this.batches.values()) {
+      batch.sources.forEach((source, i) => {
+        const key = batch.keys[i];
+        if (key !== undefined && !this.complete.has(key)) pending.set(key, source.slot.id);
+      });
+    }
+    const metas = [...this.assetMetas].filter(
+      ([key]) => this.complete.has(key) || pending.has(key),
+    );
+    return {
+      v: 1,
+      ids: [...this.ids],
+      written: [...this.written],
+      complete: [...this.complete],
+      finished: [...this.finished],
+      completion: [...this.completion],
+      assetMetas: metas,
+      assetIds: [...this.assetIds],
+      pending: [...pending],
+      uploaded: [...this.uploaded],
+      announced: [...this.announced],
+    };
+  }
+
+  /** A run continued from its {@link snapshot}. */
+  static restore(snapshot: RunSnapshot): UploadRun {
+    const run = new UploadRun();
+    for (const [key, id] of snapshot.ids) run.ids.set(key, id);
+    for (const key of snapshot.written) run.written.add(key);
+    for (const key of snapshot.complete) run.complete.add(key);
+    for (const key of snapshot.finished) run.finished.add(key);
+    for (const [id, flags] of snapshot.completion) run.completion.set(id, flags);
+    for (const [key, meta] of snapshot.assetMetas) run.assetMetas.set(key, meta);
+    for (const [key, id] of snapshot.assetIds) run.assetIds.set(key, id);
+    for (const [key, id] of snapshot.pending) run.pending.set(key, id);
+    for (const [key, series] of snapshot.uploaded) run.uploaded.set(key, series);
+    for (const key of snapshot.announced) run.announced.add(key);
+    return run;
   }
 }
 
@@ -407,9 +507,15 @@ export async function runUpload(
   async function uploadSeries(patient: PlanPatient, study: PlanStudy, series: PlanSeries) {
     const { scanned } = series;
     const total = scanned.assets.length;
-    const assetKey = (i: number) => `${series.key}#${i}`;
-    const completeCount = () =>
-      scanned.assets.filter((_, i) => run.complete.has(assetKey(i))).length;
+    const keyOf = (i: number) => {
+      const identity = run.identities.get(`${series.key}@${i}`);
+      return identity === undefined ? undefined : `${series.key}#${identity}`;
+    };
+    const isComplete = (i: number) => {
+      const key = keyOf(i);
+      return key !== undefined && run.complete.has(key);
+    };
+    const completeCount = () => scanned.assets.filter((_, i) => isComplete(i)).length;
     const report = (state: SeriesState, fraction?: number, error?: unknown) =>
       events.onSeries?.(series.key, {
         state,
@@ -432,6 +538,19 @@ export async function runUpload(
       dateShiftDays: owner.context,
       pseudonym: patient.pseudonym.trim(),
     };
+    // Assets an earlier page uploaded (WP-71): DICOM instances are known by their remapped UIDs
+    // without de-identifying them again; other files once prepared, by their bytes' hash.
+    const prefix = `${series.key}#`;
+    if (
+      !run.identified.has(series.key) &&
+      [...run.complete, ...run.assetIds.keys()].some((key) => key.startsWith(prefix))
+    ) {
+      const uids = await host.identify(series, context);
+      uids.forEach((uid, i) => {
+        if (uid) run.identities.set(`${series.key}@${i}`, `uid:${uid}`);
+      });
+      run.identified.add(series.key);
+    }
     const described = await host.describe(series, context);
     const studyId = await studyOnce(patient, study, owner.id, async () => ({
       kind: "study",
@@ -458,22 +577,29 @@ export async function runUpload(
         ),
       );
       run.written.add(seriesKey);
+      deps.changed?.();
     }
 
     report("uploading");
-    const next = () => scanned.assets.findIndex((_, i) => !run.complete.has(assetKey(i)));
+    const next = () => scanned.assets.findIndex((_, i) => !isComplete(i));
     let resealed = 0;
     while (next() !== -1) {
       let batch = run.batches.get(series.key);
       if (!batch) {
         const indices: number[] = [];
+        const keys: string[] = [];
         const sources: UploadSource[] = [];
         let bytes = 0;
         for (let i = next(); i < total && indices.length < BATCH_ASSETS; i++) {
-          if (run.complete.has(assetKey(i))) continue;
+          if (isComplete(i)) continue;
           if (bytes >= BATCH_BYTES) break;
           const prepared = await host.prepare(series, i, context);
           signal.throwIfAborted();
+          const identity = await assetIdentity(prepared.bytes, prepared.meta);
+          run.identities.set(`${series.key}@${i}`, identity);
+          const key = `${series.key}#${identity}`;
+          // Uploaded before a reload: its bytes are not sent again.
+          if (run.complete.has(key)) continue;
           bytes += prepared.bytes.byteLength;
           // Before sealing, which may hand the bytes to the crypto worker.
           const layout = await fileGeometry(prepared.bytes, prepared.meta);
@@ -483,36 +609,57 @@ export async function runUpload(
             new Uint8Array(prepared.bytes),
             prepared.meta,
           );
-          run.assetMetas.set(assetKey(i), { id: source.slot.id, meta: prepared.meta, ...layout });
-          run.assetIds.set(assetKey(i), source.slot.id);
+          run.assetMetas.set(key, { id: source.slot.id, meta: prepared.meta, ...layout });
+          run.assetIds.set(key, source.slot.id);
           sources.push(source);
           indices.push(i);
+          keys.push(key);
         }
-        batch = { indices, sources };
+        batch = { indices, keys, sources };
         run.batches.set(series.key, batch);
       }
-      const sent = new Map<string, number>();
-      const sizes = new Map(batch.sources.map((source) => [source.slot.id, source.slot.size]));
-      try {
-        await uploadAssets(projectId, batch.sources, {
-          signal,
-          parts: run.parts,
-          onProgress: (id, bytes) => {
-            sent.set(id, bytes);
-            let partial = 0;
-            for (const [asset, done] of sent) partial += done / (sizes.get(asset) ?? 1);
-            report("uploading", total === 0 ? 1 : (completeCount() + partial) / total);
-          },
-        });
-      } catch (error) {
-        if (!isSlug(error, "stale-epoch") || ++resealed > 2) throw error;
-        // Sealed under an epoch that rotated: drop the batch and seal it again, new IDs and all.
-        await deps.refreshKeys();
-        await Promise.all(batch.sources.map((source) => dropPending(source.slot.id)));
-        run.batches.delete(series.key);
-        continue;
+      if (batch.sources.length > 0) {
+        // The kept state knows the batch's IDs before the server does.
+        await deps.save?.();
+        const sent = new Map<string, number>();
+        const sizes = new Map(batch.sources.map((source) => [source.slot.id, source.slot.size]));
+        const keyById = new Map(
+          batch.sources.map((source, i) => [source.slot.id, batch.keys[i] ?? ""]),
+        );
+        try {
+          await uploadAssets(projectId, batch.sources, {
+            signal,
+            parts: run.parts,
+            onProgress: (id, bytes) => {
+              sent.set(id, bytes);
+              let partial = 0;
+              for (const [asset, done] of sent) {
+                if (!run.complete.has(keyById.get(asset) ?? "")) {
+                  partial += done / (sizes.get(asset) ?? 1);
+                }
+              }
+              report("uploading", total === 0 ? 1 : (completeCount() + partial) / total);
+            },
+            onComplete: (id) => {
+              const key = keyById.get(id);
+              if (key) run.complete.add(key);
+              deps.changed?.();
+            },
+          });
+        } catch (error) {
+          if (!isSlug(error, "stale-epoch") || ++resealed > 2) throw error;
+          // Sealed under an epoch that rotated: drop the batch and seal it again, new IDs and all.
+          await deps.refreshKeys();
+          await Promise.all(batch.sources.map((source) => dropPending(source.slot.id)));
+          for (const key of batch.keys) {
+            run.assetIds.delete(key);
+            run.assetMetas.delete(key);
+          }
+          run.batches.delete(series.key);
+          continue;
+        }
+        for (const key of batch.keys) run.complete.add(key);
       }
-      for (const i of batch.indices) run.complete.add(assetKey(i));
       run.batches.delete(series.key);
       report("uploading");
     }
@@ -524,15 +671,19 @@ export async function runUpload(
       // Metadata a Lock dropped (`dropPlaintext`): the files are read again; their bytes are
       // stored already.
       for (let i = 0; i < total; i++) {
-        const id = run.assetIds.get(assetKey(i));
-        if (!id || run.assetMetas.has(assetKey(i))) continue;
+        const key = keyOf(i);
+        const id = key === undefined ? undefined : run.assetIds.get(key);
+        if (key === undefined || !id || run.assetMetas.has(key)) continue;
         const prepared = await host.prepare(series, i, context);
         signal.throwIfAborted();
         const layout = await fileGeometry(prepared.bytes, prepared.meta);
-        run.assetMetas.set(assetKey(i), { id, meta: prepared.meta, ...layout });
+        run.assetMetas.set(key, { id, meta: prepared.meta, ...layout });
       }
     }
-    const metas = scanned.assets.map((_, i) => run.assetMetas.get(assetKey(i)));
+    const metas = scanned.assets.map((_, i) => {
+      const key = keyOf(i);
+      return key === undefined ? undefined : run.assetMetas.get(key);
+    });
     if (!run.written.has(geometryKey)) {
       const layout = seriesLayout(metas.flatMap((m) => (m ? [m] : [])));
       if (layout.geometry || layout.volumes) {
@@ -553,7 +704,28 @@ export async function runUpload(
       seriesId,
       plugin: series.plugin,
     });
+    deps.changed?.();
     report("done");
+  }
+
+  /** Whether the server holds asset `id` complete (and live). */
+  async function storedComplete(id: string): Promise<boolean> {
+    try {
+      const asset = await withRetry(
+        async () =>
+          unwrap(
+            await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
+              params: { path: { project_id: projectId, asset_id: id } },
+              signal,
+            }),
+          ),
+        { signal },
+      );
+      return asset.state === "complete" && !asset.deletedAt;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return false;
+      throw error;
+    }
   }
 
   /** Tombstones an asset left pending by a dropped batch, if the server recorded it. */
@@ -574,14 +746,37 @@ export async function runUpload(
     }
   }
 
-  // Batches a Lock dropped (`dropPlaintext`) may have left assets pending; they go again under
-  // new IDs.
-  for (const id of [...run.abandoned]) {
-    await dropPending(id);
-    run.abandoned.delete(id);
+  // Assets of batches whose sources are gone (a Lock, a reload, a crash): complete on the server,
+  // they count as uploaded; otherwise they are tombstoned and go again under new IDs.
+  for (const [key, id] of [...run.pending]) {
+    if (await storedComplete(id)) run.complete.add(key);
+    else {
+      await dropPending(id);
+      run.assetIds.delete(key);
+      run.assetMetas.delete(key);
+    }
+    run.pending.delete(key);
   }
 
+  // Every row's ID is kept before the first one is written, so a reload finds them again.
+  for (const patient of plan) {
+    patientIdOf(patient, run, index);
+    for (const study of patient.studies) {
+      if (included(study).length === 0) continue;
+      run.id(`study:${patient.key}/${study.key}`);
+      for (const series of included(study)) run.id(`series:${series.key}`);
+    }
+  }
+  await deps.save?.();
+
   // --- Scheduling -------------------------------------------------------------------------
+
+  /** A series' assets known to be complete. */
+  const completeOf = (series: PlanSeries) =>
+    series.scanned.assets.filter((_, i) => {
+      const identity = run.identities.get(`${series.key}@${i}`);
+      return identity !== undefined && run.complete.has(`${series.key}#${identity}`);
+    }).length;
 
   const tasks: (() => Promise<void>)[] = [];
   for (const patient of plan) {
@@ -601,8 +796,7 @@ export async function runUpload(
         events.onSeries?.(series.key, {
           state: run.finished.has(series.key) ? "done" : "waiting",
           assets: series.scanned.assets.length,
-          complete: series.scanned.assets.filter((_, i) => run.complete.has(`${series.key}#${i}`))
-            .length,
+          complete: completeOf(series),
           fraction: 0,
         });
         tasks.push(async () => {
@@ -612,7 +806,7 @@ export async function runUpload(
             if (isAbort(error) || signal.aborted) throw error;
             failed++;
             const { assets } = series.scanned;
-            const complete = assets.filter((_, i) => run.complete.has(`${series.key}#${i}`)).length;
+            const complete = completeOf(series);
             events.onSeries?.(series.key, {
               state: "failed",
               assets: assets.length,

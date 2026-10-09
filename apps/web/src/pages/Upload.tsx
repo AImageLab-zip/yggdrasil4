@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { importUidKey, patientDateShift } from "@yggdrasil/deid";
 import type { Manifest, ManifestModality } from "@yggdrasil/specs";
-import { Button, buttonClasses, DropZone, Select, SelectItem } from "@yggdrasil/ui";
+import { Button, buttonClasses, DropZone, ProgressBar, Select, SelectItem } from "@yggdrasil/ui";
 import {
   ArrowLeft,
   Download,
@@ -22,7 +22,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { ApiError } from "../api/client.ts";
-import { type LockReason, onLock } from "../crypto/keys.ts";
+import { KEYED, type LockReason, onLock } from "../crypto/keys.ts";
 import type { ProjectIndex } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -60,6 +60,12 @@ import {
   withTimepoints,
 } from "../upload/plan.ts";
 import { ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
+import {
+  forgetKeptUpload,
+  type KeptUpload,
+  keptUploadSaver,
+  loadKeptUpload,
+} from "../upload/resume.ts";
 import { isAbort } from "../upload/retry.ts";
 import {
   type PatientState,
@@ -100,6 +106,12 @@ const messages = defineMessages({
   chooseFolder: { id: "upload.chooseFolder", defaultMessage: "Choose a folder" },
   clearFiles: { id: "upload.clearFiles", defaultMessage: "Clear files" },
   scanning: { id: "upload.scanning", defaultMessage: "Reading the files…" },
+  kept: {
+    id: "upload.kept",
+    defaultMessage:
+      "An upload to this project stopped before it was complete. Choose the same files again to continue it: only what is missing is uploaded.",
+  },
+  discard: { id: "upload.discard", defaultMessage: "Discard this upload" },
   noIngest: {
     id: "upload.noIngest",
     defaultMessage:
@@ -195,6 +207,11 @@ const jobsNotAllowed = defineMessage<{ name: string }>({
 const jobsUnlisted = defineMessage<{ error: string }>({
   id: "upload.jobs.unlisted",
   defaultMessage: "Processors that run on upload were not started. {error}",
+});
+
+const scanProgressMessage = defineMessage<{ done: number; total: number }>({
+  id: "upload.scanProgress",
+  defaultMessage: "{done} of {total, plural, one {# file} other {# files}}",
 });
 
 const summaryMessage = defineMessage<{ files: number; series: number; patients: number }>({
@@ -294,6 +311,9 @@ const mappingLoadedMessage = defineMessage<{ count: number }>({
 
 type Phase = "edit" | "review" | "running" | "stopped" | "done";
 
+/** How often a running upload's progress is kept in the draft store, at most. */
+const KEEP_INTERVAL_MS = 1000;
+
 /** A picked file with its path from the picked folder, or its bare name. */
 const picked = (list: FileList | null): UploadFile[] =>
   [...(list ?? [])].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
@@ -345,6 +365,14 @@ function ProjectUpload({ project }: { project: Project }) {
   });
   const sites = useQuery({ ...sitesQuery(project.id), enabled: allowed });
   const index = useQuery({ ...projectIndexQuery(project.id), enabled: allowed });
+  // An upload a reload or a crash stopped, kept in the encrypted draft store (WP-71).
+  const kept = useQuery({
+    queryKey: [...KEYED, project.id, "kept-upload"],
+    queryFn: async () => (await loadKeptUpload(project.id)) ?? null,
+    enabled: allowed,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
   const manifest = useMemo(
     () => (opened.data ? (JSON.parse(opened.data.text) as Manifest) : undefined),
     [opened.data],
@@ -390,14 +418,22 @@ function ProjectUpload({ project }: { project: Project }) {
         {errorMessage(intl, failure)}
       </p>
     );
-  } else if (!manifest || !sites.data || !index.data) {
+  } else if (!manifest || !sites.data || !index.data || kept.isPending) {
     body = (
       <p role="status" className="text-sm text-fg-muted">
         <FormattedMessage {...messages.loading} />
       </p>
     );
   } else {
-    body = <Uploader project={project} manifest={manifest} sites={sites.data} index={index.data} />;
+    body = (
+      <Uploader
+        project={project}
+        manifest={manifest}
+        sites={sites.data}
+        index={index.data}
+        kept={kept.data ?? undefined}
+      />
+    );
   }
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4" data-guide="upload">
@@ -412,6 +448,8 @@ interface UploaderProps {
   readonly manifest: Manifest;
   readonly sites: readonly { id: string; name: string }[];
   readonly index: ProjectIndex;
+  /** An upload kept to resume after a reload or a crash (`upload/resume.ts`). */
+  readonly kept?: KeptUpload;
 }
 
 /** What the on-upload trigger did once the upload was over. */
@@ -437,15 +475,20 @@ function UploadJobs({ report }: { report: TriggerReport }) {
   );
 }
 
-function Uploader({ project, manifest, sites, index }: UploaderProps) {
+function Uploader({ project, manifest, sites, index, kept: keptUpload }: UploaderProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const membership = project.membership;
   const fixedSite = membership?.siteId ?? undefined;
   // An upload a Lock interrupted in this tab resumes here (`upload/interrupted.ts`).
   const [restored] = useState(() => interruptedUpload(project.id));
+  // Otherwise an upload a reload or a crash stopped continues once its files are picked again.
+  const [kept] = useState(() => (restored ? undefined : keptUpload));
   const [siteId, setSiteId] = useState<string | undefined>(
-    fixedSite ?? restored?.siteId ?? (sites.length === 1 ? sites[0]?.id : undefined),
+    fixedSite ??
+      restored?.siteId ??
+      kept?.siteId ??
+      (sites.length === 1 ? sites[0]?.id : undefined),
   );
   const entries = useMemo(
     () => new Map<string, ManifestModality>(manifest.modalities.map((entry) => [entry.id, entry])),
@@ -463,19 +506,26 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const [files, setFiles] = useState<UploadFile[]>(() => [...(restored?.files ?? [])]);
   const [scan, setScan] = useState<HostScan | undefined>();
   const [scanning, setScanning] = useState(!!restored?.files.length);
+  const [scanProgress, setScanProgress] = useState<{ done: number; total: number }>();
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | undefined>(() =>
-    restored ? { text: intl.formatMessage(messages.interrupted), alert: false } : undefined,
+    restored
+      ? { text: intl.formatMessage(messages.interrupted), alert: false }
+      : kept
+        ? { text: intl.formatMessage(messages.kept), alert: false }
+        : undefined,
   );
   const [patients, setPlanPatients] = useState<PlanPatient[]>(() => [
-    ...(restored?.patients ?? []),
+    ...(restored?.patients ?? kept?.patients ?? []),
   ]);
   // Every change of the plan keeps the studies' default timepoints up to date: they continue
   // after an existing patient's studies once its pseudonym is known.
   const setPatients = (update: (previous: PlanPatient[]) => PlanPatient[]) =>
     setPlanPatients((previous) => withTimepoints(update(previous), index, timepoints));
-  const [mapping, setMapping] = useState<Mapping>(() => restored?.mapping ?? new Map());
+  const [mapping, setMapping] = useState<Mapping>(
+    () => restored?.mapping ?? kept?.mapping ?? new Map(),
+  );
   const [showProblems, setShowProblems] = useState(false);
-  const [phase, setPhase] = useState<Phase>(restored?.run ? "stopped" : "edit");
+  const [phase, setPhase] = useState<Phase>(restored?.run || kept ? "stopped" : "edit");
   const [series, setSeries] = useState<ReadonlyMap<string, SeriesProgress>>(new Map());
   const [patientStates, setPatientStates] = useState<
     ReadonlyMap<string, { state: PatientState; error?: unknown }>
@@ -484,8 +534,33 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const [jobs, setJobs] = useState<TriggerReport | undefined>();
   const [reviews, setReviews] = useState<ReadonlyMap<string, SeriesReview>>(new Map());
   const secret = useRef<Uint8Array | undefined>(undefined);
-  const run = useRef(restored?.run ?? new UploadRun());
+  const run = useRef(restored?.run ?? kept?.run ?? new UploadRun());
   const controller = useRef<AbortController | undefined>(undefined);
+
+  // The upload is kept in the draft store from its start until it completes or is discarded.
+  const latest = useRef({ siteId, patients, mapping });
+  latest.current = { siteId, patients, mapping };
+  const newSaver = () =>
+    keptUploadSaver(project.id, () => ({ ...latest.current, run: run.current }));
+  const saver = useRef<ReturnType<typeof keptUploadSaver> | undefined>(undefined);
+  saver.current ??= newSaver();
+  /** Saves the kept upload; a failure (keys locked meanwhile) only loses the chance to resume. */
+  const keep = () => saver.current?.save().catch(() => {}) ?? Promise.resolve();
+  // Completions are saved at most once a second, so the crypto worker keeps sealing meanwhile.
+  const keepTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keepSoon = () => {
+    keepTimer.current ??= setTimeout(() => {
+      keepTimer.current = undefined;
+      void keep();
+    }, KEEP_INTERVAL_MS);
+  };
+  async function forgetKept() {
+    clearTimeout(keepTimer.current);
+    keepTimer.current = undefined;
+    await saver.current?.stop();
+    saver.current = newSaver();
+    await forgetKeptUpload(project.id).catch(() => {});
+  }
 
   // Locking stops the upload: its ingest workers are terminated and every de-identified byte is
   // dropped with them. The user's files, plan and the run's IDs are kept to resume after
@@ -519,10 +594,13 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     let live = true;
     setScanning(true);
     host
-      .scan(restored.files)
+      .scan(restored.files, (done, total) => {
+        if (live) setScanProgress({ done, total });
+      })
       .then(
         (result) => {
           if (!live) return;
+          run.current.forgetIdentities();
           setScan(result);
           setPatients((previous) => planFromScan(result.series, previous, timepoints));
         },
@@ -552,9 +630,11 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     const all = [...files, ...added];
     setFiles(all);
     setScanning(true);
+    setScanProgress(undefined);
     setNotice(undefined);
     try {
-      const result = await host.scan(all);
+      const result = await host.scan(all, (done, total) => setScanProgress({ done, total }));
+      run.current.forgetIdentities();
       setScan(result);
       setPatients((previous) =>
         applyMapping(planFromScan(result.series, previous, timepoints), mapping),
@@ -690,6 +770,8 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           onUploaded: async (uploaded) => {
             setJobs(await startUploadJobs(queryClient, project, manifest, uploaded));
           },
+          save: keep,
+          changed: keepSoon,
         },
         {
           onSeries: (key, progress) =>
@@ -701,15 +783,25 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
       );
       setFailed(result.failed);
       setPhase(result.failed > 0 ? "stopped" : "done");
+      if (result.failed === 0) await forgetKept();
+      else await keep();
     } catch (error) {
       setPhase("stopped");
       if (!isAbort(error) && !abort.signal.aborted) {
         setNotice({ text: uploadError(intl, error), alert: true });
       }
+      await keep();
     } finally {
       controller.current = undefined;
       await queryClient.invalidateQueries({ queryKey: projectIndexQuery(project.id).queryKey });
     }
+  }
+
+  /** Forgets a kept upload the user does not want to continue, and starts afresh. */
+  async function discard() {
+    await forgetKept();
+    setNotice(undefined);
+    reset();
   }
 
   function reset() {
@@ -732,6 +824,8 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
   const reviewing = phase === "review";
+  // A kept upload's files are picked again before it resumes.
+  const needsFiles = phase === "stopped" && files.length === 0 && patients.some(hasSeries);
 
   return (
     <div className="flex flex-col gap-6">
@@ -768,7 +862,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
         )}
       </section>
 
-      {editing && (
+      {(editing || needsFiles) && (
         <section className="flex flex-col gap-2" aria-labelledby="upload-files">
           <h2 id="upload-files" className="text-lg font-semibold">
             <FormattedMessage {...messages.files} />
@@ -803,9 +897,15 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
             </p>
           )}
           {scanning && (
-            <p role="status" className="text-sm text-fg-muted">
-              <FormattedMessage {...messages.scanning} />
-            </p>
+            <ProgressBar
+              label={intl.formatMessage(messages.scanning)}
+              isIndeterminate={!scanProgress}
+              value={scanProgress?.done ?? 0}
+              maxValue={Math.max(1, scanProgress?.total ?? 1)}
+              valueLabel={scanProgress && intl.formatMessage(scanProgressMessage, scanProgress)}
+              showValue
+              data-guide="upload-scan-progress"
+            />
           )}
           {scan && !scanning && (
             <div className="flex flex-col gap-1 text-sm" data-guide="upload-scan">
@@ -969,14 +1069,21 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
           </Button>
         )}
         {phase === "stopped" && (
-          <Button
-            variant="primary"
-            onPress={() => void start()}
-            isDisabled={scanning}
-            data-guide="upload-resume"
-          >
-            <FormattedMessage {...messages.resume} />
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              onPress={() => void start()}
+              isDisabled={scanning || needsFiles}
+              data-guide="upload-resume"
+            >
+              <FormattedMessage {...messages.resume} />
+            </Button>
+            {kept && (
+              <Button onPress={() => void discard()} data-guide="upload-discard">
+                <FormattedMessage {...messages.discard} />
+              </Button>
+            )}
+          </>
         )}
         {phase === "done" && (
           <>

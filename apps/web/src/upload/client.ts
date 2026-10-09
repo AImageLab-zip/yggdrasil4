@@ -24,6 +24,8 @@ export interface UploadOptions {
   readonly concurrency?: number;
   /** Container bytes of an asset stored so far, after each PUT. */
   readonly onProgress?: (id: string, sent: number) => void;
+  /** An asset is complete on the server (or was already). */
+  readonly onComplete?: (id: string) => void;
   /**
    * Parts already stored, by asset ID. Filled in as parts land; pass the same map to a later
    * call to skip them after an interruption.
@@ -171,7 +173,7 @@ type UrlOf = (renew: boolean) => Promise<Target | undefined>;
 export async function uploadAssets(
   projectId: string,
   sources: readonly UploadSource[],
-  { signal, concurrency = 4, onProgress, parts = new Map() }: UploadOptions = {},
+  { signal, concurrency = 4, onProgress, onComplete, parts = new Map() }: UploadOptions = {},
 ): Promise<void> {
   const limit = new Limit(concurrency);
   const byId = new Map(sources.map((source) => [source.slot.id, source]));
@@ -248,7 +250,9 @@ export async function uploadAssets(
   for (let round = 1; pending.length > 0; round++) {
     const uploads = await requestSlots(projectId, pending, signal);
     for (const source of pending) {
-      if (!uploads.has(source.slot.id)) onProgress?.(source.slot.id, source.slot.size);
+      if (uploads.has(source.slot.id)) continue;
+      onProgress?.(source.slot.id, source.slot.size);
+      onComplete?.(source.slot.id);
     }
     const refused: UploadSource[] = [];
     await Promise.all(
@@ -259,7 +263,8 @@ export async function uploadAssets(
         const completed = await complete(projectId, id, round >= MAX_ROUNDS, signal);
         // Refused: the server dropped the object, or a new multipart upload lost earlier parts.
         parts.delete(id);
-        if (!completed) refused.push(source);
+        if (completed) onComplete?.(id);
+        else refused.push(source);
       }),
     );
     pending = refused;

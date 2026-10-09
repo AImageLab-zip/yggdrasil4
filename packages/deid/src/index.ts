@@ -35,6 +35,7 @@ export {
 export { deidentifyJpeg } from "./jpeg.ts";
 export { deidentifyNifti, deidentifyNiftiPair } from "./nifti.ts";
 export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding } from "./nrrd.ts";
+export { headerLength as dicomHeaderLength } from "./part10.ts";
 export { deidentifyPng } from "./png.ts";
 export { dicomPseudonym } from "./pseudonym.ts";
 export { dicomReceipt, FILE_PROFILES, fileReceipt, PROFILE_VERSION } from "./receipt.ts";
