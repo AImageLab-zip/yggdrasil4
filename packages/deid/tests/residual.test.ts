@@ -143,13 +143,12 @@ describe("NRRD residual text (L3)", () => {
     expect(values).toEqual(VALUES);
   });
 
-  it("parses hex data into bytes, dropping text and bytes after them", async () => {
+  it("parses hex data into raw bytes, dropping text and bytes after them", async () => {
     const hex = Buffer.from(concat([VOXELS, ascii(PLANTED)])).toString("hex");
     const file = nrrd(withEncoding("hex"), `${hex}\n${PLANTED}\n`);
     const result = await deidentifyNrrd(file);
-    expect(nrrdLeaks(result, "hex")).toBe(false);
-    const payload = Buffer.from(split(result.bytes).payload).toString("latin1").replace(/\s/g, "");
-    expect(payload).toBe(Buffer.from(VOXELS).toString("hex"));
+    expect(nrrdLeaks(result, "raw")).toBe(false);
+    expect(Buffer.from(split(result.bytes).payload).equals(Buffer.from(VOXELS))).toBe(true);
   });
 
   it("refuses bzip2 data", async () => {

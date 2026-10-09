@@ -13,6 +13,7 @@ export {
   HangingView,
   type HangingViewProps,
   hangingProtocols,
+  type LinkFollower,
   NavigationLink,
   type SequenceName,
   useViewerCell,

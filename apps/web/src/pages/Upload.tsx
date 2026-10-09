@@ -209,6 +209,11 @@ const rejectedMessage = defineMessage<{ count: number; names: string }>({
   id: "upload.rejected",
   defaultMessage: "{count, plural, one {# file} other {# files}} could not be read: {names}",
 });
+const bzip2Message = defineMessage<{ count: number; names: string }>({
+  id: "upload.rejectedBzip2",
+  defaultMessage:
+    "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2 compression, which this app cannot read. Save the volume with raw or gzip encoding: {names}",
+});
 const mappingErrorMessage = defineMessage<{ line: number }>({
   id: "upload.mappingError",
   defaultMessage: "The mapping file is not valid (line {line}). Expected CSV: real_id, pseudonym.",
@@ -739,11 +744,27 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
                   })}
                 </p>
               )}
-              {scan.rejected.length > 0 && (
+              {scan.rejected.some(({ code }) => code !== "nrrd-bzip2") && (
                 <p className="text-warn-fg" data-guide="upload-rejected">
                   {intl.formatMessage(rejectedMessage, {
-                    count: scan.rejected.length,
-                    names: names(scan.rejected.map(({ file }) => file)),
+                    count: scan.rejected.filter(({ code }) => code !== "nrrd-bzip2").length,
+                    names: names(
+                      scan.rejected
+                        .filter(({ code }) => code !== "nrrd-bzip2")
+                        .map(({ file }) => file),
+                    ),
+                  })}
+                </p>
+              )}
+              {scan.rejected.some(({ code }) => code === "nrrd-bzip2") && (
+                <p className="text-warn-fg" data-guide="upload-rejected-bzip2">
+                  {intl.formatMessage(bzip2Message, {
+                    count: scan.rejected.filter(({ code }) => code === "nrrd-bzip2").length,
+                    names: names(
+                      scan.rejected
+                        .filter(({ code }) => code === "nrrd-bzip2")
+                        .map(({ file }) => file),
+                    ),
                   })}
                 </p>
               )}

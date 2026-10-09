@@ -482,8 +482,38 @@ async function readNrrd(file: Uint8Array): Promise<VolumeData> {
       throw fail("format", "the text data is truncated");
     }
     raw = Float64Array.from(values.slice(0, n));
+  } else if (encoding === "hex") {
+    // Uploads de-identified before WP-68 kept hex data; newer ones are raw.
+    raw = voxels(hexBytes(data, n * ARRAYS[type].BYTES_PER_ELEMENT), 0, n, type, little);
   } else throw fail("unsupported", `NRRD encoding ${encoding}`);
   return { geometry, scalars: toScalars(raw, null), volumes: 1 };
+}
+
+/** The first `size` bytes of NRRD hex data (whitespace between digits ignored). */
+function hexBytes(data: Uint8Array, size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  let n = 0;
+  let high = -1;
+  for (let at = 0; at < data.length && n < size; at++) {
+    const c = data[at] ?? 0;
+    if (c === 0x20 || (c >= 0x09 && c <= 0x0d)) continue;
+    const digit =
+      c >= 0x30 && c <= 0x39
+        ? c - 0x30
+        : c >= 0x61 && c <= 0x66
+          ? c - 0x57
+          : c >= 0x41 && c <= 0x46
+            ? c - 0x37
+            : -1;
+    if (digit < 0) throw fail("format", "invalid hex data");
+    if (high < 0) high = digit;
+    else {
+      bytes[n++] = (high << 4) | digit;
+      high = -1;
+    }
+  }
+  if (n < size) throw fail("format", "the hex data is truncated");
+  return bytes;
 }
 
 // --- Shared -------------------------------------------------------------------------------------

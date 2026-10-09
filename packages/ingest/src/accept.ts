@@ -31,17 +31,38 @@ export const isGzip = (head: Uint8Array) => startsWith(head, [0x1f, 0x8b]);
 /** An NRRD header, attached or detached (`.nhdr`). */
 export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
 
-/** A single-file NIfTI-1 or NIfTI-2 (either byte order), or a gzipped `.nii.gz` by its name. */
+/**
+ * A single-file NIfTI-1 or NIfTI-2 (either byte order), or a gzipped `.nii.gz` by its name; or
+ * either file of a two-file pair: the header (`.hdr`, by its magic, or `.hdr.gz` by name) and the
+ * voxels (`.img`, `.img.gz`, by name), which the ingest worker pairs (WP-68).
+ */
 export function isNifti(probe: FileProbe): boolean {
-  const { head } = probe;
-  if (isGzip(head)) return /\.nii\.gz$/i.test(probe.name);
-  if (head.length < 348) return false;
+  return niftiKind(probe) !== undefined;
+}
+
+/** Which NIfTI file a probe is: a single file, a pair's header or a pair's voxels. */
+export function niftiKind(probe: FileProbe): "single" | "header" | "image" | undefined {
+  const { head, name } = probe;
+  if (isNiftiImage(name)) return "image";
+  if (isGzip(head)) {
+    if (/\.nii\.gz$/i.test(name)) return "single";
+    return /\.hdr\.gz$/i.test(name) ? "header" : undefined;
+  }
+  if (head.length < 348) return undefined;
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const size = (little: boolean) => view.getInt32(0, little);
-  if ([size(true), size(false)].includes(348)) return ascii(head, 344, 4) === "n+1\0";
-  if ([size(true), size(false)].includes(540)) return ascii(head, 4, 4) === "n+2\0";
-  return false;
+  const magic = [size(true), size(false)].includes(348)
+    ? ascii(head, 344, 4)
+    : [size(true), size(false)].includes(540)
+      ? ascii(head, 4, 4)
+      : "";
+  if (magic === "n+1\0" || magic === "n+2\0") return "single";
+  if (magic === "ni1\0" || magic === "ni2\0") return "header";
+  return undefined;
 }
+
+/** The voxel file of a two-file NIfTI pair, by name. */
+export const isNiftiImage = (name: string) => /\.img(?:\.gz)?$/i.test(name);
 
 /**
  * A detached NRRD's data file, by name: its header names it, so the ingest worker pairs them and

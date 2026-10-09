@@ -131,6 +131,7 @@ const POSITION = "00200032";
 const ORIENTATION = "00200037";
 const SPACING = "00280030";
 const THICKNESS = "00180050";
+const PATIENT_ORIENTATION = "00200020";
 
 /** At most this many frame positions are recorded (`framePositions` in entity-meta-v1). */
 export const MAX_FRAME_POSITIONS = 4096;
@@ -229,6 +230,24 @@ function volumeKeyOf(dict: Dataset): Partial<DicomAssetStructure> {
  * multi-frame instance records each frame's position, with the orientation and pixel spacing its
  * frames share (`framePositions`, read from the functional groups).
  */
+/**
+ * Patient Orientation (0020,0020): the directions of the rows and of the columns, when both are
+ * DICOM's patient letters (A, P, R, L, H, F; one to three each). Quadruped and other codes are
+ * left out.
+ */
+function patientOrientation(dict: Dataset): [string, string] | undefined {
+  const values = (dict[PATIENT_ORIENTATION]?.Value ?? []).map((value) =>
+    typeof value === "string" ? value.trim().toUpperCase() : "",
+  );
+  const [rows, columns] = values;
+  return values.length === 2 &&
+    rows !== undefined &&
+    columns !== undefined &&
+    [rows, columns].every((value) => /^[APRLHF]{1,3}$/.test(value))
+    ? [rows, columns]
+    : undefined;
+}
+
 export function structureOf(dict: Dataset): DicomAssetStructure {
   const uid = text(dict, "00080018");
   const integer = (tag: string, minimum: number) => {
@@ -246,6 +265,7 @@ export function structureOf(dict: Dataset): DicomAssetStructure {
     imageOrientationPatient: placement.orientation(numbers(dict, ORIENTATION)),
     pixelSpacing: placement.spacing(numbers(dict, SPACING)),
     sliceThickness: placement.thickness(numbers(dict, THICKNESS)),
+    patientOrientation: patientOrientation(dict),
     ...framePlacement(dict, frames ?? 1),
     ...volumeKeyOf(dict),
   };

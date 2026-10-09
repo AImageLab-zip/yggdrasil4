@@ -229,3 +229,15 @@ def test_dicom_without_geometry_bounds_its_frames(tmp_path: Path) -> None:
     top, error = peak(lambda: load_series(bare_series(path, "dicom")))
     assert isinstance(error, VolumeError), error
     assert top < BOUND
+
+
+def test_nrrd_hex_data_is_read(tmp_path: Path) -> None:
+    # Uploads de-identified before WP-68 kept hex data.
+    values = bytes(range(24))
+    path = tmp_path / "hex.nrrd"
+    path.write_bytes(nrrd_file((4, 3, 2), values.hex().encode() + b"\n", "hex"))
+    volume = load_series(bare_series(path, "nrrd"))
+    assert bytes(volume.data.astype("uint8").ravel(order="F")) == values
+    path.write_bytes(nrrd_file((4, 3, 2), b"zz" * 24, "hex"))
+    with pytest.raises(VolumeError):
+        load_series(bare_series(path, "nrrd"))

@@ -82,7 +82,14 @@ import {
   useShapeEditing,
 } from "./ShapeOverlay.tsx";
 import StackViewer from "./StackViewer.tsx";
-import { edgeLabels, NEAREST_FROM, scaleBar, type WindowPreset, windowPresets } from "./stack.ts";
+import {
+  edgeLabels,
+  NEAREST_FROM,
+  scaleBar,
+  stackFraction,
+  type WindowPreset,
+  windowPresets,
+} from "./stack.ts";
 import { exposeVolume } from "./testHooks.ts";
 import { loadVolume, type Volume, type VolumeErrorCode, VolumeLoadError } from "./volumes.ts";
 
@@ -668,7 +675,9 @@ function VolumeViews({
         const { focalPoint, viewPlaneNormal } = viewport.getCamera();
         return focalPoint && viewPlaneNormal ? dot(focalPoint, viewPlaneNormal) : 0;
       };
+      // A stack without patient geometry sends no point; a volume does not follow it by index.
       const joined = link?.join((point) => {
+        if (!point) return;
         following = true;
         try {
           for (const viewport of viewports.values()) sliceThrough(viewport, point);
@@ -747,7 +756,8 @@ function VolumeViews({
           const slice = sliceOf(viewport);
           if (Math.abs(slice - (slices.get(key) ?? slice)) > 1e-3) {
             const { focalPoint } = viewport.getCamera();
-            if (focalPoint) joined.navigate(focalPoint);
+            const fraction = stackFraction(viewport.getSliceIndex(), viewport.getNumberOfSlices());
+            if (focalPoint) joined.navigate(focalPoint, fraction);
           }
           slices.set(key, slice);
         });

@@ -8,9 +8,10 @@ import { TOOL } from "./tool.ts";
  * The version of this library's implementation of its profiles. Increase it when the same input,
  * profile, options and standard edition give a different result in any format (2: WP-41, sequences
  * replaced as a whole and unlisted identifying attributes removed; 3: WP-42, NRRD headers and
- * text data written again, JPEG and PNG allowlists tightened, Clean Descriptors matching more).
+ * text data written again, JPEG and PNG allowlists tightened, Clean Descriptors matching more;
+ * 4: WP-68, NRRD hex data written as raw bytes, NIfTI pairs and multi-file NRRD joined).
  */
-export const PROFILE_VERSION = 3;
+export const PROFILE_VERSION = 4;
 
 /**
  * The receipt of a series de-identified with {@link deidentify} (`specs/deid/receipt-v1`), with

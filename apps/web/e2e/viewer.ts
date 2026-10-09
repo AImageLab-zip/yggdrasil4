@@ -69,6 +69,15 @@ export function viewerHook(page: Page, id: string) {
       );
       return call<[number, number, number, number]>("labelmapImage", pixel);
     },
+    /** The camera's focal point and parallel scale, and the window. */
+    view: () =>
+      call<{
+        focalPoint: [number, number, number];
+        parallelScale: number;
+        voi: { lower: number; upper: number } | undefined;
+      }>("view"),
+    /** Sets the window to `lower`–`upper` (modality values) and waits until it is drawn. */
+    setVoi: (lower: number, upper: number) => call<void>("setVoi", lower, upper),
   };
 }
 

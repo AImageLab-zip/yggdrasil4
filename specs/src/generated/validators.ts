@@ -7062,7 +7062,7 @@ return errors === 0;
 validate235.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 export const v51 = validate239;
-const schema101 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"volumeKey":{"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, from 0.","type":"integer","minimum":0}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
+const schema101 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:data:entity-meta:1","title":"EntityMeta","description":"Plaintext of a patient, study, series or asset row's `enc_meta` (spec §4): an `entity-meta` small object under the row's object key (specs/ygg1). Uploaders write it; the index, viewers and processors read it. `kind` matches the row's table. A patient's date shift is not stored here: clients derive it from the `deid-uid` project secret and the patient ID.","oneOf":[{"$ref":"#/$defs/patient"},{"$ref":"#/$defs/study"},{"$ref":"#/$defs/series"},{"$ref":"#/$defs/asset"}],"$defs":{"patient":{"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false},"study":{"title":"StudyMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"study"},"timepoint":{"description":"ID of a manifest timepoint (`structure.timepoints`), when the project defines them.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"date":{"description":"The study date, moved by the patient's date shift.","type":"string","pattern":"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$(?!\\n)"},"label":{"description":"A short label such as `baseline` or `follow-up 2`.","$ref":"#/$defs/line"},"description":{"$ref":"#/$defs/description"}},"additionalProperties":false},"series":{"title":"SeriesMeta","type":"object","required":["kind"],"properties":{"kind":{"const":"series"},"sequence":{"description":"ID of a sequence of the series' modality entry (manifest `sequences`).","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"description":{"$ref":"#/$defs/description"},"header":{"description":"Summary of the de-identified header: acquisition parameters and other attributes shared by the series, by attribute name (DICOM keywords for DICOM series, for example `Modality`, `SliceThickness`, `EchoTime`). Only values that survived de-identification.","type":"object","maxProperties":256,"propertyNames":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]{0,63}$(?!\\n)"},"additionalProperties":{"anyOf":[{"$ref":"#/$defs/headerValue"},{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/headerValue"}}]}},"geometry":{"description":"The canonical volume geometry (specs/geometry/volume-v1.md), when the series is a volume. For a series of several volumes (`volumes`), the geometry of volume 0, on which its voxel selectors and labelmaps lie (volume-v1.md §7).","$ref":"urn:ygg:schema:geometry:volume:1"},"volumes":{"description":"The volumes of a series that holds several (echoes, temporal positions, diffusion b-values and directions, or the fourth dimension of a NIfTI file; specs/geometry/volume-v1.md §7), in volume order: volume n is item n. Each item names what its volume has in common. Absent for a series of one volume.","type":"array","minItems":2,"maxItems":4096,"items":{"$ref":"#/$defs/volumeKey"}}},"additionalProperties":false},"asset":{"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false},"dicomStructure":{"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}}},"additionalProperties":false},"imageStructure":{"title":"ImageAssetStructure","description":"Structure of a PNG or JPEG image.","type":"object","properties":{"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"orientation":{"description":"The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.","type":"integer","minimum":1,"maximum":8}},"additionalProperties":false},"volumeKey":{"title":"VolumeKey","description":"What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).","type":"object","minProperties":1,"properties":{"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}},"index":{"description":"The volume's index along the fourth dimension of the series' one NIfTI file, from 0.","type":"integer","minimum":0}},"additionalProperties":false},"headerValue":{"type":["string","number"],"maxLength":1024},"line":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"},"description":{"type":"string","minLength":1,"maxLength":2000}}};
 const schema102 = {"title":"PatientMeta","type":"object","required":["kind","pseudonym"],"properties":{"kind":{"const":"patient"},"pseudonym":{"description":"The code the site assigned. Patient identity never enters the platform.","$ref":"#/$defs/line"},"form":{"description":"Clinical form values by form field ID. Each value is a body of the field's annotation type, validated against that type's body schema (as annotation payloads are). Unanswered fields are absent.","type":"object","maxProperties":1000,"propertyNames":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"additionalProperties":{"type":"object"}}},"additionalProperties":false};
 const schema103 = {"type":"string","minLength":1,"maxLength":200,"pattern":"^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"};
 const pattern25 = new RegExp("^[^\\u0000-\\u001f\\u007f]+$(?!\\n)", "u");
@@ -8262,7 +8262,8 @@ return errors === 0;
 validate251.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
 const schema110 = {"title":"AssetMeta","description":"Asset metadata is immutable: it shares the content's key.","type":"object","required":["kind","format","mediaType"],"properties":{"kind":{"const":"asset"},"format":{"description":"A format ID of the series' modality descriptor, for example `dicom` or `nifti`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"mediaType":{"description":"Media type of the plaintext, for example `application/dicom`, `application/gzip` (`.nii.gz`) or `image/png`.","type":"string","maxLength":127,"pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"},"dicom":{"$ref":"#/$defs/dicomStructure"},"image":{"$ref":"#/$defs/imageStructure"}},"additionalProperties":false};
-const schema111 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}}},"additionalProperties":false};
+const schema111 = {"title":"DicomAssetStructure","description":"What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).","type":"object","properties":{"sopInstanceUid":{"description":"The remapped SOP Instance UID.","type":"string","maxLength":64,"pattern":"^[0-9]+(?:\\.[0-9]+)*$(?!\\n)"},"instanceNumber":{"type":"integer"},"frames":{"description":"Number of Frames; 1 when absent.","type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1},"imagePositionPatient":{"description":"Image Position (Patient), in millimetres.","type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"imageOrientationPatient":{"description":"Image Orientation (Patient): the row and column direction cosines.","type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1,"maximum":1}},"pixelSpacing":{"description":"Pixel Spacing: row spacing, then column spacing, in millimetres.","type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0}},"sliceThickness":{"description":"Slice Thickness, in millimetres: the slice spacing of a one-slice volume (specs/geometry/volume-v1.md §3.4).","type":"number","exclusiveMinimum":0},"patientOrientation":{"description":"Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.","type":"array","minItems":2,"maxItems":2,"items":{"type":"string","pattern":"^[APRLHF]{1,3}$(?!\\n)"}},"framePositions":{"description":"Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).","type":"array","minItems":1,"maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"echoNumber":{"description":"Echo Numbers (0018,0086), its first value: the echo the instance holds (volume-v1.md §7).","type":"integer"},"temporalPosition":{"description":"Temporal Position Identifier (0020,0100): the instance's place in a dynamic acquisition (volume-v1.md §7).","type":"integer"},"diffusionBValue":{"description":"Diffusion b-value (0018,9087), in s/mm² (volume-v1.md §7).","type":"number","minimum":0},"diffusionDirection":{"description":"Diffusion Gradient Orientation (0018,9089): a unit vector in the patient's LPS axes (volume-v1.md §7).","type":"array","minItems":3,"maxItems":3,"items":{"type":"number","minimum":-1,"maximum":1}}},"additionalProperties":false};
+const pattern30 = new RegExp("^[APRLHF]{1,3}$(?!\\n)", "u");
 
 function validate264(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -8616,11 +8617,11 @@ vErrors.push(err27);
 errors++;
 }
 }
-if(data.framePositions !== undefined){
-let data12 = data.framePositions;
+if(data.patientOrientation !== undefined){
+let data12 = data.patientOrientation;
 if(Array.isArray(data12)){
-if(data12.length > 4096){
-const err28 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
+if(data12.length > 2){
+const err28 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/maxItems",keyword:"maxItems",params:{limit: 2},message:"must NOT have more than 2 items"};
 if(vErrors === null){
 vErrors = [err28];
 }
@@ -8629,8 +8630,8 @@ vErrors.push(err28);
 }
 errors++;
 }
-if(data12.length < 1){
-const err29 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(data12.length < 2){
+const err29 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/minItems",keyword:"minItems",params:{limit: 2},message:"must NOT have fewer than 2 items"};
 if(vErrors === null){
 vErrors = [err29];
 }
@@ -8642,9 +8643,9 @@ errors++;
 const len3 = data12.length;
 for(let i3=0; i3<len3; i3++){
 let data13 = data12[i3];
-if(Array.isArray(data13)){
-if(data13.length > 3){
-const err30 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+if(typeof data13 === "string"){
+if(!pattern30.test(data13)){
+const err30 = {instancePath:instancePath+"/patientOrientation/" + i3,schemaPath:"#/properties/patientOrientation/items/pattern",keyword:"pattern",params:{pattern: "^[APRLHF]{1,3}$(?!\\n)"},message:"must match pattern \""+"^[APRLHF]{1,3}$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err30];
 }
@@ -8653,8 +8654,9 @@ vErrors.push(err30);
 }
 errors++;
 }
-if(data13.length < 3){
-const err31 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+}
+else {
+const err31 = {instancePath:instancePath+"/patientOrientation/" + i3,schemaPath:"#/properties/patientOrientation/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err31];
 }
@@ -8663,11 +8665,10 @@ vErrors.push(err31);
 }
 errors++;
 }
-const len4 = data13.length;
-for(let i4=0; i4<len4; i4++){
-let data14 = data13[i4];
-if(!((typeof data14 == "number") && (isFinite(data14)))){
-const err32 = {instancePath:instancePath+"/framePositions/" + i3+"/" + i4,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+}
+}
+else {
+const err32 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err32];
 }
@@ -8677,9 +8678,11 @@ vErrors.push(err32);
 errors++;
 }
 }
-}
-else {
-const err33 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.framePositions !== undefined){
+let data14 = data.framePositions;
+if(Array.isArray(data14)){
+if(data14.length > 4096){
+const err33 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
 if(vErrors === null){
 vErrors = [err33];
 }
@@ -8688,10 +8691,8 @@ vErrors.push(err33);
 }
 errors++;
 }
-}
-}
-else {
-const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data14.length < 1){
+const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err34];
 }
@@ -8700,11 +8701,12 @@ vErrors.push(err34);
 }
 errors++;
 }
-}
-if(data.echoNumber !== undefined){
-let data15 = data.echoNumber;
-if(!(((typeof data15 == "number") && (!(data15 % 1) && !isNaN(data15))) && (isFinite(data15)))){
-const err35 = {instancePath:instancePath+"/echoNumber",schemaPath:"#/properties/echoNumber/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+const len4 = data14.length;
+for(let i4=0; i4<len4; i4++){
+let data15 = data14[i4];
+if(Array.isArray(data15)){
+if(data15.length > 3){
+const err35 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
 if(vErrors === null){
 vErrors = [err35];
 }
@@ -8713,11 +8715,8 @@ vErrors.push(err35);
 }
 errors++;
 }
-}
-if(data.temporalPosition !== undefined){
-let data16 = data.temporalPosition;
-if(!(((typeof data16 == "number") && (!(data16 % 1) && !isNaN(data16))) && (isFinite(data16)))){
-const err36 = {instancePath:instancePath+"/temporalPosition",schemaPath:"#/properties/temporalPosition/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data15.length < 3){
+const err36 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
 if(vErrors === null){
 vErrors = [err36];
 }
@@ -8726,12 +8725,11 @@ vErrors.push(err36);
 }
 errors++;
 }
-}
-if(data.diffusionBValue !== undefined){
-let data17 = data.diffusionBValue;
-if((typeof data17 == "number") && (isFinite(data17))){
-if(data17 < 0 || isNaN(data17)){
-const err37 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+const len5 = data15.length;
+for(let i5=0; i5<len5; i5++){
+let data16 = data15[i5];
+if(!((typeof data16 == "number") && (isFinite(data16)))){
+const err37 = {instancePath:instancePath+"/framePositions/" + i4+"/" + i5,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err37];
 }
@@ -8741,8 +8739,9 @@ vErrors.push(err37);
 errors++;
 }
 }
+}
 else {
-const err38 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err38 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err38];
 }
@@ -8752,11 +8751,9 @@ vErrors.push(err38);
 errors++;
 }
 }
-if(data.diffusionDirection !== undefined){
-let data18 = data.diffusionDirection;
-if(Array.isArray(data18)){
-if(data18.length > 3){
-const err39 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+}
+else {
+const err39 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err39];
 }
@@ -8765,8 +8762,11 @@ vErrors.push(err39);
 }
 errors++;
 }
-if(data18.length < 3){
-const err40 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+}
+if(data.echoNumber !== undefined){
+let data17 = data.echoNumber;
+if(!(((typeof data17 == "number") && (!(data17 % 1) && !isNaN(data17))) && (isFinite(data17)))){
+const err40 = {instancePath:instancePath+"/echoNumber",schemaPath:"#/properties/echoNumber/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err40];
 }
@@ -8775,12 +8775,11 @@ vErrors.push(err40);
 }
 errors++;
 }
-const len5 = data18.length;
-for(let i5=0; i5<len5; i5++){
-let data19 = data18[i5];
-if((typeof data19 == "number") && (isFinite(data19))){
-if(data19 > 1 || isNaN(data19)){
-const err41 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/maximum",keyword:"maximum",params:{comparison: "<=", limit: 1},message:"must be <= 1"};
+}
+if(data.temporalPosition !== undefined){
+let data18 = data.temporalPosition;
+if(!(((typeof data18 == "number") && (!(data18 % 1) && !isNaN(data18))) && (isFinite(data18)))){
+const err41 = {instancePath:instancePath+"/temporalPosition",schemaPath:"#/properties/temporalPosition/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err41];
 }
@@ -8789,8 +8788,12 @@ vErrors.push(err41);
 }
 errors++;
 }
-if(data19 < -1 || isNaN(data19)){
-const err42 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: -1},message:"must be >= -1"};
+}
+if(data.diffusionBValue !== undefined){
+let data19 = data.diffusionBValue;
+if((typeof data19 == "number") && (isFinite(data19))){
+if(data19 < 0 || isNaN(data19)){
+const err42 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err42];
 }
@@ -8801,7 +8804,7 @@ errors++;
 }
 }
 else {
-const err43 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err43 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err43];
 }
@@ -8811,9 +8814,11 @@ vErrors.push(err43);
 errors++;
 }
 }
-}
-else {
-const err44 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.diffusionDirection !== undefined){
+let data20 = data.diffusionDirection;
+if(Array.isArray(data20)){
+if(data20.length > 3){
+const err44 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
 if(vErrors === null){
 vErrors = [err44];
 }
@@ -8822,15 +8827,72 @@ vErrors.push(err44);
 }
 errors++;
 }
-}
-}
-else {
-const err45 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data20.length < 3){
+const err45 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
 if(vErrors === null){
 vErrors = [err45];
 }
 else {
 vErrors.push(err45);
+}
+errors++;
+}
+const len6 = data20.length;
+for(let i6=0; i6<len6; i6++){
+let data21 = data20[i6];
+if((typeof data21 == "number") && (isFinite(data21))){
+if(data21 > 1 || isNaN(data21)){
+const err46 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/maximum",keyword:"maximum",params:{comparison: "<=", limit: 1},message:"must be <= 1"};
+if(vErrors === null){
+vErrors = [err46];
+}
+else {
+vErrors.push(err46);
+}
+errors++;
+}
+if(data21 < -1 || isNaN(data21)){
+const err47 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: -1},message:"must be >= -1"};
+if(vErrors === null){
+vErrors = [err47];
+}
+else {
+vErrors.push(err47);
+}
+errors++;
+}
+}
+else {
+const err48 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err48];
+}
+else {
+vErrors.push(err48);
+}
+errors++;
+}
+}
+}
+else {
+const err49 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err49];
+}
+else {
+vErrors.push(err49);
+}
+errors++;
+}
+}
+}
+else {
+const err50 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err50];
+}
+else {
+vErrors.push(err50);
 }
 errors++;
 }
@@ -10191,11 +10253,11 @@ vErrors.push(err27);
 errors++;
 }
 }
-if(data.framePositions !== undefined){
-let data12 = data.framePositions;
+if(data.patientOrientation !== undefined){
+let data12 = data.patientOrientation;
 if(Array.isArray(data12)){
-if(data12.length > 4096){
-const err28 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
+if(data12.length > 2){
+const err28 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/maxItems",keyword:"maxItems",params:{limit: 2},message:"must NOT have more than 2 items"};
 if(vErrors === null){
 vErrors = [err28];
 }
@@ -10204,8 +10266,8 @@ vErrors.push(err28);
 }
 errors++;
 }
-if(data12.length < 1){
-const err29 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
+if(data12.length < 2){
+const err29 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/minItems",keyword:"minItems",params:{limit: 2},message:"must NOT have fewer than 2 items"};
 if(vErrors === null){
 vErrors = [err29];
 }
@@ -10217,9 +10279,9 @@ errors++;
 const len3 = data12.length;
 for(let i3=0; i3<len3; i3++){
 let data13 = data12[i3];
-if(Array.isArray(data13)){
-if(data13.length > 3){
-const err30 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+if(typeof data13 === "string"){
+if(!pattern30.test(data13)){
+const err30 = {instancePath:instancePath+"/patientOrientation/" + i3,schemaPath:"#/properties/patientOrientation/items/pattern",keyword:"pattern",params:{pattern: "^[APRLHF]{1,3}$(?!\\n)"},message:"must match pattern \""+"^[APRLHF]{1,3}$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err30];
 }
@@ -10228,8 +10290,9 @@ vErrors.push(err30);
 }
 errors++;
 }
-if(data13.length < 3){
-const err31 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+}
+else {
+const err31 = {instancePath:instancePath+"/patientOrientation/" + i3,schemaPath:"#/properties/patientOrientation/items/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err31];
 }
@@ -10238,11 +10301,10 @@ vErrors.push(err31);
 }
 errors++;
 }
-const len4 = data13.length;
-for(let i4=0; i4<len4; i4++){
-let data14 = data13[i4];
-if(!((typeof data14 == "number") && (isFinite(data14)))){
-const err32 = {instancePath:instancePath+"/framePositions/" + i3+"/" + i4,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+}
+}
+else {
+const err32 = {instancePath:instancePath+"/patientOrientation",schemaPath:"#/properties/patientOrientation/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err32];
 }
@@ -10252,9 +10314,11 @@ vErrors.push(err32);
 errors++;
 }
 }
-}
-else {
-const err33 = {instancePath:instancePath+"/framePositions/" + i3,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.framePositions !== undefined){
+let data14 = data.framePositions;
+if(Array.isArray(data14)){
+if(data14.length > 4096){
+const err33 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/maxItems",keyword:"maxItems",params:{limit: 4096},message:"must NOT have more than 4096 items"};
 if(vErrors === null){
 vErrors = [err33];
 }
@@ -10263,10 +10327,8 @@ vErrors.push(err33);
 }
 errors++;
 }
-}
-}
-else {
-const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data14.length < 1){
+const err34 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/minItems",keyword:"minItems",params:{limit: 1},message:"must NOT have fewer than 1 items"};
 if(vErrors === null){
 vErrors = [err34];
 }
@@ -10275,11 +10337,12 @@ vErrors.push(err34);
 }
 errors++;
 }
-}
-if(data.echoNumber !== undefined){
-let data15 = data.echoNumber;
-if(!(((typeof data15 == "number") && (!(data15 % 1) && !isNaN(data15))) && (isFinite(data15)))){
-const err35 = {instancePath:instancePath+"/echoNumber",schemaPath:"#/properties/echoNumber/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+const len4 = data14.length;
+for(let i4=0; i4<len4; i4++){
+let data15 = data14[i4];
+if(Array.isArray(data15)){
+if(data15.length > 3){
+const err35 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
 if(vErrors === null){
 vErrors = [err35];
 }
@@ -10288,11 +10351,8 @@ vErrors.push(err35);
 }
 errors++;
 }
-}
-if(data.temporalPosition !== undefined){
-let data16 = data.temporalPosition;
-if(!(((typeof data16 == "number") && (!(data16 % 1) && !isNaN(data16))) && (isFinite(data16)))){
-const err36 = {instancePath:instancePath+"/temporalPosition",schemaPath:"#/properties/temporalPosition/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
+if(data15.length < 3){
+const err36 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
 if(vErrors === null){
 vErrors = [err36];
 }
@@ -10301,12 +10361,11 @@ vErrors.push(err36);
 }
 errors++;
 }
-}
-if(data.diffusionBValue !== undefined){
-let data17 = data.diffusionBValue;
-if((typeof data17 == "number") && (isFinite(data17))){
-if(data17 < 0 || isNaN(data17)){
-const err37 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
+const len5 = data15.length;
+for(let i5=0; i5<len5; i5++){
+let data16 = data15[i5];
+if(!((typeof data16 == "number") && (isFinite(data16)))){
+const err37 = {instancePath:instancePath+"/framePositions/" + i4+"/" + i5,schemaPath:"#/properties/framePositions/items/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err37];
 }
@@ -10316,8 +10375,9 @@ vErrors.push(err37);
 errors++;
 }
 }
+}
 else {
-const err38 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err38 = {instancePath:instancePath+"/framePositions/" + i4,schemaPath:"#/properties/framePositions/items/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err38];
 }
@@ -10327,11 +10387,9 @@ vErrors.push(err38);
 errors++;
 }
 }
-if(data.diffusionDirection !== undefined){
-let data18 = data.diffusionDirection;
-if(Array.isArray(data18)){
-if(data18.length > 3){
-const err39 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
+}
+else {
+const err39 = {instancePath:instancePath+"/framePositions",schemaPath:"#/properties/framePositions/type",keyword:"type",params:{type: "array"},message:"must be array"};
 if(vErrors === null){
 vErrors = [err39];
 }
@@ -10340,8 +10398,11 @@ vErrors.push(err39);
 }
 errors++;
 }
-if(data18.length < 3){
-const err40 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
+}
+if(data.echoNumber !== undefined){
+let data17 = data.echoNumber;
+if(!(((typeof data17 == "number") && (!(data17 % 1) && !isNaN(data17))) && (isFinite(data17)))){
+const err40 = {instancePath:instancePath+"/echoNumber",schemaPath:"#/properties/echoNumber/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err40];
 }
@@ -10350,12 +10411,11 @@ vErrors.push(err40);
 }
 errors++;
 }
-const len5 = data18.length;
-for(let i5=0; i5<len5; i5++){
-let data19 = data18[i5];
-if((typeof data19 == "number") && (isFinite(data19))){
-if(data19 > 1 || isNaN(data19)){
-const err41 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/maximum",keyword:"maximum",params:{comparison: "<=", limit: 1},message:"must be <= 1"};
+}
+if(data.temporalPosition !== undefined){
+let data18 = data.temporalPosition;
+if(!(((typeof data18 == "number") && (!(data18 % 1) && !isNaN(data18))) && (isFinite(data18)))){
+const err41 = {instancePath:instancePath+"/temporalPosition",schemaPath:"#/properties/temporalPosition/type",keyword:"type",params:{type: "integer"},message:"must be integer"};
 if(vErrors === null){
 vErrors = [err41];
 }
@@ -10364,8 +10424,12 @@ vErrors.push(err41);
 }
 errors++;
 }
-if(data19 < -1 || isNaN(data19)){
-const err42 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: -1},message:"must be >= -1"};
+}
+if(data.diffusionBValue !== undefined){
+let data19 = data.diffusionBValue;
+if((typeof data19 == "number") && (isFinite(data19))){
+if(data19 < 0 || isNaN(data19)){
+const err42 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"};
 if(vErrors === null){
 vErrors = [err42];
 }
@@ -10376,7 +10440,7 @@ errors++;
 }
 }
 else {
-const err43 = {instancePath:instancePath+"/diffusionDirection/" + i5,schemaPath:"#/properties/diffusionDirection/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+const err43 = {instancePath:instancePath+"/diffusionBValue",schemaPath:"#/properties/diffusionBValue/type",keyword:"type",params:{type: "number"},message:"must be number"};
 if(vErrors === null){
 vErrors = [err43];
 }
@@ -10386,9 +10450,11 @@ vErrors.push(err43);
 errors++;
 }
 }
-}
-else {
-const err44 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(data.diffusionDirection !== undefined){
+let data20 = data.diffusionDirection;
+if(Array.isArray(data20)){
+if(data20.length > 3){
+const err44 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/maxItems",keyword:"maxItems",params:{limit: 3},message:"must NOT have more than 3 items"};
 if(vErrors === null){
 vErrors = [err44];
 }
@@ -10397,15 +10463,72 @@ vErrors.push(err44);
 }
 errors++;
 }
-}
-}
-else {
-const err45 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(data20.length < 3){
+const err45 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/minItems",keyword:"minItems",params:{limit: 3},message:"must NOT have fewer than 3 items"};
 if(vErrors === null){
 vErrors = [err45];
 }
 else {
 vErrors.push(err45);
+}
+errors++;
+}
+const len6 = data20.length;
+for(let i6=0; i6<len6; i6++){
+let data21 = data20[i6];
+if((typeof data21 == "number") && (isFinite(data21))){
+if(data21 > 1 || isNaN(data21)){
+const err46 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/maximum",keyword:"maximum",params:{comparison: "<=", limit: 1},message:"must be <= 1"};
+if(vErrors === null){
+vErrors = [err46];
+}
+else {
+vErrors.push(err46);
+}
+errors++;
+}
+if(data21 < -1 || isNaN(data21)){
+const err47 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/minimum",keyword:"minimum",params:{comparison: ">=", limit: -1},message:"must be >= -1"};
+if(vErrors === null){
+vErrors = [err47];
+}
+else {
+vErrors.push(err47);
+}
+errors++;
+}
+}
+else {
+const err48 = {instancePath:instancePath+"/diffusionDirection/" + i6,schemaPath:"#/properties/diffusionDirection/items/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err48];
+}
+else {
+vErrors.push(err48);
+}
+errors++;
+}
+}
+}
+else {
+const err49 = {instancePath:instancePath+"/diffusionDirection",schemaPath:"#/properties/diffusionDirection/type",keyword:"type",params:{type: "array"},message:"must be array"};
+if(vErrors === null){
+vErrors = [err49];
+}
+else {
+vErrors.push(err49);
+}
+errors++;
+}
+}
+}
+else {
+const err50 = {instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"};
+if(vErrors === null){
+vErrors = [err50];
+}
+else {
+vErrors.push(err50);
 }
 errors++;
 }
@@ -10887,8 +11010,8 @@ validate292.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 export const v62 = validate293;
 const schema123 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:deid:receipt:1","title":"DeidReceipt","description":"How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.","type":"object","required":["profile","options","tool","riskFlags"],"properties":{"profile":{"title":"DeidProfileVersion","type":"object","required":["id","version"],"properties":{"id":{"description":"A de-identification profile ID of the modality plugin's catalog, for example `ps3.15-basic`.","$ref":"urn:ygg:schema:common:1#/$defs/localId"},"version":{"description":"Version of the tool's implementation of the profile. It increases when the same input, options and standard edition give a different result.","type":"integer","minimum":1}},"additionalProperties":false},"options":{"description":"The profile options applied, from the same catalog.","type":"array","maxItems":32,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"tool":{"title":"DeidTool","description":"The library that de-identified the data.","type":"object","required":["name","version"],"properties":{"name":{"type":"string","minLength":1,"maxLength":100},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"}},"additionalProperties":false},"standard":{"title":"DeidStandard","description":"The standard whose published tables generated the profile's rules, for DICOM profiles.","type":"object","required":["name","edition"],"properties":{"name":{"enum":["DICOM"]},"edition":{"description":"The edition, for example `2026c`.","type":"string","pattern":"^[0-9]{4}[a-z]$(?!\\n)"}},"additionalProperties":false},"riskFlags":{"description":"Risks the tool found and could not remove, over all of the series' files, for example `burned-in-annotation`. Empty when none.","type":"array","maxItems":32,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)","maxLength":64}}},"additionalProperties":false};
-const pattern35 = new RegExp("^[0-9]{4}[a-z]$(?!\\n)", "u");
-const pattern36 = new RegExp("^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)", "u");
+const pattern37 = new RegExp("^[0-9]{4}[a-z]$(?!\\n)", "u");
+const pattern38 = new RegExp("^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)", "u");
 
 function validate293(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:deid:receipt:1" */;
@@ -11222,7 +11345,7 @@ errors++;
 if(data8.edition !== undefined){
 let data10 = data8.edition;
 if(typeof data10 === "string"){
-if(!pattern35.test(data10)){
+if(!pattern37.test(data10)){
 const err25 = {instancePath:instancePath+"/standard/edition",schemaPath:"#/properties/standard/properties/edition/pattern",keyword:"pattern",params:{pattern: "^[0-9]{4}[a-z]$(?!\\n)"},message:"must match pattern \""+"^[0-9]{4}[a-z]$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err25];
@@ -11283,7 +11406,7 @@ vErrors.push(err29);
 }
 errors++;
 }
-if(!pattern36.test(data12)){
+if(!pattern38.test(data12)){
 const err30 = {instancePath:instancePath+"/riskFlags/" + i2,schemaPath:"#/properties/riskFlags/items/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err30];
@@ -12477,7 +12600,7 @@ return errors === 0;
 }
 validate305.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const pattern37 = new RegExp("^[0-9a-f]{64}$", "u");
+const pattern39 = new RegExp("^[0-9a-f]{64}$", "u");
 
 function validate302(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:export:api:bundled-claim:1" */;
@@ -12558,7 +12681,7 @@ errors = vErrors.length;
 if(data.root !== undefined){
 let data2 = data.root;
 if(typeof data2 === "string"){
-if(!pattern37.test(data2)){
+if(!pattern39.test(data2)){
 const err5 = {instancePath:instancePath+"/root",schemaPath:"#/properties/root/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f]{64}$"},message:"must match pattern \""+"^[0-9a-f]{64}$"+"\""};
 if(vErrors === null){
 vErrors = [err5];
@@ -18832,7 +18955,7 @@ validate495.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v80 = validate497;
 const schema177 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:api:registration-request:1","title":"ExportWorkerRegistrationRequest","description":"`POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.","type":"object","required":["descriptor","descriptorBytes","publicKeys","signed"],"properties":{"descriptor":{"$ref":"urn:ygg:schema:export:worker-descriptor:1"},"descriptorBytes":{"description":"The descriptor file's exact bytes (at most 64 KiB): their SHA-256 is the record's `descriptorSha256` and they parse to `descriptor`.","$ref":"urn:ygg:schema:common:1#/$defs/base64"},"publicKeys":{"title":"ExportWorkerPublicKeys","type":"object","required":["x25519","ed25519"],"properties":{"x25519":{"$ref":"urn:ygg:schema:common:1#/$defs/publicKey"},"ed25519":{"$ref":"urn:ygg:schema:common:1#/$defs/publicKey"}},"additionalProperties":false},"signed":{"description":"The admin-signed `processor` record (specs/ygg1 §13.3).","$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"}},"additionalProperties":false};
 const schema178 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:export:worker-descriptor:1","title":"ExportWorkerDescriptor","description":"Published with an export worker (spec §14, architecture §18): what it writes and where. Registered in a project inside an admin-signed `processor` record whose `descriptorSha256` commits to this file's exact bytes. Closed like the processor descriptor, so the signature binds the kind: neither descriptor passes for the other.","type":"object","required":["kind","id","version","name","formats","destinations"],"properties":{"kind":{"description":"Tells an export worker's descriptor from a processor's.","const":"export-worker"},"id":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},"version":{"$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":2000},"homepage":{"type":"string","maxLength":500,"pattern":"^https://[!-~]+$(?!\\n)"},"formats":{"description":"The formats it writes, for example `ygg-native`, `csv`, `parquet`, `json` and `nifti`; Phase 2 exporter plugins add more.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"destinations":{"description":"Where it can store an archive: `host`, the hosting server's export storage behind a link; `worker`, the worker's own storage.","type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["host","worker"]}}},"additionalProperties":false};
-const pattern38 = new RegExp("^https://[!-~]+$(?!\\n)", "u");
+const pattern40 = new RegExp("^https://[!-~]+$(?!\\n)", "u");
 
 function validate498(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:export:worker-descriptor:1" */;
@@ -19025,7 +19148,7 @@ vErrors.push(err14);
 }
 errors++;
 }
-if(!pattern38.test(data5)){
+if(!pattern40.test(data5)){
 const err15 = {instancePath:instancePath+"/homepage",schemaPath:"#/properties/homepage/pattern",keyword:"pattern",params:{pattern: "^https://[!-~]+$(?!\\n)"},message:"must match pattern \""+"^https://[!-~]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err15];
@@ -19905,7 +20028,7 @@ errors++;
 if(data.edition !== undefined){
 let data1 = data.edition;
 if(typeof data1 === "string"){
-if(!pattern35.test(data1)){
+if(!pattern37.test(data1)){
 const err4 = {instancePath:instancePath+"/edition",schemaPath:"#/properties/edition/pattern",keyword:"pattern",params:{pattern: "^[0-9]{4}[a-z]$(?!\\n)"},message:"must match pattern \""+"^[0-9]{4}[a-z]$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err4];
@@ -24260,10 +24383,10 @@ export const v88 = validate257;
 
 export const v89 = validate571;
 const schema196 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:guides:tour:1","title":"Tour","description":"An in-page guide (spec §12): steps that each highlight one element of the page, found by its stable `data-guide` anchor. Built-in tours name their texts by message ID, so they can be translated; tours generated from a manifest add the manifest's own text.","type":"object","required":["id","steps"],"properties":{"id":{"description":"Stable ID of the tour, for example `projects` or `setup.tasks`.","type":"string","maxLength":128,"pattern":"^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"},"steps":{"type":"array","minItems":1,"maxItems":200,"items":{"$ref":"#/$defs/step"}}},"additionalProperties":false,"$defs":{"anchor":{"title":"TourAnchor","description":"The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.","type":"string","maxLength":200,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},"step":{"title":"TourStep","description":"One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.","type":"object","required":["anchor","body"],"properties":{"anchor":{"$ref":"#/$defs/anchor"},"within":{"description":"An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).","$ref":"#/$defs/anchor"},"title":{"$ref":"#/$defs/text"},"body":{"description":"Paragraphs, in order.","type":"array","minItems":1,"items":{"$ref":"#/$defs/text"}},"side":{"enum":["top","right","bottom","left"]},"align":{"enum":["start","center","end"]}},"additionalProperties":false},"text":{"title":"TourText","description":"A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).","oneOf":[{"$ref":"#/$defs/message"},{"$ref":"#/$defs/plainText"}]},"message":{"title":"TourMessage","type":"object","required":["message"],"properties":{"message":{"description":"A message ID of the app's catalogs, such as `guide.projects.list`.","type":"string","maxLength":200,"pattern":"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},"values":{"description":"The message's arguments.","type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]*$(?!\\n)"},"additionalProperties":{"type":["string","number"]}}},"additionalProperties":false},"plainText":{"title":"TourPlainText","type":"object","required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":20000}},"additionalProperties":false}}};
-const pattern40 = new RegExp("^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)", "u");
+const pattern42 = new RegExp("^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)", "u");
 const schema197 = {"title":"TourStep","description":"One highlighted element and what the guide says about it. A step whose element is not on the page is skipped.","type":"object","required":["anchor","body"],"properties":{"anchor":{"$ref":"#/$defs/anchor"},"within":{"description":"An anchor the element lies inside, for anchors that repeat on a page (a label ID in several tasks).","$ref":"#/$defs/anchor"},"title":{"$ref":"#/$defs/text"},"body":{"description":"Paragraphs, in order.","type":"array","minItems":1,"items":{"$ref":"#/$defs/text"}},"side":{"enum":["top","right","bottom","left"]},"align":{"enum":["start","center","end"]}},"additionalProperties":false};
 const schema198 = {"title":"TourAnchor","description":"The value of a `data-guide` attribute. Anchors built from manifest IDs (`task-<task ID>`) may contain any LocalId character.","type":"string","maxLength":200,"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"};
-const pattern41 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)", "u");
+const pattern43 = new RegExp("^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)", "u");
 
 function validate573(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -24286,7 +24409,7 @@ vErrors.push(err0);
 }
 errors++;
 }
-if(!pattern41.test(data)){
+if(!pattern43.test(data)){
 const err1 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err1];
@@ -24314,8 +24437,8 @@ validate573.evaluated = {"dynamicProps":false,"dynamicItems":false};
 
 const schema199 = {"title":"TourText","description":"A message of the app's catalogs with its values, or text written by the project (a manifest name or guideline).","oneOf":[{"$ref":"#/$defs/message"},{"$ref":"#/$defs/plainText"}]};
 const schema200 = {"title":"TourMessage","type":"object","required":["message"],"properties":{"message":{"description":"A message ID of the app's catalogs, such as `guide.projects.list`.","type":"string","maxLength":200,"pattern":"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},"values":{"description":"The message's arguments.","type":"object","propertyNames":{"pattern":"^[a-z][A-Za-z0-9]*$(?!\\n)"},"additionalProperties":{"type":["string","number"]}}},"additionalProperties":false};
-const pattern42 = new RegExp("^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)", "u");
-const pattern43 = new RegExp("^[a-z][A-Za-z0-9]*$(?!\\n)", "u");
+const pattern44 = new RegExp("^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)", "u");
+const pattern45 = new RegExp("^[a-z][A-Za-z0-9]*$(?!\\n)", "u");
 
 function validate577(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -24363,7 +24486,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern42.test(data0)){
+if(!pattern44.test(data0)){
 const err3 = {instancePath:instancePath+"/message",schemaPath:"#/properties/message/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];
@@ -24391,7 +24514,7 @@ if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 for(const key1 in data1){
 const _errs6 = errors;
 if(typeof key1 === "string"){
-if(!pattern43.test(key1)){
+if(!pattern45.test(key1)){
 const err5 = {instancePath:instancePath+"/values",schemaPath:"#/properties/values/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*$(?!\\n)"+"\"",propertyName:key1};
 if(vErrors === null){
 vErrors = [err5];
@@ -24806,7 +24929,7 @@ vErrors.push(err3);
 }
 errors++;
 }
-if(!pattern40.test(data0)){
+if(!pattern42.test(data0)){
 const err4 = {instancePath:instancePath+"/id",schemaPath:"#/properties/id/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z][a-z0-9-]*([.][a-z0-9-]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err4];
@@ -24909,7 +25032,7 @@ vErrors.push(err0);
 }
 errors++;
 }
-if(!pattern41.test(data)){
+if(!pattern43.test(data)){
 const err1 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err1];
@@ -25192,7 +25315,7 @@ vErrors.push(err2);
 }
 errors++;
 }
-if(!pattern42.test(data0)){
+if(!pattern44.test(data0)){
 const err3 = {instancePath:instancePath+"/message",schemaPath:"#/properties/message/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*([.][a-z][A-Za-z0-9]*)+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err3];
@@ -25220,7 +25343,7 @@ if(data1 && typeof data1 == "object" && !Array.isArray(data1)){
 for(const key1 in data1){
 const _errs6 = errors;
 if(typeof key1 === "string"){
-if(!pattern43.test(key1)){
+if(!pattern45.test(key1)){
 const err5 = {instancePath:instancePath+"/values",schemaPath:"#/properties/values/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][A-Za-z0-9]*$(?!\\n)"},message:"must match pattern \""+"^[a-z][A-Za-z0-9]*$(?!\\n)"+"\"",propertyName:key1};
 if(vErrors === null){
 vErrors = [err5];
@@ -27721,7 +27844,7 @@ validate655.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v109 = validate659;
 const schema220 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:modality:descriptor:1","title":"ModalityDescriptor","description":"Static description of a modality plugin (spec §5): what the wizard shows and what a manifest modality entry may choose.","type":"object","required":["id","version","name","category","coordinateSpaces","formats","annotationTypes"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginId"},"version":{"description":"Plugin version. Manifests refer to the plugin as `id@<major>`.","$ref":"urn:ygg:schema:common:1#/$defs/semver"},"name":{"description":"English display name; the plugin supplies translations.","type":"string","minLength":1,"maxLength":100},"description":{"type":"string","minLength":1,"maxLength":1000},"icon":{"description":"Icon name from the design system's icon set (Lucide).","type":"string","pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"},"category":{"description":"Catalog group (spec §5).","enum":["volumetric-radiology","projection-radiography","clinical-photography","digital-pathology","video","ultrasound","surface-mesh","signals","ophthalmology","microscopy","forms"]},"keywords":{"description":"Search terms for the catalog, for example `CT` or `MRI`.","type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":50}},"coordinateSpaces":{"description":"Selector spaces the plugin's viewers expose. Empty for forms.","type":"array","uniqueItems":true,"items":{"enum":["pixel","voxel","patient-LPS","slide","media-time","signal","mesh"]}},"formats":{"description":"Input formats the plugin accepts. Empty for forms.","type":"array","items":{"$ref":"#/$defs/format"}},"deid":{"$ref":"#/$defs/deid"},"layouts":{"description":"Viewer layout IDs; the first is the default.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"hangingProtocols":{"description":"Hanging protocol IDs (multi-viewport layouts with series-assignment rules) a manifest entry may name; the first is the default.","type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"supportsSequences":{"description":"Studies may hold named sequences or views (manifest `sequences`).","type":"boolean","default":false},"annotationTypes":{"description":"Annotation types the plugin's viewers can draw or edit. Patient- and study-level types are always available and need not be listed.","type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/pluginRef"}}},"additionalProperties":false,"$defs":{"format":{"title":"ModalityFormat","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"type":"string","minLength":1,"maxLength":100},"mediaTypes":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"}},"extensions":{"description":"File name extensions without the leading dot, for example `nii.gz`.","type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"}}},"additionalProperties":false},"deid":{"title":"ModalityDeid","description":"De-identification profiles and options the plugin implements (spec §7). Labels and defaults live in the plugin's option catalog.","type":"object","required":["profiles"],"properties":{"profiles":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}},"options":{"type":"array","uniqueItems":true,"items":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"}}},"additionalProperties":false}}};
 const schema221 = {"title":"ModalityFormat","type":"object","required":["id","name"],"properties":{"id":{"$ref":"urn:ygg:schema:common:1#/$defs/localId"},"name":{"type":"string","minLength":1,"maxLength":100},"mediaTypes":{"type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"}},"extensions":{"description":"File name extensions without the leading dot, for example `nii.gz`.","type":"array","uniqueItems":true,"items":{"type":"string","pattern":"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"}}},"additionalProperties":false};
-const pattern49 = new RegExp("^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)", "u");
+const pattern51 = new RegExp("^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)", "u");
 
 function validate662(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -27879,7 +28002,7 @@ const len1 = data4.length;
 for(let i2=0; i2<len1; i2++){
 let data5 = data4[i2];
 if(typeof data5 === "string"){
-if(!pattern49.test(data5)){
+if(!pattern51.test(data5)){
 const err10 = {instancePath:instancePath+"/extensions/" + i2,schemaPath:"#/properties/extensions/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err10];
@@ -28098,7 +28221,7 @@ return errors === 0;
 }
 validate665.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
-const pattern47 = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)", "u");
+const pattern49 = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)", "u");
 
 function validate659(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:modality:descriptor:1" */;
@@ -28279,7 +28402,7 @@ errors++;
 if(data.icon !== undefined){
 let data4 = data.icon;
 if(typeof data4 === "string"){
-if(!pattern47.test(data4)){
+if(!pattern49.test(data4)){
 const err14 = {instancePath:instancePath+"/icon",schemaPath:"#/properties/icon/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:-[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err14];
@@ -28798,7 +28921,7 @@ const len1 = data4.length;
 for(let i2=0; i2<len1; i2++){
 let data5 = data4[i2];
 if(typeof data5 === "string"){
-if(!pattern49.test(data5)){
+if(!pattern51.test(data5)){
 const err10 = {instancePath:instancePath+"/extensions/" + i2,schemaPath:"#/properties/extensions/items/pattern",keyword:"pattern",params:{pattern: "^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z0-9]+(?:\\.[a-z0-9]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err10];
@@ -32849,7 +32972,7 @@ vErrors.push(err14);
 }
 errors++;
 }
-if(!pattern38.test(data4)){
+if(!pattern40.test(data4)){
 const err15 = {instancePath:instancePath+"/homepage",schemaPath:"#/properties/homepage/pattern",keyword:"pattern",params:{pattern: "^https://[!-~]+$(?!\\n)"},message:"must match pattern \""+"^https://[!-~]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err15];
@@ -33237,7 +33360,7 @@ validate758.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 export const v131 = validate780;
 const schema247 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:registration-response:1","title":"RegistrationResponse","description":"Response to a registration (201). The token is shown once.","type":"object","required":["processor","token"],"properties":{"processor":{"$ref":"urn:ygg:schema:processor:api:processor:1"},"token":{"$ref":"#/$defs/token"}},"additionalProperties":false,"$defs":{"token":{"title":"ProcessorToken","description":"Opaque bearer token scoped to one project and one processor. Stored hashed by the server.","type":"string","minLength":32,"maxLength":256,"pattern":"^[A-Za-z0-9_-]+$(?!\\n)"}}};
 const schema248 = {"title":"ProcessorToken","description":"Opaque bearer token scoped to one project and one processor. Stored hashed by the server.","type":"string","minLength":32,"maxLength":256,"pattern":"^[A-Za-z0-9_-]+$(?!\\n)"};
-const pattern53 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
+const pattern55 = new RegExp("^[A-Za-z0-9_-]+$(?!\\n)", "u");
 
 function validate782(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -33270,7 +33393,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern53.test(data)){
+if(!pattern55.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -33402,7 +33525,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-if(!pattern53.test(data)){
+if(!pattern55.test(data)){
 const err2 = {instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]+$(?!\\n)"},message:"must match pattern \""+"^[A-Za-z0-9_-]+$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err2];
@@ -33840,7 +33963,7 @@ validate795.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false}
 
 export const v135 = validate797;
 const schema252 = {"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"urn:ygg:schema:processor:api:signed-log:1","title":"SignedLogPage","description":"`GET /v1/processors/{processorId}/log?after={seq}`: the project's signed membership log, so the processor can follow admin changes from the keys it pinned at registration.","type":"object","required":["entries"],"properties":{"entries":{"type":"array","items":{"title":"SignedLogEntry","type":"object","required":["seq","type","signed","created"],"properties":{"seq":{"type":"integer","minimum":1},"type":{"description":"Record type, as named in specs/ygg1.","type":"string","pattern":"^[a-z]+(?:-[a-z]+)*$(?!\\n)"},"signed":{"$ref":"urn:ygg:schema:common:1#/$defs/signedRecord"},"created":{"$ref":"urn:ygg:schema:common:1#/$defs/timestamp"}},"additionalProperties":false}},"next":{"description":"Pass as `after` to read the next page; absent on the last page.","type":"integer","minimum":1}},"additionalProperties":false};
-const pattern55 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
+const pattern57 = new RegExp("^[a-z]+(?:-[a-z]+)*$(?!\\n)", "u");
 
 function validate797(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="urn:ygg:schema:processor:api:signed-log:1" */;
@@ -33963,7 +34086,7 @@ errors++;
 if(data1.type !== undefined){
 let data3 = data1.type;
 if(typeof data3 === "string"){
-if(!pattern55.test(data3)){
+if(!pattern57.test(data3)){
 const err9 = {instancePath:instancePath+"/entries/" + i0+"/type",schemaPath:"#/properties/entries/items/properties/type/pattern",keyword:"pattern",params:{pattern: "^[a-z]+(?:-[a-z]+)*$(?!\\n)"},message:"must match pattern \""+"^[a-z]+(?:-[a-z]+)*$(?!\\n)"+"\""};
 if(vErrors === null){
 vErrors = [err9];

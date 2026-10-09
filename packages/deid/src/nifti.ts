@@ -1,12 +1,15 @@
 // NIfTI-1 and NIfTI-2 de-identification (spec §7): the header's free-text fields are emptied and
-// the extensions dropped; the voxels are copied unchanged. Single files (`.nii`, `.nii.gz`) only.
-import { ascii, gunzip, gzip, INFLATE_SLACK, isGzip, startsWith } from "./bytes.ts";
+// the extensions dropped; the voxels are copied unchanged. Single files (`.nii`, `.nii.gz`), and
+// two-file `.hdr`/`.img` pairs, which become one single file (WP-68).
+import { ascii, concat, gunzip, gzip, INFLATE_SLACK, isGzip, startsWith } from "./bytes.ts";
 import { DeidError } from "./errors.ts";
 import type { FieldChange, FileDeidResult } from "./file.ts";
 
 interface Layout {
   readonly headerSize: number;
   readonly magic: Uint8Array;
+  /** The magic of a two-file pair's header (`.hdr`), at the same place. */
+  readonly pairMagic: Uint8Array;
   readonly magicAt: number;
   /** Free-text fields: name, offset, length. */
   readonly text: readonly (readonly [string, number, number])[];
@@ -19,6 +22,7 @@ interface Layout {
 const NIFTI1: Layout = {
   headerSize: 348,
   magic: ascii("n+1\0"),
+  pairMagic: ascii("ni1\0"),
   magicAt: 344,
   text: [
     ["data_type", 4, 10],
@@ -36,6 +40,7 @@ const NIFTI1: Layout = {
 const NIFTI2: Layout = {
   headerSize: 540,
   magic: ascii("n+2\0\r\n\x1a\n"),
+  pairMagic: ascii("ni2\0\r\n\x1a\n"),
   magicAt: 4,
   text: [
     ["descrip", 240, 80],
@@ -69,6 +74,52 @@ export async function deidentifyNifti(file: Uint8Array): Promise<FileDeidResult>
   );
   const { bytes, changes } = clean(inflated);
   return { bytes: await gzip(bytes), riskFlags: [], changes };
+}
+
+/** The most a gzipped `.hdr` may inflate to: its header and extensions. */
+const MAX_PAIR_HEADER = 16 * 1024 * 1024;
+
+/**
+ * De-identifies a two-file NIfTI-1 or NIfTI-2 pair: its header (`.hdr`, magic `ni1`/`ni2`) and
+ * its voxels (`.img`), either gzipped. The result is one single-file NIfTI (`n+1`/`n+2`) cleaned as
+ * {@link deidentifyNifti} cleans one, gzipped when the voxel file was.
+ */
+export async function deidentifyNiftiPair(
+  hdr: Uint8Array,
+  img: Uint8Array,
+): Promise<FileDeidResult> {
+  const head = isGzip(hdr) ? await gunzip(hdr, MAX_PAIR_HEADER) : hdr;
+  const pair = pairLayout(head);
+  if (!pair) throw invalid("Not the header of a two-file NIfTI pair");
+  const { layout, little } = pair;
+  // A single file's header: the pair's, with the single-file magic, voxels after an empty
+  // extension flag. The voxels start in the .img at its own vox_offset.
+  const single = new Uint8Array(layout.headerSize + 4);
+  single.set(head.subarray(0, layout.headerSize));
+  single.set(layout.magic, layout.magicAt);
+  const view = new DataView(single.buffer);
+  const imgOffset = layout.voxOffset(view, little);
+  if (!Number.isSafeInteger(imgOffset) || imgOffset < 0) throw invalid("Invalid vox_offset");
+  layout.setVoxOffset(view, little, layout.headerSize + 4 + imgOffset);
+  const { dataSize } = extent(single);
+  const voxels = isGzip(img) ? await gunzip(img, imgOffset + dataSize + INFLATE_SLACK) : img;
+  const { bytes, changes } = clean(concat([single, voxels]));
+  if (head.length > layout.headerSize && head.subarray(layout.headerSize).some((b) => b !== 0)) {
+    changes.push({ field: "extensions", action: "X" });
+  }
+  if (imgOffset > 0) changes.push({ field: "skipped data", action: "X" });
+  return { bytes: isGzip(img) ? await gzip(bytes) : bytes, riskFlags: [], changes };
+}
+
+/** The layout and byte order of a pair's header, or undefined when it is not one. */
+function pairLayout(file: Uint8Array): { layout: Layout; little: boolean } | undefined {
+  if (file.length < 348) return undefined;
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const little = [348, 540].includes(view.getInt32(0, true));
+  const size = view.getInt32(0, little);
+  const layout = size === 348 ? NIFTI1 : size === 540 ? NIFTI2 : undefined;
+  if (!layout || file.length < layout.headerSize) return undefined;
+  return startsWith(file, layout.pairMagic, layout.magicAt) ? { layout, little } : undefined;
 }
 
 interface Extent {

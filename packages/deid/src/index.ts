@@ -33,8 +33,8 @@ export {
   type SupplementaryRule,
 } from "./generated/rules.ts";
 export { deidentifyJpeg } from "./jpeg.ts";
-export { deidentifyNifti } from "./nifti.ts";
-export { deidentifyNrrd, nrrdDataFile } from "./nrrd.ts";
+export { deidentifyNifti, deidentifyNiftiPair } from "./nifti.ts";
+export { deidentifyNrrd, nrrdDataFiles, nrrdEncoding } from "./nrrd.ts";
 export { deidentifyPng } from "./png.ts";
 export { dicomReceipt, FILE_PROFILES, fileReceipt, PROFILE_VERSION } from "./receipt.ts";
 export { TOOL } from "./tool.ts";

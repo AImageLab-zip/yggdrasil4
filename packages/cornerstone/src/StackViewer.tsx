@@ -46,9 +46,14 @@ import { pixelFrame, stackHalfSpacing } from "./shapes.ts";
 import {
   edgeLabels,
   exifPresentation,
+  imageAtFraction,
   NEAREST_FROM,
+  nearestImage,
+  patientOrientationEdges,
   scaleBar,
+  stackFraction,
   stackImages,
+  stackPlanes,
   type Vec3,
   type WindowPreset,
   windowPresets,
@@ -145,7 +150,7 @@ let viewports = 0;
 export default function StackViewer({ target, assets, read }: ViewerProps) {
   const intl = useIntl();
   const { stack: undo } = useUndo();
-  const { active } = useViewerCell();
+  const { active, link } = useViewerCell();
   const element = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<StackViewport | null>(null);
   const toolGroupRef = useRef<string | null>(null);
@@ -179,6 +184,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     const placed = new Set(
       assets.filter(({ meta }) => meta.dicom?.imageOrientationPatient).map(({ id }) => id),
     );
+    /** Patient Orientation of projection images without Image Orientation (Patient). */
+    const oriented = new Map(
+      assets.flatMap(({ id, meta }) => {
+        const letters = meta.dicom?.patientOrientation;
+        return letters && !placed.has(id) ? [[id, letters as [string, string]] as const] : [];
+      }),
+    );
+    // Linked navigation (WP-68): the nearest image to the shared patient point, or the same place
+    // by index when this stack or the viewer that moved has no patient geometry.
+    const planes = stackPlanes(assets, images);
+    let leave = () => {};
     const listeners: [EventTarget, string, EventListener][] = [];
     const listen = (on: EventTarget, type: string, listener: EventListener) => {
       on.addEventListener(type, listener);
@@ -255,6 +271,9 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const assetId = images[index]?.assetId ?? "";
         const hasSpacing = (viewport as unknown as { hasPixelSpacing?: boolean }).hasPixelSpacing;
         const window = range && utilities.windowLevel.toWindowLevel(range.lower, range.upper);
+        const letters = oriented.get(assetId);
+        const data = letters && viewport.getImageData();
+        const direction = data ? data.direction : undefined;
         setOverlay({
           index,
           count: imageIds.length,
@@ -263,10 +282,19 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
               ? { width: Math.round(window.windowWidth), center: Math.round(window.windowCenter) }
               : undefined,
           scale: hasSpacing ? scaleBar(worldPerPixel, host.clientWidth / 4) : undefined,
-          edges:
-            placed.has(assetId) && camera.viewUp && camera.viewPlaneNormal
+          edges: !(camera.viewUp && camera.viewPlaneNormal)
+            ? undefined
+            : placed.has(assetId)
               ? edgeLabels(camera.viewUp as Vec3, camera.viewPlaneNormal as Vec3)
-              : undefined,
+              : letters && direction
+                ? patientOrientationEdges(
+                    letters,
+                    [direction[0] ?? 1, direction[1] ?? 0, direction[2] ?? 0],
+                    [direction[3] ?? 0, direction[4] ?? 1, direction[5] ?? 0],
+                    camera.viewUp as Vec3,
+                    camera.viewPlaneNormal as Vec3,
+                  )
+                : undefined,
         });
       };
       // The secondary button zooms.
@@ -284,10 +312,20 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId;
         if (assetId) shapes?.onImage?.(target.id, assetId);
       };
+      /** The image a linked move asked for, so arriving there is not sent back. */
+      let followed: number | undefined;
+      let joined: ReturnType<NonNullable<typeof link>["join"]> | undefined;
       listen(host, Enums.Events.STACK_NEW_IMAGE, () => {
         present();
         update();
         publish();
+        const index = viewport.getCurrentImageIdIndex();
+        if (followed === index) {
+          followed = undefined;
+          return;
+        }
+        followed = undefined;
+        joined?.navigate(planes?.[index]?.centre ?? null, stackFraction(index, imageIds.length));
       });
       listen(eventTarget, Enums.Events.IMAGE_LOAD_ERROR, ((event: CustomEvent) => {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
@@ -304,6 +342,20 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       update();
       setStatus({ kind: "ready", modality });
       exposeViewer(target.id, viewport, imageIds, host);
+      if (link) {
+        joined = link.join((point, fraction) => {
+          const index =
+            point && planes
+              ? nearestImage(planes, point as Vec3)
+              : fraction === undefined
+                ? undefined
+                : imageAtFraction(fraction, imageIds.length);
+          if (index === undefined || index === viewport.getCurrentImageIdIndex()) return;
+          followed = index;
+          void viewport.setImageIdIndex(index);
+        });
+        leave = () => joined?.leave();
+      }
       const half = stackHalfSpacing(assets);
       // Voxel selectors need the series' canonical geometry: DICOM stacks that form a volume.
       const layout = dicomVolume(assets);
@@ -346,6 +398,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
+      leave();
       setShapeView(null);
       setSampler(null);
       for (const [on, type, listener] of listeners) on.removeEventListener(type, listener);
@@ -364,7 +417,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         }
       });
     };
-  }, [target.id, assets, read, unsupportedAsset]);
+  }, [target.id, assets, read, unsupportedAsset, link]);
 
   const ready = status.kind === "ready";
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.

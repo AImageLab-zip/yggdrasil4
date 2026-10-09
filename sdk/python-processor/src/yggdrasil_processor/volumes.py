@@ -373,6 +373,16 @@ def _nrrd_voxels(raw: bytes, nrrd: _Nrrd) -> npt.NDArray[Any]:
         if len(numbers) < count or not all(math.isfinite(v) for v in numbers):
             raise VolumeError("the NRRD's text data is truncated")
         values = np.asarray(numbers, dtype=np.float64)
+    elif encoding == "hex":
+        # Uploads de-identified before WP-68 kept hex data; newer ones are raw.
+        digits = bytes(data).translate(None, b" \t\n\r\v\f")[: 2 * size]
+        try:
+            decoded = bytes.fromhex(digits.decode("ascii"))
+        except (UnicodeDecodeError, ValueError):
+            raise VolumeError("the NRRD's hex data is not hex") from None
+        if len(decoded) < size:
+            raise VolumeError("the NRRD's voxel data is truncated")
+        values = np.frombuffer(decoded, nrrd.dtype, count)
     else:
         raise VolumeError(f"NRRD encoding {encoding}")
     native = values.astype(values.dtype.newbyteorder("="), copy=False)

@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { niftiVolume } from "@yggdrasil/scripts/synthetic";
 import { describe, expect, it } from "vitest";
-import { type DeidError, deidentifyNifti } from "../src/index.ts";
+import { type DeidError, deidentifyNifti, deidentifyNiftiPair } from "../src/index.ts";
 import { ascii, concat, gzipFlags, gzipNamed, leaks, PLANTED, same } from "./files.ts";
 
 const TEXT1 = {
@@ -128,5 +128,73 @@ describe("deidentifyNifti", () => {
     expect(await code(pair)).toBe("format");
     expect(await code(clean.subarray(0, clean.length - 1))).toBe("format");
     expect(await code(new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3]))).toBe("format");
+  });
+});
+
+/** A `.hdr`/`.img` pair holding the seed's clean NIfTI-1: magic `ni1`, voxels at the .img's start. */
+function pairOf(clean: Uint8Array, imgOffset = 0) {
+  const hdr = clean.slice(0, 348);
+  hdr.set(ascii("ni1\0"), 344);
+  new DataView(hdr.buffer).setFloat32(108, imgOffset, true);
+  return { hdr, img: concat([new Uint8Array(imgOffset), clean.subarray(352)]) };
+}
+
+describe("deidentifyNiftiPair", () => {
+  it("joins a .hdr/.img pair into one single-file NIfTI", async () => {
+    const clean = niftiVolume(8, 6, 4, 2);
+    const { hdr, img } = pairOf(clean);
+    const result = await deidentifyNiftiPair(hdr, img);
+    expect(same(result.bytes, clean)).toBe(true);
+    expect(result.changes).toEqual([]);
+  });
+
+  it("cleans the pair's header, extensions, skipped and trailing bytes", async () => {
+    const clean = niftiVolume(8, 6, 4, 2);
+    const { hdr, img } = pairOf(clean, 16);
+    plant(hdr, TEXT1);
+    img.set(ascii(PLANTED).subarray(0, 16));
+    const planted = concat([hdr, new Uint8Array([1, 0, 0, 0]), extension()]);
+    const result = await deidentifyNiftiPair(planted, concat([img, ascii(PLANTED)]));
+    expect(leaks(result.bytes)).toBe(false);
+    expect(same(result.bytes, clean)).toBe(true);
+    expect(result.changes.map(({ field }) => field)).toEqual([
+      ...Object.keys(TEXT1),
+      "trailing data",
+      "extensions",
+      "skipped data",
+    ]);
+  });
+
+  it("keeps a gzipped .img gzipped and reads a gzipped .hdr", async () => {
+    const clean = niftiVolume(4, 4, 2, 1);
+    const { hdr, img } = pairOf(clean);
+    const result = await deidentifyNiftiPair(gzipNamed(hdr, PLANTED), gzipNamed(img, PLANTED));
+    expect(result.bytes[0]).toBe(0x1f);
+    expect(leaks(result.bytes)).toBe(false);
+    expect(same(gunzipSync(result.bytes), clean)).toBe(true);
+  });
+
+  it("handles a big-endian NIfTI-2 pair", async () => {
+    const { header, voxels } = plantedNifti2();
+    const hdr = header.slice();
+    hdr.set(ascii("ni2\0\r\n\x1a\n"), 4);
+    new DataView(hdr.buffer).setBigInt64(168, 0n, false);
+    const result = await deidentifyNiftiPair(hdr, voxels);
+    expect(leaks(result.bytes)).toBe(false);
+    expect(same(result.bytes.subarray(4, 12), ascii("n+2\0\r\n\x1a\n"))).toBe(true);
+    expect(new DataView(result.bytes.buffer).getBigInt64(168, false)).toBe(544n);
+    expect(same(result.bytes.subarray(544), voxels)).toBe(true);
+  });
+
+  it("refuses a single-file header and truncated voxels", async () => {
+    const code = (hdr: Uint8Array, img: Uint8Array) =>
+      deidentifyNiftiPair(hdr, img).then(
+        () => undefined,
+        (error: DeidError) => error.code,
+      );
+    const clean = niftiVolume(4, 4, 2, 1);
+    const { hdr, img } = pairOf(clean);
+    expect(await code(clean.slice(0, 348), img)).toBe("format");
+    expect(await code(hdr, img.subarray(1))).toBe("format");
   });
 });

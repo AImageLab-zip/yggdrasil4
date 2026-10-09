@@ -6,18 +6,21 @@
  * Grouping: DICOM files group by Patient ID, Study and Series Instance UID, one asset per
  * instance. Other formats name no patient, so each file is a series of its own, and the folder
  * that holds it stands for the patient and the study (`BraTS_001/BraTS_001_t1.nii.gz`); loose
- * files share one patient and study. A detached NRRD header and its data file are one asset.
+ * files share one patient and study. A detached NRRD header and its data files are one asset, and so
+ * are the two files of a NIfTI `.hdr`/`.img` pair (WP-68).
  */
 import {
   deidentifyJpeg,
   deidentifyNifti,
+  deidentifyNiftiPair,
   deidentifyNrrd,
   deidentifyPart10,
   deidentifyPng,
   dicomReceipt,
   fileReceipt,
   importUidKey,
-  nrrdDataFile,
+  nrrdDataFiles,
+  nrrdEncoding,
   readPart10,
 } from "@yggdrasil/deid";
 import type {
@@ -38,6 +41,7 @@ import {
   isGzip,
   isNrrd,
   isNrrdData,
+  niftiKind,
 } from "./accept.ts";
 import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf } from "./dicom.ts";
 import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
@@ -55,7 +59,11 @@ export type RejectCode =
   /** No manifest entry takes its format. */
   | "no-entry"
   /** A detached NRRD header whose data file is not among the files, or a data file no header names. */
-  | "nrrd-data";
+  | "nrrd-data"
+  /** An NRRD whose data is bzip2-compressed, which no vetted decoder reads (WP-42), or its data file. */
+  | "nrrd-bzip2"
+  /** A NIfTI `.hdr` without its `.img` in the same folder, or an `.img` without its `.hdr`. */
+  | "nifti-pair";
 
 const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   dicom: "application/dicom",
@@ -126,7 +134,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     context: IngestContext,
   ): Promise<{ bytes: Uint8Array; changes: AssetChange[]; meta: AssetMeta }> {
     const asset = series.assets[index];
-    const [first, second] = asset ?? [];
+    const [first, second, ...more] = asset ?? [];
     if (first === undefined) throw new Error(`No asset ${index} in ${series.key}`);
     const format = series.format as FileFormat;
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
@@ -145,13 +153,18 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         };
       }
       case "nifti": {
-        const result = await deidentifyNifti(input);
+        const result =
+          second === undefined
+            ? await deidentifyNifti(input)
+            : await deidentifyNiftiPair(input, await read(second));
         const mediaType = isGzip(result.bytes) ? "application/gzip" : meta.mediaType;
         return { bytes: result.bytes, changes: result.changes, meta: { ...meta, mediaType } };
       }
       case "nrrd": {
-        const data = second === undefined ? undefined : await read(second);
-        const result = await deidentifyNrrd(input, data);
+        const dataFiles = second === undefined ? [] : [second, ...more];
+        const data: Uint8Array[] = [];
+        for (const file of dataFiles) data.push(await read(file));
+        const result = await deidentifyNrrd(input, dataFiles.length ? data : undefined);
         return { bytes: result.bytes, changes: result.changes, meta };
       }
       case "png":
@@ -182,6 +195,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       const nrrdData = new Map<string, number>();
       const pairedData = new Set<number>();
       const nrrdHeaders: number[] = [];
+      const niftiHeaders: number[] = [];
+      const niftiImages = new Map<string, number>();
 
       for (const [index, file] of files.entries()) {
         const head = new Uint8Array(await file.slice(0, 16 * 1024).arrayBuffer());
@@ -195,6 +210,17 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           if (isNrrd(head)) nrrdHeaders.push(index);
           else if (isNrrdData(file.name)) nrrdData.set(paths[index] ?? file.name, index);
           continue;
+        }
+        if (format === "nifti") {
+          const kind = niftiKind(probe);
+          if (kind === "header") {
+            niftiHeaders.push(index);
+            continue;
+          }
+          if (kind === "image") {
+            niftiImages.set(paths[index] ?? file.name, index);
+            continue;
+          }
         }
         if (format !== "dicom") {
           singles.push({ file: index, format, files: [index] });
@@ -230,28 +256,57 @@ export function createIngest(config: IngestConfig): IngestPipeline {
 
       for (const index of nrrdHeaders) {
         const path = paths[index] ?? "";
-        let dataName: string | undefined;
+        let dataNames: string[] | undefined;
+        let encoding: string | undefined;
         try {
-          dataName = nrrdDataFile(await read(index));
+          const header = await read(index);
+          encoding = nrrdEncoding(header);
+          dataNames = nrrdDataFiles(header);
         } catch {
           rejected.push({ file: index, code: "unreadable" });
           continue;
         }
-        if (dataName === undefined) {
+        const folder = folderOf(path);
+        const data = (dataNames ?? []).map((name) =>
+          nrrdData.get(folder ? `${folder}/${name}` : name),
+        );
+        for (const file of data) if (file !== undefined) pairedData.add(file);
+        if (encoding === "bzip2") {
+          for (const file of [index, ...data]) {
+            if (file !== undefined) rejected.push({ file, code: "nrrd-bzip2" });
+          }
+          continue;
+        }
+        if (dataNames === undefined) {
           singles.push({ file: index, format: "nrrd", files: [index] });
           continue;
         }
-        const folder = folderOf(path);
-        const data = nrrdData.get(folder ? `${folder}/${dataName}` : dataName);
-        if (data === undefined) {
+        if (data.some((file) => file === undefined)) {
           rejected.push({ file: index, code: "nrrd-data" });
           continue;
         }
-        pairedData.add(data);
-        singles.push({ file: index, format: "nrrd", files: [index, data] });
+        singles.push({ file: index, format: "nrrd", files: [index, ...(data as number[])] });
       }
       for (const index of nrrdData.values()) {
         if (!pairedData.has(index)) rejected.push({ file: index, code: "nrrd-data" });
+      }
+
+      // A NIfTI pair: `x.hdr` (or `x.hdr.gz`) and `x.img` (or `x.img.gz`) in one folder.
+      const pairedImages = new Set<number>();
+      for (const index of niftiHeaders) {
+        const stem = (paths[index] ?? "").replace(/\.hdr(?:\.gz)?$/i, "");
+        const image = [".img", ".img.gz", ".IMG", ".IMG.GZ"]
+          .map((extension) => niftiImages.get(`${stem}${extension}`))
+          .find((file) => file !== undefined && !pairedImages.has(file));
+        if (image === undefined) {
+          rejected.push({ file: index, code: "nifti-pair" });
+          continue;
+        }
+        pairedImages.add(image);
+        singles.push({ file: index, format: "nifti", files: [index, image] });
+      }
+      for (const index of niftiImages.values()) {
+        if (!pairedImages.has(index)) rejected.push({ file: index, code: "nifti-pair" });
       }
 
       const series: ScannedSeries[] = [];

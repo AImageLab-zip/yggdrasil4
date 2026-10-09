@@ -70,7 +70,7 @@ describe("assignSeries", () => {
 
 test("a navigation link reaches every other member until it leaves", () => {
   const link = new NavigationLink();
-  const seen: [string, WorldPoint][] = [];
+  const seen: [string, WorldPoint | null][] = [];
   const a = link.join((point) => seen.push(["a", point]));
   const b = link.join((point) => seen.push(["b", point]));
   link.join((point) => seen.push(["c", point]));
@@ -82,6 +82,12 @@ test("a navigation link reaches every other member until it leaves", () => {
     ["c", [1, 2, 3]],
     ["c", [4, 5, 6]],
   ]);
+  // A viewer without patient geometry sends its place by index.
+  const fractions: (number | undefined)[] = [];
+  const d = link.join((point, fraction) => fractions.push(point === null ? fraction : -1));
+  a.navigate(null, 0.5);
+  d.leave();
+  expect(fractions).toEqual([0.5]);
 });
 
 /** A viewer that follows and moves the cells' shared position, with a tool and a key. */
@@ -91,7 +97,7 @@ function CellViewer({ target, layout }: ViewerProps) {
   const navigate = useRef<(point: WorldPoint) => void>(undefined);
   useEffect(() => {
     if (!link) return;
-    const joined = link.join((point) => setAt(point.join(",")));
+    const joined = link.join((point) => setAt(point?.join(",") ?? "none"));
     navigate.current = joined.navigate;
     return joined.leave;
   }, [link]);

@@ -369,3 +369,104 @@ describe("enhanced multi-frame DICOM (volume-v1 §3)", () => {
     expect(volume.ok && volume.geometry.dimensions).toEqual([8, 8, 3]);
   });
 });
+
+describe("more formats (WP-68)", () => {
+  const nhdr = (lines: readonly string[]) =>
+    ascii(
+      `${["NRRD0004", "type: uchar", "dimension: 3", "sizes: 2 2 2", "space: left-posterior-superior", "space directions: (1,0,0) (0,1,0) (0,0,1)", ...lines].join("\n")}\n`,
+    );
+  const voxels = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  /** The seed's NIfTI-1 split into a `.hdr` (magic `ni1`, voxels at offset 0) and an `.img`. */
+  const pair = (clean: Uint8Array) => {
+    const hdr = clean.slice(0, 348);
+    hdr.set(ascii("ni1\0"), 344);
+    new DataView(hdr.buffer).setFloat32(108, 0, true);
+    return { hdr, img: clean.slice(352) };
+  };
+  const clean = niftiVolume(4, 4, 2);
+  const { hdr, img } = pair(clean);
+  const list = [
+    file("P1/t1.hdr", hdr),
+    file("P1/t1.img", img),
+    file("P1/lonely.img", img),
+    file("P2/split.nhdr", nhdr(["encoding: raw", "data file: split-%d.raw 1 2 1"])),
+    file("P2/split-1.raw", voxels.subarray(0, 4)),
+    file("P2/split-2.raw", voxels.subarray(4)),
+    file(
+      "P2/listed.nhdr",
+      concat([nhdr(["encoding: raw", "data file: LIST"]), ascii("a.raw\nb.raw\n")]),
+    ),
+    file("P2/a.raw", voxels.subarray(0, 4)),
+    file("P2/b.raw", voxels.subarray(4)),
+    file("P2/hex.nrrd", concat([nhdr(["encoding: hex"]), ascii("\n0102030405060708\n")])),
+    file("P3/packed.nhdr", nhdr(["encoding: bzip2", "data file: packed.raw.bz2"])),
+    file("P3/packed.raw.bz2", ascii("BZh9")),
+  ];
+  const index = (path: string) => list.findIndex((entry) => entry.path === path);
+
+  it("pairs .hdr/.img and the data files of NRRD headers, and says why bzip2 is refused", async () => {
+    const { series, rejected } = await opened(volume(), [brain], list);
+    expect(rejected).toEqual(
+      [
+        { file: index("P1/lonely.img"), code: "nifti-pair" },
+        { file: index("P3/packed.nhdr"), code: "nrrd-bzip2" },
+        { file: index("P3/packed.raw.bz2"), code: "nrrd-bzip2" },
+      ].sort((a, b) => a.file - b.file),
+    );
+    expect(byLabel(series, "t1.hdr")).toMatchObject({
+      format: "nifti",
+      patient: "P1",
+      assets: [[index("P1/t1.hdr"), index("P1/t1.img")]],
+    });
+    expect(byLabel(series, "split.nhdr").assets).toEqual([
+      [index("P2/split.nhdr"), index("P2/split-1.raw"), index("P2/split-2.raw")],
+    ]);
+    expect(byLabel(series, "listed.nhdr").assets).toEqual([
+      [index("P2/listed.nhdr"), index("P2/a.raw"), index("P2/b.raw")],
+    ]);
+  });
+
+  it("prepares one attached or single file of each", async () => {
+    const pipeline = volume();
+    const { series } = await opened(pipeline, [brain], list);
+    const nifti = await pipeline.prepare(byLabel(series, "t1.hdr"), 0, context(brain));
+    expect(Buffer.from(nifti.bytes).equals(Buffer.from(clean))).toBe(true);
+    expect(validate("urn:ygg:schema:data:entity-meta:1", nifti.meta).ok).toBe(true);
+    for (const label of ["split.nhdr", "listed.nhdr", "hex.nrrd"]) {
+      const nrrd = await pipeline.prepare(byLabel(series, label), 0, context(brain));
+      const text = new TextDecoder("latin1").decode(nrrd.bytes);
+      expect(text).toContain("encoding: raw\n");
+      expect(text).not.toContain("data file");
+      expect(new Uint8Array(nrrd.bytes).slice(-8)).toEqual(voxels);
+    }
+  });
+});
+
+describe("radiographs (WP-68)", () => {
+  it("records Patient Orientation for viewers' orientation letters", async () => {
+    const pipeline = createIngest({ formats: ["dicom"], dicomModalities: ["DX"] });
+    const xray: ManifestModality = { id: "xray", plugin: "ygg.image2d@1", formats: ["dicom"] };
+    const [dx] = ctSeries("Doe^Jane", {
+      slices: 1,
+      size: 8,
+      modality: "DX",
+      patientOrientation: ["L", "F"],
+    }).files;
+    const { series } = await opened(pipeline, [xray], [file("chest.dcm", dx ?? ascii(""))]);
+    const [only] = series as [ScannedSeries];
+    const { meta } = await pipeline.prepare(only, 0, context(xray));
+    expect(validate("urn:ygg:schema:data:entity-meta:1", meta).ok).toBe(true);
+    expect(meta.dicom).toMatchObject({ patientOrientation: ["L", "F"] });
+    expect(meta.dicom?.imageOrientationPatient).toBeUndefined();
+  });
+});
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}

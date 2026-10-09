@@ -4,7 +4,7 @@
  * length and the window presets. No Cornerstone import, so they run in unit tests.
  */
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
-import { cross, dot, type Vec3 } from "./geometry.ts";
+import { add, cross, dot, scaled, sub, type Vec3 } from "./geometry.ts";
 
 export type { Vec3 };
 
@@ -75,6 +75,117 @@ export function edgeLabels(viewUp: Vec3, viewPlaneNormal: Vec3) {
     right: orientationLabel(right),
   };
 }
+
+const OPPOSITE: Readonly<Record<string, string>> = {
+  A: "P",
+  P: "A",
+  R: "L",
+  L: "R",
+  H: "F",
+  F: "H",
+};
+
+/** DICOM's patient letters as the viewers draw them: head and feet are S and I. */
+const shown = (letters: string) => letters.replaceAll("H", "S").replaceAll("F", "I");
+
+/**
+ * The letters at the four canvas edges of a projection image without Image Orientation
+ * (Patient), from its Patient Orientation (0020,0020): `rows` is the direction towards the last
+ * column, `columns` towards the last row. Each edge takes the image axis its screen direction
+ * runs along most, so the camera's turns and flips (EXIF, a reset) are followed. `rowAxis` and
+ * `columnAxis` are the world directions of the image's rows and columns (the image data's
+ * direction), `viewUp` and `viewPlaneNormal` the camera's.
+ */
+export function patientOrientationEdges(
+  [rows, columns]: readonly [string, string],
+  rowAxis: Vec3,
+  columnAxis: Vec3,
+  viewUp: Vec3,
+  viewPlaneNormal: Vec3,
+) {
+  const opposite = (letters: string) => [...letters].map((c) => OPPOSITE[c] ?? c).join("");
+  const right = cross(viewUp, viewPlaneNormal);
+  const label = (screen: Vec3) => {
+    const alongRows = dot(screen, rowAxis);
+    const alongColumns = dot(screen, columnAxis);
+    const letters =
+      Math.abs(alongRows) >= Math.abs(alongColumns)
+        ? alongRows >= 0
+          ? rows
+          : opposite(rows)
+        : alongColumns >= 0
+          ? columns
+          : opposite(columns);
+    return shown(letters);
+  };
+  const flip = (v: Vec3): Vec3 => [-v[0], -v[1], -v[2]];
+  return {
+    top: label(viewUp),
+    bottom: label(flip(viewUp)),
+    left: label(flip(right)),
+    right: label(right),
+  };
+}
+
+/** Where an image of a stack lies in patient space: its centre and its plane's normal. */
+export interface StackPlane {
+  readonly centre: Vec3;
+  readonly normal: Vec3;
+}
+
+/**
+ * The plane of each image of {@link stackImages}, from the asset metadata (position, orientation,
+ * spacing, size; a multi-frame instance's frame positions); null when an image has none, so the
+ * stack has no geometry and linked navigation goes by index.
+ */
+export function stackPlanes(
+  assets: readonly ViewerAsset[],
+  images: readonly StackImage[],
+): StackPlane[] | null {
+  const byId = new Map(assets.map((asset) => [asset.id, asset.meta.dicom] as const));
+  const planes: StackPlane[] = [];
+  for (const { assetId, frame } of images) {
+    const dicom = byId.get(assetId);
+    const iop = dicom?.imageOrientationPatient;
+    const position = dicom?.framePositions
+      ? dicom.framePositions[(frame ?? 1) - 1]
+      : frame === undefined || (dicom?.frames ?? 1) <= 1
+        ? dicom?.imagePositionPatient
+        : undefined;
+    if (!dicom || !iop || !position) return null;
+    const row: Vec3 = [iop[0], iop[1], iop[2]];
+    const column: Vec3 = [iop[3], iop[4], iop[5]];
+    const [rowSpacing = 1, columnSpacing = 1] = dicom.pixelSpacing ?? [];
+    const centre = add(
+      add(position as Vec3, scaled(row, (((dicom.columns ?? 1) - 1) / 2) * columnSpacing)),
+      scaled(column, (((dicom.rows ?? 1) - 1) / 2) * rowSpacing),
+    );
+    planes.push({ centre, normal: cross(row, column) });
+  }
+  return planes;
+}
+
+/** The image of a stack whose plane is nearest to a patient point (measured along its normal). */
+export function nearestImage(planes: readonly StackPlane[], point: Vec3): number {
+  let best = 0;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const [index, { centre, normal }] of planes.entries()) {
+    const d = Math.abs(dot(sub(point, centre), normal));
+    if (d < distance - 1e-6) {
+      best = index;
+      distance = d;
+    }
+  }
+  return best;
+}
+
+/** A place in a stack as a fraction (0 first, 1 last), for linked navigation by index. */
+export const stackFraction = (index: number, count: number) =>
+  count > 1 ? index / (count - 1) : 0;
+
+/** The image of a stack of `count` at a fraction of its length. */
+export const imageAtFraction = (fraction: number, count: number) =>
+  Math.min(count - 1, Math.max(0, Math.round(fraction * (count - 1))));
 
 export interface Presentation {
   /** Degrees, applied after the flip. */

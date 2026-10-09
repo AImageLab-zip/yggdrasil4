@@ -148,6 +148,11 @@ export interface CtSeriesOptions {
   readonly echoes?: number;
   /** The acquisition plane (axial): the images' row and column directions. */
   readonly plane?: CtPlane;
+  /**
+   * A projection image (WP-68): no Image Position or Orientation (Patient), no frame of reference
+   * and no slice location, and this Patient Orientation (0020,0020), as radiographs carry.
+   */
+  readonly patientOrientation?: readonly [string, string];
 }
 
 export type CtPlane = "axial" | "coronal" | "sagittal";
@@ -243,10 +248,14 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       text(0x0020_000e, "UI", seriesUid),
       text(0x0020_0011, "IS", "1"),
       text(0x0020_0013, "IS", String(at + 1)),
-      text(0x0020_0032, "DS", `${ix}\\${iy}\\${iz}`),
-      text(0x0020_0037, "DS", [...r, ...c].join("\\")),
-      text(0x0020_0052, "UI", frameUid),
-      text(0x0020_1041, "DS", String((slice - slices / 2) * thickness)),
+      ...(options.patientOrientation
+        ? [text(0x0020_0020, "CS", options.patientOrientation.join("\\"))]
+        : [
+            text(0x0020_0032, "DS", `${ix}\\${iy}\\${iz}`),
+            text(0x0020_0037, "DS", [...r, ...c].join("\\")),
+            text(0x0020_0052, "UI", frameUid),
+            text(0x0020_1041, "DS", String((slice - slices / 2) * thickness)),
+          ]),
       uint16(0x0028_0002, 1),
       text(0x0028_0004, "CS", "MONOCHROME2"),
       uint16(0x0028_0010, size),
@@ -741,6 +750,83 @@ export function photoPng(width = 256, height = 192): Uint8Array {
     chunk("IDAT", deflateSync(raw)),
     chunk("IEND", new Uint8Array()),
   ]);
+}
+
+/** What {@link grey16Png} holds: two halves of values above 8 bits. */
+export const GREY16_PNG = { width: 64, height: 32, left: 1000, right: 1100 } as const;
+
+/**
+ * A 16-bit greyscale PNG (WP-68) of {@link GREY16_PNG}'s size: the left half `left`, the right
+ * half `right`, with a ramp of ±8 down the rows, so an 8-bit reduction (value / 257) shows the two
+ * halves nearly alike while a window on 1000–1100 tells them apart. Each row uses a filter in turn
+ * (none, sub, up, average, Paeth), and `interlaced` stores it with Adam7, so a decoder's every path
+ * runs.
+ */
+export function grey16Png({ interlaced = false } = {}): Uint8Array {
+  const { width, height, left, right } = GREY16_PNG;
+  const value = (x: number, y: number) =>
+    (x < width / 2 ? left : right) + Math.round(((y - height / 2) / height) * 16);
+  const passes = interlaced
+    ? [
+        [0, 0, 8, 8],
+        [4, 0, 8, 8],
+        [0, 4, 4, 8],
+        [2, 0, 4, 4],
+        [0, 2, 2, 4],
+        [1, 0, 2, 2],
+        [0, 1, 1, 2],
+      ]
+    : [[0, 0, 1, 1]];
+  const lines: Uint8Array[] = [];
+  let row = 0;
+  for (const [x0 = 0, y0 = 0, dx = 1, dy = 1] of passes) {
+    const w = Math.ceil(Math.max(0, width - x0) / dx);
+    let previous = new Uint8Array(w * 2);
+    for (let y = y0; y < height && w > 0; y += dy) {
+      const line = new Uint8Array(w * 2);
+      for (let i = 0; i < w; i++) {
+        const v = value(x0 + i * dx, y);
+        line[2 * i] = v >> 8;
+        line[2 * i + 1] = v & 0xff;
+      }
+      const filter = row++ % 5;
+      lines.push(concat([new Uint8Array([filter]), filterLine(filter, line, previous, 2)]));
+      previous = line;
+    }
+  }
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = 16;
+  header[9] = 0; // Greyscale.
+  header[12] = interlaced ? 1 : 0;
+  return concat([
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(concat(lines))),
+    chunk("IEND", new Uint8Array()),
+  ]);
+}
+
+/** Applies PNG filter `type` to a scanline (PNG §9), from the unfiltered line above. */
+function filterLine(type: number, line: Uint8Array, above: Uint8Array, bpp: number): Uint8Array {
+  const out = new Uint8Array(line.length);
+  for (let i = 0; i < line.length; i++) {
+    const a = i >= bpp ? (line[i - bpp] ?? 0) : 0;
+    const b = above[i] ?? 0;
+    const c = i >= bpp ? (above[i - bpp] ?? 0) : 0;
+    const p = a + b - c;
+    const paeth =
+      Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c)
+        ? a
+        : Math.abs(p - b) <= Math.abs(p - c)
+          ? b
+          : c;
+    const predictor = [0, a, b, (a + b) >> 1, paeth][type] ?? 0;
+    out[i] = ((line[i] ?? 0) - predictor) & 0xff;
+  }
+  return out;
 }
 
 /** The colours of {@link orientationPng}'s markers. */

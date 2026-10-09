@@ -524,6 +524,13 @@ export interface DicomAssetStructure {
    */
   sliceThickness?: number;
   /**
+   * Patient Orientation (0020,0020): the patient directions of the rows (towards the last column) and of the columns (towards the last row), each one to three of the letters A, P, R, L, H and F, strongest first. Viewers draw orientation letters from it on images without Image Orientation (Patient), such as radiographs.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  patientOrientation?: [string, string];
+  /**
    * Image Position (Patient) of each frame of an enhanced multi-frame instance, in frame order (frame 1 first), from its Per-frame or Shared Functional Groups (Plane Position Sequence; volume-v1.md §3). Present only when there is one per frame (`frames` of them) and every frame has the same orientation and pixel spacing, which `imageOrientationPatient`, `pixelSpacing` and `sliceThickness` then hold, taken from the functional groups (Plane Orientation and Pixel Measures Sequences).
    *
    * @minItems 1

@@ -149,16 +149,17 @@ async function loadPicture(imageId: string): Promise<Types.IImage> {
  * keeps Cornerstone's defaults (1 per pixel), which it flags as `usingDefaultValues`, so viewers
  * know there are no millimetres.
  */
-function pictureModules({ width, height, samples }: DecodedImage): Record<string, unknown> {
+function pictureModules({ width, height, samples, pixels }: DecodedImage): Record<string, unknown> {
+  const bits = pixels instanceof Uint16Array ? 16 : 8;
   return {
     [Enums.MetadataModules.IMAGE_PIXEL]: {
       samplesPerPixel: samples,
       photometricInterpretation: samples === 1 ? "MONOCHROME2" : "RGB",
       rows: height,
       columns: width,
-      bitsAllocated: 8,
-      bitsStored: 8,
-      highBit: 7,
+      bitsAllocated: bits,
+      bitsStored: bits,
+      highBit: bits - 1,
       pixelRepresentation: 0,
     },
     [Enums.MetadataModules.IMAGE_PLANE]: { rows: height, columns: width },
@@ -177,7 +178,7 @@ function pictureImage(imageId: string, { width, height, pixels, samples }: Decod
   const { min, max } = color ? { min: 0, max: 255 } : utilities.getMinMax(pixels);
   return {
     imageId,
-    dataType: "Uint8Array",
+    dataType: pixels instanceof Uint16Array ? "Uint16Array" : "Uint8Array",
     color,
     rgba: false,
     numberOfComponents: samples,

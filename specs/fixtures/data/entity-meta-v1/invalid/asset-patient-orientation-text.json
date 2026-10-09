@@ -1,0 +1,10 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "rows": 2048,
+    "columns": 1680,
+    "patientOrientation": ["L", "Doe"]
+  }
+}

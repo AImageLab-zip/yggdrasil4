@@ -1,0 +1,14 @@
+{
+  "kind": "asset",
+  "format": "dicom",
+  "mediaType": "application/dicom",
+  "dicom": {
+    "sopInstanceUid": "2.25.223456789012345678901234567890",
+    "instanceNumber": 1,
+    "frames": 1,
+    "rows": 2048,
+    "columns": 1680,
+    "pixelSpacing": [0.15, 0.15],
+    "patientOrientation": ["L", "F"]
+  }
+}

@@ -36,6 +36,8 @@ export interface ViewerHook {
     parallelScale: number;
     voi: { lower: number; upper: number } | undefined;
   };
+  /** Sets the window (modality values) and waits until it is drawn. */
+  setVoi(lower: number, upper: number): Promise<void>;
 }
 
 /** The hooks of a volume viewer: one entry per viewport, by its plane key. */
@@ -167,6 +169,12 @@ export function exposeViewer(
         parallelScale,
         voi: range ? { lower: range.lower, upper: range.upper } : undefined,
       };
+    },
+    async setVoi(lower, upper) {
+      const done = drawn(element);
+      viewport.setProperties({ voiRange: { lower, upper } });
+      viewport.render();
+      await done;
     },
   };
 }

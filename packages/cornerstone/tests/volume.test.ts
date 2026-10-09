@@ -65,7 +65,7 @@ function toNifti2(nifti1: Uint8Array): Uint8Array {
 }
 
 /** The orientation phantom as an attached NRRD in `space`, sampled on the NIfTI grid's axes. */
-function phantomNrrd(space: "RAS" | "LPS", encoding: "raw" | "gzip" | "text"): Uint8Array {
+function phantomNrrd(space: "RAS" | "LPS", encoding: "raw" | "gzip" | "text" | "hex"): Uint8Array {
   const dims = [41, 37, 33] as const;
   // LPS steps: i towards the patient's left, j anterior, k superior.
   const steps: Vec3[] = [
@@ -115,6 +115,13 @@ function phantomNrrd(space: "RAS" | "LPS", encoding: "raw" | "gzip" | "text"): U
       view.setInt16(2 * i, value, false);
     });
     if (encoding === "gzip") data = gzipSync(data);
+    if (encoding === "hex") {
+      data = new TextEncoder().encode(
+        Buffer.from(data)
+          .toString("hex")
+          .replace(/(.{64})/g, "$1\n"),
+      );
+    }
   }
   const out = new Uint8Array(header.length + data.length);
   out.set(new TextEncoder().encode(header));
@@ -203,6 +210,7 @@ describe("readVolumeFile: NRRD (volume-v1 §5)", () => {
     ["RAS", "raw"],
     ["LPS", "gzip"],
     ["RAS", "text"],
+    ["LPS", "hex"],
   ] as const)("maps a %s phantom (%s, big-endian) to patient space", async (space, encoding) => {
     const volume = await readVolumeFile(phantomNrrd(space, encoding), "nrrd");
     close(volume.geometry.direction.flat(), [1, 0, 0, 0, -1, 0, 0, 0, 1]);

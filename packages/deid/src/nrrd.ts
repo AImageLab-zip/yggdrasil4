@@ -1,9 +1,10 @@
 // NRRD de-identification (spec §7): the header is written again from the parsed and checked values
 // of its geometry and encoding fields; comments, key/value pairs, descriptive fields and anything
 // that does not parse go (review finding L3). The data keeps exactly the declared voxels: raw
-// bytes are copied, gzip data is inflated (bounded) and recompressed, text and hex data are parsed
-// and written again. A detached header and its data file become one attached NRRD, so the data
-// file's name goes too.
+// bytes are copied, gzip data is inflated (bounded) and recompressed, text data is parsed and
+// written again, and hex data becomes raw bytes (WP-68). A detached header and its data files (one,
+// or several: `data file: LIST` and `%d` name patterns) become one attached NRRD, so the data
+// files' names go too.
 import { ascii, concat, gunzip, gzip, INFLATE_SLACK, latin1 } from "./bytes.ts";
 import { DeidError } from "./errors.ts";
 import type { FieldChange, FileDeidResult } from "./file.ts";
@@ -156,6 +157,8 @@ interface Header {
   readonly fields: ReadonlyMap<string, string>;
   /** Where the data of an attached NRRD starts: after the header's empty line. */
   readonly dataAt?: number;
+  /** The file names after `data file: LIST`, one per line to the header's end. */
+  readonly list: readonly string[];
 }
 
 function readHeader(file: Uint8Array): Header {
@@ -164,6 +167,7 @@ function readHeader(file: Uint8Array): Header {
   let magic: string | undefined;
   let at = 0;
   let dataAt: number | undefined;
+  let list: string[] | undefined;
   while (at < file.length) {
     const newline = file.indexOf(0x0a, at);
     const end = newline === -1 ? file.length : newline;
@@ -175,6 +179,10 @@ function readHeader(file: Uint8Array): Header {
     } else if (text === "") {
       dataAt = at;
       break;
+    } else if (list) {
+      // `data file: LIST`: the header's remaining lines name the data files.
+      if (list.length >= MAX_DATA_FILES) throw invalid("Too many data files");
+      list.push(text);
     } else if (text.startsWith("#")) {
       lines.push({ name: "comment", value: "" });
     } else {
@@ -189,29 +197,83 @@ function readHeader(file: Uint8Array): Header {
         if (fields.has(field)) throw invalid(`Repeated field ${name}`);
         fields.set(field, value);
         lines.push({ field, name, value });
+        if (field === "datafile" && /^LIST(?: |$)/.test(value)) list = [];
       } else {
         throw invalid("Not an NRRD header line");
       }
     }
   }
   if (magic === undefined) throw invalid("Not an NRRD file");
-  return { magic, lines, fields, dataAt };
+  if (list && list.length === 0) throw invalid("data file: LIST names no file");
+  return { magic, lines, fields, dataAt, list: list ?? [] };
 }
 
-function dataFileName(fields: ReadonlyMap<string, string>): string | undefined {
-  const name = fields.get("datafile");
-  if (name !== undefined && (name === "LIST" || name.startsWith("LIST ") || name.includes("%"))) {
-    throw invalid("Data split over several files is not supported");
-  }
-  return name;
+/** The most data files one header may name. */
+const MAX_DATA_FILES = 65536;
+
+interface DataFiles {
+  readonly names: readonly string[];
+  /** The dimension of each file's slab: the first `subdim` axes (all of them for one file). */
+  readonly subdim?: number;
 }
 
 /**
- * The data file a detached NRRD header (`.nhdr`) names, relative to the header's folder, for the
- * caller to pass to {@link deidentifyNrrd}; undefined for an attached NRRD.
+ * The data files of a detached header: one name, a `LIST [subdim]` of names, or a name pattern
+ * `<format> <min> <max> <step> [subdim]` whose one `%d` (`%03d`, `%3d`) takes each number from
+ * min to max by step.
  */
-export function nrrdDataFile(header: Uint8Array): string | undefined {
-  return dataFileName(readHeader(header).fields);
+function dataFiles(header: Header): DataFiles | undefined {
+  const value = header.fields.get("datafile");
+  if (value === undefined) return undefined;
+  const subdimOf = (word: string | undefined) =>
+    word === undefined ? undefined : integer(word, "data file subdimension", 1);
+  if (/^LIST(?: |$)/.test(value)) {
+    const [, subdim, ...rest] = value.split(/ +/);
+    if (rest.length > 0) throw invalid("Invalid data file");
+    return { names: header.list, subdim: subdimOf(subdim) };
+  }
+  if (!value.includes("%")) {
+    if (hasControl(value) || value.trim() === "") throw invalid("Invalid data file");
+    return { names: [value] };
+  }
+  // The pattern may hold spaces (names do); its numbers are the line's last three or four words.
+  const parts = /^(.+?) +([+-]?\d+) +([+-]?\d+) +([+-]?\d+)(?: +(\d+))? *$/.exec(value);
+  const [, format = "", min, max, step, subdim] = parts ?? [];
+  const pattern = /^([^%]*)%(0?)(\d*)d([^%]*)$/.exec(format);
+  if (!pattern || hasControl(format)) throw invalid("Invalid data file");
+  const [, before = "", zero, width, after = ""] = pattern;
+  const from = integer(min, "data file", Number.MIN_SAFE_INTEGER);
+  const to = integer(max, "data file", Number.MIN_SAFE_INTEGER);
+  const by = integer(step, "data file", Number.MIN_SAFE_INTEGER);
+  if (by === 0 || (to - from) / by < 0) throw invalid("Invalid data file");
+  if (Math.floor((to - from) / by) + 1 > MAX_DATA_FILES) throw invalid("Too many data files");
+  const names: string[] = [];
+  for (let n = from; by > 0 ? n <= to : n >= to; n += by) {
+    const digits = String(Math.abs(n)).padStart(
+      Math.max(0, Number(width || 0) - (n < 0 ? 1 : 0)),
+      zero ? "0" : " ",
+    );
+    names.push(`${before}${n < 0 ? "-" : ""}${digits}${after}`);
+  }
+  return { names, subdim: subdimOf(subdim) };
+}
+
+/**
+ * The data files a detached NRRD header (`.nhdr`) names, in order and relative to the header's
+ * folder, for the caller to pass to {@link deidentifyNrrd}; undefined for an attached NRRD.
+ */
+export function nrrdDataFiles(header: Uint8Array): string[] | undefined {
+  const names = dataFiles(readHeader(header))?.names;
+  return names ? [...names] : undefined;
+}
+
+/**
+ * The encoding an NRRD header declares, by its canonical name (`raw`, `text`, `hex`, `gzip`,
+ * `bzip2`), so a caller can explain a refusal; undefined when it names none we know.
+ */
+export function nrrdEncoding(header: Uint8Array): string | undefined {
+  const value = readHeader(header).fields.get("encoding")?.trim().toLowerCase();
+  return value === undefined ? undefined : ENCODINGS.get(value);
 }
 
 // --- Parsing values ---------------------------------------------------------------------------------
@@ -302,8 +364,11 @@ function parseFields(fields: ReadonlyMap<string, string>): Parsed {
   const encodingName = one("encoding").toLowerCase();
   const encoding = ENCODINGS.get(encodingName);
   if (encoding === undefined) throw invalid("Unknown or missing encoding");
-  if (encoding === "bzip2") throw invalid("bzip2 encoding is not supported");
-  kept.set("encoding", `encoding: ${encodingName}`);
+  if (encoding === "bzip2") {
+    throw invalid("bzip2 encoding is not supported: save the volume as raw or gzip");
+  }
+  // Hex data is written as raw bytes (WP-68).
+  kept.set("encoding", `encoding: ${encoding === "hex" ? "raw" : encodingName}`);
 
   if (fields.has("endian")) {
     const endian = one("endian").toLowerCase();
@@ -405,69 +470,85 @@ function parseFields(fields: ReadonlyMap<string, string>): Parsed {
 // --- De-identification ------------------------------------------------------------------------------
 
 /**
- * De-identifies an attached NRRD, or a detached header with its data file. The result is always
- * one attached NRRD in the header's byte order and encoding.
+ * De-identifies an attached NRRD, or a detached header with its data files (in the order
+ * {@link nrrdDataFiles} lists them). The result is always one attached NRRD in the header's byte
+ * order and encoding, except hex data, which becomes raw.
  */
 export async function deidentifyNrrd(
   file: Uint8Array,
-  dataFile?: Uint8Array,
+  data?: Uint8Array | readonly Uint8Array[],
 ): Promise<FileDeidResult> {
   const header = readHeader(file);
+  const given = data === undefined ? [] : data instanceof Uint8Array ? [data] : [...data];
   const changes: FieldChange[] = [];
-  let data: Uint8Array;
-  if (dataFileName(header.fields) === undefined) {
-    if (dataFile) throw invalid("An attached NRRD has no separate data file");
+  const parsed = parseFields(header.fields);
+  const detached = dataFiles(header);
+  let parts: Uint8Array[];
+  let subdim = parsed.dimension;
+  if (detached === undefined) {
+    if (given.length > 0) throw invalid("An attached NRRD has no separate data file");
     if (header.dataAt === undefined) throw invalid("The NRRD has no data");
-    data = file.subarray(header.dataAt);
+    parts = [file.subarray(header.dataAt)];
   } else {
-    if (!dataFile) throw invalid("The detached header's data file is missing");
-    data = dataFile;
-    changes.push({ field: "data file", action: "X" });
+    if (given.length !== detached.names.length) {
+      throw invalid("The detached header's data files are missing");
+    }
+    parts = given;
+    // One file holds everything; several hold slabs of the first `subdim` axes each.
+    subdim =
+      detached.subdim ?? (detached.names.length === 1 ? parsed.dimension : parsed.dimension - 1);
+    if (subdim > parsed.dimension) throw invalid("Invalid data file subdimension");
+    const files = parsed.sizes.slice(subdim).reduce((product, n) => product * n, 1);
+    if (files !== parts.length) throw invalid("The data files do not match the sizes");
+    changes.push({ field: parts.length === 1 ? "data file" : "data files", action: "X" });
   }
 
-  const parsed = parseFields(header.fields);
   const { encoding } = parsed;
-  const count = parsed.sizes.reduce((product, n) => product * n, 1);
+  const count = parsed.sizes.slice(0, subdim).reduce((product, n) => product * n, 1);
   const size = count * parsed.elementSize;
-  if (!Number.isSafeInteger(size)) throw invalid("Invalid type or sizes");
+  if (!Number.isSafeInteger(size * parts.length)) throw invalid("Invalid type or sizes");
   const lineSkip = skip(header.fields.get("lineskip"), 0);
   const byteSkip = skip(header.fields.get("byteskip"), -1);
   if (encoding !== "raw" && (lineSkip !== 0 || byteSkip !== 0)) {
     throw invalid("line skip and byte skip are supported with raw encoding only");
   }
-  const trailing = () => changes.push({ field: "trailing data", action: "X" });
+  const once = new Set<string>();
+  const note = (field: string) => {
+    if (once.has(field)) return;
+    once.add(field);
+    changes.push({ field, action: "X" });
+  };
 
   let kept: Uint8Array;
   if (encoding === "raw") {
-    // Only the data stays: skipped bytes can be another format's header.
-    let start = 0;
-    for (let line = 0; line < lineSkip; line++) {
-      const newline = data.indexOf(0x0a, start);
-      if (newline === -1) throw invalid("line skip passes the end of the data");
-      start = newline + 1;
-    }
-    start = byteSkip === -1 ? data.length - size : start + byteSkip;
-    if (start < 0 || data.length < start + size) throw invalid("The data is truncated");
-    kept = data.subarray(start, start + size);
-    if (start > 0) changes.push({ field: "skipped data", action: "X" });
-    if (data.length > start + size) trailing();
+    kept = concat(parts.map((part) => rawSlab(part, size, lineSkip, byteSkip, note)));
   } else if (encoding === "gzip") {
     // Exactly the declared voxels, recompressed: text inflated after them goes, and so do the
     // gzip header's file name, comment and time.
-    const inflated = await gunzip(data, size + INFLATE_SLACK);
-    if (inflated.length < size) throw invalid("The data is truncated");
-    if (inflated.length > size) trailing();
-    kept = await gzip(inflated.subarray(0, size));
+    const slabs: Uint8Array[] = [];
+    for (const part of parts) {
+      const inflated = await gunzip(part, size + INFLATE_SLACK);
+      if (inflated.length < size) throw invalid("The data is truncated");
+      if (inflated.length > size) note("trailing data");
+      slabs.push(inflated.subarray(0, size));
+    }
+    kept = await gzip(concat(slabs));
   } else if (encoding === "text") {
     if (parsed.block) throw invalid("Block data cannot be text");
-    const { values, rest } = textValues(data, count);
+    const values = parts.flatMap((part) => {
+      const { values: slab, rest } = textValues(part, count);
+      if (rest) note("trailing data");
+      return slab;
+    });
     kept = ascii(`${rows(values, parsed.sizes[0] ?? 1, " ")}\n`);
-    if (rest) trailing();
   } else {
-    const { bytes, rest } = hexBytes(data, size);
-    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
-    kept = ascii(`${rows(hex, 32, "")}\n`);
-    if (rest) trailing();
+    kept = concat(
+      parts.map((part) => {
+        const { bytes, rest } = hexBytes(part, size);
+        if (rest) note("trailing data");
+        return bytes;
+      }),
+    );
   }
 
   const lines = [header.magic];
@@ -479,6 +560,27 @@ export async function deidentifyNrrd(
     }
   }
   return { bytes: concat([ascii(`${lines.join("\n")}\n\n`), kept]), riskFlags: [], changes };
+}
+
+/** One file's raw voxels: skipped bytes (another format's header, say) and trailing ones go. */
+function rawSlab(
+  data: Uint8Array,
+  size: number,
+  lineSkip: number,
+  byteSkip: number,
+  note: (field: string) => void,
+): Uint8Array {
+  let start = 0;
+  for (let line = 0; line < lineSkip; line++) {
+    const newline = data.indexOf(0x0a, start);
+    if (newline === -1) throw invalid("line skip passes the end of the data");
+    start = newline + 1;
+  }
+  start = byteSkip === -1 ? data.length - size : start + byteSkip;
+  if (start < 0 || data.length < start + size) throw invalid("The data is truncated");
+  if (start > 0) note("skipped data");
+  if (data.length > start + size) note("trailing data");
+  return data.subarray(start, start + size);
 }
 
 /** Values joined by `separator`, `perRow` to a line. */

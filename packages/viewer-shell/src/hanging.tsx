@@ -30,19 +30,27 @@ const activate = defineMessage<{ label: string }>({
 /** A patient position, in LPS millimetres. */
 export type WorldPoint = readonly [number, number, number];
 
+/**
+ * What a linked viewer follows: the patient point the user moved to, or null when the viewer
+ * that moved has no patient geometry (a stack of pictures or of radiographs), and the place in
+ * that viewer's slices or images as a fraction (0 first, 1 last), for viewers that have no
+ * geometry either and follow by index.
+ */
+export type LinkFollower = (point: WorldPoint | null, fraction?: number) => void;
+
 /** The cells of a linked protocol share where the user navigates to. */
 export class NavigationLink {
-  private readonly members = new Set<(point: WorldPoint) => void>();
+  private readonly members = new Set<LinkFollower>();
 
   /**
    * Joins the link: `follow` runs whenever another member navigates. Returns `navigate`, to call
    * when the user moves this member, and `leave`.
    */
-  join(follow: (point: WorldPoint) => void) {
+  join(follow: LinkFollower) {
     this.members.add(follow);
     return {
-      navigate: (point: WorldPoint) => {
-        for (const member of [...this.members]) if (member !== follow) member(point);
+      navigate: (point: WorldPoint | null, fraction?: number) => {
+        for (const member of [...this.members]) if (member !== follow) member(point, fraction);
       },
       leave: () => {
         this.members.delete(follow);
