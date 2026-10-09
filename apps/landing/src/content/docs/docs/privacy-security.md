@@ -28,7 +28,7 @@ The upload screen shows what was removed from each file before you confirm. Pati
 - Each file and each annotation has its own key, derived from or sealed to the project key. Files are encrypted in 64 KiB chunks, so viewers download and decrypt only what they show.
 - Your own keys are generated in your browser. The server keeps them only inside an encrypted bundle that your passkey, a trusted device or your 24-word recovery code opens.
 - Signing in takes an email code; unlocking data takes a passkey, a trusted device or the recovery code. A stolen mailbox gives an attacker an empty account.
-- In the browser, private keys live in one isolated worker, and decrypted data stays in memory: it is never written to disk caches or browser storage unencrypted.
+- In the browser, private keys live in one isolated worker, and decrypted data stays in memory: it is never written to disk caches or browser storage unencrypted. Work in progress that autosaves on the device (answers, shapes, mask strokes, review reasons) is encrypted under the project key first.
 - All primitives come from audited libraries (libsodium, WebCrypto, HPKE as in RFC 9180). The container format, YGG1, is [published with test vectors](/docs/specs/).
 
 ## Membership is signed
@@ -37,7 +37,13 @@ Project admins sign every change to a project's membership, keys, manifest and p
 
 ## Processors get the least access that works
 
-An external processor receives only the keys of its job's inputs, sealed to its own public key. A project admin can instead grant a processor the whole project key; every member then sees a badge saying so. Processor results arrive as proposals for people to review, unless a task is set to accept them.
+An external processor receives only the keys of its job's inputs, sealed to its own public key; the browser that starts a job grants only inputs it verified to lie inside the job's target. A project admin can instead grant a processor the whole project key; every member then sees a badge saying so. Processor results arrive as proposals for people to review, unless a task is set to accept them.
+
+A processor is given the project's **root** (the hash that starts its signed history) by the admin, out of band: it refuses any other history, and the keys granted to it open only under the real one. Everything it writes is signed with its registered key, and members' browsers check that signature before showing or accepting a result. See the [processor SDK quickstart](/docs/processor-sdk/).
+
+## Exports leave the encryption, on purpose
+
+Only project admins export. An **export worker** the project registered decrypts exactly the data the admin chose and writes a plain zip, kept behind a link until it expires (1 to 30 days) and then deleted. With this server's export worker, the operator can see the data while it is packaged, and the archive is readable on the server until it expires; a worker the institution runs keeps the host out. The admin is told which before confirming, and the audit log records every step. See [Exporting data](/docs/export/).
 
 ## What the operator can see
 
@@ -52,12 +58,15 @@ Clinical values, pseudonyms, descriptions, images, annotation content and proces
 
 ## The honest limits
 
-- **Visible metadata.** Sizes, counts, timing, modality types and task progress are visible to the operator, as listed above.
+- **Visible metadata.** Sizes, counts, timing, modality types and task progress are visible to the operator, as listed above. The length of encrypted data reveals the length of what it encrypts.
 - **Site scoping** inside a project is enforced by the server only. Every member of a project holds its key.
-- **Removed members** may keep keys or data they cached before removal. Removing a member rotates the project key for new data.
-- **The server delivers the web app.** A malicious operator could ship altered JavaScript. Mitigations such as reproducible builds, signed releases and Subresource Integrity are planned; self-hosting removes the need to trust another operator.
-- **First contact** with a member's key is trust on first use. Safety codes let people verify it out of band.
-- **A trusted device** unlocks the keys for anyone who can use that browser profile. Locking only clears the keys from memory; remove the device, or never trust shared computers.
+- **Removed members** may keep keys or data they cached before removal. Removing a member rotates the project key for new data, but an operator working with a removed member could keep the other members writing under the old key by hiding the rotation from them.
+- **The server delivers the web app.** A malicious operator could ship altered JavaScript. The app's scripts carry Subresource Integrity hashes (the browser does not check those of its workers), the web build is reproducible from a release tag, and releases are signed with published hashes, so anyone can compare what a server sends with the release ([verify what you run](/docs/install/#verify-what-you-run)). Nothing in the browser checks the page itself; self-hosting removes the need to trust another operator.
+- **First contact** with a project or a member's key is trust on first use, and the server can tell which browsers are on first contact. Safety codes let people verify keys out of band.
+- **A trusted device** unlocks the keys for anyone who can use that browser profile. Locking only clears the keys from memory; remove the device, or never trust shared computers. Script running in the app on that profile (an injected script, a malicious dependency) could copy the keys for good.
+- **Invitees' email addresses** are in the project's signed history, which every member and processor reads.
+- **A new recovery code keeps the same keys.** Copies of the encrypted keys made before still open with the old code; if an old code may be compromised, ask the operator for a key reset instead.
+- **Export archives are not encrypted.** Until it expires, an archive on the server can be read by whoever holds its link (and its code, when the link has one), by the operator, and by anyone with access to the server's storage.
 - **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. Projects need at least two admins, and members should keep their recovery codes.
 
 ## Reporting a vulnerability

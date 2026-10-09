@@ -2,9 +2,9 @@
 
 Yggdrasil 4 stores medical images that browsers de-identify and encrypt before upload. The hosted service may hold **real patient data only after an external cryptography review has passed and its findings are fixed** (spec §8, §18). This folder is the package for that review.
 
-Status: **prepared, not yet sent.** The project owner reviews this package, picks the reviewers and the revision, and sends it. Nothing here has been seen by an external reviewer yet.
+Status: **ready to send, not yet sent.** Phase 1b is complete (WP-78 re-read this package against the code of its revision). The project owner reviews it, picks the reviewers, tags the revision (below) and sends it. Nothing here has been seen by an external reviewer yet.
 
-Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work packages of Phase 1b (WP-38 to WP-50) fixed each one or recorded it as a documented limit; the review's *Resolution* column names the work package and the test, or the limit. The rest of Phase 1b (autosave, export, follow-ups) still changes the code, so the revision to send is fixed after WP-78.
+Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work packages of Phase 1b (WP-38 to WP-50) fixed each one or recorded it as a documented limit; the review's *Resolution* column names the work package and the test, or the limit. WP-78 checked that every test the column names still exists and passes at the revision that closes Phase 1b, and that the code map's paths and functions are current. The rest of Phase 1b (autosave, export, the Phase 1 follow-ups; [threat-model.md](threat-model.md) §7) changed the code after the review, and is part of what is reviewed.
 
 ## What we ask the reviewers
 
@@ -20,7 +20,7 @@ The questions we would most like answered are at the end of [threat-model.md](th
 
 | Document | What it covers |
 | --- | --- |
-| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`) is summarised below. |
+| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`) and the additions of contracts release 1.2.0 are summarised below. |
 | [threat-model.md](threat-model.md) | Assets, adversaries, trust boundaries, what each protection holds against, the honest limits, and the questions for the reviewers. |
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
@@ -41,22 +41,34 @@ YGG1 1.1 (WP-46 to WP-50) answers findings M2, H2, M3 and L20 of the internal re
 - **Bundle updates** (§11.5, WP-43, domain `"YGG1-BUNDLE"`): a change to an account's stored keys is signed by its identity.
 - **Vectors:** `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json`, `output-signatures.json`, `log-anchors.json`, `parameters-hash.json` and `keys-bundle-updates.json`, checked in both languages. `small-objects.json` now uses version 1 types only (its 1.0 entries were context-bound types, which a 1.1 reader must refuse at version 1).
 - Earlier minor additions: the small-object types `project-text`, `trust-store`, `draft-store`, `index-cache` and `annotation-draft`, the client-side stores of §10.1–§10.4, and the `audit-reason` binding clarified.
-- After 1.1.0 (unreleased, WP-51): labelmap drafts (§10.5), local small objects of the type `labelmap-draft` under the derived key of the asset a mask will be uploaded as, so that one key seals a local small object before it seals that asset's container (the two AADs never coincide). WP-52 adds review drafts (§10.6), local small objects of the type `review-draft` under the reviewed annotation's derived key (a reason being typed, a verdict waiting to be sent).
-
 The contracts stay additive: new fields are optional in JSON Schema and required by YGG1 1.1's rules, so the release is `specs-v1.1.0` (`specs/README.md`, changelog).
+
+### After `specs-v1.1.0`: contracts release 1.2.0
+
+The rest of Phase 1b added to YGG1 without changing any layout, AAD or purpose of 1.1 (`git diff specs-v1.1.0 -- specs/ygg1` shows every line). The contracts' changelog lists them under 1.2.0, to be tagged `specs-v1.2.0` on the reviewed commit:
+
+- **Labelmap drafts** (§10.5, WP-51): local small objects of the type `labelmap-draft` under the derived key of the asset a mask will be uploaded as, so that one key seals a local small object before it seals that asset's container (the two AADs never coincide).
+- **Review drafts** (§10.6, WP-52): local small objects of the type `review-draft` under the reviewed annotation's derived key (a reason being typed, a verdict waiting to be sent).
+- **Export** (WP-54b; arch §18): the context-bound types `export-parameters` (an export's parameters, granted to the export worker) and `export-link` (the link token, and a protected link's code, sealed for the project's admins), both member-written with `derived` keys and bound to the project; an export's failure details and archive location are `job-log` objects bound to the export ID, signed by the export worker like a processor's. Export workers register with the processor record of §13.3 unchanged (entry `export`). New entries in `small-objects-v2.json` and `key-modes.json`, checked in both languages.
+- Outside YGG1: the export worker's API and the Yggdrasil Native Export (`specs/export/`), 2D labelmap grids and series of several volumes (`specs/geometry/volume-v1.md` §6, §7), and entity-metadata fields for multi-frame, multi-volume and radiograph orientation (`data/entity-meta-v1`).
 
 ## The revision under review
 
-Review one commit of `main`, named in the request. To pin it, the owner tags it (for example `g2-review-1`) and sends the tag, the commit hash and the archive:
+Review one commit of `main`, named in the request: the merge commit of WP-78 (Phase 1b close-out), or a later commit of `main` whose CI is green if the owner prefers. The owner tags it, archives it and sends the tag, the commit hash and the archive:
 
 ```bash
-git tag -s g2-review-1 <commit>          # signed tag on the reviewed commit
+git switch main && git pull
+git log -1 --format='%H %s'               # the commit to review; check its CI is green
+C=$(git rev-parse HEAD)
+git tag -s g2-review-1 -m "G2 review revision" "$C"   # signed tag on the reviewed commit
+git tag specs-v1.2.0 "$C"                 # the contracts release 1.2.0 (specs/README.md, changelog)
+git push origin g2-review-1 specs-v1.2.0
 git archive --format=tar.gz --prefix=yggdrasil-g2-review-1/ g2-review-1 \
   > yggdrasil-g2-review-1.tar.gz
-sha256sum yggdrasil-g2-review-1.tar.gz
+sha256sum yggdrasil-g2-review-1.tar.gz    # send the hash with the archive, by another channel
 ```
 
-The archive is the whole repository at that commit (AGPL-3.0); the documents above say where to start. Findings are reported privately as `SECURITY.md` describes, and each one is tracked to a fix or an accepted, documented limit before G2 is marked passed in `docs/plan/README.md`.
+Keep the archive and its SHA-256 with the review's records (for example attached to a draft GitHub release or a private issue for the review), so that findings can always be read against exactly what was sent. The archive is the whole repository at that commit (AGPL-3.0); the documents above say where to start. Findings are reported privately as `SECURITY.md` describes, and each one is tracked to a fix or an accepted, documented limit before G2 is marked passed in `docs/plan/README.md`.
 
 ## Running everything
 
@@ -66,6 +78,8 @@ Prerequisites: Node 26, pnpm 12, uv, and Docker for the integration tests.
 make setup                                 # JS and Python dependencies (locked)
 pnpm --filter @yggdrasil/crypto test       # TypeScript: vectors, RFC 9180, streaming, bundles, log
 uv run pytest sdk/python-processor/tests   # Python: the same vectors, RFC 9180, streaming, interop
+YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py \
+  sdk/python-processor/tests/test_labelmap_interop.py   # the live cross-language check, failing without Node
 make dev-up && make check                  # everything, with Postgres, S3 (Garage) and Mailpit
 make e2e                                   # the browser suite, golden path included
 ```

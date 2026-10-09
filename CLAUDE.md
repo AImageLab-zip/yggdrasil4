@@ -57,7 +57,8 @@ uv run ygg-admin create-user <email>         # an ordinary account for developme
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
 uv run ygg-admin reset-identity <email>      # clear an account's keys and end its sessions; admins then re-share after comparing safety codes
 uv run ygg-admin restore-keys <email>        # put back the bundle and slots the account's last change replaced (again: undo)
-YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT)
+YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT; test_export_worker.py: a 4 GiB export's peak RSS)
+YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)
 YGG_TOTALSEG_CT=<public CT .nii.gz> pnpm --filter @yggdrasil/web exec playwright test e2e/totalsegmentator.spec.ts   # opt-in: the TotalSegmentator image (ygg-totalseg) on a real CT, proposal accepted (examples/totalsegmentator/README.md)
 uv run ygg-processor keygen|check|run module:function   # the processor SDK's CLI (sdk/python-processor/README.md); check/run need --root <project root> (the register dialog shows it) or --tofu
 uv run ygg-export-worker descriptor|check|run [--output-dir d]   # the export worker (same SDK, keys from ygg-processor keygen; register the `descriptor` output byte for byte)

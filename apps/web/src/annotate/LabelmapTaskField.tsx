@@ -243,6 +243,10 @@ export function LabelmapTaskField({
   else if (working?.saving) saveState = intl.formatMessage(messages.saving);
   else if (working?.dirty)
     saveState = intl.formatMessage(working.local ? messages.kept : messages.unsaved);
+  // The mask is uploaded, but the slot's body naming it may not be on the server yet.
+  else if (state?.saving) saveState = intl.formatMessage(messages.saving);
+  else if (state?.dirty)
+    saveState = intl.formatMessage(state.local ? messages.kept : messages.unsaved);
   else if (state?.value !== undefined && state.server)
     saveState = intl.formatMessage(messages.saved);
 

@@ -27,6 +27,7 @@ export default defineConfig({
         { label: "Overview", link: "/docs/" },
         { label: "Install with Docker Compose", link: "/docs/install/" },
         { label: "Privacy and security model", link: "/docs/privacy-security/" },
+        { label: "Annotating", link: "/docs/annotate/" },
         { label: "Specifications", link: "/docs/specs/" },
         { label: "Processor SDK quickstart", link: "/docs/processor-sdk/" },
         { label: "Exporting data", link: "/docs/export/" },

@@ -4,7 +4,73 @@ These epics follow the MVP (spec §18) and **Phase 1b** (pre-G2 hardening and co
 
 ## Gate G2 — external cryptography review
 
-Real patient data is allowed on the hosted service only after the review of the WP-37 package has passed and its findings are fixed. Phase 1b first fixes the findings of our own review (`docs/security/internal-review-2026-10.md`) and completes Phase 1, then the owner sends the package.
+Real patient data is allowed on the hosted service only after the review of the package in `docs/security/` has passed and its findings are fixed. Phase 1b fixed the findings of our own review (`docs/security/internal-review-2026-10.md`) and completed Phase 1 (WP-38 to WP-78); the owner now tags the revision, sends the package and tracks each finding (`README.md`, "Owner's actions"). G2's findings come first after it, before any Phase 2 epic.
+
+## After G2 — what Phase 1b left open
+
+Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing lives only there. Each item names the WP whose notes give the detail. None blocks G2; the review may reorder them. Gotchas (how things work) stay in the handoff notes.
+
+**Security and the format**
+
+- Reviewer question 13: derive a separate HMAC key from `K` for `parametersHash` if the reviewers prefer (a vector change; WP-50).
+- Clients refusing to write under an epoch older than one seen elsewhere (L19, threat model limit 17; WP-50).
+- The SDK verifies no output signature of processor-written inputs (another processor's accepted proposals and masks): an additive `signature` on lease objects (limit 20; WP-49, WP-65).
+- Badges and the jobs list name processors from the server's copy (limit 11; WP-48).
+- The manifest edit check is not atomic with publishing (limit 12; WP-62); annotation migration is Phase 2 item 19.
+- A lint rule keeping `@yggdrasil/crypto/testing` out of application code (the invariant is not enforced; WP-50).
+- Kept key versions (`restore-keys`) have a count limit (five) and no age limit (WP-43).
+- Sign-in: stored addresses that fail the strict grammar are only reported by migration `0015`, and `ygg-admin` cannot address them; code requests for absent accounts keep the address in `otp_challenges` and the job's arguments until their purge (an HMAC there if that matters); no test covers a real IPv6 client or a host without the userland proxy; spec §9 still says 6 digits (arch §15 records the deviation) (WP-44).
+- A deployment that replaces Caddy's S3 site must send the same inert headers; nothing checks it (WP-38). Upgrading `@cornerstonejs/dicom-image-loader` means re-making its patch and running the decode matrix (WP-38, WP-69).
+
+**Storage and export**
+
+- The orphan sweep selects by `created_at`, so an old pending derived asset can be tombstoned while its creator re-issues the slot: restrict it to complete assets (WP-40).
+- Orphan derived assets (an upload that completed before a revision named it) are never purged (WP-51, WP-52).
+- An input deleted after its export started fails the export when a later lease rewrites a part that held it (WP-54d).
+- The exports list shows a draft another tab is still creating as "Interrupted"; grants list every row of a very large project instead of listing by ID (WP-54f).
+- A liveness hint on `GET /v1/export-worker` (WP-54e).
+- Export tables use the latest exported manifest version's clinical form; encrypted names of older manifest versions appear as IDs; an E2E of region tasks' tables (WP-54g). Asset-level masks are exported without a grid check (WP-57).
+- Legal texts elsewhere than the landing site (`YGG_TERMS_URL`, `YGG_PRIVACY_URL`), and the notices the terms promise (before a project ends, terms changes) sent by the platform rather than by hand (WP-54).
+
+**Annotation**
+
+- Offline, an item not opened before cannot be answered; a saved mask whose download fails offline is reported as a format error and not retried (WP-52).
+- A labelmap upload writes the NIfTI again instead of reusing the draft's bytes (WP-51).
+- Region tasks: "Keep mine" after a deletion elsewhere leaves the region answers on the old annotation ID; region show-if reads the panel's image, not the shape's own; opening a queued series does not select the shape missing an answer; a processor's region answer on a reader's draft box shows in annotate mode only (WP-55, WP-56).
+- Multi-frame images: 2D masks use frame 0 only; a per-frame task model is not designed (WP-57, WP-58).
+- Shapes: a hole in progress whose polygon changed elsewhere stays on the device; one undo entry per nudge; moving a vertex can make a polygon cross itself (WP-59). Proposals cannot be jumped to from the panel; voxel shapes are not drawn on series without a canonical geometry; drawn shapes stay patient-LPS (WP-60).
+- Touch: not tried on physical tablets (emulation only); no comfortable density on touch devices; one finger cannot pan under a shape in progress (WP-61).
+- Manifest edits: a site-scoped admin's form-use counts miss other sites; a hidden task's draft stays until its section is submitted again (WP-62).
+- A unit test of the shape label combo box with more than eight labels (WP-77).
+
+**Viewer, formats and ingest**
+
+- Safari is untested (the mapping file's `data:` URL path; WP-41).
+- A DICOM frame that fails to load surfaces as an unhandled rejection besides the viewer's message; a compressed frame larger than its header says is bounded only by the browser codecs; a processor calling pydicom or nibabel itself gets none of the SDK's bounds (WP-42).
+- A one-slice series uses spacing 1 where the asset metadata lacks Slice Thickness; series uploaded before WP-63, WP-66 and WP-67 have no geometry, frame positions or volumes until re-uploaded (no back-fill); NRRD upload has no E2E (WP-63, WP-66, WP-67).
+- Stacks of an enhanced multi-frame instance list frames in file order (WP-66). Cine series without Temporal Position Identifier, diffusion b-values in private tags and enhanced multi-frame instances holding several volumes stay stacks; 4D NRRD is refused; a 4D NIfTI over 2 GiB shows only the volumes within 2 GiB of inflated data; switching volumes re-reads the file (WP-67).
+- Analyze 7.5 `.hdr` files; NRRD `LIST` data files with other extensions; a volume cell following a geometry-less stack (WP-68). 12-bit JPEG Extended and JPEG XL fixtures (WP-69).
+- Merging series across studies or patients (WP-70). Header-only review of NIfTI and NRRD; matching re-uploads from another device by the server's asset metadata (WP-71).
+- De-identification: codes in walked (not cleaned) sequences are still removed; implicit VR private sequences and AT values read as UN are dropped under Retain Safe Private; a cleaned DS/IS kept from UN may be reformatted (WP-72).
+- The wizard preview has samples only for `ygg.volume@1` and `ygg.image2d@1`; plugins could declare their own (WP-73).
+
+**Processors**
+
+- TotalSegmentator on a public body CT and on a GPU (needs a dataset download: the owner's call); `MPLCONFIGDIR` for the image's Matplotlib warning; job list filters in the URL (WP-65).
+- `--jobs` above 1 runs synchronous functions in threads: functions with global state must guard it (documented; WP-64).
+
+**Keys and console**
+
+- A passkey registered while the keys were locked (or before WP-53) has no key slot, and no page turns a PRF passkey into one; the "Can unlock keys" badge means "has PRF" (WP-53).
+- Non-admin members have no page listing the project's key changes; projects that leave the list without being visited keep their cache (WP-74).
+- A digest of project request notices; user objects shown by short ID in the instance audit; `ygg-admin reset-identity --remove-passkeys` if operators ask (WP-75).
+
+**Deployment and CI**
+
+- The arm64 smoke has never run, and a GitHub-built image has not been compared with a local `deploy/reproducible.sh` build (owner's actions in `README.md`; WP-76).
+- Direct-mode external S3 (`YGG_S3_UPSTREAM=none`) is documented, not exercised; `deploy/smoke.sh` has pre-existing shellcheck findings (WP-76).
+- Action and image pins are updated by hand (no Dependabot or Renovate; WP-45).
+- Translations of the tour texts (Phase 3; WP-77).
 
 ## Phase 2 — Parity and migration
 

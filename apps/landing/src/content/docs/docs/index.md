@@ -13,6 +13,7 @@ Yggdrasil 4 is pre-release software. Until an external review of its cryptograph
 
 - [Install with Docker Compose](/docs/install/): what an instance needs and how to run one.
 - [Privacy and security model](/docs/privacy-security/): what is encrypted, who holds the keys, and what the operator can still see.
+- [Annotating](/docs/annotate/): how work saves itself, and how tasks, shapes, masks, region tasks and reviews work.
 - [Specifications](/docs/specs/): the public contracts for manifests, annotations, plugins, processors and the YGG1 encryption format.
 - [Processor SDK quickstart](/docs/processor-sdk/): run your own model on a project's data with Python.
 - [Exporting data](/docs/export/): choose what to export, who decrypts it, and how to download and check the archive.

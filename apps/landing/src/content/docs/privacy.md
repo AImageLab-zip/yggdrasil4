@@ -81,7 +81,7 @@ You also have the right to lodge a complaint with a supervisory authority, in It
 
 ## Cookies
 
-The web app uses only **strictly necessary cookies**: the session cookies that keep you signed in (HttpOnly, Secure, SameSite=Strict). It sets no tracking or analytics cookies and loads nothing from third parties. It keeps a few preferences in your browser's storage (for example the brush size), which are never sent anywhere.
+The web app uses only **strictly necessary cookies**: the session cookies that keep you signed in (HttpOnly, Secure, SameSite=Strict). It sets no tracking or analytics cookies and loads nothing from third parties. It keeps a few preferences in your browser's storage (for example the brush size), which are never sent anywhere. It also keeps, encrypted, what lets a browser you trust unlock your keys, the project histories it has verified, and work in progress that has not reached the server yet (autosaved drafts), none of which leaves the device unencrypted.
 
 ## This website
 

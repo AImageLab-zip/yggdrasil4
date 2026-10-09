@@ -190,19 +190,23 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | done |
 | [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54g | M | done-with-followups |
 | [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | done-with-followups |
-| [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | todo |
+| [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | done |
+
+**Phase 1b is complete** (WP-78, 9 October 2026). What it left open is collected in [later-phases.md](later-phases.md) ("After G2"). **The next step is gate G2**, which is the owner's: the first item below.
 
 #### Owner's actions (no WPs)
 
 These need the owner, real infrastructure or third parties, so no session plans them:
 
-- **G2:** choose the external reviewers and the date (spec §18), tag the reviewed commit after WP-78 (`docs/security/README.md`), send the archive, and track each finding to a fix or a documented limit; then mark G2 passed here.
+- **G2 (next):** choose the external reviewers and the date (spec §18); tag the reviewed commit (WP-78's merge commit, or a later green `main`) as `g2-review-1` and `specs-v1.2.0`, archive it and keep the archive's SHA-256 (`docs/security/README.md`, "The revision under review"); send the package; track each finding to a fix or a documented limit; then mark G2 passed here.
 - **Terms of use and privacy notice:** review the WP-54 drafts (the privacy notice with a DPO) and remove the draft marks before the hosted service relies on them.
 - **Deployment:** provider and machine, host names and DNS (with the S3 host on a domain separate from the WebAuthn RP ID, WP-38), ACME contact, SMTP provider and sender, the off-site backup target and schedule.
-- **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, and check `cosign verify` and `gh attestation verify`; publish the processor SDK to PyPI: set up the trusted publisher and the `pypi` environment, then push an `sdk-vX.Y.Z` tag (`sdk-release.yml`, WP-64).
+- **GitHub billing (blocks hosted runners):** GitHub refuses to start hosted jobs for this repository ("recent account payments have failed or your spending limit needs to be increased"). Until it is fixed, `release.yml`, `sdk-release.yml` and the arm64 smoke cannot run. Then run the `arm64` workflow by hand once (it has never run), or add a native arm64 self-hosted runner and set `vars.ARM64_RUNNER` (WP-76).
+- **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, check `cosign verify` and `gh attestation verify`, and compare a local `deploy/reproducible.sh` run (with the release notes' arguments) with the published `<image>.platforms` digests (WP-76); publish the processor SDK to PyPI: set up the trusted publisher and the `pypi` environment, then push an `sdk-vX.Y.Z` tag (`sdk-release.yml`, WP-64).
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
 - **Shared GPU processors:** whether AImageLab offers them, and on what terms (spec §18).
+- **TotalSegmentator on a body CT and a GPU** (optional, WP-65): choose a public abdominal CT to download (an MSD or TCIA case) and a machine with a GPU, then run `e2e/totalsegmentator.spec.ts` as its README says.
 - **The hosted service's export worker:** decided (owner, after WP-54f): the hosted service runs the bundled export worker, which is on by default in `deploy/compose.yml`. The terms of use and privacy notice drafts say so (WP-54g: the operator can see exports while they are packaged; the admin is responsible for the exported data and for whom they give the link); still to do: review that text with the drafts, and check that the off-site backups exclude the bucket's `exports/` prefix.
 
 ## Session protocol

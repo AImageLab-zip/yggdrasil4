@@ -1,0 +1,61 @@
+---
+title: Annotating
+description: How work saves itself, how tasks, shapes, masks and region tasks are answered, and how reviewers accept or reject them.
+---
+
+Annotators answer a project's **tasks** in the workspace: the worklist on the left, the images in the middle, and the task panel on the right. The project's manifest decides which tasks there are, at which level (patient, study, series or image) and with which labels. The workspace's guide (the **?** button, or the offer on a first visit) walks through the tasks of the item on screen, with their labels and keys.
+
+## Work saves itself
+
+There is no Save button. Every answer, shape and brush stroke is saved on its own, twice:
+
+1. **On this device, at once**, encrypted under the project key: a reload, a closed tab, a browser crash, a lost connection, Lock, sign-out or an expired session loses nothing.
+2. **On the server, seconds later**, encrypted the same way. Drafts the server has not received yet are sent when the connection or the session comes back, the next time the project is opened on this device.
+
+The task panel says when something is not saved yet. **Drafts not saved** lists what is kept on this device only, each with the reason: the server refused it, its task left the manifest, it changed elsewhere meanwhile, or mask strokes wait for their series to open. Open takes you to the item; Copy and Discard are there for what cannot be saved any more.
+
+Device drafts never leave the device unencrypted, and they open only with the project key. A draft written on another computer is on that computer until it reaches the server.
+
+**Submit is not Save.** Answers stay drafts, saved and visible to you, until you submit a section. Submitting changes their status to submitted, ready for review; reviewers then accept or reject them. Every change, before or after submitting, is kept as a new revision.
+
+## Tasks and answers
+
+- **Classifications and values:** click an option or type the answer; number keys pick options of the focused task.
+- **Required tasks** must be answered before their section can be submitted. Tasks may be shown only for some answers of another task.
+- **Next item** (the key the guide names) opens the next item that still needs your answers, required region answers included.
+
+## Shapes
+
+Points, boxes and polygons are drawn on the images: pick the label, then draw. A box is dragged or placed with two clicks on opposite corners; a polygon is clicked corner by corner and closed on its first corner or with Enter.
+
+- **Editing:** select a shape, then drag a handle, or click a handle and then where it goes, or press the arrow keys (Shift moves further). The shape's row in the task panel changes its label.
+- **Holes:** select a polygon, press **Cut a hole** and draw the hole inside it.
+- A shape in progress is saved like any other work: it is still there after a reload.
+- **Undo and redo** cover drawing, editing and deleting.
+
+## Masks (labelmaps)
+
+Segmentation tasks are painted with a brush:
+
+- **Modes:** Paint, Threshold (paint only within an intensity range), Erase, and Grow (fill the region within the range from the point you press). `[` and `]` change the brush diameter, in millimetres.
+- **Volumes** (CT, MR, NIfTI, NRRD): paint on any plane. **Interpolate slices** fills the slices between two slices you painted.
+- **Single images** (photographs, radiographs, one DICOM image): a task at the image level gives **each image its own mask**, painted on the stack viewer. On an image with no pixel spacing the brush diameter is in pixels. Interpolation does not apply.
+- **Display:** "Show my mask" and the mask opacity are in the task panel.
+- **Touch and stylus:** one finger or a pen draws and paints; two fingers zoom and pan. A pen's pressure sets the brush diameter.
+
+## Region tasks
+
+A **region task** asks about each shape or each labelled mask of another task, for example the type of every lesion you outlined. Select a shape (or a saved mask): its region tasks appear under it in the task panel. A dot marks a shape that still misses a required answer, and Submit asks for those answers first. Deleting a shape deletes its region answers.
+
+## Processor proposals
+
+A processor (a model the project runs) may propose answers, shapes and masks. They appear under **Processor proposals** in the task. **Use this answer** takes a proposal over as your own draft; reviewers can also accept or reject proposals directly. Your browser checks each proposal's signature against the processor's registration before showing it: one that does not verify says so and cannot be accepted.
+
+## Review
+
+Members allowed to review open **Review** in the task panel. It shows every reader's submitted answers, shapes, masks and their region answers. **Accept** or **Reject** each one; a rejection takes a reason, which is encrypted and saved as you type, and a verdict given offline is sent when the connection returns.
+
+## Further reading
+
+- [Privacy and security model](/docs/privacy-security/): what the server can and cannot see of this work.
+- [Exporting data](/docs/export/): how admins take annotations out of the platform.

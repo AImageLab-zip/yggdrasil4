@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.1 (WP-46, released as `specs-v1.1.0`), on version 1 frozen at gate G1 (`specs-v1.0.0`). Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.1 (WP-46, released as `specs-v1.1.0`), on version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 adds small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
