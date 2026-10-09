@@ -100,6 +100,11 @@ GATES: dict[str, GateSpec] = {
     "admin_get_user": Gate.SUPERADMIN,
     "admin_reset_user_identity": Gate.SUPERADMIN,
     "admin_change_user_status": Gate.SUPERADMIN,
+    "admin_revoke_user_sign_ins": Gate.SUPERADMIN,
+    "admin_remove_user_passkey": Gate.SUPERADMIN,
+    "admin_get_console_settings": Gate.SUPERADMIN,
+    "admin_change_console_settings": Gate.SUPERADMIN,
+    "admin_mark_requests_seen": Gate.SUPERADMIN,
     # Authentication.
     "auth_logout": Gate.PUBLIC,
     "auth_request_code": Gate.PUBLIC,

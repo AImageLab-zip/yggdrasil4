@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Badge,
+  Button,
   Cell,
   Column,
   Meter,
@@ -13,16 +14,23 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import type { SortDescriptor } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { StatusBadge, statusMessages } from "../projects/ProjectBadges.tsx";
-import { type AdminProject, adminProjectsQuery, type ProjectStatus } from "./data.ts";
+import {
+  type AdminProject,
+  adminProjectsQuery,
+  PROJECT_PAGE,
+  type ProjectSort,
+  type ProjectStatus,
+} from "./data.ts";
 import { formatBytes } from "./format.ts";
+import { useSettled } from "./UsersPage.tsx";
 
 const messages = defineMessages({
   heading: { id: "admin.projects.heading", defaultMessage: "Projects" },
@@ -43,6 +51,9 @@ const messages = defineMessages({
   none: { id: "admin.projects.none", defaultMessage: "No projects match." },
   never: { id: "admin.projects.never", defaultMessage: "Never" },
   notKeyed: { id: "admin.projects.notKeyed", defaultMessage: "Re-share: not keyed yet" },
+  pages: { id: "admin.projects.pages", defaultMessage: "Pages of projects" },
+  previous: { id: "admin.projects.previous", defaultMessage: "Previous" },
+  next: { id: "admin.projects.next", defaultMessage: "Next" },
 });
 
 const storageOf = defineMessage<{ used: string; quota: string }>({
@@ -55,9 +66,15 @@ const pendingMembers = defineMessage<{ count: number }>({
   defaultMessage: "+{count, number} pending",
 });
 
-const countShown = defineMessage<{ shown: number; total: number }>({
-  id: "admin.projects.countShown",
-  defaultMessage: "{shown, number} of {total, plural, one {# project} other {# projects}}",
+const rangeShown = defineMessage<{ first: number; last: number; total: number }>({
+  id: "admin.projects.rangeShown",
+  defaultMessage:
+    "{first, number}–{last, number} of {total, plural, one {# project} other {# projects}}",
+});
+
+const pageOf = defineMessage<{ page: number; pages: number }>({
+  id: "admin.projects.pageOf",
+  defaultMessage: "Page {page, number} of {pages, number}",
 });
 
 export const recoveryMessage = defineMessage<{ count: number }>({
@@ -75,59 +92,10 @@ const STATUSES: readonly ProjectStatus[] = [
   "suspended",
 ];
 
-type SortKey =
-  | "title"
-  | "status"
-  | "storage"
-  | "patients"
-  | "studies"
-  | "annotations"
-  | "members"
-  | "lastActivity"
-  | "jobsFailed"
-  | "recovery";
+const SEARCH_DELAY_MS = 300;
 
-const sortValue: Record<SortKey, (project: AdminProject) => string | number> = {
-  title: (p) => p.title.toLocaleLowerCase(),
-  status: (p) => STATUSES.indexOf(p.status),
-  storage: (p) => p.usage.storageBytes,
-  patients: (p) => p.usage.patients,
-  studies: (p) => p.usage.studies,
-  annotations: (p) => p.usage.annotations,
-  members: (p) => p.usage.members,
-  lastActivity: (p) => p.usage.lastActivityAt ?? "",
-  jobsFailed: (p) => p.usage.jobsFailed7d,
-  recovery: (p) => p.recovery.adminsWithKey,
-};
-
-export function sortProjects(
-  projects: readonly AdminProject[],
-  sort: SortDescriptor,
-): AdminProject[] {
-  const value = sortValue[sort.column as SortKey] ?? sortValue.title;
-  const sign = sort.direction === "descending" ? -1 : 1;
-  return [...projects].sort((a, b) => {
-    const x = value(a);
-    const y = value(b);
-    if (x !== y) return (x < y ? -1 : 1) * sign;
-    return a.slug < b.slug ? -1 : 1;
-  });
-}
-
-export function filterProjects(
-  projects: readonly AdminProject[],
-  text: string,
-  status: ProjectStatus | "all",
-): AdminProject[] {
-  const needle = text.trim().toLocaleLowerCase();
-  return projects.filter(
-    (project) =>
-      (status === "all" || project.status === status) &&
-      (!needle ||
-        project.title.toLocaleLowerCase().includes(needle) ||
-        project.slug.includes(needle)),
-  );
-}
+/** Every column sorts on the server, by the key of the same name. */
+type SortKey = ProjectSort;
 
 /** Usage bars turn to warning from 80 % of a quota and to error at the quota. */
 function StorageCell({ project }: { project: AdminProject }) {
@@ -169,18 +137,35 @@ export function RecoveryCell({ project }: { project: AdminProject }) {
   );
 }
 
-/** Every project with its usage, sortable and filterable (spec §13). */
+/**
+ * Every project with its usage, sortable and filterable (spec §13). The server filters, sorts
+ * and pages (WP-75), so the table stays fast with thousands of projects.
+ */
 export function AdminProjectsPage() {
   usePageGuide(TOURS["console.projects"], "console");
   const intl = useIntl();
-  const projects = useQuery(adminProjectsQuery);
   const [text, setText] = useState("");
   const [status, setStatus] = useState<ProjectStatus | "all">("all");
   const [sort, setSort] = useState<SortDescriptor>({ column: "title", direction: "ascending" });
-  const rows = useMemo(
-    () => sortProjects(filterProjects(projects.data ?? [], text, status), sort),
-    [projects.data, text, status, sort],
-  );
+  const [page, setPage] = useState(0);
+  const settled = useSettled(text, SEARCH_DELAY_MS);
+  // A new filter or order starts again from the first page.
+  const view = {
+    text: settled,
+    status,
+    sort: sort.column as SortKey,
+    order: sort.direction === "descending" ? "desc" : "asc",
+  } as const;
+  const key = JSON.stringify(view);
+  const [shownKey, setShownKey] = useState(key);
+  if (key !== shownKey) {
+    setShownKey(key);
+    setPage(0);
+  }
+  const projects = useQuery(adminProjectsQuery({ ...view, page }));
+  const rows = projects.data?.items ?? [];
+  const total = projects.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PROJECT_PAGE));
   const number = (value: number) => intl.formatNumber(value);
 
   return (
@@ -214,8 +199,12 @@ export function AdminProjectsPage() {
         {projects.data && (
           <p className="ms-auto text-xs text-fg-muted" aria-live="polite">
             <FormattedMessage
-              {...countShown}
-              values={{ shown: rows.length, total: projects.data.length }}
+              {...rangeShown}
+              values={{
+                first: total ? page * PROJECT_PAGE + 1 : 0,
+                last: page * PROJECT_PAGE + rows.length,
+                total,
+              }}
             />
           </p>
         )}
@@ -336,6 +325,25 @@ export function AdminProjectsPage() {
             </TableBody>
           </Table>
         </div>
+      )}
+      {pages > 1 && (
+        <nav
+          aria-label={intl.formatMessage(messages.pages)}
+          className="flex items-center justify-end gap-2"
+          data-guide="console-projects-pages"
+        >
+          <Button onPress={() => setPage(page - 1)} isDisabled={page === 0}>
+            <ChevronLeft aria-hidden />
+            <FormattedMessage {...messages.previous} />
+          </Button>
+          <span className="text-xs text-fg-muted">
+            <FormattedMessage {...pageOf} values={{ page: page + 1, pages }} />
+          </span>
+          <Button onPress={() => setPage(page + 1)} isDisabled={page + 1 >= pages}>
+            <FormattedMessage {...messages.next} />
+            <ChevronRight aria-hidden />
+          </Button>
+        </nav>
       )}
     </section>
   );

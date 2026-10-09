@@ -13,6 +13,7 @@ import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -96,3 +97,84 @@ async def test_index_lists_scale(
     )
     assert "ix_patients_project_id_updated_at_id" in plan
     assert "Sort" not in plan.split("\n")[0]
+
+
+# --- The console's projects table (WP-75) ------------------------------------------------------
+
+PROJECTS = 1000
+PATIENTS_EACH = 100
+EVENTS_EACH = 50
+FIRST_PAGE_BOUND = 1.0
+"""Seconds the projects table's first page (50 rows, by title or by a usage figure) may take."""
+
+FILL_PROJECTS = """
+WITH made AS (
+    INSERT INTO projects (id, slug, title, summary, status, quota_storage_bytes, quota_members,
+                          quota_processors, epoch, creator_id, created_at, updated_at)
+    SELECT gen_random_uuid(), 'perf-' || n, 'Perf project ' || n, '', 'active', 107374182400,
+           50, 5, 1, :creator, now(), now()
+    FROM generate_series(1, :count) AS n
+    RETURNING id
+)
+INSERT INTO sites (id, project_id, name, created_at, updated_at)
+SELECT gen_random_uuid(), id, 'Main', now(), now() FROM made
+"""
+
+FILL_ROWS = """
+INSERT INTO memberships (project_id, user_id, role, state, can_upload, reviewer,
+                         can_run_processors, created_at, updated_at)
+SELECT p.id, :creator, 'admin', 'active', true, true, true, now(), now()
+FROM projects p WHERE p.slug LIKE 'perf-%';
+INSERT INTO patients (id, project_id, site_id, enc_meta, epoch, key_mode, completion,
+                      created_at, updated_at)
+SELECT gen_random_uuid(), s.project_id, s.id, gen_random_bytes(160), 1, 'derived', '{}'::jsonb,
+       now(), now()
+FROM sites s JOIN projects p ON p.id = s.project_id AND p.slug LIKE 'perf-%',
+     generate_series(1, :patients);
+INSERT INTO audit_events (id, project_id, seq, actor_id, action, object_id, occurred_at,
+                          prev_hash, hash)
+SELECT gen_random_uuid(), p.id, n, :creator, 'project.declare', p.id,
+       now() - make_interval(mins => n), gen_random_bytes(32), gen_random_bytes(32)
+FROM projects p, generate_series(1, :events) AS n WHERE p.slug LIKE 'perf-%';
+"""
+
+
+async def test_console_projects_table_scale(
+    data: Data,  # noqa: F811
+    superadmin: Any,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    project = uuid.UUID(data.url.rsplit("/", 1)[1])
+    async with sessionmaker() as db:
+        await db.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto"))
+        creator = await db.scalar(
+            text("SELECT creator_id FROM projects WHERE id = :p"), {"p": project}
+        )
+        await db.execute(text(FILL_PROJECTS), {"creator": creator, "count": PROJECTS})
+        for statement in FILL_ROWS.strip().split(";\n"):
+            await db.execute(
+                text(statement),
+                {"creator": creator, "patients": PATIENTS_EACH, "events": EVENTS_EACH},
+            )
+        await db.commit()
+        for table in ("projects", "sites", "memberships", "patients", "audit_events"):
+            await db.execute(text(f"ANALYZE {table}"))
+        await db.commit()
+
+    timings: dict[str, float] = {}
+    for sort in ("title", "storage", "patients", "lastActivity"):
+        started = time.perf_counter()
+        response = await superadmin.get(
+            "/v1/admin/projects", params={"sort": sort, "order": "desc", "limit": 50}
+        )
+        timings[sort] = time.perf_counter() - started
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["total"] == PROJECTS + 1 and len(body["items"]) == 50
+    perf = next(i for i in body["items"] if i["slug"].startswith("perf-"))
+    assert perf["usage"]["patients"] == PATIENTS_EACH
+    print(
+        f"\nprojects table, {PROJECTS} projects, first page of 50: "
+        + ", ".join(f"by {sort} {seconds * 1000:.0f} ms" for sort, seconds in timings.items())
+    )
+    assert max(timings.values()) < FIRST_PAGE_BOUND

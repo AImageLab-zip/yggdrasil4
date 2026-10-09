@@ -6,14 +6,28 @@ project without being members; the routes never return encrypted fields.
 """
 
 import uuid
+from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import Field
-from sqlalchemy import Date, ScalarSelect, and_, cast, exists, func, or_, select
+from sqlalchemy import (
+    Date,
+    ScalarSelect,
+    Select,
+    Subquery,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ygg_api.annotations import tasks as manifest_tasks
 from ygg_api.annotations.models import Annotation
 from ygg_api.annotations.progress import Progress, progress
 from ygg_api.audit import AuditAction, AuditEvent
@@ -23,7 +37,7 @@ from ygg_api.auth.sessions import Superadmin
 from ygg_api.data.models import Asset, AssetRole, Patient, Series, Study
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
-from ygg_api.exports import quota as export_quota
+from ygg_api.exports.models import Destination, Export, ExportChunk, ExportPart
 from ygg_api.processors.models import (
     Deployment,
     Job,
@@ -34,7 +48,14 @@ from ygg_api.processors.models import (
     ProcessorStatus,
 )
 from ygg_api.projects.authz import Role
-from ygg_api.projects.models import KeyWrap, Membership, MembershipState, Project, ProjectStatus
+from ygg_api.projects.models import (
+    KeyWrap,
+    Membership,
+    MembershipState,
+    Project,
+    ProjectStatus,
+    Site,
+)
 from ygg_api.projects.routes import MemberFlags, Quotas
 from ygg_api.schema import ApiModel
 
@@ -106,44 +127,81 @@ class AdminProject(ApiModel):
     recovery: RecoveryState
 
 
-def _count(model: Any, *where: Any) -> ScalarSelect[int]:
-    return (
-        select(func.count())
-        .select_from(model)
-        .where(model.project_id == Project.id, *where)
-        .correlate(Project)
-        .scalar_subquery()
+class AdminProjectPage(ApiModel):
+    """One page of the projects table."""
+
+    items: list[AdminProject]
+    total: int
+    """Projects matching the filters, on every page."""
+
+
+SortKey = Literal[
+    "title",
+    "slug",
+    "created",
+    "status",
+    "storage",
+    "patients",
+    "studies",
+    "series",
+    "annotations",
+    "members",
+    "lastActivity",
+    "jobsFailed",
+    "recovery",
+]
+
+STATUS_ORDER = list(ProjectStatus)
+"""The table sorts statuses in their lifecycle order (shell first), not alphabetically."""
+
+
+# Each usage figure is one aggregate over its table, grouped by project. `ids` limits it to some
+# projects (the page shown); without it, it covers every project (to sort the table by it).
+Scope = Collection[uuid.UUID] | None
+
+
+def _grouped(column: Any, value: Any, scope: Scope, *where: Any) -> Subquery:
+    query = select(column.label("project_id"), value.label("value")).where(*where)
+    if scope is not None:
+        query = query.where(column.in_(scope))
+    return query.group_by(column).subquery()
+
+
+def _count(model: Any, scope: Scope, *where: Any) -> Subquery:
+    return _grouped(model.project_id, func.count(), scope, *where)
+
+
+def _storage_parts(scope: Scope) -> list[Subquery]:
+    """Live assets' bytes, plus live host export archives' complete parts and reserved chunks
+    (``exports.quota``): what the storage quota counts."""
+    live = (
+        Export.destination == Destination.HOST,
+        Export.purged_at.is_(None),
     )
-
-
-def _usage_columns(now: datetime) -> list[Any]:
-    """Correlated subqueries over `Project`, in the order `_project_out` reads them."""
+    parts = (
+        select(Export.project_id.label("project_id"), func.sum(ExportPart.size).label("value"))
+        .join(Export, Export.id == ExportPart.export_id)
+        .where(*live, ExportPart.completed_at.is_not(None))
+    )
+    chunks = (
+        select(Export.project_id.label("project_id"), func.sum(ExportChunk.size).label("value"))
+        .join(Export, Export.id == ExportChunk.export_id)
+        .where(*live)
+    )
+    if scope is not None:
+        parts = parts.where(Export.project_id.in_(scope))
+        chunks = chunks.where(Export.project_id.in_(scope))
     return [
-        select(func.coalesce(func.sum(Asset.size), 0))
-        .where(Asset.project_id == Project.id, Asset.deleted_at.is_(None))
-        .correlate(Project)
-        .scalar_subquery()
-        + export_quota.used_bytes(Project.id),
-        _count(Patient, Patient.deleted_at.is_(None)),
-        _count(Study, Study.deleted_at.is_(None)),
-        _count(Series, Series.deleted_at.is_(None)),
-        _count(Annotation, Annotation.deleted_at.is_(None)),
-        _count(Membership, Membership.state == MembershipState.ACTIVE),
-        _count(Membership, Membership.state.in_(PENDING_MEMBERS)),
-        _count(
-            Processor,
-            Processor.status == ProcessorStatus.ACTIVE,
-            Processor.kind == ProcessorKind.PROCESSOR,
-        ),
-        _count(Job, Job.status.in_(FAILED_JOBS), Job.updated_at >= now - FAILED_JOBS_WINDOW),
-        select(AuditEvent.occurred_at)
-        .where(AuditEvent.project_id == Project.id)
-        .order_by(AuditEvent.seq.desc())
-        .limit(1)
-        .correlate(Project)
-        .scalar_subquery(),
-        select(func.count())
-        .select_from(Membership)
+        _grouped(Asset.project_id, func.sum(Asset.size), scope, Asset.deleted_at.is_(None)),
+        parts.group_by(Export.project_id).subquery(),
+        chunks.group_by(Export.project_id).subquery(),
+    ]
+
+
+def _admins_with_key(scope: Scope) -> Subquery:
+    query = (
+        select(Membership.project_id.label("project_id"), func.count().label("value"))
+        .join(Project, Project.id == Membership.project_id)
         .join(
             KeyWrap,
             and_(
@@ -152,30 +210,77 @@ def _usage_columns(now: datetime) -> list[Any]:
                 KeyWrap.epoch == Project.epoch,
             ),
         )
-        .where(
-            Membership.project_id == Project.id,
-            Membership.role == Role.ADMIN,
-            Membership.state == MembershipState.ACTIVE,
-        )
+        .where(Membership.role == Role.ADMIN, Membership.state == MembershipState.ACTIVE)
+    )
+    if scope is not None:
+        query = query.where(Membership.project_id.in_(scope))
+    return query.group_by(Membership.project_id).subquery()
+
+
+def _last_activity() -> ScalarSelect[datetime]:
+    """The project's latest audit event: one index probe per project (`(project_id, seq)`),
+    cheaper than an aggregate over a long chain."""
+    return (
+        select(AuditEvent.occurred_at)
+        .where(AuditEvent.project_id == Project.id)
+        .order_by(AuditEvent.seq.desc())
+        .limit(1)
         .correlate(Project)
-        .scalar_subquery(),
-    ]
+        .scalar_subquery()
+    )
 
 
-def _project_out(project: Project, values: tuple[Any, ...]) -> AdminProject:
-    (
-        storage,
-        patients,
-        studies,
-        series,
-        annotations,
-        members,
-        pending,
-        processors,
-        failed,
-        last_activity,
-        admins_with_key,
-    ) = values
+def _metrics(now: datetime, scope: Scope) -> dict[str, list[Subquery]]:
+    """The aggregates behind each figure, by name (several are summed: storage)."""
+    return {
+        "storage": _storage_parts(scope),
+        "patients": [_count(Patient, scope, Patient.deleted_at.is_(None))],
+        "studies": [_count(Study, scope, Study.deleted_at.is_(None))],
+        "series": [_count(Series, scope, Series.deleted_at.is_(None))],
+        "annotations": [_count(Annotation, scope, Annotation.deleted_at.is_(None))],
+        "members": [_count(Membership, scope, Membership.state == MembershipState.ACTIVE)],
+        "pending": [_count(Membership, scope, Membership.state.in_(PENDING_MEMBERS))],
+        "processors": [
+            _count(
+                Processor,
+                scope,
+                Processor.status == ProcessorStatus.ACTIVE,
+                Processor.kind == ProcessorKind.PROCESSOR,
+            )
+        ],
+        "jobsFailed": [
+            _count(
+                Job, scope, Job.status.in_(FAILED_JOBS), Job.updated_at >= now - FAILED_JOBS_WINDOW
+            )
+        ],
+        "recovery": [_admins_with_key(scope)],
+    }
+
+
+def _joined(query: Select[Any], parts: list[Subquery]) -> tuple[Select[Any], Any]:
+    """``query`` left-joined to ``parts``, and the sum of their values (0 where none)."""
+    total: Any = None
+    for part in parts:
+        query = query.outerjoin(part, part.c.project_id == Project.id)
+        value = func.coalesce(part.c.value, 0)
+        total = value if total is None else total + value
+    return query, total
+
+
+FIGURES = (
+    "storage",
+    "patients",
+    "studies",
+    "series",
+    "annotations",
+    "members",
+    "pending",
+    "processors",
+    "jobsFailed",
+)
+
+
+def _project_out(project: Project, figures: dict[str, Any], last: datetime | None) -> AdminProject:
     return AdminProject(
         id=project.id,
         slug=project.slug,
@@ -190,50 +295,115 @@ def _project_out(project: Project, values: tuple[Any, ...]) -> AdminProject:
         created_at=project.created_at,
         updated_at=project.updated_at,
         usage=ProjectUsage(
-            storage_bytes=int(storage),
-            patients=patients,
-            studies=studies,
-            series=series,
-            annotations=annotations,
-            members=members,
-            pending_members=pending,
-            processors=processors,
-            jobs_failed_7d=failed,
-            last_activity_at=last_activity,
+            storage_bytes=int(figures["storage"]),
+            patients=figures["patients"],
+            studies=figures["studies"],
+            series=figures["series"],
+            annotations=figures["annotations"],
+            members=figures["members"],
+            pending_members=figures["pending"],
+            processors=figures["processors"],
+            jobs_failed_7d=figures["jobsFailed"],
+            last_activity_at=last,
         ),
-        recovery=RecoveryState(mode="re-share", admins_with_key=admins_with_key),
+        recovery=RecoveryState(mode="re-share", admins_with_key=figures["recovery"]),
     )
 
 
-async def admin_projects(db: AsyncSession, *where: Any, limit: int = 1) -> list[AdminProject]:
+async def admin_projects(db: AsyncSession, ids: Sequence[uuid.UUID]) -> list[AdminProject]:
+    """The projects ``ids`` with their usage, in that order, from one query: each figure is an
+    aggregate over its table limited to these projects."""
+    if not ids:
+        return []
+    names = [*FIGURES, "recovery"]
+    query: Select[Any] = select(Project)
+    columns: list[Any] = []
+    metrics = _metrics(_now(), ids)
+    for name in names:
+        query, value = _joined(query, metrics[name])
+        columns.append(value)
     rows = await db.execute(
-        select(Project, *_usage_columns(_now())).where(*where).order_by(Project.id).limit(limit)
+        query.add_columns(*columns, _last_activity()).where(Project.id.in_(ids))
     )
-    return [_project_out(row[0], tuple(row[1:])) for row in rows]
+    found = {
+        row[0].id: _project_out(row[0], dict(zip(names, row[1:-1], strict=True)), row[-1])
+        for row in rows
+    }
+    return [found[i] for i in ids if i in found]
 
 
 async def admin_project(db: AsyncSession, project_id: uuid.UUID) -> AdminProject:
-    found = await admin_projects(db, Project.id == project_id)
+    found = await admin_projects(db, [project_id])
     if not found:
         raise ProblemError(404, "not-found", "No such project.")
     return found[0]
+
+
+def _sort_column(key: SortKey, query: Select[Any]) -> tuple[Select[Any], Any]:
+    """The column the table sorts by, joining its aggregate (over every project) to ``query``
+    when it is a usage figure."""
+    match key:
+        case "title":
+            return query, func.lower(Project.title)
+        case "slug":
+            return query, Project.slug
+        case "created":
+            return query, Project.created_at
+        case "status":
+            return query, case(
+                *((Project.status == status, rank) for rank, status in enumerate(STATUS_ORDER)),
+                else_=len(STATUS_ORDER),
+            )
+        case "lastActivity":
+            return query, _last_activity()
+        case _:
+            return _joined(query, _metrics(_now(), None)[key])
 
 
 @router.get("")
 async def list_admin_projects(
     _: Superadmin,
     db: Session,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="Only projects whose title or slug contains this text."),
+    ] = None,
     status: Annotated[list[ProjectStatus] | None, Query(description="Only these statuses.")] = None,
-    after: Annotated[uuid.UUID | None, Query(description="Return projects after this ID.")] = None,
-    limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
-) -> list[AdminProject]:
-    """Every project with its usage, by ID. The console sorts and filters the rows itself."""
+    ids: Annotated[
+        list[uuid.UUID] | None, Query(max_length=200, description="Only these projects.")
+    ] = None,
+    sort: Annotated[SortKey, Query(description="The column to sort by.")] = "title",
+    order: Annotated[Literal["asc", "desc"], Query()] = "asc",
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+) -> AdminProjectPage:
+    """A page of the projects table with usage, sorted on the server (ties by slug).
+
+    Pages are by offset: the table sorts by figures that change, so there is no stable key to
+    page after. Sorting by a figure aggregates that one over every project; the page's other
+    figures are aggregated over its projects only."""
     where: list[Any] = []
+    if q and q.strip():
+        needle = q.strip()
+        where.append(
+            or_(
+                Project.title.icontains(needle, autoescape=True),
+                Project.slug.contains(needle.lower(), autoescape=True),
+            )
+        )
     if status:
         where.append(Project.status.in_(status))
-    if after is not None:
-        where.append(Project.id > after)
-    return await admin_projects(db, *where, limit=limit)
+    if ids:
+        where.append(Project.id.in_(ids))
+    total = await db.scalar(select(func.count()).select_from(Project).where(*where)) or 0
+    query, column = _sort_column(sort, select(Project.id).where(*where))
+    direction = column.desc() if order == "desc" else column.asc()
+    page = list(
+        await db.scalars(
+            query.order_by(direction.nulls_last(), Project.slug).offset(offset).limit(limit)
+        )
+    )
+    return AdminProjectPage(items=await admin_projects(db, page), total=total)
 
 
 # --- Project detail ---------------------------------------------------------------------------
@@ -322,6 +492,21 @@ class AdminJob(ApiModel):
     expiries: int
 
 
+class TaskName(ApiModel):
+    id: str
+    """The task's ID in the current manifest."""
+    name: str | None
+    """The task's plaintext name; null when the project encrypts its manifest's names (spec §4:
+    descriptive manifest text may be encrypted), and the console shows the ID instead."""
+
+
+class AdminSite(ApiModel):
+    """A site by its plaintext display name (spec §4); its contact details stay encrypted."""
+
+    id: uuid.UUID
+    name: str
+
+
 class AdminProjectDetail(AdminProject):
     storage_by_modality: list[StorageShare]
     activity: list[ActivityDay]
@@ -330,6 +515,10 @@ class AdminProjectDetail(AdminProject):
     """Over the last 7 and 30 days."""
     tasks: Progress
     """Completion per task of the current manifest, over every site."""
+    task_names: list[TaskName]
+    """The current manifest's tasks, in its order, with their names when plaintext."""
+    sites: list[AdminSite]
+    """The project's sites, by name, for the members' and jobs' site columns."""
     members: list[AdminMember]
     """Members that were not removed, by joining time."""
     processors: list[AdminProcessor]
@@ -466,6 +655,21 @@ async def _processors(db: AsyncSession, project_id: uuid.UUID) -> list[AdminProc
     ]
 
 
+async def _task_names(db: AsyncSession, project: Project) -> list[TaskName]:
+    document = await manifest_tasks.manifest(db, project.id, project.manifest_version or 0)
+    return [
+        TaskName(id=task_id, name=task["name"] if isinstance(task.get("name"), str) else None)
+        for task_id, task in manifest_tasks.tasks_of(document).items()
+    ]
+
+
+async def _sites(db: AsyncSession, project_id: uuid.UUID) -> list[AdminSite]:
+    rows = await db.execute(
+        select(Site.id, Site.name).where(Site.project_id == project_id).order_by(Site.name, Site.id)
+    )
+    return [AdminSite(id=site_id, name=name) for site_id, name in rows]
+
+
 async def _recent_jobs(db: AsyncSession, project_id: uuid.UUID) -> list[AdminJob]:
     jobs = await db.scalars(
         select(Job).where(Job.project_id == project_id).order_by(Job.id.desc()).limit(RECENT_JOBS)
@@ -505,6 +709,8 @@ async def get_admin_project(
         activity=await _activity(db, project_id, days),
         active_users=[await _active_users(db, project_id, window) for window in ACTIVE_WINDOWS],
         tasks=await progress(db, project, None, None),
+        task_names=await _task_names(db, project),
+        sites=await _sites(db, project_id),
         members=await _members(db, project_id),
         processors=await _processors(db, project_id),
         recent_jobs=await _recent_jobs(db, project_id),

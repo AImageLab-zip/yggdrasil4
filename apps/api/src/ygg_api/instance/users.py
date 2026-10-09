@@ -10,9 +10,14 @@ refused. It also ends the account's sessions, so reinstating needs a fresh sign-
 
 **Identity reset** (``auth.keys.reset_identity``) is for a person who lost every way to unlock
 their keys, once a superadmin has verified them out of band. Their keys, bundle and slots are
-cleared, their active memberships wait for a key again and their sessions end. The person
-sets up a new identity, and a project admin re-shares each project key after comparing safety
-codes with them (spec §8 option D; architecture §15, deviation 2).
+cleared, their active memberships wait for a key again and their sessions end (and, on request,
+their passkeys go). The person sets up a new identity, and a project admin re-shares each
+project key after comparing safety codes with them (spec §8 option D; architecture §15,
+deviation 2).
+
+**Revocation** (WP-75) cuts off a lost device without suspending its owner: ending every
+session of the account, or removing one passkey (with the sessions it opened). Both are
+audited in the instance chain and refused for the superadmin's own account.
 """
 
 import uuid
@@ -20,14 +25,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.auth.keys import reset_identity
 from ygg_api.auth.models import Passkey, SignInMethod, User, UserStatus
 from ygg_api.auth.models import Session as SessionRow
-from ygg_api.auth.sessions import Superadmin, revoke_user_sessions
+from ygg_api.auth.sessions import Superadmin, revoke_passkey_sessions, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
 from ygg_api.projects.models import Membership, MembershipState, Project, ProjectStatus
@@ -264,15 +269,91 @@ async def change_user_status(
     return await _detail(db, user_id)
 
 
+def _not_own(auth_user_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    if user_id == auth_user_id:
+        raise ProblemError(
+            409, "own-account", "Use your own Security and Passkeys pages for your account."
+        )
+
+
+@router.post("/{user_id}/sessions/revoke")
+async def revoke_user_sign_ins(
+    user_id: uuid.UUID, auth: Superadmin, db: Session
+) -> AdminUserDetail:
+    """End every session of the account without suspending it (a lost or shared device): the
+    person signs in again, with a passkey or an email code. Audited in the instance chain."""
+    _not_own(auth.user.id, user_id)
+    user = await _locked(db, user_id)
+    await revoke_user_sessions(db, user.id)
+    await audit.append(
+        db,
+        audit.AuditAction.USER_SESSIONS_REVOKE,
+        actor_id=auth.user.id,
+        object_id=user.id,
+        instance=True,
+    )
+    await db.commit()
+    return await _detail(db, user_id)
+
+
+async def _remove_passkeys(
+    db: AsyncSession, user: User, actor_id: uuid.UUID, passkey_id: uuid.UUID | None = None
+) -> int:
+    """Delete the account's passkeys (only ``passkey_id`` when given) and end the sessions each
+    opened, auditing each removal in the instance chain. Returns how many were removed.
+
+    Key-bundle slots stay: a slot is the client's to change (a signed change, specs/ygg1
+    §11.5), and without the passkey nobody can sign in to fetch it."""
+    query = select(Passkey.id).where(Passkey.user_id == user.id)
+    if passkey_id is not None:
+        query = query.where(Passkey.id == passkey_id)
+    removed = sorted(await db.scalars(query))
+    for found in removed:
+        await revoke_passkey_sessions(db, user.id, found)
+        await db.execute(delete(Passkey).where(Passkey.id == found))
+        await audit.append(
+            db,
+            audit.AuditAction.USER_PASSKEY_REMOVE,
+            actor_id=actor_id,
+            object_id=user.id,
+            instance=True,
+        )
+    return len(removed)
+
+
+@router.delete("/{user_id}/passkeys/{passkey_id}")
+async def remove_user_passkey(
+    user_id: uuid.UUID, passkey_id: uuid.UUID, auth: Superadmin, db: Session
+) -> AdminUserDetail:
+    """Remove one of the account's passkeys (a lost device) and end the sessions it opened. The
+    account stays active; its other passkeys and email codes still sign it in."""
+    _not_own(auth.user.id, user_id)
+    user = await _locked(db, user_id)
+    if not await _remove_passkeys(db, user, auth.user.id, passkey_id):
+        raise ProblemError(404, "not-found", "No such passkey.")
+    await db.commit()
+    return await _detail(db, user_id)
+
+
+class IdentityReset(ApiModel):
+    remove_passkeys: bool = False
+    """Also remove every passkey of the account (a lost device would otherwise still sign
+    in). The person then signs in with an email code and registers a new passkey."""
+
+
 @router.post("/{user_id}/reset-identity")
-async def reset_user_identity(user_id: uuid.UUID, auth: Superadmin, db: Session) -> AdminUserDetail:
+async def reset_user_identity(
+    user_id: uuid.UUID, auth: Superadmin, db: Session, body: IdentityReset | None = None
+) -> AdminUserDetail:
     """Clear the account's identity keys after verifying the person out of band.
 
     Their active memberships become `awaiting_key` until a project admin re-shares the key to
     the new identity they set up. Every session of the account ends; their passkeys still sign
-    them in.
+    them in unless `removePasskeys` removes them too.
     """
     user = await _locked(db, user_id)
     await reset_identity(db, user, actor_id=auth.user.id)
+    if body is not None and body.remove_passkeys:
+        await _remove_passkeys(db, user, auth.user.id)
     await db.commit()
     return await _detail(db, user_id)

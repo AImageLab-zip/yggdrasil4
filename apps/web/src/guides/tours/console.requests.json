@@ -16,6 +16,14 @@
           "message": "guide.console.requests.filter"
         }
       ]
+    },
+    {
+      "anchor": "console-request-notices",
+      "body": [
+        {
+          "message": "guide.console.requests.notices"
+        }
+      ]
     }
   ]
 }

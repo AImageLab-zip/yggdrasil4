@@ -124,7 +124,7 @@ The first start creates the database, the bucket and its key, migrates, and obta
 
 ## The first superadmin
 
-Superadmins approve project requests, create projects, set quotas and manage accounts. They cannot read project data unless a project admin adds them as members.
+Superadmins approve project requests, create projects, set quotas and manage accounts. They cannot read project data unless a project admin adds them as members. Each superadmin is emailed when a verified project request arrives; the console's **Requests** page turns that off for their own account, and its navigation counts the requests they have not seen.
 
 ```bash
 docker compose -f deploy/compose.yml exec api ygg-admin create-superadmin you@example.org

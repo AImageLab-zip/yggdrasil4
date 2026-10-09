@@ -130,6 +130,11 @@ const taskFacts = defineMessage<{ level: string; readers: number }>({
   defaultMessage: "{level} level, {readers, plural, one {# reader} other {# readers}}",
 });
 
+const taskById = defineMessage<{ id: string }>({
+  id: "admin.project.taskById",
+  defaultMessage: "{id} (task ID; the name is encrypted)",
+});
+
 const jobSummary = defineMessage<{ succeeded: number; failed: number; open: number }>({
   id: "admin.project.jobSummary",
   defaultMessage: "{succeeded, number} succeeded, {failed, number} failed, {open, number} open",
@@ -168,6 +173,7 @@ function Usage({
 }) {
   const intl = useIntl();
   const { usage, quotas } = project;
+  const names = new Map(project.taskNames.map((task) => [task.id, task.name]));
   const dates = useMemo(() => lastDays(days), [days]);
   const uploads = fillDays(dates, project.activity, (day) => day.uploads);
   const annotations = fillDays(dates, project.activity, (day) => day.annotations);
@@ -308,6 +314,10 @@ function Usage({
         {project.tasks.tasks.length ? (
           <ul className="grid gap-3 sm:grid-cols-2" data-guide="console-tasks">
             {project.tasks.tasks.map((task) => {
+              const name = names.get(task.task);
+              // Names are plaintext unless the project encrypts its manifest's texts; then the
+              // console, holding no keys, shows the ID and says so.
+              const label = name ?? intl.formatMessage(taskById, { id: task.task });
               const text =
                 task.targets === null
                   ? intl.formatMessage(completedOnly, { completed: task.completed })
@@ -319,12 +329,12 @@ function Usage({
                 <li key={task.task} className="flex flex-col gap-1">
                   {task.targets === null ? (
                     <div className="flex justify-between gap-2 text-xs">
-                      <span className="font-mono font-medium">{task.task}</span>
+                      <span className={`font-medium ${name ? "" : "font-mono"}`}>{label}</span>
                       <span className="font-mono text-fg-muted">{text}</span>
                     </div>
                   ) : (
                     <Meter
-                      label={task.task}
+                      label={label}
                       value={task.completed}
                       maxValue={Math.max(task.targets, 1)}
                       valueLabel={text}
@@ -352,6 +362,7 @@ function Usage({
 
 function Members({ project }: { project: AdminProjectDetail }) {
   const intl = useIntl();
+  const sites = new Map(project.sites.map((site) => [site.id, site.name]));
   const never = intl.formatMessage(messages.never);
   return (
     <div className="overflow-x-auto">
@@ -377,13 +388,13 @@ function Members({ project }: { project: AdminProjectDetail }) {
               </Cell>
               <Cell className="font-mono text-xs">{member.state}</Cell>
               <Cell>
-                {member.siteId ? (
-                  <span className="font-mono text-xs" title={member.siteId}>
-                    {member.siteId.slice(0, 8)}
-                  </span>
-                ) : (
-                  intl.formatMessage(messages.allSites)
-                )}
+                {member.siteId
+                  ? (sites.get(member.siteId) ?? (
+                      <span className="font-mono text-xs" title={member.siteId}>
+                        {member.siteId.slice(0, 8)}
+                      </span>
+                    ))
+                  : intl.formatMessage(messages.allSites)}
               </Cell>
               <Cell className="whitespace-nowrap">{formatWhen(intl, member.joinedAt, never)}</Cell>
               <Cell className="whitespace-nowrap">
@@ -520,6 +531,7 @@ function Audit({ project }: { project: AdminProjectDetail }) {
     const map = new Map<string, string>([[project.id, project.slug]]);
     for (const member of project.members) map.set(member.userId, member.email);
     for (const p of project.processors) map.set(p.id, p.name ?? p.id.slice(0, 8));
+    for (const site of project.sites) map.set(site.id, site.name);
     return map;
   }, [project]);
   if (chain.isError) {

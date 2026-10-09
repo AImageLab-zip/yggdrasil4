@@ -1,13 +1,56 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { type CDPSession, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN_COMMAND, apiEnv, MAILPIT_API, SITE_URL } from "./env.ts";
+import { ok, Session } from "../../../scripts/seed/client.ts";
+import { ADMIN_COMMAND, API_PORT, apiEnv, MAILPIT_API, SITE_URL, WEB_URL } from "./env.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 
 /** A fresh address per test, so tests never read each other's mail. */
 export function uniqueEmail(label = "user"): string {
   return `${label}-${randomUUID()}@e2e.example.org`;
+}
+
+/** Letters only, so a title never holds the eight digits that `readOtp` takes for a code. */
+export function letters(n = 10): string {
+  return Array.from({ length: n }, () =>
+    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+  ).join("");
+}
+
+/** Submits a request from Node as the form does: a verify-email code, then the request. */
+export async function submitRequest(email: string, title: string): Promise<string> {
+  const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
+  const asked = new Date(Date.now() - 1000);
+  const sent = await session.api.POST("/v1/auth/otp", { body: { email, purpose: "verify-email" } });
+  expect(sent.response.status).toBe(202);
+  const code = await readOtp(email, asked);
+  const verified = ok(
+    await session.api.POST("/v1/auth/otp/verify", {
+      body: { email, code, purpose: "verify-email" },
+    }),
+    "verifying the requester's address",
+  );
+  if (verified.purpose !== "verify-email") throw new Error("unexpected verification purpose");
+  const receipt = ok(
+    await session.api.POST("/v1/project-requests", {
+      body: {
+        verificationToken: verified.verificationToken,
+        requesterName: "Ada Requester",
+        institution: "E2E Institute",
+        projectTitle: title,
+        summary: "Annotate synthetic scans.",
+        modalities: ["CT"],
+        dataVolume: "10 patients",
+        annotators: 2,
+        ethics: "pending",
+        duration: "6 months",
+        support: "hosted",
+      },
+    }),
+    "submitting a project request",
+  );
+  return receipt.id;
 }
 
 /** Runs `ygg-admin` against the E2E database (or `ADMIN_COMMAND`'s); returns what it prints. */
@@ -71,6 +114,9 @@ export function createUser(email: string, { superadmin = false } = {}): string {
   return email;
 }
 
+/** The subject of a superadmin's notice of a new project request, before the title. */
+export const NOTICE_SUBJECT = "New project request: ";
+
 interface MailpitSearch {
   messages: { ID: string; Created: string; Subject: string }[];
 }
@@ -121,7 +167,10 @@ export async function readOtp(email: string, after = new Date(0)): Promise<strin
         const found = (await (
           await fetch(`${MAILPIT_API}/search?${query}`)
         ).json()) as MailpitSearch;
-        const newest = found.messages.find((m) => new Date(m.Created) >= after);
+        // Superadmins also get notices of new project requests (WP-75), which hold no code.
+        const newest = found.messages.find(
+          (m) => new Date(m.Created) >= after && !m.Subject.startsWith(NOTICE_SUBJECT),
+        );
         if (!newest) return undefined;
         const message = (await (await fetch(`${MAILPIT_API}/message/${newest.ID}`)).json()) as {
           Text: string;

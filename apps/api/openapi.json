@@ -560,6 +560,14 @@
             ],
             "description": "While suspended, the status that resuming restores."
           },
+          "sites": {
+            "description": "The project's sites, by name, for the members' and jobs' site columns.",
+            "items": {
+              "$ref": "#/components/schemas/AdminSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -577,6 +585,14 @@
           "summary": {
             "title": "Summary",
             "type": "string"
+          },
+          "taskNames": {
+            "description": "The current manifest's tasks, in its order, with their names when plaintext.",
+            "items": {
+              "$ref": "#/components/schemas/TaskName"
+            },
+            "title": "Tasknames",
+            "type": "array"
           },
           "tasks": {
             "$ref": "#/components/schemas/Progress",
@@ -614,11 +630,37 @@
           "activity",
           "activeUsers",
           "tasks",
+          "taskNames",
+          "sites",
           "members",
           "processors",
           "recentJobs"
         ],
         "title": "AdminProjectDetail",
+        "type": "object"
+      },
+      "AdminProjectPage": {
+        "additionalProperties": false,
+        "description": "One page of the projects table.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProject"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Projects matching the filters, on every page.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AdminProjectPage",
         "type": "object"
       },
       "AdminSession": {
@@ -702,6 +744,27 @@
           "active"
         ],
         "title": "AdminSession",
+        "type": "object"
+      },
+      "AdminSite": {
+        "additionalProperties": false,
+        "description": "A site by its plaintext display name (spec \u00a74); its contact details stay encrypted.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AdminSite",
         "type": "object"
       },
       "AdminUser": {
@@ -1622,6 +1685,85 @@
         "title": "AssetState",
         "type": "string"
       },
+      "AuditAction": {
+        "enum": [
+          "project.create",
+          "project.update",
+          "project.genesis",
+          "project.epoch",
+          "project.declare",
+          "project.quotas",
+          "project.delete",
+          "project.purge",
+          "member.invite",
+          "member.key",
+          "member.role",
+          "member.update",
+          "member.remove",
+          "invitation.revoke",
+          "manifest.publish",
+          "site.create",
+          "site.update",
+          "site.delete",
+          "secret.update",
+          "patient.create",
+          "patient.update",
+          "patient.delete",
+          "study.create",
+          "study.update",
+          "study.delete",
+          "series.create",
+          "series.update",
+          "series.delete",
+          "asset.upload",
+          "asset.delete",
+          "annotation.create",
+          "annotation.revise",
+          "annotation.submit",
+          "annotation.accept",
+          "annotation.reject",
+          "annotation.delete",
+          "processor.register",
+          "processor.wrap",
+          "processor.token",
+          "processor.revoke",
+          "processor.remove",
+          "job.create",
+          "job.grant",
+          "job.cancel",
+          "job.claim",
+          "job.complete",
+          "job.fail",
+          "job.requeue",
+          "job.expire",
+          "export.create",
+          "export.operator-visible",
+          "export.grant",
+          "export.claim",
+          "export.cancel",
+          "export.fail",
+          "export.ready",
+          "export.link",
+          "export.download",
+          "export.link-code-refused",
+          "export.revoke",
+          "export.expire",
+          "export.purge",
+          "export-worker.keys",
+          "user.identity-reset",
+          "user.keys-restore",
+          "user.suspend",
+          "user.reinstate",
+          "user.sessions-revoke",
+          "user.passkey-remove",
+          "project-request.approve",
+          "project-request.decline",
+          "project-request.ask",
+          "project-request.purge"
+        ],
+        "title": "AuditAction",
+        "type": "string"
+      },
       "AuditEventOut": {
         "additionalProperties": false,
         "description": "One audit event, with the hashes that chain it.\n\n`hash` is SHA-256 over `prev_hash` and the event's fields (encoding in `ygg_api/audit.py`).",
@@ -1929,6 +2071,47 @@
           "lease"
         ],
         "title": "CompleteRequest",
+        "type": "object"
+      },
+      "ConsoleSettings": {
+        "additionalProperties": false,
+        "description": "The signed-in superadmin's own console settings and counts.",
+        "properties": {
+          "requestNotices": {
+            "description": "Emailed when a verified project request arrives.",
+            "title": "Requestnotices",
+            "type": "boolean"
+          },
+          "unreadRequests": {
+            "description": "Pending requests that arrived after this superadmin last opened the inbox.",
+            "title": "Unreadrequests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestNotices",
+          "unreadRequests"
+        ],
+        "title": "ConsoleSettings",
+        "type": "object"
+      },
+      "ConsoleSettingsChange": {
+        "additionalProperties": false,
+        "properties": {
+          "requestNotices": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Turn the emails about new project requests on or off for this account.",
+            "title": "Requestnotices"
+          }
+        },
+        "title": "ConsoleSettingsChange",
         "type": "object"
       },
       "ContextOut": {
@@ -3916,6 +4099,19 @@
           "expires"
         ],
         "title": "HeartbeatResponse",
+        "type": "object"
+      },
+      "IdentityReset": {
+        "additionalProperties": false,
+        "properties": {
+          "removePasskeys": {
+            "default": false,
+            "description": "Also remove every passkey of the account (a lost device would otherwise still sign\nin). The person then signs in with an email code and registers a new passkey.",
+            "title": "Removepasskeys",
+            "type": "boolean"
+          }
+        },
+        "title": "IdentityReset",
         "type": "object"
       },
       "InputKind": {
@@ -9034,6 +9230,34 @@
         "title": "TargetKind",
         "type": "string"
       },
+      "TaskName": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The task's ID in the current manifest.",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task's plaintext name; null when the project encrypts its manifest's names (spec \u00a74:\ndescriptive manifest text may be encrypted), and the console shows the ID instead.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TaskName",
+        "type": "object"
+      },
       "TaskProgress": {
         "additionalProperties": false,
         "properties": {
@@ -9745,6 +9969,98 @@
         ]
       }
     },
+    "/v1/admin/me": {
+      "get": {
+        "description": "Whether the caller gets request notices, and how many requests they have not seen.",
+        "operationId": "admin_get_console_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Console Settings",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Change the caller's own console settings (an account setting: not audited).",
+        "operationId": "admin_change_console_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleSettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Change Console Settings",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/project-requests": {
       "get": {
         "description": "Project requests by ID (oldest first).",
@@ -9837,6 +10153,41 @@
           }
         },
         "summary": "List Requests",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/project-requests/seen": {
+      "post": {
+        "description": "The caller opened the inbox: requests received until now are no longer unread for them.",
+        "operationId": "admin_mark_requests_seen",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Mark Requests Seen",
         "tags": [
           "admin"
         ]
@@ -10090,9 +10441,28 @@
     },
     "/v1/admin/projects": {
       "get": {
-        "description": "Every project with its usage, by ID. The console sorts and filters the rows itself.",
+        "description": "A page of the projects table with usage, sorted on the server (ties by slug).\n\nPages are by offset: the table sorts by figures that change, so there is no stable key to\npage after. Sorting by a figure aggregates that one over every project; the page's other\nfigures are aggregated over its projects only.",
         "operationId": "admin_list_admin_projects",
         "parameters": [
+          {
+            "description": "Only projects whose title or slug contains this text.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only projects whose title or slug contains this text.",
+              "title": "Q"
+            }
+          },
           {
             "description": "Only these statuses.",
             "in": "query",
@@ -10115,22 +10485,79 @@
             }
           },
           {
-            "description": "Return projects after this ID.",
+            "description": "Only these projects.",
             "in": "query",
-            "name": "after",
+            "name": "ids",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
-                  "type": "string"
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Return projects after this ID.",
-              "title": "After"
+              "description": "Only these projects.",
+              "title": "Ids"
+            }
+          },
+          {
+            "description": "The column to sort by.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "title",
+              "description": "The column to sort by.",
+              "enum": [
+                "title",
+                "slug",
+                "created",
+                "status",
+                "storage",
+                "patients",
+                "studies",
+                "series",
+                "annotations",
+                "members",
+                "lastActivity",
+                "jobsFailed",
+                "recovery"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           },
           {
@@ -10138,8 +10565,8 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 1000,
-              "maximum": 1000,
+              "default": 50,
+              "maximum": 500,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -10151,11 +10578,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AdminProject"
-                  },
-                  "title": "Response Admin List Admin Projects",
-                  "type": "array"
+                  "$ref": "#/components/schemas/AdminProjectPage"
                 }
               }
             },
@@ -10778,10 +11201,145 @@
         ]
       }
     },
+    "/v1/admin/users/{user_id}/passkeys/{passkey_id}": {
+      "delete": {
+        "description": "Remove one of the account's passkeys (a lost device) and end the sessions it opened. The\naccount stays active; its other passkeys and email codes still sign it in.",
+        "operationId": "admin_remove_user_passkey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "passkey_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passkey Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Remove User Passkey",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/users/{user_id}/reset-identity": {
       "post": {
-        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up. Every session of the account ends; their passkeys still sign\nthem in.",
+        "description": "Clear the account's identity keys after verifying the person out of band.\n\nTheir active memberships become `awaiting_key` until a project admin re-shares the key to\nthe new identity they set up. Every session of the account ends; their passkeys still sign\nthem in unless `removePasskeys` removes them too.",
         "operationId": "admin_reset_user_identity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IdentityReset"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Reset User Identity",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}/sessions/revoke": {
+      "post": {
+        "description": "End every session of the account without suspending it (a lost or shared device): the\nperson signs in again, with a passkey or an email code. Audited in the instance chain.",
+        "operationId": "admin_revoke_user_sign_ins",
         "parameters": [
           {
             "in": "path",
@@ -10826,7 +11384,7 @@
             "description": "Server error"
           }
         },
-        "summary": "Reset User Identity",
+        "summary": "Revoke User Sign Ins",
         "tags": [
           "admin"
         ]
@@ -15049,7 +15607,7 @@
     },
     "/v1/projects/{project_id}/audit": {
       "get": {
-        "description": "The project's audit chain, oldest first. A member limited to one site sees that site's\nevents and the project-wide ones only (other sites' objects and review reasons stay out).",
+        "description": "The project's audit chain, oldest first (or newest first with `order=desc`). A member\nlimited to one site sees that site's events and the project-wide ones only (other sites'\nobjects and review reasons stay out).",
         "operationId": "projects_list_project_events",
         "parameters": [
           {
@@ -15059,6 +15617,22 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "description": "`asc`: oldest first, after `after`; `desc`: newest first, before `before`.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
               "type": "string"
             }
           },
@@ -15073,6 +15647,47 @@
               "minimum": 0,
               "title": "After",
               "type": "integer"
+            }
+          },
+          {
+            "description": "With `order=desc`: return events before this `seq`.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `order=desc`: return events before this `seq`.",
+              "title": "Before"
+            }
+          },
+          {
+            "description": "Only these actions.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditAction"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these actions.",
+              "title": "Action"
             }
           },
           {

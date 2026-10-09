@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Activity, FolderKanban, Inbox, ScrollText, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { consoleSettingsQuery } from "./data.ts";
 
 const messages = defineMessages({
   title: { id: "admin.title", defaultMessage: "Console" },
@@ -17,6 +19,28 @@ const messages = defineMessages({
   health: { id: "admin.nav.health", defaultMessage: "Instance health" },
   audit: { id: "admin.nav.audit", defaultMessage: "Audit log" },
 });
+
+const unread = defineMessage<{ count: number }>({
+  id: "admin.nav.unread",
+  defaultMessage: "{count, plural, one {# unread request} other {# unread requests}}",
+});
+
+/** New requests this superadmin has not seen in the inbox, polled every minute. */
+function UnreadCount() {
+  const intl = useIntl();
+  const settings = useQuery(consoleSettingsQuery);
+  const count = settings.data?.unreadRequests ?? 0;
+  if (!count) return null;
+  return (
+    <span
+      className="ms-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-ash-600 px-1.5 text-xs font-medium text-on-fill tabular-nums"
+      data-guide="console-unread"
+    >
+      <span aria-hidden>{intl.formatNumber(count)}</span>
+      <span className="sr-only">{intl.formatMessage(unread, { count })}</span>
+    </span>
+  );
+}
 
 function NavLink({
   to,
@@ -62,6 +86,7 @@ export function AdminLayout() {
         <NavLink to="/admin/requests" guide="console-nav-requests">
           <Inbox aria-hidden />
           <FormattedMessage {...messages.requests} />
+          <UnreadCount />
         </NavLink>
         <NavLink to="/admin/users" guide="console-nav-users">
           <Users aria-hidden />

@@ -1,65 +1,23 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { ok, Session } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
-import { API_PORT, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
   expectLegalLinks,
+  letters,
   readMail,
   readOtp,
   setUpKeys,
   signInAsSuperadmin,
   signInWithOtp,
+  submitRequest,
   uniqueEmail,
 } from "./helpers.ts";
 
 // The public request form, the console's requests inbox and its users pages (WP-33b). Every
 // person has a browser context of their own; requests and accounts are fresh per test.
 
-/** Letters only, so a title never holds the eight digits that `readOtp` takes for a code. */
-function letters(n = 10): string {
-  return Array.from({ length: n }, () =>
-    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
-  ).join("");
-}
-
 async function newPage(browser: Browser): Promise<Page> {
   return (await browser.newContext()).newPage();
-}
-
-/** Submits a request from Node as the form does: a verify-email code, then the request. */
-async function submitRequest(email: string, title: string): Promise<string> {
-  const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
-  const asked = new Date(Date.now() - 1000);
-  const sent = await session.api.POST("/v1/auth/otp", { body: { email, purpose: "verify-email" } });
-  expect(sent.response.status).toBe(202);
-  const code = await readOtp(email, asked);
-  const verified = ok(
-    await session.api.POST("/v1/auth/otp/verify", {
-      body: { email, code, purpose: "verify-email" },
-    }),
-    "verifying the requester's address",
-  );
-  if (verified.purpose !== "verify-email") throw new Error("unexpected verification purpose");
-  const receipt = ok(
-    await session.api.POST("/v1/project-requests", {
-      body: {
-        verificationToken: verified.verificationToken,
-        requesterName: "Ada Requester",
-        institution: "E2E Institute",
-        projectTitle: title,
-        summary: "Annotate synthetic scans.",
-        modalities: ["CT"],
-        dataVolume: "10 patients",
-        annotators: 2,
-        ethics: "pending",
-        duration: "6 months",
-        support: "hosted",
-      },
-    }),
-    "submitting a project request",
-  );
-  return receipt.id;
 }
 
 /** A link of the console's section nav (pages also link back to their section). */

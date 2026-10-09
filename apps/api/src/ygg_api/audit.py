@@ -29,10 +29,11 @@ a row that no longer exists) counts as another site's. Admins list the whole cha
 
 import hashlib
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Query
 from sqlalchemy import (
@@ -129,6 +130,10 @@ class AuditAction(StrEnum):
     USER_KEYS_RESTORE = "user.keys-restore"
     USER_SUSPEND = "user.suspend"
     USER_REINSTATE = "user.reinstate"
+    USER_SESSIONS_REVOKE = "user.sessions-revoke"
+    """A superadmin ended every session of an account without suspending it (WP-75)."""
+    USER_PASSKEY_REMOVE = "user.passkey-remove"
+    """A superadmin removed one of an account's passkeys, alone or with an identity reset."""
     PROJECT_REQUEST_APPROVE = "project-request.approve"
     PROJECT_REQUEST_DECLINE = "project-request.decline"
     PROJECT_REQUEST_ASK = "project-request.ask"
@@ -359,16 +364,40 @@ def in_site(site_id: uuid.UUID) -> Any:
     )
 
 
+Order = Annotated[
+    Literal["asc", "desc"],
+    Query(description="`asc`: oldest first, after `after`; `desc`: newest first, before `before`."),
+]
+BeforeSeq = Annotated[
+    int | None,
+    Query(ge=1, description="With `order=desc`: return events before this `seq`."),
+]
+
+
 async def list_chain(
     db: AsyncSession,
     project_id: uuid.UUID | None,
     after: int,
     limit: int,
     site_scope: uuid.UUID | None = None,
+    *,
+    order: Literal["asc", "desc"] = "asc",
+    before: int | None = None,
+    actions: Sequence[str] = (),
 ) -> list[AuditEventOut]:
-    """A page of the chain; with ``site_scope``, only the events that site's members see."""
-    query = select(AuditEvent).where(in_chain(project_id), AuditEvent.seq > after)
+    """A page of the chain, ascending after ``after`` or descending before ``before`` (from the
+    head when absent); with ``site_scope``, only the events that site's members see; with
+    ``actions``, only those actions."""
+    query = select(AuditEvent).where(in_chain(project_id))
     if site_scope is not None:
         query = query.where(in_site(site_scope))
-    events = await db.scalars(query.order_by(AuditEvent.seq).limit(limit))
+    if actions:
+        query = query.where(AuditEvent.action.in_(actions))
+    if order == "asc":
+        query = query.where(AuditEvent.seq > after).order_by(AuditEvent.seq)
+    else:
+        if before is not None:
+            query = query.where(AuditEvent.seq < before)
+        query = query.order_by(AuditEvent.seq.desc())
+    events = await db.scalars(query.limit(limit))
     return [AuditEventOut.of(event) for event in events]

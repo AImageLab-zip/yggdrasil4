@@ -35,6 +35,7 @@ from ygg_api.auth.sessions import AppSettings, Superadmin, client_network
 from ygg_api.auth.users import find_user, mailbox_key
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
+from ygg_api.instance import notices
 from ygg_api.instance.models import EthicsStatus, ProjectRequest, RequestStatus, Support
 from ygg_api.projects.routes import CreateProject, Quotas, Slug, Summary, Title, create_shell
 from ygg_api.schema import ApiModel
@@ -143,6 +144,8 @@ async def submit_request(
         **body.model_dump(exclude={"verification_token"}, by_alias=False),
     )
     db.add(row)
+    await db.flush()
+    await jobs.defer(db, notices.notify_request, request_id=str(row.id))
     await db.commit()
     await db.refresh(row)
     return ProjectRequestReceipt(id=row.id, email=row.email, created_at=row.created_at)

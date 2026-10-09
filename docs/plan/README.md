@@ -187,7 +187,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [72](wp-72-deid-options.md) | De-identification options: safe private, structured content, graphics | 41; after 54g | M | done-with-followups |
 | [73](wp-73-worklist-preview.md) | Worklist form filters, wizard live preview, multi-sequence seed | after 54g | M | done-with-followups |
 | [74](wp-74-keys-ux.md) | Keys UX: log-alert recovery, key-change history, index cache | 50; after 54g | M | done-with-followups |
-| [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | todo |
+| [75](wp-75-console.md) | Console: request notices, session revocation, scale | 43; after 54g | M | done |
 | [76](wp-76-deploy-ci.md) | Deployment and CI: external S3, arm64, digests, restore drill, Deno | 45; after 54g | M | todo |
 | [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | todo |
 | [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | todo |

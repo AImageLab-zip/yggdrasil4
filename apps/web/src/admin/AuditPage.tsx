@@ -1,11 +1,11 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AuditTable, ExportButton } from "./AuditTable.tsx";
-import { adminProjectsQuery, instanceAuditQuery } from "./data.ts";
+import { instanceAuditQuery, projectSlugsQuery } from "./data.ts";
 
 const messages = defineMessages({
   heading: { id: "admin.auditPage.heading", defaultMessage: "Audit log" },
@@ -23,13 +23,16 @@ export function AdminAuditPage() {
   usePageGuide(TOURS["console.audit"]);
   const intl = useIntl();
   const chain = useInfiniteQuery(instanceAuditQuery);
-  const projects = useQuery(adminProjectsQuery);
-  // Objects of instance events are mostly projects: name them by slug while they exist.
-  const names = useMemo(
-    () => new Map(projects.data?.map((project) => [project.id, project.slug])),
-    [projects.data],
-  );
   const events = useMemo(() => chain.data?.pages.flat() ?? [], [chain.data]);
+  // Objects of instance events are mostly projects: name them by slug while they exist, with
+  // one lookup per page of events (not the whole projects table).
+  const slugs = useQueries({
+    queries: (chain.data?.pages ?? []).map((page) =>
+      projectSlugsQuery(page.flatMap((event) => (event.objectId ? [event.objectId] : []))),
+    ),
+    combine: (results) => results.map((result) => result.data),
+  });
+  const names = new Map(slugs.flatMap((found) => (found ? [...found] : [])));
   return (
     <section className="flex flex-col gap-3" aria-labelledby="admin-audit">
       <h2 id="admin-audit" className="text-lg font-semibold">

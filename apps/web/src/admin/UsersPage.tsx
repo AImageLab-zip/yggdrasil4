@@ -80,7 +80,7 @@ export function KeysText({ user }: { user: Pick<AdminUser, "hasKeys" | "keyGener
 }
 
 /** `value` once it has stopped changing for `delay` ms. */
-function useSettled<T>(value: T, delay: number): T {
+export function useSettled<T>(value: T, delay: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), delay);

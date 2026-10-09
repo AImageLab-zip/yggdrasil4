@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Badge,
   type BadgeTone,
   Cell,
+  Checkbox,
   Column,
   Row,
   Select,
@@ -13,7 +14,7 @@ import {
   TableHeader,
   TextField,
 } from "@yggdrasil/ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   defineMessage,
   defineMessages,
@@ -26,9 +27,12 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import {
   adminRequestsQuery,
+  consoleSettingsQuery,
   filterRequests,
+  markRequestsSeen,
   type RequestFilter,
   type RequestStatus,
+  setRequestNotices,
 } from "./data.ts";
 
 const messages = defineMessages({
@@ -50,6 +54,10 @@ const messages = defineMessages({
   received: { id: "admin.requests.received", defaultMessage: "Received" },
   status: { id: "admin.requests.status", defaultMessage: "Status" },
   none: { id: "admin.requests.none", defaultMessage: "No requests match." },
+  notices: {
+    id: "admin.requests.notices",
+    defaultMessage: "Email me when a new request arrives",
+  },
 });
 
 const countShown = defineMessage<{ shown: number; total: number }>({
@@ -89,11 +97,43 @@ export function RequestStatusBadge({ status }: { status: RequestStatus }) {
 
 const STATUSES: readonly RequestStatus[] = ["pending", "details-requested", "approved", "declined"];
 
+/** This superadmin's emails about new requests: applied as soon as it changes. */
+function NoticesToggle() {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const settings = useQuery(consoleSettingsQuery);
+  const change = useMutation({ mutationFn: (on: boolean) => setRequestNotices(queryClient, on) });
+  if (!settings.data) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <Checkbox
+        isSelected={change.isPending ? change.variables : settings.data.requestNotices}
+        onChange={(on) => change.mutate(on)}
+        isDisabled={change.isPending}
+        data-guide="console-request-notices"
+      >
+        <FormattedMessage {...messages.notices} />
+      </Checkbox>
+      {change.isError && (
+        <p role="alert" className="text-xs text-error-fg">
+          {errorMessage(intl, change.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The requests inbox (spec §13): open requests by default, any status on demand. */
 export function AdminRequestsPage() {
   usePageGuide(TOURS["console.requests"]);
   const intl = useIntl();
+  const queryClient = useQueryClient();
   const requests = useQuery(adminRequestsQuery);
+  // Whatever the inbox has shown is no longer unread for this superadmin.
+  const shownAt = requests.dataUpdatedAt;
+  useEffect(() => {
+    if (shownAt) void markRequestsSeen(queryClient).catch(() => undefined);
+  }, [shownAt, queryClient]);
   const [filter, setFilter] = useState<RequestFilter>("open");
   const [text, setText] = useState("");
   const rows = useMemo(
@@ -110,6 +150,7 @@ export function AdminRequestsPage() {
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.intro} />
         </p>
+        <NoticesToggle />
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <TextField

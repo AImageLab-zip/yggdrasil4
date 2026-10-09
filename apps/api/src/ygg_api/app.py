@@ -26,6 +26,7 @@ from ygg_api.exports import workers as export_workers
 from ygg_api.hardening import HardeningMiddleware
 from ygg_api.instance import actions, audit_export, metrics, usage
 from ygg_api.instance import health as instance_health
+from ygg_api.instance import notices as instance_notices
 from ygg_api.instance import requests as project_requests
 from ygg_api.instance import users as instance_users
 from ygg_api.logs import REQUEST_ID_HEADER, RequestIdMiddleware, configure_logging
@@ -117,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_requests.info_router,
         project_requests.admin_router,
         instance_users.router,
+        instance_notices.router,
     ):
         v1.include_router(router)
     app.include_router(v1)

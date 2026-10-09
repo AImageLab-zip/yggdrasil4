@@ -200,7 +200,8 @@ async def test_projects_table_and_detail(
     shell = await new_project()
     listed = await superadmin.get("/v1/admin/projects")
     assert listed.status_code == 200, listed.text
-    rows = {row["id"]: row for row in listed.json()}
+    assert listed.json()["total"] == 2
+    rows = {row["id"]: row for row in listed.json()["items"]}
     assert set(rows) == {str(console.project_id), str(shell.id)}
     assert_no_ciphertext(listed.json(), console.secrets)
 
@@ -227,10 +228,27 @@ async def test_projects_table_and_detail(
     )
     assert empty["recovery"]["adminsWithKey"] == 0
     only_shells = await superadmin.get("/v1/admin/projects", params={"status": "shell"})
-    assert [item["id"] for item in only_shells.json()] == [str(shell.id)]
-    first, second = sorted(rows)
-    paged = await superadmin.get("/v1/admin/projects", params={"after": first})
-    assert [item["id"] for item in paged.json()] == [second]
+    assert [item["id"] for item in only_shells.json()["items"]] == [str(shell.id)]
+    # Each page's figures are the same as on a page of their own.
+    for sort in ("storage", "patients", "members", "jobsFailed", "recovery"):
+        page = await superadmin.get(
+            "/v1/admin/projects", params={"sort": sort, "order": "desc", "limit": 1}
+        )
+        assert page.json()["total"] == 2
+        assert [item["id"] for item in page.json()["items"]] == [str(console.project_id)], sort
+        assert page.json()["items"][0] == row
+        rest = await superadmin.get(
+            "/v1/admin/projects", params={"sort": sort, "order": "desc", "offset": 1}
+        )
+        assert rest.json()["items"] == [empty], sort
+    # The shell was created last, so its creation is the latest activity.
+    latest = await superadmin.get(
+        "/v1/admin/projects", params={"sort": "lastActivity", "order": "desc"}
+    )
+    assert [item["id"] for item in latest.json()["items"]] == [
+        str(shell.id),
+        str(console.project_id),
+    ]
 
     detail = await superadmin.get(f"/v1/admin/projects/{console.project_id}")
     assert detail.status_code == 200, detail.text
@@ -250,6 +268,12 @@ async def test_projects_table_and_detail(
         {"days": 30, "seen": 6, "contributed": 3},
     ]  # The creator, the annotator and the reviewer wrote something.
     tasks = {task["task"]: task for task in body["tasks"]["tasks"]}
+    # The manifest is plaintext: every task has its name, in the manifest's order.
+    assert [task["id"] for task in body["taskNames"]] == list(tasks)
+    assert all(isinstance(task["name"], str) and task["name"] for task in body["taskNames"])
+    sites = {site["id"]: site["name"] for site in body["sites"]}
+    assert sites and all(isinstance(name, str) for name in sites.values())
+    assert {m["siteId"] for m in body["members"] if m["siteId"]} <= set(sites)
     assert tasks["finding"]["byStatus"]["rejected"] == 1
     assert tasks["mask"]["byStatus"]["draft"] == 1
     emails = {item["email"]: item for item in body["members"]}
@@ -438,7 +462,7 @@ async def test_deletion_shreds_keys_then_purges_objects(
     assert {table: count for table, count in after.items() if count} == {}
     assert (await team.admin.get(team.url)).status_code == 404
     assert (await team.admin.get(f"{team.url}/wrap")).status_code == 404
-    listed = (await superadmin.get("/v1/admin/projects")).json()
+    listed = (await superadmin.get("/v1/admin/projects")).json()["items"]
     assert str(project_id) not in {row["id"] for row in listed}
 
     # Two purges were queued: now, and once upload URLs issued before the deletion expired.

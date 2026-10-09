@@ -37,7 +37,9 @@ from ygg_api.audit import (
     GENESIS_HASH,
     AfterSeq,
     AuditEvent,
+    BeforeSeq,
     Limit,
+    Order,
     event_hash,
     in_chain,
 )
@@ -80,16 +82,6 @@ class ChainEventOut(ApiModel):
             prev_hash=event.prev_hash,
             hash=event.hash,
         )
-
-
-Order = Annotated[
-    Literal["asc", "desc"],
-    Query(description="`asc`: oldest first, after `after`; `desc`: newest first, before `before`."),
-]
-BeforeSeq = Annotated[
-    int | None,
-    Query(ge=1, description="With `order=desc`: return events before this `seq`."),
-]
 
 
 async def chain_page(

@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Cell,
+  Checkbox,
   Column,
   Row,
   Tab,
@@ -18,7 +19,7 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Ban, KeyRound, Play } from "lucide-react";
+import { ArrowLeft, Ban, KeyRound, LogOut, Play, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   defineMessage,
@@ -37,7 +38,9 @@ import { toasts } from "../toasts.ts";
 import {
   type AdminUserDetail,
   adminUserQuery,
+  removePasskey,
   resetIdentity,
+  revokeSessions,
   setUserStatus,
   type UserStatus,
 } from "./data.ts";
@@ -145,10 +148,46 @@ const messages = defineMessages({
     id: "admin.user.resetDone",
     defaultMessage: "Identity reset. The project admins re-share the keys once new keys exist.",
   },
+  resetPasskeys: {
+    id: "admin.user.resetPasskeys",
+    defaultMessage: "Also remove their passkeys",
+  },
+  resetPasskeysHelp: {
+    id: "admin.user.resetPasskeysHelp",
+    defaultMessage:
+      "For a lost or stolen device: its passkey would otherwise still sign in. They then sign in with an email code and register a new passkey.",
+  },
+  signOut: { id: "admin.user.signOut", defaultMessage: "Sign out all sessions" },
+  signOutTitle: {
+    id: "admin.user.signOutTitle",
+    defaultMessage: "Sign out every session of this account?",
+  },
+  signOutText: {
+    id: "admin.user.signOutText",
+    defaultMessage:
+      "Every browser and device signed in to this account is signed out now. The account stays active: the person signs in again with a passkey or an email code. To stop a lost device's passkey too, remove it on the Passkeys tab.",
+  },
+  signOutConfirm: { id: "admin.user.signOutConfirm", defaultMessage: "Sign out all sessions" },
+  signedOut: { id: "admin.user.signedOut", defaultMessage: "Every session of the account ended." },
+  remove: { id: "admin.user.remove", defaultMessage: "Remove" },
+  actions: { id: "admin.user.actions", defaultMessage: "Actions" },
+  removeTitle: { id: "admin.user.removeTitle", defaultMessage: "Remove this passkey?" },
+  removeText: {
+    id: "admin.user.removeText",
+    defaultMessage:
+      "It no longer signs in, and the sessions it opened end now. Use this for a lost or stolen device. The account stays active; its other passkeys and email codes still sign in.",
+  },
+  removeConfirm: { id: "admin.user.removeConfirm", defaultMessage: "Remove passkey" },
+  removed: { id: "admin.user.removed", defaultMessage: "Passkey removed." },
   noKeysToReset: {
     id: "admin.user.noKeysToReset",
     defaultMessage: "The account has no identity keys to reset.",
   },
+});
+
+const removeNamed = defineMessage<{ name: string }>({
+  id: "admin.user.removeNamed",
+  defaultMessage: "Remove {name}",
 });
 
 const resetReshare = defineMessage<{ count: number }>({
@@ -227,8 +266,9 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
   const intl = useIntl();
   const queryClient = useQueryClient();
   const activeProjects = user.memberships.filter((m) => m.state === "active").length;
+  const [removePasskeys, setRemovePasskeys] = useState(false);
   const reset = useMutation({
-    mutationFn: () => resetIdentity(queryClient, user.id),
+    mutationFn: () => resetIdentity(queryClient, user.id, removePasskeys),
     onSuccess: () => {
       toasts.add({ title: intl.formatMessage(messages.resetDone), tone: "ok" }, { timeout: 8000 });
       close();
@@ -260,6 +300,20 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
           <FormattedMessage {...messages.resetSessions} />
         </li>
       </ul>
+      {user.passkeys.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <Checkbox
+            isSelected={removePasskeys}
+            onChange={setRemovePasskeys}
+            data-guide="console-reset-passkeys"
+          >
+            <FormattedMessage {...messages.resetPasskeys} />
+          </Checkbox>
+          <p className="ps-6 text-xs text-fg-muted">
+            <FormattedMessage {...messages.resetPasskeysHelp} />
+          </p>
+        </div>
+      )}
       <Failure error={reset.error} />
       <Footer close={close}>
         <Button variant="danger" onPress={() => reset.mutate()} isPending={reset.isPending}>
@@ -271,8 +325,81 @@ function ResetDialog({ user, close }: { user: AdminUserDetail; close: () => void
   );
 }
 
+function SignOutDialog({ user, close }: { user: AdminUserDetail; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const signOut = useMutation({
+    mutationFn: () => revokeSessions(queryClient, user.id),
+    onSuccess: () => {
+      toasts.add({ title: intl.formatMessage(messages.signedOut), tone: "ok" }, { timeout: 5000 });
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.signOutTitle)}
+      isOpen
+      close={close}
+      guide="console-sign-out-dialog"
+      alert
+    >
+      <p className="text-sm">
+        <FormattedMessage {...messages.signOutText} />
+      </p>
+      <Failure error={signOut.error} />
+      <Footer close={close}>
+        <Button variant="danger" onPress={() => signOut.mutate()} isPending={signOut.isPending}>
+          <LogOut aria-hidden />
+          <FormattedMessage {...messages.signOutConfirm} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
+function RemovePasskeyDialog({
+  user,
+  passkey,
+  close,
+}: {
+  user: AdminUserDetail;
+  passkey: AdminUserDetail["passkeys"][number];
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => removePasskey(queryClient, user.id, passkey.id),
+    onSuccess: () => {
+      toasts.add({ title: intl.formatMessage(messages.removed), tone: "ok" }, { timeout: 5000 });
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.removeTitle)}
+      isOpen
+      close={close}
+      guide="console-remove-passkey-dialog"
+      alert
+    >
+      <p className="text-sm font-medium">{passkey.name ?? intl.formatMessage(messages.unnamed)}</p>
+      <p className="text-sm">
+        <FormattedMessage {...messages.removeText} />
+      </p>
+      <Failure error={remove.error} />
+      <Footer close={close}>
+        <Button variant="danger" onPress={() => remove.mutate()} isPending={remove.isPending}>
+          <Trash2 aria-hidden />
+          <FormattedMessage {...messages.removeConfirm} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
 function UserActions({ user }: { user: AdminUserDetail }) {
-  const [open, setOpen] = useState<"status" | "reset" | null>(null);
+  const [open, setOpen] = useState<"status" | "reset" | "sign-out" | null>(null);
   const close = () => setOpen(null);
   const active = user.status === "active";
   return (
@@ -294,6 +421,14 @@ function UserActions({ user }: { user: AdminUserDetail }) {
           <KeyRound aria-hidden />
           <FormattedMessage {...messages.reset} />
         </Button>
+        <Button
+          onPress={() => setOpen("sign-out")}
+          isDisabled={!user.sessions.some((session) => session.active)}
+          data-guide="console-user-sign-out"
+        >
+          <LogOut aria-hidden />
+          <FormattedMessage {...messages.signOut} />
+        </Button>
       </div>
       {!user.hasKeys && (
         <p className="text-xs text-fg-muted">
@@ -304,6 +439,7 @@ function UserActions({ user }: { user: AdminUserDetail }) {
         <StatusDialog user={user} to={active ? "suspended" : "active"} close={close} />
       )}
       {open === "reset" && <ResetDialog user={user} close={close} />}
+      {open === "sign-out" && <SignOutDialog user={user} close={close} />}
     </div>
   );
 }
@@ -359,8 +495,10 @@ function Memberships({ user }: { user: AdminUserDetail }) {
   );
 }
 
-function Passkeys({ user }: { user: AdminUserDetail }) {
+function Passkeys({ user, own }: { user: AdminUserDetail; own: boolean }) {
   const intl = useIntl();
+  const [removing, setRemoving] = useState<string | null>(null);
+  const passkey = user.passkeys.find((found) => found.id === removing);
   const never = intl.formatMessage(messages.never);
   const yesNo = (value: boolean) => intl.formatMessage(value ? messages.yes : messages.no);
   return (
@@ -372,6 +510,11 @@ function Passkeys({ user }: { user: AdminUserDetail }) {
           <Column>{intl.formatMessage(messages.backedUp)}</Column>
           <Column>{intl.formatMessage(messages.added)}</Column>
           <Column>{intl.formatMessage(messages.lastUsed)}</Column>
+          {!own && (
+            <Column>
+              <span className="sr-only">{intl.formatMessage(messages.actions)}</span>
+            </Column>
+          )}
         </TableHeader>
         <TableBody
           items={user.passkeys}
@@ -388,10 +531,28 @@ function Passkeys({ user }: { user: AdminUserDetail }) {
               <Cell className="whitespace-nowrap">
                 {formatWhen(intl, passkey.lastUsedAt, never)}
               </Cell>
+              {!own && (
+                <Cell>
+                  <Button
+                    variant="ghost"
+                    onPress={() => setRemoving(passkey.id)}
+                    aria-label={intl.formatMessage(removeNamed, {
+                      name: passkey.name ?? intl.formatMessage(messages.unnamed),
+                    })}
+                    data-guide="console-passkey-remove"
+                  >
+                    <Trash2 aria-hidden />
+                    <FormattedMessage {...messages.remove} />
+                  </Button>
+                </Cell>
+              )}
             </Row>
           )}
         </TableBody>
       </Table>
+      {passkey && (
+        <RemovePasskeyDialog user={user} passkey={passkey} close={() => setRemoving(null)} />
+      )}
     </div>
   );
 }
@@ -555,7 +716,7 @@ export function AdminUserPage() {
           <Memberships user={user} />
         </TabPanel>
         <TabPanel id="passkeys">
-          <Passkeys user={user} />
+          <Passkeys user={user} own={own} />
         </TabPanel>
         <TabPanel id="sessions">
           <Sessions user={user} />

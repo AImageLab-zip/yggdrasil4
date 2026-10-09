@@ -292,7 +292,8 @@ const pageTours = defineMessages({
   },
   "guide.console.projects.filter": {
     id: "guide.console.projects.filter",
-    defaultMessage: "Filter by title, slug or status; sort by any column.",
+    defaultMessage:
+      "Filter by title, slug or status; sort by any column. The server pages the table.",
   },
   "guide.console.projects.requests": {
     id: "guide.console.projects.requests",
@@ -326,6 +327,11 @@ const pageTours = defineMessages({
     id: "guide.console.requests.filter",
     defaultMessage: "Show requests by status.",
   },
+  "guide.console.requests.notices": {
+    id: "guide.console.requests.notices",
+    defaultMessage:
+      "Emails about new requests, for your account only. The count beside Requests shows those you have not seen.",
+  },
   "guide.console.request.request": {
     id: "guide.console.request.request",
     defaultMessage: "What the requester told you about the project.",
@@ -350,7 +356,7 @@ const pageTours = defineMessages({
   "guide.console.user.actions": {
     id: "guide.console.user.actions",
     defaultMessage:
-      "Suspend or reinstate the account, or reset its identity. After a reset, admins share each project key again.",
+      "Suspend or reinstate the account, reset its identity, or sign out all its sessions without suspending it. After a reset, admins share each project key again.",
   },
   "guide.console.health.status": {
     id: "guide.console.health.status",

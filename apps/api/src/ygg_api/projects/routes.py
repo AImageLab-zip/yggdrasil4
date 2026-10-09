@@ -320,12 +320,27 @@ async def declare(
 async def list_project_events(
     access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
     db: Session,
+    order: audit.Order = "asc",
     after: audit.AfterSeq = 0,
+    before: audit.BeforeSeq = None,
+    action: Annotated[
+        list[audit.AuditAction] | None, Query(max_length=20, description="Only these actions.")
+    ] = None,
     limit: audit.Limit = 100,
 ) -> list[audit.AuditEventOut]:
-    """The project's audit chain, oldest first. A member limited to one site sees that site's
-    events and the project-wide ones only (other sites' objects and review reasons stay out)."""
-    return await audit.list_chain(db, access.project.id, after, limit, access.site_scope)
+    """The project's audit chain, oldest first (or newest first with `order=desc`). A member
+    limited to one site sees that site's events and the project-wide ones only (other sites'
+    objects and review reasons stay out)."""
+    return await audit.list_chain(
+        db,
+        access.project.id,
+        after,
+        limit,
+        access.site_scope,
+        order=order,
+        before=before,
+        actions=[a.value for a in action or ()],
+    )
 
 
 # --- Sites ------------------------------------------------------------------------------------

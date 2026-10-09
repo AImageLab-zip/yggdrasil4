@@ -19,6 +19,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -81,6 +82,12 @@ class User(IdMixin, TimestampMixin, Base):
     """How many identities this account has had; an identity reset clears the keys and the
     next identity increments it."""
     keys_updated_at: Mapped[datetime | None] = _ts(nullable=True)
+
+    # Superadmins' console settings (WP-75).
+    request_notices: Mapped[bool] = mapped_column(server_default=true(), default=True)
+    """Email this superadmin when a verified project request arrives."""
+    requests_seen_at: Mapped[datetime | None] = _ts(nullable=True)
+    """When this superadmin last opened the requests inbox: newer open requests are unread."""
 
 
 class KeySlot(Base):

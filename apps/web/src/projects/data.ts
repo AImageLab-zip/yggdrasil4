@@ -3,7 +3,7 @@
  * fetches the signed log and the caller's wrap and hands them to the worker, which verifies and
  * opens them (`crypto/service.ts`); decrypted texts come back one object at a time.
  */
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
 import type { LogEntryBytes, LogStatus } from "../crypto/service.ts";
@@ -84,22 +84,45 @@ export const secretsQuery = (projectId: string) =>
       ),
   });
 
-/** The project's audit chain, newest first. */
+const AUDIT_PAGE = 100;
+
+/**
+ * The project's audit chain, newest first, a page at a time (WP-75): long chains no longer load
+ * whole. Each next page holds the events before the last one shown.
+ */
 export const auditQuery = (projectId: string) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: ["projects", projectId, "audit"],
-    queryFn: async () => {
-      const events = await allPages<AuditEvent, number>(
-        async (after) =>
-          unwrap(
-            await api.GET("/v1/projects/{project_id}/audit", {
-              params: { path: { project_id: projectId }, query: { after, limit: PAGE } },
-            }),
-          ),
-        (event) => event.seq,
-        PAGE,
+    queryFn: async ({ pageParam }: { pageParam: number | undefined }) =>
+      unwrap(
+        await api.GET("/v1/projects/{project_id}/audit", {
+          params: {
+            path: { project_id: projectId },
+            query: { order: "desc", limit: AUDIT_PAGE, ...(pageParam && { before: pageParam }) },
+          },
+        }),
+      ),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page: AuditEvent[]) => {
+      const last = page[page.length - 1];
+      return page.length < AUDIT_PAGE || !last || last.seq <= 1 ? undefined : last.seq;
+    },
+  });
+
+/** The project's latest event of `action`, or null; under the audit chain's query key. */
+export const latestEventQuery = (projectId: string, action: Schemas["AuditAction"]) =>
+  queryOptions({
+    queryKey: ["projects", projectId, "audit", "latest", action],
+    queryFn: async (): Promise<AuditEvent | null> => {
+      const [event] = unwrap(
+        await api.GET("/v1/projects/{project_id}/audit", {
+          params: {
+            path: { project_id: projectId },
+            query: { order: "desc", action: [action], limit: 1 },
+          },
+        }),
       );
-      return events.reverse();
+      return event ?? null;
     },
   });
 

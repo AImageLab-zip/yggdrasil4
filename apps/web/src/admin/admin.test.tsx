@@ -7,85 +7,39 @@ import { messages } from "../i18n/index.ts";
 import { requestedModalities } from "../pages/RequestProject.tsx";
 import { DailyColumns, fillDays, lastDays, niceMax } from "./charts.tsx";
 import {
-  type AdminProject,
+  adminProjectsQuery,
   filterRequests,
   isOpen,
+  PROJECT_PAGE,
   type ProjectRequest,
+  projectSlugsQuery,
   SLUG_PATTERN,
   slugify,
   statusActions,
 } from "./data.ts";
 import { formatBytes } from "./format.ts";
-import { filterProjects, sortProjects } from "./ProjectsPage.tsx";
 
 afterEach(cleanup);
 
-function project(
-  slug: string,
-  overrides: Partial<Omit<AdminProject, "usage">> & { usage?: Partial<AdminProject["usage"]> } = {},
-): AdminProject {
-  const { usage, ...rest } = overrides;
-  return {
-    id: `00000000-0000-7000-8000-${slug.padStart(12, "0").slice(-12)}`,
-    slug,
-    title: slug.toUpperCase(),
-    summary: "",
-    status: "active",
-    epoch: 1,
-    manifestVersion: 1,
-    createdAt: "2026-01-01T00:00:00Z",
-    updatedAt: "2026-01-01T00:00:00Z",
-    creatorId: "00000000-0000-7000-8000-000000000001",
-    resumeStatus: null,
-    quotas: { storageBytes: 100, members: 10, processors: 2 },
-    recovery: { mode: "re-share", adminsWithKey: 2 },
-    usage: {
-      storageBytes: 0,
-      patients: 0,
-      studies: 0,
-      series: 0,
-      annotations: 0,
-      members: 1,
-      pendingMembers: 0,
-      processors: 0,
-      jobsFailed7d: 0,
-      lastActivityAt: null,
-      ...usage,
-    },
-    ...rest,
-  };
-}
-
 describe("projects table", () => {
-  const rows = [
-    project("beta", { usage: { storageBytes: 5, patients: 3 } }),
-    project("alpha", { status: "read-only", usage: { storageBytes: 9, patients: 1 } }),
-    project("gamma", { status: "archived", usage: { storageBytes: 1, patients: 3 } }),
-  ];
-
-  it("sorts by any column, ties by slug", () => {
-    const slugs = (list: AdminProject[]) => list.map((p) => p.slug);
-    expect(slugs(sortProjects(rows, { column: "title", direction: "ascending" }))).toEqual([
-      "alpha",
-      "beta",
-      "gamma",
+  it("asks the server for one page, trimmed filters in the key", () => {
+    const view = { text: "  glioma ", status: "all", sort: "storage", order: "desc" } as const;
+    const first = adminProjectsQuery({ ...view, page: 0 });
+    const third = adminProjectsQuery({ ...view, page: 2 });
+    expect(first.queryKey).toEqual([
+      "admin",
+      "projects",
+      "table",
+      { ...view, text: "glioma", page: 0 },
     ]);
-    expect(slugs(sortProjects(rows, { column: "storage", direction: "descending" }))).toEqual([
-      "alpha",
-      "beta",
-      "gamma",
-    ]);
-    expect(slugs(sortProjects(rows, { column: "patients", direction: "descending" }))).toEqual([
-      "beta",
-      "gamma",
-      "alpha",
-    ]);
+    expect(third.queryKey).not.toEqual(first.queryKey);
+    expect(PROJECT_PAGE).toBe(50);
   });
 
-  it("filters by text and status", () => {
-    expect(filterProjects(rows, "AL", "all").map((p) => p.slug)).toEqual(["alpha"]);
-    expect(filterProjects(rows, "", "archived").map((p) => p.slug)).toEqual(["gamma"]);
-    expect(filterProjects(rows, "beta", "read-only")).toEqual([]);
+  it("looks project slugs up once per set of IDs", () => {
+    const a = "00000000-0000-7000-8000-00000000000a";
+    const b = "00000000-0000-7000-8000-00000000000b";
+    expect(projectSlugsQuery([b, a, b]).queryKey).toEqual(projectSlugsQuery([a, b]).queryKey);
   });
 });
 

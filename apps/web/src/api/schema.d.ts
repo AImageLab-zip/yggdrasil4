@@ -66,6 +66,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Console Settings
+         * @description Whether the caller gets request notices, and how many requests they have not seen.
+         */
+        get: operations["admin_get_console_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Console Settings
+         * @description Change the caller's own console settings (an account setting: not audited).
+         */
+        patch: operations["admin_change_console_settings"];
+        trace?: never;
+    };
     "/v1/admin/project-requests": {
         parameters: {
             query?: never;
@@ -80,6 +104,26 @@ export interface paths {
         get: operations["admin_list_requests"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/project-requests/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Requests Seen
+         * @description The caller opened the inbox: requests received until now are no longer unread for them.
+         */
+        post: operations["admin_mark_requests_seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -177,7 +221,11 @@ export interface paths {
         };
         /**
          * List Admin Projects
-         * @description Every project with its usage, by ID. The console sorts and filters the rows itself.
+         * @description A page of the projects table with usage, sorted on the server (ties by slug).
+         *
+         *     Pages are by offset: the table sorts by figures that change, so there is no stable key to
+         *     page after. Sorting by a figure aggregates that one over every project; the page's other
+         *     figures are aggregated over its projects only.
          */
         get: operations["admin_list_admin_projects"];
         put?: never;
@@ -321,6 +369,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users/{user_id}/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove User Passkey
+         * @description Remove one of the account's passkeys (a lost device) and end the sessions it opened. The
+         *     account stays active; its other passkeys and email codes still sign it in.
+         */
+        delete: operations["admin_remove_user_passkey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/{user_id}/reset-identity": {
         parameters: {
             query?: never;
@@ -336,9 +405,30 @@ export interface paths {
          *
          *     Their active memberships become `awaiting_key` until a project admin re-shares the key to
          *     the new identity they set up. Every session of the account ends; their passkeys still sign
-         *     them in.
+         *     them in unless `removePasskeys` removes them too.
          */
         post: operations["admin_reset_user_identity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/sessions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke User Sign Ins
+         * @description End every session of the account without suspending it (a lost or shared device): the
+         *     person signs in again, with a passkey or an email code. Audited in the instance chain.
+         */
+        post: operations["admin_revoke_user_sign_ins"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1558,8 +1648,9 @@ export interface paths {
         };
         /**
          * List Project Events
-         * @description The project's audit chain, oldest first. A member limited to one site sees that site's
-         *     events and the project-wide ones only (other sites' objects and review reasons stay out).
+         * @description The project's audit chain, oldest first (or newest first with `order=desc`). A member
+         *     limited to one site sees that site's events and the project-wide ones only (other sites'
+         *     objects and review reasons stay out).
          */
         get: operations["projects_list_project_events"];
         put?: never;
@@ -2818,6 +2909,11 @@ export interface components {
             recovery: components["schemas"]["RecoveryState"];
             /** @description While suspended, the status that resuming restores. */
             resumeStatus: components["schemas"]["ProjectStatus"] | null;
+            /**
+             * Sites
+             * @description The project's sites, by name, for the members' and jobs' site columns.
+             */
+            sites: components["schemas"]["AdminSite"][];
             /** Slug */
             slug: string;
             status: components["schemas"]["ProjectStatus"];
@@ -2825,6 +2921,11 @@ export interface components {
             storageByModality: components["schemas"]["StorageShare"][];
             /** Summary */
             summary: string;
+            /**
+             * Tasknames
+             * @description The current manifest's tasks, in its order, with their names when plaintext.
+             */
+            taskNames: components["schemas"]["TaskName"][];
             /** @description Completion per task of the current manifest, over every site. */
             tasks: components["schemas"]["Progress"];
             /** Title */
@@ -2835,6 +2936,19 @@ export interface components {
              */
             updatedAt: string;
             usage: components["schemas"]["ProjectUsage"];
+        };
+        /**
+         * AdminProjectPage
+         * @description One page of the projects table.
+         */
+        AdminProjectPage: {
+            /** Items */
+            items: components["schemas"]["AdminProject"][];
+            /**
+             * Total
+             * @description Projects matching the filters, on every page.
+             */
+            total: number;
         };
         /**
          * AdminSession
@@ -2877,6 +2991,19 @@ export interface components {
             revokedAt: string | null;
             /** Useragent */
             userAgent: string | null;
+        };
+        /**
+         * AdminSite
+         * @description A site by its plaintext display name (spec §4); its contact details stay encrypted.
+         */
+        AdminSite: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * AdminUser
@@ -3329,6 +3456,11 @@ export interface components {
          */
         AssetState: "pending" | "complete";
         /**
+         * AuditAction
+         * @enum {string}
+         */
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge";
+        /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
          *
@@ -3486,6 +3618,30 @@ export interface components {
              * Format: uuid
              */
             lease: string;
+        };
+        /**
+         * ConsoleSettings
+         * @description The signed-in superadmin's own console settings and counts.
+         */
+        ConsoleSettings: {
+            /**
+             * Requestnotices
+             * @description Emailed when a verified project request arrives.
+             */
+            requestNotices: boolean;
+            /**
+             * Unreadrequests
+             * @description Pending requests that arrived after this superadmin last opened the inbox.
+             */
+            unreadRequests: number;
+        };
+        /** ConsoleSettingsChange */
+        ConsoleSettingsChange: {
+            /**
+             * Requestnotices
+             * @description Turn the emails about new project requests on or off for this account.
+             */
+            requestNotices?: boolean | null;
         };
         /**
          * ContextOut
@@ -4444,6 +4600,16 @@ export interface components {
              */
             expires: string;
             status: components["schemas"]["JobStatus"];
+        };
+        /** IdentityReset */
+        IdentityReset: {
+            /**
+             * Removepasskeys
+             * @description Also remove every passkey of the account (a lost device would otherwise still sign
+             *     in). The person then signs in with an email code and registers a new passkey.
+             * @default false
+             */
+            removePasskeys: boolean;
         };
         /**
          * InputKind
@@ -7008,6 +7174,20 @@ export interface components {
          * @enum {string}
          */
         TargetKind: "patient" | "study" | "series" | "asset" | "annotation";
+        /** TaskName */
+        TaskName: {
+            /**
+             * Id
+             * @description The task's ID in the current manifest.
+             */
+            id: string;
+            /**
+             * Name
+             * @description The task's plaintext name; null when the project encrypts its manifest's names (spec §4:
+             *     descriptive manifest text may be encrypted), and the console shows the ID instead.
+             */
+            name: string | null;
+        };
         /** TaskProgress */
         TaskProgress: {
             /** @description Live annotations of the task. */
@@ -7358,6 +7538,86 @@ export interface operations {
             };
         };
     };
+    admin_get_console_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_change_console_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleSettingsChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSettings"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_list_requests: {
         parameters: {
             query?: {
@@ -7381,6 +7641,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectRequestOut"][];
                 };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_mark_requests_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Client error */
             "4XX": {
@@ -7577,10 +7873,16 @@ export interface operations {
     admin_list_admin_projects: {
         parameters: {
             query?: {
+                /** @description Only projects whose title or slug contains this text. */
+                q?: string | null;
                 /** @description Only these statuses. */
                 status?: components["schemas"]["ProjectStatus"][] | null;
-                /** @description Return projects after this ID. */
-                after?: string | null;
+                /** @description Only these projects. */
+                ids?: string[] | null;
+                /** @description The column to sort by. */
+                sort?: "title" | "slug" | "created" | "status" | "storage" | "patients" | "studies" | "series" | "annotations" | "members" | "lastActivity" | "jobsFailed" | "recovery";
+                order?: "asc" | "desc";
+                offset?: number;
                 limit?: number;
             };
             header?: never;
@@ -7595,7 +7897,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminProject"][];
+                    "application/json": components["schemas"]["AdminProjectPage"];
                 };
             };
             /** @description Client error */
@@ -7966,7 +8268,92 @@ export interface operations {
             };
         };
     };
+    admin_remove_user_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_reset_user_identity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["IdentityReset"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_revoke_user_sign_ins: {
         parameters: {
             query?: never;
             header?: never;
@@ -10767,8 +11154,14 @@ export interface operations {
     projects_list_project_events: {
         parameters: {
             query?: {
+                /** @description `asc`: oldest first, after `after`; `desc`: newest first, before `before`. */
+                order?: "asc" | "desc";
                 /** @description Return events after this `seq`. */
                 after?: number;
+                /** @description With `order=desc`: return events before this `seq`. */
+                before?: number | null;
+                /** @description Only these actions. */
+                action?: components["schemas"]["AuditAction"][] | null;
                 limit?: number;
             };
             header?: never;

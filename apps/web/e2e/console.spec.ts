@@ -1,11 +1,18 @@
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
+import { MAILPIT_API } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  accountMenu,
+  addVirtualAuthenticator,
   createUser,
+  letters,
+  NOTICE_SUBJECT,
+  readMail,
   signInAsSuperadmin,
   signInWithOtp,
+  submitRequest,
   uniqueEmail,
   unlockWithRecoveryCode,
 } from "./helpers.ts";
@@ -175,4 +182,175 @@ test("non-superadmins are sent away from the console", async ({ page }) => {
   await page.goto("/admin/projects");
   await expect(page).toHaveURL("/");
   await expect(page.locator('[data-guide="nav-console"]')).toHaveCount(0);
+});
+
+// Request notices, revocation and the paged table (WP-75).
+
+/** The emails to `email` whose subject is `subject`, from Mailpit. */
+async function mailCount(email: string, subject: string): Promise<number> {
+  const query = new URLSearchParams({ query: `to:"${email}" subject:"${subject}"` });
+  const found = (await (await fetch(`${MAILPIT_API}/search?${query}`)).json()) as {
+    messages: { Subject: string }[];
+  };
+  return found.messages.filter((m) => m.Subject === subject).length;
+}
+
+const unreadBadge = (page: Page) => page.locator('[data-guide="console-unread"]');
+
+async function unreadCount(page: Page): Promise<number> {
+  if (!(await unreadBadge(page).count())) return 0;
+  return Number(
+    (await unreadBadge(page).locator("[aria-hidden]").textContent())?.replace(/\D/g, ""),
+  );
+}
+
+/** The console page of the account `email`. */
+async function openUser(page: Page, email: string): Promise<void> {
+  await page.goto("/admin/users");
+  await page.getByRole("searchbox", { name: "Search by email" }).fill(email);
+  await page.locator('[data-guide="console-user-row"]').getByRole("link", { name: email }).click();
+  await expect(page.getByRole("heading", { name: email })).toBeVisible();
+}
+
+test("a new request raises the unread count and emails the superadmin once", async ({ page }) => {
+  const root = await signInAsSuperadmin(page);
+  // Earlier tests' pending requests count as unread for a new superadmin: open the inbox first.
+  await page
+    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("link", {
+      name: "Requests",
+    })
+    .click();
+  await expect(page.getByRole("heading", { name: "Project requests" })).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
+  ).toBeChecked();
+  await expect(unreadBadge(page)).toHaveCount(0);
+  await page.goto("/admin/projects");
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  const before = await unreadCount(page);
+
+  const title = `E2E notice ${letters()}`;
+  await submitRequest(uniqueEmail("requester"), title);
+  await page.reload();
+  await expect.poll(() => unreadCount(page)).toBeGreaterThan(before);
+  await expect(unreadBadge(page)).toContainText(/unread request/);
+
+  const text = await readMail(root, new RegExp(`^${NOTICE_SUBJECT}${title}$`));
+  expect(text).toContain("Ada Requester (E2E Institute");
+  expect(text).toContain("/admin/requests/");
+  // One email, even after the worker had time to send more.
+  await page.waitForTimeout(2000);
+  expect(await mailCount(root, `${NOTICE_SUBJECT}${title}`)).toBe(1);
+
+  // Opening the inbox reads it.
+  await page
+    .getByRole("navigation", { name: "Console sections" })
+    .getByRole("link", {
+      name: "Requests",
+    })
+    .click();
+  await expect(page.locator('[data-guide="console-request-row"]', { hasText: title })).toHaveCount(
+    1,
+  );
+  await expect(unreadBadge(page)).toHaveCount(0);
+  await expectNoViolations(page);
+
+  // Opting out stops the emails.
+  await page.getByText("Email me when a new request arrives").click();
+  await expect(
+    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
+  ).not.toBeChecked();
+  const quiet = `E2E quiet ${letters()}`;
+  await submitRequest(uniqueEmail("requester"), quiet);
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: "Email me when a new request arrives" }),
+  ).not.toBeChecked();
+  await page.waitForTimeout(3000);
+  expect(await mailCount(root, `${NOTICE_SUBJECT}${quiet}`)).toBe(0);
+});
+
+test("signing out all of a user's sessions ends them in their browser", async ({
+  page,
+  browser,
+}) => {
+  const email = createUser(uniqueEmail());
+  const user = await (await browser.newContext()).newPage();
+  await signInWithOtp(user, email);
+  await expect(user.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+
+  await signInAsSuperadmin(page);
+  await openUser(page, email);
+  await page.getByRole("button", { name: "Sign out all sessions" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Sign out every session of this account?" });
+  await expectNoViolations(page);
+  await dialog.getByRole("button", { name: "Sign out all sessions" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Every session of the account ended.")).toBeVisible();
+  // Still active: no suspension.
+  await expect(page.getByRole("button", { name: "Suspend" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out all sessions" })).toBeDisabled();
+
+  await user.reload();
+  await expect(user).toHaveURL(/\/sign-in/);
+  await signInWithOtp(user, email);
+  await expect(user.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await user.context().close();
+});
+
+test("a removed passkey no longer signs in", async ({ page, browser }) => {
+  const email = createUser(uniqueEmail());
+  const user = await (await browser.newContext()).newPage();
+  await addVirtualAuthenticator(user);
+  await signInWithOtp(user, email);
+  await user.goto("/passkeys");
+  await user.getByLabel("Name (optional)").fill("Lost laptop");
+  await user.getByRole("button", { name: "Add passkey" }).click();
+  await expect(user.locator('[data-guide="passkey"]')).toContainText("Lost laptop");
+  await accountMenu(user, email, "Sign out");
+  await expect(user).toHaveURL("/sign-in");
+  await user.getByRole("button", { name: "Sign in with passkey" }).click();
+  await expect(user).not.toHaveURL(/\/sign-in/);
+
+  await signInAsSuperadmin(page);
+  await openUser(page, email);
+  await page.getByRole("tab", { name: "Passkeys" }).click();
+  await page.getByRole("button", { name: "Remove Lost laptop" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Remove this passkey?" });
+  await expectNoViolations(page);
+  await dialog.getByRole("button", { name: "Remove passkey" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("No passkeys.")).toBeVisible();
+
+  // The session it opened ended, and it is refused at sign-in.
+  await user.reload();
+  await expect(user).toHaveURL(/\/sign-in/);
+  await user.getByRole("button", { name: "Sign in with passkey" }).click();
+  await expect(user.getByText("The passkey was not accepted. Try again.")).toBeVisible();
+  await expect(user).toHaveURL(/\/sign-in/);
+  await user.context().close();
+});
+
+test("the projects table pages on the server", async ({ page }) => {
+  await signInAsSuperadmin(page);
+  await expect(page.locator('[data-guide="console-project-row"]').first()).toBeVisible();
+  const range = page.getByText(/^\d[\d,]*–\d[\d,]* of [\d,]+ projects?$/);
+  await expect(range).toBeVisible();
+  const total = Number((await range.textContent())?.split(" of ")[1]?.replace(/\D/g, ""));
+  const rows = page.locator('[data-guide="console-project-row"]');
+  await expect(rows).toHaveCount(Math.min(total, 50));
+  if (total > 50) {
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText(/^51–/)).toBeVisible();
+    await page.getByRole("button", { name: "Previous" }).click();
+    await expect(page.getByText(/^1–/)).toBeVisible();
+  }
+  // Sorting asks the server again, from the first page.
+  await page.getByRole("columnheader", { name: "Storage" }).click();
+  await expect(page.getByRole("columnheader", { name: "Storage" })).toHaveAttribute(
+    "aria-sort",
+    "ascending",
+  );
+  await expect(page.getByText(/^1–/)).toBeVisible();
 });

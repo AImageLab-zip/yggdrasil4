@@ -3,8 +3,14 @@
  * `/v1/admin/…`, and the actions on a project. Nothing here touches keys; the console works
  * without them.
  */
-import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  type QueryClient,
+  queryOptions,
+} from "@tanstack/react-query";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
+import type { operations } from "../api/schema.d.ts";
 
 export type AdminProject = Schemas["AdminProject"];
 export type AdminProjectDetail = Schemas["AdminProjectDetail"];
@@ -18,29 +24,68 @@ export type AdminUser = Schemas["AdminUser"];
 export type AdminUserDetail = Schemas["AdminUserDetail"];
 export type UserStatus = Schemas["UserStatus"];
 
-const PAGE = 1000;
 const AUDIT_PAGE = 100;
 /** The largest page the requests and users listings serve. */
 const LIST_PAGE = 500;
 const USER_PAGE = 100;
 
-/** Every project with its usage; the table sorts and filters them in the page. */
-export const adminProjectsQuery = queryOptions({
-  queryKey: ["admin", "projects"],
-  queryFn: async (): Promise<AdminProject[]> => {
-    const all: AdminProject[] = [];
-    for (let after: string | undefined; ; ) {
+export type ProjectSort = NonNullable<
+  NonNullable<operations["admin_list_admin_projects"]["parameters"]["query"]>["sort"]
+>;
+
+/** What the projects table shows: the server filters, sorts and pages (WP-75). */
+export interface ProjectTableView {
+  readonly text: string;
+  readonly status: ProjectStatus | "all";
+  readonly sort: ProjectSort;
+  readonly order: "asc" | "desc";
+  readonly page: number;
+}
+
+/** Rows on one page of the projects table. */
+export const PROJECT_PAGE = 50;
+
+/** One page of the projects table with its usage figures and the total that matches. */
+export function adminProjectsQuery(view: ProjectTableView) {
+  const q = view.text.trim();
+  return queryOptions({
+    queryKey: ["admin", "projects", "table", { ...view, text: q }],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/v1/admin/projects", {
+          params: {
+            query: {
+              sort: view.sort,
+              order: view.order,
+              offset: view.page * PROJECT_PAGE,
+              limit: PROJECT_PAGE,
+              ...(q && { q }),
+              ...(view.status !== "all" && { status: [view.status] }),
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The slugs of `ids` (at most 200) that are still projects: audit objects named for people. */
+export function projectSlugsQuery(ids: readonly string[]) {
+  const sorted = [...new Set(ids)].sort().slice(0, 200);
+  return queryOptions({
+    queryKey: ["admin", "projects", "slugs", sorted],
+    queryFn: async (): Promise<Map<string, string>> => {
+      if (!sorted.length) return new Map();
       const page = unwrap(
         await api.GET("/v1/admin/projects", {
-          params: { query: { limit: PAGE, ...(after && { after }) } },
+          params: { query: { ids: sorted, limit: sorted.length } },
         }),
       );
-      all.push(...page);
-      if (page.length < PAGE) return all;
-      after = page[page.length - 1]?.id;
-    }
-  },
-});
+      return new Map(page.items.map((project) => [project.id, project.slug]));
+    },
+    placeholderData: keepPreviousData,
+  });
+}
 
 export function adminProjectQuery(projectId: string, days: number) {
   return queryOptions({
@@ -184,11 +229,8 @@ export async function deleteProject(
       params: { path: { project_id: projectId }, query: { confirm } },
     }),
   );
-  queryClient.setQueryData(adminProjectsQuery.queryKey, (projects) =>
-    projects?.filter((project) => project.id !== projectId),
-  );
   queryClient.removeQueries({ queryKey: ["admin", "projects", projectId] });
-  await queryClient.invalidateQueries({ queryKey: adminProjectsQuery.queryKey });
+  await queryClient.invalidateQueries({ queryKey: ["admin", "projects", "table"] });
 }
 
 /**
@@ -399,13 +441,64 @@ export async function setUserStatus(
 
 /**
  * Clears the account's identity keys. Its active memberships wait for an admin of each project
- * to re-share the key once the person has set up new keys.
+ * to re-share the key once the person has set up new keys. With `removePasskeys`, its passkeys
+ * go too (a lost device would otherwise still sign in).
  */
-export async function resetIdentity(queryClient: QueryClient, userId: string): Promise<void> {
+export async function resetIdentity(
+  queryClient: QueryClient,
+  userId: string,
+  removePasskeys = false,
+): Promise<void> {
   unwrap(
     await api.POST("/v1/admin/users/{user_id}/reset-identity", {
+      params: { path: { user_id: userId } },
+      body: { removePasskeys },
+    }),
+  );
+  await refresh(queryClient);
+}
+
+/** Ends every session of the account; it stays active and its owner signs in again. */
+export async function revokeSessions(queryClient: QueryClient, userId: string): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/users/{user_id}/sessions/revoke", {
       params: { path: { user_id: userId } },
     }),
   );
   await refresh(queryClient);
+}
+
+/** Removes one passkey of the account (a lost device) and ends the sessions it opened. */
+export async function removePasskey(
+  queryClient: QueryClient,
+  userId: string,
+  passkeyId: string,
+): Promise<void> {
+  unwrap(
+    await api.DELETE("/v1/admin/users/{user_id}/passkeys/{passkey_id}", {
+      params: { path: { user_id: userId, passkey_id: passkeyId } },
+    }),
+  );
+  await refresh(queryClient);
+}
+
+// The signed-in superadmin's own console settings (WP-75).
+
+/** Whether this superadmin gets request notices, and their unread requests; polled for the nav. */
+export const consoleSettingsQuery = queryOptions({
+  queryKey: ["admin", "me"],
+  queryFn: async () => unwrap(await api.GET("/v1/admin/me")),
+  refetchInterval: 60_000,
+});
+
+/** Turns this superadmin's emails about new project requests on or off. */
+export async function setRequestNotices(queryClient: QueryClient, on: boolean): Promise<void> {
+  const settings = unwrap(await api.PATCH("/v1/admin/me", { body: { requestNotices: on } }));
+  queryClient.setQueryData(consoleSettingsQuery.queryKey, settings);
+}
+
+/** The inbox was opened: what arrived until now is no longer unread for this superadmin. */
+export async function markRequestsSeen(queryClient: QueryClient): Promise<void> {
+  unwrap(await api.POST("/v1/admin/project-requests/seen"));
+  await queryClient.invalidateQueries({ queryKey: consoleSettingsQuery.queryKey });
 }

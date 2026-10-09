@@ -6,7 +6,7 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
-import { type AuditEvent, auditQuery, projectKeysQuery } from "../projects/data.ts";
+import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
 import { ensureDeidSecret } from "../projects/deidSecret.ts";
 import { onLatestLog, refreshMembers, signed } from "../projects/members.ts";
 import { deleteDraft } from "./draft.ts";
@@ -15,14 +15,10 @@ import { sealManifestText } from "./text.ts";
 const path = (projectId: string) => ({ params: { path: { project_id: projectId } } });
 
 /** The audit action recording the declarations of spec §7 and §8. */
-export const DECLARE = "project.declare";
+export const DECLARE = "project.declare" as const;
 
 /** The latest declarations made in the project, from its audit chain (newest first). */
-export const declarationsQuery = (projectId: string) =>
-  queryOptions({
-    ...auditQuery(projectId),
-    select: (events: AuditEvent[]) => events.find((event) => event.action === DECLARE) ?? null,
-  });
+export const declarationsQuery = (projectId: string) => latestEventQuery(projectId, DECLARE);
 
 /** Records the anonymization declaration and the unrecoverable-data acknowledgement. */
 export async function declare(queryClient: QueryClient, projectId: string): Promise<void> {
