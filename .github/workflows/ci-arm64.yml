@@ -1,0 +1,66 @@
+name: arm64
+
+# The smoke suite on linux/arm64 images (WP-76): the whole stack of deploy/compose.yml (its
+# third-party images' arm64 variants included) under QEMU, the browser and the test scripts
+# natively. Run by release.yml before publishing, and by hand. A GitHub-hosted runner, not the
+# self-hosted ones (vars.RUNNER): registering QEMU's binfmt handler is a change to the host's
+# kernel, which an ephemeral virtual machine can take and a shared machine should not. A native
+# arm64 runner (vars.ARM64_RUNNER) needs no emulation.
+on:
+  # Not on pull requests: GitHub-hosted minutes. The `deploy` workflow's `reproducible` job builds
+  # every image for linux/arm64 on each PR (no emulation needed); this runs the stack on them.
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ${{ vars.ARM64_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @yggdrasil/web exec playwright install --with-deps chromium
+      - if: runner.arch != 'ARM64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+      - run: echo "127.0.0.1 app.ygg.localhost ygg-data.localhost www.ygg.localhost" | sudo tee -a /etc/hosts
+      # Compose builds and pulls for this platform; the images' architecture is checked after
+      # the build (YGG_SMOKE_BUILD=0 then reuses them).
+      - name: Build the images for linux/arm64
+        env:
+          DOCKER_DEFAULT_PLATFORM: linux/arm64
+        run: |
+          make images
+          for image in yggdrasil-api:local yggdrasil-web:local yggdrasil-export-worker:local; do
+            arch="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")"
+            echo "$image: $arch"
+            test "$arch" = linux/arm64
+          done
+      - name: Smoke suite on linux/arm64
+        run: deploy/smoke.sh
+        env:
+          CI: "1"
+          DOCKER_DEFAULT_PLATFORM: linux/arm64
+          YGG_SMOKE_BUILD: "0"
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: smoke-arm64-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

@@ -16,10 +16,18 @@
 ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:c3e521df8b2b498a7a682e7e18676771cb80c6b75b8699af886b2d554ce40151
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.7@sha256:95f2aa1fe59274951cfe9b0cbc7972e879ff1004bc8945d130a32eb0dbd85945
 
-FROM ${UV_IMAGE} AS uv
+# Everything that runs a program runs here, on the build machine's platform; the image's own stage
+# below only copies (WP-76), so an image for another platform needs no emulation (as in
+# api.Dockerfile: uv installs the target platform's wheels).
+FROM --platform=$BUILDPLATFORM ${UV_IMAGE} AS uv
 
-FROM ${PYTHON_IMAGE} AS build
+FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS build
+ARG TARGETARCH
+ARG BUILDARCH
 COPY --from=uv /uv /usr/local/bin/uv
+# With SOURCE_DATE_EPOCH set, Python compiles bytecode with hash-based invalidation instead of
+# embedding the sources' modification times, so the .pyc files of a rebuild are the same.
+ARG SOURCE_DATE_EPOCH
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
@@ -29,22 +37,45 @@ COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-install-workspace
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-install-workspace \
+      --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40"
 COPY sdk/python-processor/src sdk/python-processor/src
 # A regular install (not editable): the runtime image holds the virtual environment only.
+# uv records when it built the workspace packages (uv_cache.json, the sources' modification
+# times): only uv reads it, and it would make every build differ, so it goes (WP-76).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-editable
+    uv sync --locked --no-dev --package yggdrasil-processor --extra export --extra parquet --no-editable \
+      --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
+    && rm /app/.venv/lib/python*/site-packages/*.dist-info/uv_cache.json \
+    && sed -i '/\/uv_cache.json,/d' /app/.venv/lib/python*/site-packages/*.dist-info/RECORD \
+    && install -d -m 0700 /out/state
+# Fails the build unless the worker starts, reads Parquet and has its descriptor: where the
+# environment runs here (the build machine's platform); a cross build copies the same files.
+RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
+      .venv/bin/ygg-export-worker descriptor > /dev/null \
+      && .venv/bin/python -c "import pyarrow.parquet" \
+      && .venv/bin/python -c "from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR; \
+BUNDLED_DESCRIPTOR.read_bytes()"; \
+    fi
 
 FROM ${PYTHON_IMAGE}
+ARG YGG_VERSION=0.0.0
+# The labels release.yml publishes, from the build arguments, so a rebuild with the release's
+# arguments gives the same image configuration (WP-76).
+ARG YGG_COMMIT=unknown
+ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+LABEL org.opencontainers.image.title="Yggdrasil export worker" \
+      org.opencontainers.image.source="${YGG_SOURCE_URL}" \
+      org.opencontainers.image.revision="${YGG_COMMIT}" \
+      org.opencontainers.image.version="${YGG_VERSION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     YGG_EXPORT_WORKER_STATE_DIR=/state
 COPY --from=build /app/.venv /app/.venv
-RUN install -d -o 10004 -g 10004 -m 0700 /state \
-    && ygg-export-worker descriptor > /dev/null \
-    && python -c "import pyarrow.parquet" \
-    && python -c "from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR; BUNDLED_DESCRIPTOR.read_bytes()"
+# The state directory, private to the worker (copying /out keeps its mode).
+COPY --from=build --chown=10004:10004 /out/ /
 USER 10004:10004
 VOLUME ["/state"]
 ENTRYPOINT ["ygg-export-worker"]

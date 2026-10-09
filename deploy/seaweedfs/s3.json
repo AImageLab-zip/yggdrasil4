@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "ygg-dev",
+      "credentials": [
+        {
+          "accessKey": "ygg-dev-s3compat",
+          "secretKey": "ygg-dev-s3compat-secret-not-for-production"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

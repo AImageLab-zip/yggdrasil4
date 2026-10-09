@@ -11,6 +11,7 @@
 #   YGG_SMOKE_KEEP=1 deploy/smoke.sh   # leave the stack running afterwards
 #   YGG_SMOKE_BUILD=0 deploy/smoke.sh  # use the yggdrasil-{api,web}:local images as they are
 #   YGG_SMOKE_IPV6=1 deploy/smoke.sh   # with deploy/compose.ipv6.yml (IPv6 on the proxy network)
+#   YGG_SMOKE_S3=seaweedfs deploy/smoke.sh   # on SeaweedFS through compose.external-s3.yml
 #
 # Ports (127.0.0.1 only): HTTPS 8443, HTTP 8080, Mailpit 18025; override with YGG_SMOKE_*.
 set -euo pipefail
@@ -59,6 +60,25 @@ if [[ "${YGG_SMOKE_IPV6:-0}" == "1" ]]; then
   compose+=(-f "$root/deploy/compose.ipv6.yml")
 fi
 compose+=(-f "$root/deploy/compose.smoke.yml")
+# WP-76: an external S3 service (SeaweedFS) instead of Garage, through compose.external-s3.yml.
+external_s3=0
+if [[ "${YGG_SMOKE_S3:-garage}" == seaweedfs ]]; then
+  external_s3=1
+  set_env YGG_S3_ENDPOINT http://seaweedfs:8333
+  set_env YGG_S3_UPSTREAM seaweedfs:8333
+  set_env YGG_S3_REGION us-east-1
+  key_id="$(sed -n 's/^YGG_S3_ACCESS_KEY_ID=//p' "$env_file" | tail -n 1)"
+  node -e 'const [id, secret] = process.argv.slice(1); console.log(JSON.stringify({identities:
+    [{name: "ygg", credentials: [{accessKey: id, secretKey: secret}],
+      actions: ["Admin", "Read", "Write", "List", "Tagging"]}]}))' -- \
+    "$key_id" "$(<"$secrets_dir/s3_secret_access_key")" > "$work/seaweedfs-s3.json"
+  chmod 644 "$work/seaweedfs-s3.json"
+  set_env YGG_SMOKE_SEAWEEDFS_CONFIG "$work/seaweedfs-s3.json"
+  compose+=(-f "$root/deploy/compose.external-s3.yml" -f "$root/deploy/compose.smoke-seaweedfs.yml")
+elif [[ "${YGG_SMOKE_S3:-garage}" != garage ]]; then
+  echo "smoke: YGG_SMOKE_S3 is garage or seaweedfs" >&2
+  exit 2
+fi
 
 cleanup() {
   status=$?
@@ -98,7 +118,9 @@ check_hardening() {
     [[ -n "$value" ]] && secrets+=("$value")
   done
   (( ${#secrets[@]} >= 5 )) || fail "found ${#secrets[@]} secrets to look for, expected 5 or more"
-  for service in caddy api worker migrate postgres garage export-worker; do
+  local -a services=(caddy api worker migrate postgres export-worker)
+  (( external_s3 )) || services+=(garage)
+  for service in "${services[@]}"; do
     id="$("${compose[@]}" ps --all --quiet "$service")"
     if [[ -z "$id" ]]; then fail "$service has no container"; continue; fi
     shown="$(docker inspect --format \
@@ -120,14 +142,19 @@ check_hardening() {
   uid="$("${compose[@]}" exec -T caddy awk '/^Uid:/ { print $2 }' /proc/1/status)"
   [[ -n "$uid" && "$uid" != 0 ]] || fail "caddy: runs as root (uid '$uid')"
   # Reachability from Caddy's container, on the proxy network; S3 is the control.
-  if ! "${compose[@]}" exec -T caddy nc -z -w 3 garage 3900; then
-    fail "caddy: cannot reach Garage's S3 port, so the checks below prove nothing"
-  fi
-  for port in 3901 3903; do
-    if "${compose[@]}" exec -T caddy nc -z -w 3 garage "$port"; then
-      fail "caddy: Garage's port $port is reachable from the proxy network"
+  if (( external_s3 )); then
+    "${compose[@]}" exec -T caddy nc -z -w 3 seaweedfs 8333 \
+      || fail "caddy: cannot reach the external S3 service"
+  else
+    if ! "${compose[@]}" exec -T caddy nc -z -w 3 garage 3900; then
+      fail "caddy: cannot reach Garage's S3 port, so the checks below prove nothing"
     fi
-  done
+    for port in 3901 3903; do
+      if "${compose[@]}" exec -T caddy nc -z -w 3 garage "$port"; then
+        fail "caddy: Garage's port $port is reachable from the proxy network"
+      fi
+    done
+  fi
   if "${compose[@]}" exec -T caddy nc -z -w 3 127.0.0.1 2019; then
     fail "caddy: its admin API listens on 127.0.0.1:2019"
   fi
@@ -144,11 +171,24 @@ except OSError:
     sys.exit(1)" "$1" "$2"
   }
   reach api 8000 || fail "export-worker: cannot reach the API, so the checks below prove nothing"
-  reach garage 3900 || fail "export-worker: cannot reach Garage's S3 port"
-  for target in postgres:5432 garage:3901 garage:3903 caddy:443 1.1.1.1:443; do
+  local -a unreachable=(postgres:5432 caddy:443)
+  if (( external_s3 )); then
+    # With an external S3 service it joins `egress` (compose.external-s3.yml).
+    reach seaweedfs 8333 || fail "export-worker: cannot reach the external S3 service"
+  else
+    reach garage 3900 || fail "export-worker: cannot reach Garage's S3 port"
+    unreachable+=(garage:3901 garage:3903 1.1.1.1:443)
+  fi
+  for target in "${unreachable[@]}"; do
     if reach "${target%:*}" "${target#*:}"; then fail "export-worker: reaches $target"; fi
   done
   if (( failed )); then return 1; fi
+  if (( external_s3 )); then
+    echo "smoke: hardening: no secrets in docker inspect, read-only roots, no capabilities," \
+      "Caddy not root and without its admin API, the export worker not root and reaching the" \
+      "API and the external S3 service, not the database"
+    return 0
+  fi
   echo "smoke: hardening: no secrets in docker inspect, read-only roots, no capabilities, Caddy" \
     "not root and without its admin API, Garage's admin and RPC ports unreachable from Caddy," \
     "the export worker not root and reaching the API and Garage's S3 port only"

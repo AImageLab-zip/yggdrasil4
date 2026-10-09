@@ -3,11 +3,13 @@ name: release
 # A tag `vX.Y.Z` publishes the API, web and export worker images to GHCR (spec §8 honest limits: signed releases
 # with published hashes; docs: "Reproducible builds"):
 #
-# 1. the smoke suite runs on the tagged commit (ci-deploy.yml);
-# 2. each image is built with the tag's version, commit and commit time, pushed by digest, given
-#    a build provenance attestation and a keyless Sigstore signature;
-# 3. a GitHub release lists the image digests and the SHA256SUMS of the web app's files, which
-#    anyone can compare with a rebuild of the tag.
+# 1. the smoke suite runs on the tagged commit (ci-deploy.yml), on linux/amd64 and, emulated, on
+#    linux/arm64 (ci-arm64.yml);
+# 2. each image is built for linux/amd64 and linux/arm64 (no emulation) with the tag's version,
+#    commit and commit time, pushed by digest, given a build provenance attestation and a keyless Sigstore
+#    signature;
+# 3. a GitHub release lists the image digests, each platform's image digest (what a rebuild of
+#    the tag reproduces: deploy/reproducible.sh) and the SHA256SUMS of the web app's files.
 #
 # The landing site in the published web image is built with the repository variables
 # YGG_SITE_URL, YGG_APP_URL and YGG_STATUS_URL (Settings → Variables) when they are set.
@@ -22,8 +24,11 @@ jobs:
   smoke:
     uses: ./.github/workflows/ci-deploy.yml
 
+  smoke-arm64:
+    uses: ./.github/workflows/ci-arm64.yml
+
   publish:
-    needs: smoke
+    needs: [smoke, smoke-arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -45,7 +50,12 @@ jobs:
             echo "epoch=$(git log -1 --format=%ct)"
             echo "name=ghcr.io/${owner}/yggdrasil-${{ matrix.image }}"
           } >> "$GITHUB_OUTPUT"
+      # Both platforms build without emulation: the Dockerfiles run programs on the build
+      # machine's platform only (uv installs the target's wheels). The BuildKit
+      # deploy/reproducible.sh uses too: layer compression may differ between versions.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
@@ -58,14 +68,10 @@ jobs:
         with:
           context: .
           file: deploy/docker/${{ matrix.image }}.Dockerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.name }}:${{ steps.meta.outputs.version }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.meta.outputs.commit }}
-            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-            org.opencontainers.image.licenses=AGPL-3.0-only
+          # The OCI labels come from the Dockerfiles' build arguments, so a rebuild has them too.
           build-args: |
             YGG_VERSION=${{ steps.meta.outputs.version }}
             YGG_COMMIT=${{ steps.meta.outputs.commit }}
@@ -90,6 +96,11 @@ jobs:
           image="${{ steps.meta.outputs.name }}@${{ steps.build.outputs.digest }}"
           mkdir -p release
           echo "$image" > "release/${{ matrix.image }}.digest"
+          # Each platform's image (attestations aside): what deploy/reproducible.sh rebuilds.
+          docker buildx imagetools inspect --raw "$image" | jq -r '.manifests[]
+            | select(.platform.os != "unknown")
+            | "\(.platform.os)/\(.platform.architecture) \(.digest)"' \
+            > "release/${{ matrix.image }}.platforms"
           if [ "${{ matrix.image }}" = web ]; then
             container="$(docker create "$image")"
             docker cp "$container:/etc/caddy/app-SHA256SUMS" release/web-app-SHA256SUMS
@@ -114,6 +125,9 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YGG_SITE_URL: ${{ vars.YGG_SITE_URL }}
+          YGG_APP_URL: ${{ vars.YGG_APP_URL }}
+          YGG_STATUS_URL: ${{ vars.YGG_STATUS_URL }}
         run: |
           # The identity Sigstore certifies: this workflow file, on the tag being released.
           workflow="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml"
@@ -138,6 +152,23 @@ jobs:
             echo "  --cert-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
             echo
+            echo "Each image is built for linux/amd64 and linux/arm64. Its platforms' own digests"
+            echo "(attestations aside), which a rebuild of this tag reproduces:"
+            echo
+            echo '```'
+            for image in api web export-worker; do
+              sed "s/^/${image} /" "release/${image}.platforms"
+            done
+            echo '```'
+            echo
+            echo "Rebuild them from the tag with the same arguments:"
+            echo
+            echo '```'
+            echo "YGG_REPRO_VERSION=${GITHUB_REF_NAME#v} YGG_SITE_URL='${YGG_SITE_URL}' \\"
+            echo "  YGG_APP_URL='${YGG_APP_URL}' YGG_STATUS_URL='${YGG_STATUS_URL}' \\"
+            echo "  YGG_REPRO_PLATFORM=linux/amd64 deploy/reproducible.sh"
+            echo '```'
+            echo
             echo "web-app-SHA256SUMS lists the web app's files; rebuilding this tag gives the same."
             echo
             echo "Upgrading: run deploy/init-env.sh --missing before 'up' (it adds secret files a"
@@ -150,4 +181,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file release/notes.md \
             release/web-app-SHA256SUMS release/api.digest release/web.digest \
-            release/export-worker.digest
+            release/export-worker.digest release/api.platforms release/web.platforms \
+            release/export-worker.platforms

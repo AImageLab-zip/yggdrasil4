@@ -41,7 +41,25 @@ services:
       timeout: 3s
       retries: 30
 
+  # A second S3 implementation (WP-76), for `make test-s3`: the API's tests against it, as they
+  # run against Garage. Off unless asked for (profile s3-compat). Dev-only key in seaweedfs/s3.json.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    profiles: [s3-compat]
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
+    volumes:
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - seaweedfs-data:/data
+    ports:
+      - "127.0.0.1:8333:8333"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
 volumes:
   postgres-data:
   garage-meta:
   garage-data:
+  seaweedfs-data:

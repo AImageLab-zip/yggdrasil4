@@ -11,11 +11,18 @@ from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# Every model, so the commands' writes resolve their foreign keys (sweep-exports writes exports,
+# whose rows reference processors) as they do in the app and the worker.
+import ygg_api.annotations.models
+import ygg_api.data.models
+import ygg_api.instance.models
+import ygg_api.processors.models  # noqa: F401
 from ygg_api import db, migrations
 from ygg_api.auth.keys import reset_identity, restore_keys
 from ygg_api.auth.models import User
 from ygg_api.auth.users import get_or_create_user, normalize_email
 from ygg_api.errors import ProblemError
+from ygg_api.exports import sweep as export_sweep
 from ygg_api.garage import GarageAdmin
 from ygg_api.instance.health import WORKER_ALIVE
 from ygg_api.logs import configure_logging
@@ -53,6 +60,15 @@ def _storage_bootstrap(settings: Settings, _: argparse.Namespace) -> None:
         "Bucket configured",
         extra={"bucket": settings.s3_bucket, "web_origins": settings.web_origins},
     )
+
+
+def _sweep_exports(settings: Settings, _: argparse.Namespace) -> None:
+    async def run(session: AsyncSession) -> dict[str, int]:
+        return await export_sweep.sweep(session, Storage.from_settings(settings), settings)
+
+    counts = asyncio.run(_in_session(settings, run))
+    logger.info("Export sweep", extra=counts)
+    print(" ".join(f"{name}={count}" for name, count in counts.items()))
 
 
 async def worker_alive(settings: Settings) -> bool:
@@ -204,6 +220,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Exit with an error unless a job worker sent a heartbeat in the last minute (the "
         "worker container's health check).",
     ).set_defaults(run=_check_worker)
+
+    commands.add_parser(
+        "sweep-exports",
+        help="Run the export sweep now, as the worker does every 15 minutes: expire, fail and "
+        "purge exports, and after a restore from a backup (which leaves exports/ out) end the "
+        "ready exports whose archives storage no longer holds. Prints what it did.",
+    ).set_defaults(run=_sweep_exports)
 
     user = commands.add_parser(
         "create-user",

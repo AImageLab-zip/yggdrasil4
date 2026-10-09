@@ -15,6 +15,15 @@ if [ -n "${YGG_ACME_EMAIL:-}" ]; then
 fi
 export YGG_CADDY_ACME
 
+# The S3 host, unless browsers reach an external S3 service directly (YGG_S3_UPSTREAM=none).
+YGG_CADDY_S3=""
+if [ "${YGG_S3_UPSTREAM:-garage:3900}" != none ]; then
+	YGG_CADDY_S3="import /etc/caddy/s3.caddy"
+	YGG_S3_UPSTREAM="${YGG_S3_UPSTREAM:-garage:3900}"
+	export YGG_S3_UPSTREAM
+fi
+export YGG_CADDY_S3
+
 YGG_CADDY_SITE=""
 if [ -n "${YGG_SITE_URL:-}" ]; then
 	YGG_CADDY_SITE="import /etc/caddy/site.caddy"

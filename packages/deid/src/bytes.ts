@@ -47,6 +47,10 @@ async function transform(bytes: Uint8Array, stream: CompressionStream | Decompre
  */
 export const INFLATE_SLACK = 64 * 1024;
 
+/** The fewest and the most compressed bytes fed to the decompressor at a time ({@link gunzip}). */
+const GUNZIP_SLICE_MIN = 1024;
+const GUNZIP_SLICE_MAX = 1024 * 1024;
+
 /** The most any file may declare or inflate to: 2 GiB. */
 export const MAX_INFLATED = 2 ** 31;
 
@@ -61,17 +65,33 @@ export async function gunzip(
   limit: number | ((head: Uint8Array) => number),
   head = 0,
 ): Promise<Uint8Array> {
-  const reader = new ReadableStream<BufferSource>({
-    start(controller) {
-      controller.enqueue(unshared(bytes) ? bytes : bytes.slice());
-      controller.close();
-    },
-  })
-    .pipeThrough(new DecompressionStream("gzip"))
-    .getReader();
   const parts: Uint8Array[] = [];
   let length = 0;
   let cap = typeof limit === "number" ? limit : undefined;
+  // The input goes in slices, each when the stream asks for it: a decompressor may inflate a
+  // whole input chunk before it yields (Deno's does), so each slice is small enough that even
+  // deflate's largest expansion (about 1032:1) stays within what the limit leaves, and a bomb
+  // stops near the limit everywhere.
+  let offset = 0;
+  const source = unshared(bytes) ? bytes : bytes.slice();
+  const reader = new ReadableStream<BufferSource>(
+    {
+      pull(controller) {
+        if (offset >= source.length) {
+          controller.close();
+          return;
+        }
+        const room = cap === undefined ? 0 : Math.min(cap, MAX_INFLATED) - length;
+        const size = Math.min(GUNZIP_SLICE_MAX, Math.max(GUNZIP_SLICE_MIN, room / 1032));
+        const slice = source.subarray(offset, offset + Math.floor(size));
+        offset += slice.length;
+        controller.enqueue(slice);
+      },
+    },
+    { highWaterMark: 0 },
+  )
+    .pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
   const check = () => {
     if (cap === undefined && typeof limit === "function") cap = limit(concat(parts));
     if (cap !== undefined && length > Math.min(cap, MAX_INFLATED)) {

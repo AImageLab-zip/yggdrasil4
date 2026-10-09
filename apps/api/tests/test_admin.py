@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import uuid
 from datetime import timedelta
 
@@ -85,3 +87,15 @@ def test_empty_settings_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert configured.metrics_token is None
     assert configured.smtp_username is None
     assert configured.presign_endpoint_url == configured.s3_endpoint_url
+
+
+def test_admin_loads_every_model() -> None:
+    """WP-76: `ygg-admin sweep-exports` updates exports, whose rows reference processors; in a
+    process of its own (not the app's), every model must be loaded, or the write fails."""
+    probe = (
+        "import ygg_api.admin\n"
+        "from ygg_api.db import Base\n"
+        "tables = {table.name for table in Base.metadata.sorted_tables}\n"
+        "assert {'exports', 'processors', 'assets', 'annotations'} <= tables, tables\n"
+    )
+    subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603 (our own code)

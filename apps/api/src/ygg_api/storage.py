@@ -247,14 +247,20 @@ class Storage:
         await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=key)
 
     async def list_parts(self, key: str, upload_id: str) -> list[PartTypeDef]:
-        """Every uploaded part of a multipart upload, in part-number order."""
+        """Every uploaded part of a multipart upload, in part-number order: one per number, the
+        last stored. (SeaweedFS also lists the parts a later upload of the same number replaced,
+        WP-76; S3 keeps only the last.)"""
 
         def list_all() -> list[PartTypeDef]:
-            parts: list[PartTypeDef] = []
+            parts: dict[int, PartTypeDef] = {}
             paginator = self.client.get_paginator("list_parts")
             for page in paginator.paginate(Bucket=self.bucket, Key=key, UploadId=upload_id):
-                parts.extend(page.get("Parts", []))
-            return parts
+                for part in page.get("Parts", []):
+                    number = part["PartNumber"]
+                    kept = parts.get(number)
+                    if kept is None or part["LastModified"] >= kept["LastModified"]:
+                        parts[number] = part
+            return [parts[number] for number in sorted(parts)]
 
         return await asyncio.to_thread(list_all)
 

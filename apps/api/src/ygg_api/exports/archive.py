@@ -303,12 +303,16 @@ async def complete_part(
     stored = {
         item["PartNumber"]: item for item in await storage.list_parts(row.object_key, row.upload_id)
     }
+    # Some S3 implementations (SeaweedFS, RustFS) verify a part's SHA-256 when it is stored but
+    # leave it out of ListParts (WP-76): a part URL signs the checksum, so only a different one
+    # proves other bytes. The completed object's checksum is compared below where storage
+    # reports it.
     for number, chunk in issued.items():
         found = stored.get(number)
         if (
             found is None
             or found.get("Size") != chunk.size
-            or found.get("ChecksumSHA256") != checksum_header(chunk.sha256)
+            or found.get("ChecksumSHA256") not in (None, checksum_header(chunk.sha256))
         ):
             raise ProblemError(
                 409, "upload-incomplete", f"Chunk {number} of part {part} is not stored yet."

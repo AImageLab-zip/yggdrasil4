@@ -52,9 +52,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On Garage (the default) and, through deploy/compose.external-s3.yml, on SeaweedFS as an
+  # external S3 service (WP-76).
   smoke:
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: [garage, seaweedfs]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -70,11 +76,32 @@ jobs:
       - run: deploy/smoke.sh
         env:
           CI: "1"
+          YGG_SMOKE_S3: ${{ matrix.storage }}
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: smoke-report
+          name: smoke-report-${{ matrix.storage }}
           path: |
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  # Reproducible images for both platforms (WP-76): each image built twice from this commit
+  # without cache, as release.yml builds it; the digests must match (deploy/reproducible.sh lists
+  # what differs), and the image and its ELF files must be for the platform. linux/arm64 builds
+  # here without emulation: the Dockerfiles run programs on the build machine's platform only.
+  reproducible:
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web, export-worker]
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # deploy/oci-diff.py, when python3 is not on the runner.
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: deploy/reproducible.sh ${{ matrix.image }}
+        env:
+          YGG_REPRO_PLATFORM: ${{ matrix.platform }}

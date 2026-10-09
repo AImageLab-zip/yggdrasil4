@@ -32,7 +32,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 | `apps/landing` | Landing page and docs (Astro + Starlight), package `@yggdrasil/landing` |
 | `packages/*`, `plugins/*`, `specs/`, `sdk/` | TS libraries, plugins, public contracts and the Python processor SDK, created by later WPs |
 | `scripts/` | Development scripts (`@yggdrasil/scripts`): the demo seed, processor registration and runs on it |
-| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit), `dev.env` (dev-only credentials), `garage/`; production: `compose.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh` |
+| `deploy/` | `compose.dev.yml` (Postgres, Garage, Mailpit; SeaweedFS in profile `s3-compat`), `dev.env` (dev-only credentials), `garage/`, `seaweedfs/`; production: `compose.yml`, `compose.external-s3.yml`, `docker/` (images), `caddy/`, `.env.example`, `init-env.sh`, `smoke.sh`, `restore-drill.sh`, `reproducible.sh` |
 | `docs/` | Spec, architecture decisions, plan, spikes |
 
 ## Commands
@@ -65,7 +65,11 @@ node scripts/processor.ts register|series|job|status    # processors on seed-dem
 make export-worker   # the bundled export worker against YGG_EXPORT_WORKER_URL (default :8000; token in deploy/dev.env, keys in .seed/export-worker)
 node scripts/export.ts register|start|status   # export workers (--bundled or --keys) and exports on seed-demo as its admin, until the Export page (YGG_SEED_API_URL: another stack)
 make images     # production images yggdrasil-api:local, yggdrasil-web:local and yggdrasil-export-worker:local (deploy/docker)
-make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after
+make smoke      # deploy/compose.yml with self-signed TLS on *.ygg.localhost (ports 8443/8080/18025) + apps/web/e2e-prod; tears down after (YGG_SMOKE_S3=seaweedfs: on SeaweedFS via compose.external-s3.yml)
+make test-s3    # the API's tests against SeaweedFS instead of Garage (compose.dev.yml profile s3-compat; after dev-up)
+deploy/restore-drill.sh   # backup, destroy, restore into a fresh stack; a member opens an image and an annotation (same ports as smoke)
+deploy/reproducible.sh [api|web|export-worker]   # build each image twice without cache and compare digests (lists differing files)
+uv run ygg-admin sweep-exports   # the export sweep now (after a restore: ends ready exports whose archives are gone)
 ```
 
 API settings are `YGG_*` environment variables (`apps/api/src/ygg_api/settings.py`); run from the repository root, the API also reads `deploy/dev.env` and `.env`.
@@ -95,7 +99,7 @@ Production (WP-36): `deploy/compose.yml` with settings in `deploy/.env` and secr
 - **Tests use the real compose services.** No SQLite, moto or mocked S3.
 - **Unsafe API methods need the web app's `Origin`** (`OriginCheckMiddleware`). Routes take `CurrentAuth` unless they must serve a superadmin's passkey-less session (`SignedIn`).
 - **Superadmin routes (`/v1/admin/…`, `Superadmin`) answer plaintext metadata only** (spec §4): never a project's ciphertext, reasons included.
-- **CI jobs run on `${{ vars.RUNNER || 'ubuntu-latest' }}`** (the repository variable `RUNNER=ygg` selects the self-hosted runners; `release.yml` stays on GitHub).
+- **CI jobs run on `${{ vars.RUNNER || 'ubuntu-latest' }}`** (the repository variable `RUNNER=ygg` selects the self-hosted runners; `release.yml` and the QEMU-emulated `ci-arm64.yml`, run by releases and by hand, stay on GitHub: never register binfmt handlers on the self-hosted machine). **Image stages for the target platform only copy:** programs run in `--platform=$BUILDPLATFORM` stages, so linux/arm64 images build without emulation (`deploy/reproducible.sh` checks every ELF file's architecture).
 - **Workflows pin every action by commit SHA** (release in a comment), images by digest, with top-level `permissions: contents: read` (`scripts/check-workflows.ts`, part of `make lint`). **Production secrets are files** (`deploy/secrets/`, `YGG_*_FILE`), never container environment variables.
 - **Project routes authorize with `allowed(Permission.X)`** (or `require()`, `ygg_api.projects.authz`), never ad hoc role checks. Record what they change with `audit.append(...)` in the same transaction.
 - **Every API operation has a reviewed gate** in `apps/api/tests/test_authz_sweep.py` (`GATES`), and every web route is in `apps/web/e2e/a11y-routes.spec.ts` (`ROUTES`); both tests fail until a new one is listed.

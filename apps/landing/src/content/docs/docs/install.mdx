@@ -14,7 +14,7 @@ The encryption has not had its external cryptography review yet. Until it has, u
 
 ## What an instance needs
 
-- **A machine** with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.
+- **A machine** (x86-64 or 64-bit ARM: the images are built for `linux/amd64` and `linux/arm64`) with Docker Engine and the Compose plugin. Indicative minimum: 4 vCPU, 8 GB RAM, plus disk for the encrypted data.
 - **Two host names** pointing at it, three with the landing site: the web app (for example `ygg.example.org`), the storage endpoint browsers upload to, on a domain of its own (`ygg-data.example.net`), and optionally the landing site and docs. Passkeys need HTTPS on a real host name.
 - **Ports 80 and 443** reachable from the internet, so Caddy can obtain certificates from Let's Encrypt.
 - **An SMTP server** that sends from your domain. Sign-in codes, invitations and replies to project requests go by email.
@@ -27,7 +27,7 @@ The `example.org` names on this page are placeholders: use your own.
 
 | Service | Role |
 | --- | --- |
-| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` and export links (`/x/…`) to the API and the storage host to Garage. Sets the security headers below. |
+| `caddy` | TLS for every host name, certificates included; serves the web app and the landing site; forwards `/v1` and export links (`/x/…`) to the API and the storage host to Garage (or to [another S3 service](#external-s3)). Sets the security headers below. |
 | `api` | FastAPI server: metadata, wrapped keys, presigned storage URLs, sign-in. Never sees plaintext data. |
 | `worker` | Background jobs: emails, expired processor leases, session clean-up, storage of deleted projects. |
 | `migrate` | Runs on every start: database migrations, then the API's key and the bucket (`YGG_S3_BUCKET`) on Garage (through Garage's admin API); then the bucket's CORS and lifecycle rules. The encrypted files live under `p/`, export archives under `exports/`, where every object expires after at most 34 days, a backstop behind the deletion at each export's expiry. Then it exits. |
@@ -136,7 +136,28 @@ The account signs in with an email code, must register a passkey, and from then 
 
 The bundled Garage runs as one node with one copy of every object, on the `garage-data` and `garage-meta` volumes of this machine. Its configuration is `deploy/garage/garage.prod.toml`: LMDB metadata with snapshots every six hours, writes synced to disk, no compression (every object is ciphertext).
 
-For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide. Any S3 service with path-style requests, presigned URLs, bucket CORS and lifecycle rules filtered by prefix can replace Garage; this Compose file does not switch to one by a setting yet: point the API's `YGG_S3_*` settings at it in a Compose override, and `YGG_S3_URL` at the address browsers reach it on, still on a domain apart from the RP ID. Whatever serves that address must answer as Caddy's S3 site does: `Content-Type: application/octet-stream`, `Content-Disposition: attachment` and `Content-Security-Policy: default-src 'none'; sandbox` (presigned downloads ask for the first two themselves). Avoid MinIO Community Edition, which is archived.
+For redundancy, back the bucket up to another site (below), or run Garage as a cluster of three nodes in separate zones following Garage's own guide.
+
+### External S3
+
+Another S3 service can replace Garage: one you run (SeaweedFS and RustFS were tested) or a provider's. It needs path-style requests, presigned URLs that sign `Content-Length` and `x-amz-checksum-sha256` (the service must verify that checksum on every upload), bucket CORS, and lifecycle rules filtered by prefix. CI runs the API's tests (storage, uploads, exports and purges included) against [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as well as Garage, and the smoke suite on a stack that uses it. Avoid MinIO Community Edition, which is archived.
+
+Create the bucket and a key for the instance on the service first: the key needs to read, write, list and delete objects, and to set the bucket's CORS and lifecycle rules (`migrate` sets them on every start, as it does on Garage). Put the key's ID in `YGG_S3_ACCESS_KEY_ID` and its secret in `deploy/secrets/s3_secret_access_key`, then set in `deploy/.env`:
+
+- `YGG_S3_BUCKET`: the bucket.
+- `YGG_S3_ENDPOINT`: where the API, the job worker, `migrate` and the export worker reach the service, for example `http://s3.internal:8333` or `https://s3.eu-central-1.example.net`.
+- `YGG_S3_REGION`: the region requests are signed for (`us-east-1` if the service has none).
+- `YGG_S3_URL` and `YGG_S3_UPSTREAM`, one of two ways:
+  - **Through Caddy** (a service you run): `YGG_S3_URL` stays the storage host of your own (`https://ygg-data.example.net`), and `YGG_S3_UPSTREAM` is the service's address as Caddy reaches it (`s3.internal:8333`). Caddy passes the Host header through, so the service must answer requests for that host name on any path-style bucket, as self-hosted services do. Downloads keep Caddy's inert headers (an `application/octet-stream` attachment under a sandbox CSP).
+  - **Directly** (a provider's public endpoint): `YGG_S3_URL` is the endpoint browsers reach (`https://s3.eu-central-1.example.net`), still a domain apart from the RP ID, and `YGG_S3_UPSTREAM=none`, so Caddy serves no storage host. Presigned downloads still ask for `Content-Type: application/octet-stream` and `Content-Disposition: attachment`, but the sandbox CSP and the other headers of Caddy's storage host are only there if the provider adds them.
+
+Then start with the override file, which leaves Garage out and lets the services that talk to storage reach the service over the network with a route out (the export worker included, which on Garage reaches the S3 port only):
+
+```bash
+docker compose -f deploy/compose.yml -f deploy/compose.external-s3.yml up -d --wait
+```
+
+Use the same two `-f` options for every later `docker compose` command. Differences found between services: SeaweedFS and RustFS verify each upload's checksum but leave it out of their listings of a multipart upload's parts, so the API relies on that verification there; SeaweedFS lists a part uploaded twice twice, and the API keeps the later one.
 
 ## Backups
 
@@ -158,7 +179,24 @@ docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup \
 
 Replace `/backup` with any rclone remote (another S3 bucket, SFTP) to keep the copy off this machine. Run both on a schedule, the dump first: an object that the dump does not mention is harmless, a row whose object is missing is not.
 
-To restore, start a fresh instance with the same `deploy/.env` and `deploy/secrets/`, stop `api` and `worker`, restore the dump (`pg_restore --clean --if-exists -U ygg -d ygg`), copy the objects back into the bucket with `rclone sync` in the other direction, and start everything again.
+To restore, start a fresh instance with the same `deploy/.env` and `deploy/secrets/`, stop `api`, `worker` and `export-worker`, restore the dump (`pg_restore --clean --if-exists -U ygg -d ygg`), copy the objects back into the bucket with `rclone sync` in the other direction, and start everything again:
+
+```bash
+docker compose -f deploy/compose.yml up -d --wait
+docker compose -f deploy/compose.yml stop api worker export-worker
+docker compose -f deploy/compose.yml exec -T postgres pg_restore --clean --if-exists -U ygg -d ygg < ygg-2026-10-09.dump
+docker run --rm --network yggdrasil_proxy -v /srv/backup/bucket:/backup … rclone/rclone:1 sync /backup ygg:"$YGG_S3_BUCKET"
+docker compose -f deploy/compose.yml up -d --wait
+docker compose -f deploy/compose.yml exec api ygg-admin sweep-exports
+```
+
+The backup has no export archives, so the last command ends the exports that were ready when it was taken: they show as expired, with their files deleted, and their links answer that, instead of pointing at archives that are gone (the worker's sweep does the same within 15 minutes). Admins export again if they need to.
+
+**Practise it.** `deploy/restore-drill.sh` runs the whole cycle on a throwaway stack on this machine (the production Compose file, with self-signed TLS on `*.ygg.localhost`): it creates a project with an image and an annotation and an export, backs up as above, destroys the stack and its volumes, restores into a fresh one, checks that no archive came back and that the export shows as expired and purged, and has the member sign in with an email code, unlock with their recovery code and open the image and the annotation in a browser. It needs a checkout with `pnpm install` and Playwright's Chromium (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
+
+```bash
+deploy/restore-drill.sh
+```
 
 :::caution[Leave exports/ out]
 The prefix `exports/` of the bucket holds export archives: plain, unencrypted zips of the data and annotations a project admin chose to export, which the instance deletes when each export expires (1 to 30 days) or is revoked. It is the one place where the instance stores data in the clear. A backup or replica of it would keep that plaintext after the instance deleted it, outside the expiry the admin chose and the deletion the privacy notice promises. Copy the bucket object by object with `exports/` excluded, as above (`--exclude "exports/**"`), and give any bucket replication you set up the same filter. Do not snapshot Garage's volumes (`garage-data`, `garage-meta`) as a backup: a volume snapshot cannot leave a prefix out. Restoring needs nothing from `exports/`: exports are made again from the encrypted data.
@@ -230,7 +268,7 @@ Every script and stylesheet the app's page loads carries a Subresource Integrity
 Because the server delivers the web app, a malicious operator could change it. Releases make that visible:
 
 - **Signed images.** Each image is signed with Sigstore and carries a build provenance attestation from GitHub Actions. Verify both against the release workflow on the release's tag, not just the repository: `cosign verify <image>@<digest> --certificate-identity https://github.com/<owner>/yggdrasil4/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com`, and `gh attestation verify oci://<image>@<digest> --repo <owner>/yggdrasil4 --cert-identity` with the same identity. The release notes give the exact commands.
-- **Reproducible builds.** The web app's build depends only on the release's commit, version and commit time, and the base images and lockfiles are pinned. Rebuild the web image from the tag (step 4) and compare `/etc/caddy/app-SHA256SUMS` in it with the release's `web-app-SHA256SUMS`: the files must be identical.
+- **Reproducible builds.** Every image's build depends only on the release's commit, version and commit time (and, for the web image, the landing URLs the release notes list); the base images, lockfiles and BuildKit are pinned, and layer timestamps are the commit's time. CI builds each image twice from every commit and checks that the digests match (`deploy/reproducible.sh`, which lists any file that differs). The release notes list each platform's image digest and the command that rebuilds them from the tag; compare the digests it prints. More simply, rebuild the web image from the tag (step 4) and compare `/etc/caddy/app-SHA256SUMS` in it with the release's `web-app-SHA256SUMS`: the files must be identical. Images are published for `linux/amd64` and `linux/arm64`; the web app's files are the same on both.
 - **What the browser loads.** The integrity hashes in `index.html` must match those files; a browser refuses a page script that does not match its hash. Web workers, their imports and the WebAssembly codecs carry no hash a browser checks, so compare them with `SHA256SUMS`, which lists every file of the build (the image build fails if a script or codec is missing from it).
 
 ## Try it from source

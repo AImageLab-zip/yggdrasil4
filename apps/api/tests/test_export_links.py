@@ -583,6 +583,40 @@ async def test_expiry_stops_the_link_and_the_sweep_deletes_the_files(
     assert (again["expired"], again["purged"]) == (0, 0)
 
 
+async def test_a_restore_without_the_archives_ends_ready_exports(
+    bench: Bench,
+    make_client: ClientFactory,
+    storage: Storage,
+    settings: Settings,
+) -> None:
+    """WP-76: backups leave exports/ out, so on a restored instance a ready export's archive is
+    gone. The sweep (also `ygg-admin sweep-exports`) ends it as expired and purged: its link
+    answers that its files are deleted instead of redirecting to a missing object. A ready export
+    whose archive is there stays ready."""
+    worker = await bench.register()
+    lost_id, lost_token, _ = await ready(bench, worker, [[os.urandom(600)], [os.urandom(300)]])
+    kept_id, kept_token, _ = await ready(bench, worker, [[os.urandom(400)]])
+    # As after a restore: the rows are back, the objects under exports/ are not.
+    keys = await keys_of(bench, storage, lost_id)
+    assert len(keys) == 2
+    await storage.delete(keys[1])
+
+    counts = await run_sweep(bench.sessionmaker, storage, settings)
+    assert (counts["lost"], counts["purged"]) == (1, 1)
+    assert await keys_of(bench, storage, lost_id) == []
+    lost = await row(bench, lost_id)
+    assert lost.status.value == "expired" and lost.purged_at is not None
+    events = [e["action"] for e in await bench.events() if e["objectId"] == lost_id]
+    assert events[-2:] == ["export.expire", "export.purge"]
+    assert (await row(bench, kept_id)).status.value == "ready"
+    async with make_client(origin=None) as anyone:
+        gone = await anyone.get(f"/x/{lost_token}")
+        assert (gone.status_code, problem_type(gone)) == (410, "link-expired")
+        assert (await anyone.get(f"/x/{kept_token}")).status_code == 303
+    again = await run_sweep(bench.sessionmaker, storage, settings)
+    assert (again["lost"], again["purged"]) == (0, 0)
+
+
 async def test_revoke_and_replace(
     bench: Bench, make_client: ClientFactory, storage: Storage
 ) -> None:

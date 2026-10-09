@@ -12,10 +12,19 @@
 ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:c3e521df8b2b498a7a682e7e18676771cb80c6b75b8699af886b2d554ce40151
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.7@sha256:95f2aa1fe59274951cfe9b0cbc7972e879ff1004bc8945d130a32eb0dbd85945
 
-FROM ${UV_IMAGE} AS uv
+# Everything that runs a program runs here, on the build machine's platform; the image's own stage
+# below only copies (WP-76). So an image for another platform (linux/arm64 on an amd64 machine)
+# needs no emulation: uv installs the target platform's wheels (`--python-platform`, the same
+# glibc baseline either way, so a native and a cross build pick the same files), and bytecode is
+# the same on every platform.
+FROM --platform=$BUILDPLATFORM ${UV_IMAGE} AS uv
 
-FROM ${PYTHON_IMAGE} AS build
+FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS build
+ARG TARGETARCH
 COPY --from=uv /uv /usr/local/bin/uv
+# With SOURCE_DATE_EPOCH set, Python compiles bytecode with hash-based invalidation instead of
+# embedding the sources' modification times, so the .pyc files of a rebuild are the same.
+ARG SOURCE_DATE_EPOCH
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
@@ -26,29 +35,48 @@ COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/
 COPY sdk/python-processor/pyproject.toml sdk/python-processor/README.md sdk/python-processor/LICENSE sdk/python-processor/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package ygg-api --no-install-workspace
+    uv sync --locked --no-dev --package ygg-api --no-install-workspace \
+      --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40"
 # The workspace packages stay editable installs of /app/apps/api/src and the SDK's src:
 # `ygg_api.contracts` finds `specs/` and `plugins/` from its own path in the repository layout.
 COPY apps/api/src apps/api/src
 COPY sdk/python-processor/src sdk/python-processor/src
+# uv records when it built the workspace packages (uv_cache.json, the sources' modification
+# times): only uv reads it, and it would make every build differ, so it goes (WP-76).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package ygg-api
+    uv sync --locked --no-dev --package ygg-api \
+      --python-platform "$(case "$TARGETARCH" in arm64) echo aarch64;; *) echo x86_64;; esac)-manylinux_2_40" \
+    && rm /app/.venv/lib/python*/site-packages/*.dist-info/uv_cache.json \
+    && sed -i '/\/uv_cache.json,/d' /app/.venv/lib/python*/site-packages/*.dist-info/RECORD
+COPY specs specs
+COPY plugins/modality-forms/descriptor.json plugins/modality-forms/
+COPY plugins/modality-image2d/descriptor.json plugins/modality-image2d/
+COPY plugins/modality-volume/descriptor.json plugins/modality-volume/
+# Fails the build if the contracts or descriptors are missing or invalid: where the environment
+# runs here (the build machine's platform); a cross build copies the same files.
+ARG BUILDARCH
+RUN if [ "$TARGETARCH" = "$BUILDARCH" ]; then \
+      .venv/bin/python -c "from ygg_api import contracts; contracts.validator(contracts.MANIFEST); \
+assert contracts.modality_descriptors()"; \
+    fi
 
 FROM ${PYTHON_IMAGE}
 ARG YGG_VERSION=0.0.0
+# The labels release.yml publishes, from the build arguments, so a rebuild with the release's
+# arguments gives the same image configuration (WP-76).
+ARG YGG_COMMIT=unknown
+ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
+LABEL org.opencontainers.image.title="Yggdrasil API" \
+      org.opencontainers.image.source="${YGG_SOURCE_URL}" \
+      org.opencontainers.image.revision="${YGG_COMMIT}" \
+      org.opencontainers.image.version="${YGG_VERSION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     YGG_VERSION=${YGG_VERSION}
 WORKDIR /app
 COPY --from=build /app /app
-COPY specs specs
-COPY plugins/modality-forms/descriptor.json plugins/modality-forms/
-COPY plugins/modality-image2d/descriptor.json plugins/modality-image2d/
-COPY plugins/modality-volume/descriptor.json plugins/modality-volume/
-# Fails the build if the contracts or descriptors are missing or invalid.
-RUN python -c "from ygg_api import contracts; contracts.validator(contracts.MANIFEST); \
-assert contracts.modality_descriptors()"
 USER 10001:10001
 EXPOSE 8000
 # Behind the reverse proxy (deploy/compose.yml), which sets X-Forwarded-For: uvicorn trusts it

@@ -8,10 +8,12 @@ else writes; nothing here lists or deletes a key outside ``exports/``:
   that ends the export: revocation, cancellation, failure): aborts the export's multipart uploads,
   deletes its objects and, once storage holds nothing under its prefix, sets `purged_at` (audited
   `export.purge`, no actor). Repeating it is harmless.
-- **The sweep** (`exports.sweep`, every 15 minutes): ready exports past `expires_at` become
-  `expired` (`export.expire`); started exports not ready within `export_build_timeout_hours` fail
-  (`export.fail`); every ended `host` export not yet purged is purged; and ``exports/`` is
-  reconciled (`reconcile`).
+- **The sweep** (`exports.sweep`, every 15 minutes; `ygg-admin sweep-exports` runs it at once):
+  ready exports past `expires_at` become `expired` (`export.expire`); started exports not ready
+  within `export_build_timeout_hours` fail (`export.fail`); ready `host` exports whose archive
+  storage no longer holds (an instance restored from a backup, which leaves ``exports/`` out)
+  become `expired` too (`end_lost`, WP-76), so their links stop; every ended `host` export not yet
+  purged is purged; and ``exports/`` is reconciled (`reconcile`).
 
 The bucket may be shared by several databases (the API tests, the E2E suite and the development
 app all use the development bucket), so the reconciliation deletes only what this database proves
@@ -155,6 +157,67 @@ async def expire_ready(db: AsyncSession, now: datetime | None = None) -> int:
     return len(rows)
 
 
+async def end_lost(db: AsyncSession, storage: Storage) -> int:
+    """Ready `host` exports with a completed part whose object storage no longer holds become
+    `expired` (`export.expire`, no actor); the caller commits and purges them. That happens on an
+    instance restored from a backup, which leaves ``exports/`` out (install guide, "Backups"):
+    their links then stop with the answer of an expired export instead of redirecting to a
+    missing object. The ready exports are read before storage is listed, and a part completes
+    before its export is ready, so an export that becomes ready meanwhile is not judged."""
+    ready = list(
+        await db.scalars(
+            select(Export)
+            .where(
+                Export.status == ExportStatus.READY,
+                Export.destination == Destination.HOST,
+                Export.purged_at.is_(None),
+            )
+            .order_by(Export.id)
+        )
+    )
+    if not ready:
+        return 0
+    parts = await db.execute(
+        select(ExportPart.export_id, ExportPart.object_key).where(
+            ExportPart.export_id.in_([export.id for export in ready]),
+            ExportPart.completed_at.is_not(None),
+        )
+    )
+    keys: dict[uuid.UUID, set[str]] = {}
+    for export_id, key in parts:
+        if key is not None:
+            keys.setdefault(export_id, set()).add(key)
+    lost = [
+        export.id
+        for export in ready
+        if not keys.get(export.id, set()) <= set(await storage.list_keys(export_prefix(export)))
+    ]
+    if not lost:
+        return 0
+    rows = list(
+        await db.scalars(
+            select(Export)
+            .where(Export.id.in_(lost), Export.status == ExportStatus.READY)
+            .order_by(Export.id)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for export in rows:
+        export.status = ExportStatus.EXPIRED
+        await audit.append(
+            db,
+            audit.AuditAction.EXPORT_EXPIRE,
+            actor_id=None,
+            object_id=export.id,
+            project_id=export.project_id,
+        )
+        logger.warning(
+            "Ready export without its archive in storage (restored from a backup?): expired",
+            extra={"export_id": str(export.id), "project_id": str(export.project_id)},
+        )
+    return len(rows)
+
+
 async def fail_overdue(db: AsyncSession, settings: Settings, now: datetime | None = None) -> int:
     """Started exports that are not ready within the build timeout fail; the caller commits."""
     cutoff = (now or _now()) - timedelta(hours=settings.export_build_timeout_hours)
@@ -247,6 +310,8 @@ async def sweep(
     expired = await expire_ready(db, now)
     failed = await fail_overdue(db, settings, now)
     await db.commit()
+    lost = await end_lost(db, storage)
+    await db.commit()
     ended = list(
         await db.scalars(
             select(Export.id)
@@ -265,7 +330,13 @@ async def sweep(
     # The reconciliation keeps the real clock: an earlier or later `now` (tests simulate expiry
     # and the build timeout) would judge the ages of other databases' objects in the bucket.
     removed = await reconcile(db, storage, settings)
-    return {"expired": expired, "failed": failed, "purged": purged, "reconciled": removed}
+    return {
+        "expired": expired,
+        "failed": failed,
+        "lost": lost,
+        "purged": purged,
+        "reconciled": removed,
+    }
 
 
 @jobs.app.periodic(cron="*/15 * * * *")

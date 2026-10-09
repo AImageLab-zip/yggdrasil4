@@ -1,0 +1,29 @@
+# The S3 host, imported by the Caddyfile unless YGG_S3_UPSTREAM is `none`. Presigned GETs and PUTs
+# from browsers, signed for this host (YGG_S3_PUBLIC_ENDPOINT_URL), proxied to YGG_S3_UPSTREAM
+# (Garage by default, or an external S3 service that accepts requests for this host name: path
+# style, as SeaweedFS and RustFS do; WP-76). The Host header passes through
+# unchanged, so the signatures verify; storage answers CORS itself (ygg-admin storage-bootstrap).
+# Bodies are ciphertext and stream through unbuffered.
+#
+# This host serves inert downloads only (WP-38): whatever an uploader stored, the browser gets an
+# octet-stream attachment it neither renders nor runs, and the sandbox CSP gives anything that
+# still opened an opaque origin with no scripts, cookies or WebAuthn. Keep this host off the
+# WebAuthn RP ID's domain (the API refuses to start otherwise). Cross-Origin-Resource-Policy only
+# binds no-cors loads; the app's fetches use CORS. The headers are deferred so they replace the
+# ones storage sends.
+{$YGG_S3_URL} {
+	header {
+		defer
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Content-Type "application/octet-stream"
+		Content-Disposition "attachment"
+		Content-Security-Policy "default-src 'none'; sandbox"
+		X-Frame-Options "DENY"
+		Cross-Origin-Resource-Policy "same-origin"
+		Referrer-Policy "no-referrer"
+		-Server
+		-Via
+	}
+	reverse_proxy {$YGG_S3_UPSTREAM}
+}

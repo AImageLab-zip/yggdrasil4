@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f deploy/compose.dev.yml
 
-.PHONY: help setup dev-up dev-down dev-api dev-web migrate worker seed export-worker gen lint typecheck test check fmt e2e images smoke
+.PHONY: help setup dev-up dev-down test-s3 dev-api dev-web migrate worker seed export-worker gen lint typecheck test check fmt e2e images smoke
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -18,7 +18,17 @@ dev-up: ## Start Postgres, Garage and Mailpit, configure Garage and the bucket, 
 	uv run ygg-admin migrate
 
 dev-down: ## Stop the dev services (data volumes are kept)
-	$(COMPOSE) down
+	$(COMPOSE) --profile s3-compat down
+
+# The API's tests against a second S3 implementation (WP-76): SeaweedFS from compose.dev.yml
+# (profile s3-compat), with its dev-only key from deploy/seaweedfs/s3.json.
+S3_COMPAT_ENV := YGG_S3_ENDPOINT_URL=http://127.0.0.1:8333 YGG_S3_REGION=us-east-1 \
+	YGG_S3_BUCKET=ygg-s3compat YGG_S3_ACCESS_KEY_ID=ygg-dev-s3compat \
+	YGG_S3_SECRET_ACCESS_KEY=ygg-dev-s3compat-secret-not-for-production
+test-s3: ## Run the API's tests against SeaweedFS instead of Garage (after dev-up)
+	$(COMPOSE) --profile s3-compat up -d --wait seaweedfs
+	deploy/seaweedfs/init.sh
+	$(S3_COMPAT_ENV) uv run pytest apps/api/tests $(PYTEST_ARGS)
 
 dev-api: ## Run the API with auto-reload on 127.0.0.1:8000
 	uv run uvicorn ygg_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000 \

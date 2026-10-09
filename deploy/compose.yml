@@ -21,9 +21,11 @@ x-api-env: &api-env
   # The password joins the URL from YGG_DATABASE_PASSWORD_FILE.
   YGG_DATABASE_URL: postgresql://ygg@postgres:5432/ygg
   YGG_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
-  YGG_S3_ENDPOINT_URL: http://garage:3900
+  # Garage by default; another S3 service with deploy/compose.external-s3.yml and these settings
+  # (install guide, "External S3").
+  YGG_S3_ENDPOINT_URL: ${YGG_S3_ENDPOINT:-http://garage:3900}
   YGG_S3_PUBLIC_ENDPOINT_URL: ${YGG_S3_URL:?set YGG_S3_URL in deploy/.env}
-  YGG_S3_REGION: garage
+  YGG_S3_REGION: ${YGG_S3_REGION:-garage}
   YGG_S3_BUCKET: ${YGG_S3_BUCKET:-ygg}
   # Export archives, plaintext until they expire (architecture §18), live under the bucket's
   # exports/ prefix: exclude it from backups and replication.
@@ -78,6 +80,8 @@ services:
     environment:
       YGG_APP_URL: ${YGG_APP_URL}
       YGG_S3_URL: ${YGG_S3_URL}
+      # What the S3 host proxies to; `none` when browsers reach an external S3 service directly.
+      YGG_S3_UPSTREAM: ${YGG_S3_UPSTREAM:-garage:3900}
       YGG_SITE_URL: ${YGG_SITE_URL:-}
       YGG_ACME_EMAIL: ${YGG_ACME_EMAIL:-}
       YGG_HTTP_PORT: ${YGG_HTTP_PORT:-80}
@@ -194,7 +198,7 @@ services:
       - --state-dir
       - /state
       - --storage-endpoint
-      - http://garage:3900
+      - ${YGG_S3_ENDPOINT:-http://garage:3900}
     environment:
       YGG_EXPORT_WORKER_CHUNK_MIB: ${YGG_EXPORT_WORKER_CHUNK_MIB:-}
     secrets: [export_worker_token]

@@ -17,7 +17,9 @@
 ARG NODE_IMAGE=node:26-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1
 ARG CADDY_IMAGE=caddy:2.11-alpine@sha256:1a81ac3d1a49b2b385a5bfafb8bd39fb40fa1d717461d825ee0d65df91a6e97b
 
-FROM ${NODE_IMAGE} AS build
+# The static files are the same on every platform, so they are built on the build machine's
+# (no emulation for a linux/arm64 image) and every platform's image serves the same files.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 ARG PNPM_VERSION=12.8.1
 RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
 WORKDIR /src
@@ -51,26 +53,49 @@ RUN YGG_SITE_URL="${YGG_SITE_URL}" YGG_APP_URL="${YGG_APP_URL}" YGG_SOURCE_URL="
     pnpm --filter @yggdrasil/landing build \
     && node apps/landing/scripts/csp-hashes.ts apps/landing/dist > apps/landing/csp-script-hashes
 
-FROM ${CADDY_IMAGE}
+# The image's own platform: the Caddy binary, and the stage the image is (no RUN there, so an image
+# for another platform needs no emulation; WP-76).
+FROM ${CADDY_IMAGE} AS target
+
+# Caddy runs as its own user without capabilities (review finding L17). The base image gives the
+# binary the file capability cap_net_bind_service, which a container without capabilities cannot
+# execute at all ("Operation not permitted"); compose.yml lets it bind ports 80 and 443 through
+# the network namespace's ip_unprivileged_port_start instead. Its state (certificates, the local
+# CA) lives in /data and /config, which new volumes copy, owner included, from the image. All of
+# it is prepared here, on the build machine's platform, from the same base image, and copied in.
+# The account's last password change is the commit's day, not the build's, so a rebuild of the
+# same commit gives the same /etc/shadow (WP-76, "Reproducible builds").
+FROM --platform=$BUILDPLATFORM ${CADDY_IMAGE} AS accounts
+ARG SOURCE_DATE_EPOCH=0
+COPY --from=target /usr/bin/caddy /out/usr/bin/caddy
+RUN { setcap -r /out/usr/bin/caddy 2>/dev/null || true; } \
+    && test -z "$(getcap /out/usr/bin/caddy)" \
+    && addgroup -S -g 10002 caddy \
+    && adduser -S -D -H -u 10002 -G caddy -h /data -s /sbin/nologin caddy \
+    && sed -i "s/^caddy:!:[0-9]*:/caddy:!:$((SOURCE_DATE_EPOCH / 86400)):/" /etc/shadow \
+    && mkdir -p /out/etc \
+    && cp -p /etc/passwd /etc/group /etc/shadow /out/etc/ \
+    && cp -a /data /config /out/ \
+    && chown -R 10002:10002 /out/data /out/config
+
+FROM target
 ARG YGG_VERSION=0.0.0
+# The labels release.yml publishes, from the build arguments, so a rebuild with the release's
+# arguments gives the same image configuration (WP-76).
+ARG YGG_COMMIT=unknown
+ARG YGG_SOURCE_URL=https://github.com/lorenzobrg/yggdrasil4
 LABEL org.opencontainers.image.title="Yggdrasil web" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.version="${YGG_VERSION}"
+      org.opencontainers.image.source="${YGG_SOURCE_URL}" \
+      org.opencontainers.image.revision="${YGG_COMMIT}" \
+      org.opencontainers.image.version="${YGG_VERSION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=build /src/apps/web/dist /srv/app
 COPY --from=build /src/apps/web/csp-script-hashes /etc/caddy/app-script-hashes
 COPY --from=build /src/apps/web/SHA256SUMS /etc/caddy/app-SHA256SUMS
 COPY --from=build /src/apps/landing/dist /srv/site
 COPY --from=build /src/apps/landing/csp-script-hashes /etc/caddy/site-script-hashes
-COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy /etc/caddy/
+COPY deploy/caddy/Caddyfile deploy/caddy/site.caddy deploy/caddy/s3.caddy /etc/caddy/
 COPY --chmod=0755 deploy/caddy/entrypoint.sh /usr/local/bin/ygg-caddy
-# Caddy runs as its own user without capabilities (review finding L17). The base image gives the
-# binary the file capability cap_net_bind_service, which a container without capabilities cannot
-# execute at all ("Operation not permitted"); compose.yml lets it bind ports 80 and 443 through
-# the network namespace's ip_unprivileged_port_start instead. Its state (certificates, the local
-# CA) lives in /data and /config, which new volumes copy, owner included, from here.
-RUN setcap -r /usr/bin/caddy \
-    && addgroup -S -g 10002 caddy \
-    && adduser -S -D -H -u 10002 -G caddy -h /data -s /sbin/nologin caddy \
-    && chown -R caddy:caddy /data /config
+COPY --from=accounts /out/ /
 USER 10002:10002
 ENTRYPOINT ["ygg-caddy"]
