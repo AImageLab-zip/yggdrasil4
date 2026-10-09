@@ -78,6 +78,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Every change to the project, in a hash chain the server cannot rewrite unnoticed.",
   },
+  "guide.project.logAlert": {
+    id: "guide.project.logAlert",
+    defaultMessage:
+      "This browser stopped trusting the project's signed history. Reset its trust only after an admin you know reads you the safety code.",
+  },
   "guide.members.invite": {
     id: "guide.members.invite",
     defaultMessage: "Invite people by email, with a role and, in multi-site projects, a site.",
@@ -95,12 +100,17 @@ const pageTours = defineMessages({
   "guide.members.actions": {
     id: "guide.members.actions",
     defaultMessage:
-      "Change a member's role or site, or remove them. Removing one rotates the project key.",
+      "Change a member's role or site, or remove them. Removing one rotates the project key. Safety code shows the code to read to a member whose browser asks for it.",
   },
   "guide.members.admins": {
     id: "guide.members.admins",
     defaultMessage:
       "Keep at least two admins: if every admin loses access, the data cannot be recovered.",
+  },
+  "guide.members.keyChanges": {
+    id: "guide.members.keyChanges",
+    defaultMessage:
+      "Every key change in the signed history, with the admin who signed it. Check that each one was expected.",
   },
   "guide.processors.panel": {
     id: "guide.processors.panel",

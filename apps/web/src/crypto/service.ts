@@ -10,8 +10,10 @@
  *
  * Projects (specs/ygg1 §12, §14): the page hands over the project's log, and the service replays
  * it against the trust store (`trust.ts`): the root is pinned on first contact, and a changed
- * root, a fork or a rollback stops the project for good. Epoch keys opened from the caller's wrap
- * stay here; the page gets operations on small objects, never a key.
+ * root, a fork or a rollback stops the project until the member resets its trust after comparing
+ * a safety code with an admin (`resetTrust`). The key changes replayed are kept with their
+ * signers (`keyHistory`). Epoch keys opened from the caller's wrap stay here; the page gets
+ * operations on small objects, never a key.
  *
  * Admins (§13, §14.3): records are signed on the verified head and replayed before they leave,
  * so the page can only submit what the log accepts. Setting a project up starts its log (the
@@ -95,7 +97,13 @@ import {
 } from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import { type DraftStore, draftStore } from "./drafts.ts";
-import { deleteIndexEntries, getIndexEntry, putIndexEntry } from "./indexCache.ts";
+import {
+  addIndexDelta,
+  deleteIndexEntries,
+  getIndexParts,
+  putIndexSnapshot,
+} from "./indexCache.ts";
+import { keyChanges } from "./keyChanges.ts";
 import { labelmapDrafts, type OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 import {
   type Grant,
@@ -111,8 +119,11 @@ import {
   sealParameters,
 } from "./processors.ts";
 import {
+  type KeyChange,
   type LogAlert,
+  type PinAlert,
   type ProjectTrust,
+  type TrustReset,
   type TrustStore,
   trustStore,
   UNREADABLE,
@@ -137,7 +148,7 @@ export type {
   SealedLogEntry,
   StoredParameters,
 } from "./processors.ts";
-export type { LogAlert } from "./trust.ts";
+export type { KeyChange, LogAlert, TrustReset } from "./trust.ts";
 
 export interface BundleSlot {
   readonly kind: SlotKind;
@@ -171,6 +182,14 @@ export type KeyStatus =
 /** A record of a project's log as `GET …/log` returns it, with bytes. */
 export interface LogEntryBytes extends SignedRecordBytes {
   readonly seq: number;
+  /** When the server says it logged the record (not signed): shown with key changes. */
+  readonly loggedAt?: string;
+}
+
+/** A project's key changes and this browser's trust resets (`keyHistory`). */
+export interface KeyHistory {
+  readonly changes: readonly KeyChange[];
+  readonly resets: readonly TrustReset[];
 }
 
 /** What the page may know about a project's verified log. */
@@ -326,7 +345,13 @@ export type KeyErrorCode =
   /** Wrapping to these keys needs the admin's confirmation of the safety code. */
   | "confirmation-required"
   /** The verified log has no active processor with that ID (or not with the access needed). */
-  | "no-processor";
+  | "no-processor"
+  /** A trust reset for a project whose log raised no alert. */
+  | "no-alert"
+  /** A trust reset whose log does not replay from `seq` 1, or names no such admin. */
+  | "reset-refused"
+  /** The safety code entered for a trust reset is not the one of these keys. */
+  | "safety-code-mismatch";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -393,7 +418,7 @@ interface ProjectKeys {
 
 /** A project whose log is verified and raised no alert (`requireProject`). */
 type VerifiedProject = ProjectKeys & {
-  readonly trust: { readonly state: LogState; readonly alert: null };
+  readonly trust: ProjectTrust & { readonly state: LogState; readonly alert: null };
 };
 
 function wipeProject(project: ProjectKeys): void {
@@ -414,13 +439,19 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Where a page fetches the log from: just before the pinned head; 0 on first contact. */
+/**
+ * Where a page fetches the log from: just before the pinned head; 0 on first contact, after the
+ * project went away (only its pin is left) and for a state kept before key changes were (WP-74),
+ * whose history is then read from `seq` 1.
+ */
 function cursorOf(trust: ProjectTrust | undefined): number {
-  return Math.max(0, (trust?.state?.head.seq ?? 0) - 1);
+  if (!trust?.state || !trust.history) return 0;
+  return Math.max(0, trust.state.head.seq - 1);
 }
 
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
   if (alert) return { alert };
+  if (!state) throw keyError("log-unverified", "the project's log was not verified");
   return {
     alert: null,
     head: state.head.seq,
@@ -478,33 +509,79 @@ function wrapsFor(
   );
 }
 
+/** What continuing a pinned state with new records leads to. */
+interface Continued {
+  readonly state: LogState;
+  readonly history: readonly KeyChange[];
+}
+
+/** The entry at the pinned head must be the pinned record: else `rollback` or `fork`. */
+async function checkPin(
+  pin: { readonly seq: number; readonly hash: Uint8Array },
+  entries: readonly LogEntryBytes[],
+): Promise<PinAlert | null> {
+  const pinned = entries.find((entry) => entry.seq === pin.seq);
+  if (!pinned) {
+    if (entries.every((entry) => entry.seq < pin.seq)) return "rollback";
+    throw keyError("log-stale", "the log was fetched from after the pinned head");
+  }
+  if (!sameBytes(await recordHash(pinned.record), pin.hash)) {
+    return pin.seq === 1 ? "root-changed" : "fork";
+  }
+  return null;
+}
+
 /**
- * Continues `state` with `entries`, which start at or before its head (§14.2). Returns the new
- * state, or the alert the entries raise. A first contact (no state) pins the root; its failures
- * throw, since nothing was trusted yet.
+ * Continues the stored `trust` with `entries`, which start at or before its head (§14.2), or at
+ * `seq` 1 when `cursorOf` said so. Returns the new state and its key changes, or the alert the
+ * entries raise. A first contact (nothing stored) pins the root; its failures throw, since
+ * nothing was trusted yet. A project that went away and comes back (only its `pin` is left) is
+ * replayed from `seq` 1 and must contain the pinned root and head.
  */
 async function continueLog(
   projectId: string,
-  state: LogState | undefined,
+  trust: ProjectTrust | undefined,
   entries: readonly LogEntryBytes[],
-): Promise<LogState | Exclude<LogAlert, "unreadable">> {
-  if (!state) return replayLog(projectId, entries);
-  const { seq, hash } = state.head;
-  const pinned = entries.find((entry) => entry.seq === seq);
-  if (!pinned) {
-    if (entries.every((entry) => entry.seq < seq)) return "rollback";
-    throw keyError("log-stale", "the log was fetched from after the pinned head");
-  }
-  if (!sameBytes(await recordHash(pinned.record), hash)) return seq === 1 ? "root-changed" : "fork";
-  const next = entries.filter((entry) => entry.seq > seq);
-  const first = next[0];
-  if (!first) return state;
+): Promise<Continued | PinAlert> {
   try {
+    if (!trust) {
+      const state = await replayLog(projectId, entries);
+      return { state, history: keyChanges(entries, state) };
+    }
+    const state = trust.state;
+    if (!state) {
+      const pin = trust.pin;
+      if (!pin) throw keyError("log-unverified", "nothing pinned for the project");
+      const genesis = entries.find((entry) => entry.seq === 1);
+      if (genesis && !sameBytes(await recordHash(genesis.record), pin.root)) return "root-changed";
+      const alert = await checkPin(pin.head, entries);
+      if (alert) return alert;
+      const replayed = await replayLog(projectId, entries, { root: pin.root });
+      return { state: replayed, history: keyChanges(entries, replayed) };
+    }
+    const { seq, hash } = state.head;
+    const alert = await checkPin(state.head, entries);
+    if (alert) return alert;
+    let history = trust.history;
+    if (!history) {
+      // A state pinned before WP-74 kept no key changes: the records up to the head, which the
+      // pinned head's hash commits to through their `previous` links, are read again.
+      const prefix = entries.filter((entry) => entry.seq <= seq);
+      if (prefix[0]?.seq !== 1) throw keyError("log-stale", "fetch the log from seq 1");
+      const again = await replayLog(projectId, prefix, { root: state.root });
+      if (!sameBytes(again.head.hash, hash)) return "fork";
+      history = keyChanges(prefix, again);
+    }
+    const next = entries.filter((entry) => entry.seq > seq);
+    const first = next[0];
+    if (!first) return { state, history };
     const record = decodeRecord(first.record);
     if (record.seq !== seq + 1 || !sameBytes(record.previous, hash)) return "fork";
-    return await replayLog(projectId, next, { state });
+    const continued = await replayLog(projectId, next, { state });
+    return { state: continued, history: [...history, ...keyChanges(next, continued)] };
   } catch (error) {
-    if (error instanceof Ygg1Error) return "invalid";
+    // A first contact pins nothing, so its failures are errors rather than alerts.
+    if (error instanceof Ygg1Error && trust) return "invalid";
     throw error;
   }
 }
@@ -517,6 +594,60 @@ function processorOf(state: LogState, processorId: string, access?: ProcessorAcc
     throw keyError("no-processor", `the processor has ${entry.access} access`);
   }
   return entry;
+}
+
+/** What `loadIndex` returns: the snapshot and the deltas written on top of it, in order. */
+export interface KeptIndex {
+  readonly snapshot: Uint8Array<ArrayBuffer>;
+  readonly deltas: readonly Uint8Array<ArrayBuffer>[];
+}
+
+/** Deltas kept on one snapshot at most; the next save writes a snapshot. */
+const MAX_INDEX_PARTS = 64;
+const INDEX_CONTEXT = "index-cache";
+
+function indexKey(userId: string, projectId: string): string {
+  return `${userId} ${projectId}`;
+}
+
+function randomGeneration(): string {
+  return hex(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** A part's plaintext: its generation (16 bytes) and number (u32be), then the page's bytes. */
+function sealIndexPart(
+  key: CryptoKey,
+  projectId: string,
+  generation: string,
+  part: number,
+  payload: Uint8Array,
+): Promise<Uint8Array> {
+  const plaintext = new Uint8Array(20 + payload.length);
+  plaintext.set(
+    Uint8Array.from(generation.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16)),
+  );
+  new DataView(plaintext.buffer).setUint32(16, part);
+  plaintext.set(payload, 20);
+  return sealUnderDeviceKey(key, plaintext, { type: INDEX_CONTEXT, objectId: projectId });
+}
+
+async function openIndexPart(
+  key: CryptoKey,
+  projectId: string,
+  generation: string,
+  part: number,
+  sealed: Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const plaintext = await openUnderDeviceKey(key, sealed, {
+    type: INDEX_CONTEXT,
+    objectId: projectId,
+  });
+  const ours =
+    plaintext.length >= 20 &&
+    hex(plaintext.subarray(0, 16)) === generation &&
+    new DataView(plaintext.buffer, plaintext.byteOffset).getUint32(16) === part;
+  if (!ours) throw new Ygg1Error("malformed", "an index part of another snapshot");
+  return plaintext.slice(20);
 }
 
 interface SetupDraft {
@@ -532,6 +663,11 @@ export function createKeyService() {
   let trust: { readonly key: Uint8Array; readonly store: TrustStore } | undefined;
   let drafts: { readonly key: Uint8Array; readonly store: DraftStore } | undefined;
   const projects = new Map<string, ProjectKeys>();
+  /** The index cache's generation per account and project (`saveIndex`, `loadIndex`). */
+  const indexGenerations = new Map<
+    string,
+    { generation: string; parts: number; snapshotBytes: number; deltaBytes: number }
+  >();
   /** The last sync of each project (`serialized`). */
   const syncing = new Map<string, Promise<unknown>>();
 
@@ -727,6 +863,18 @@ export function createKeyService() {
     return run;
   }
 
+  /** Keeps `next` as the project's trust in this worker; an alert wipes its keys. */
+  function keep(projectId: string, next: ProjectTrust): void {
+    const project = projects.get(projectId);
+    if (project && next.alert) wipeProject(project);
+    projects.set(projectId, {
+      trust: next,
+      keys: project?.keys ?? new Map(),
+      secrets: project?.secrets ?? new Map(),
+      verifiedAssets: project?.verifiedAssets ?? new Set(),
+    });
+  }
+
   /** `syncLog` itself (see there). */
   async function sync(
     projectId: string,
@@ -741,29 +889,70 @@ export function createKeyService() {
     let next: ProjectTrust;
     if (stored?.alert) next = stored;
     else {
-      const result = await continueLog(projectId, stored?.state, entries);
+      const result = await continueLog(projectId, stored, entries);
       if (typeof result === "string") {
         // `stored` exists and opened: a first contact throws instead of alerting.
-        next = { state: (stored as VerifiedProject["trust"]).state, alert: result };
+        next = { ...(stored as ProjectTrust), alert: result };
         await store.saveProject(projectId, next);
       } else {
-        next = { state: result, alert: null };
+        next = { state: result.state, alert: null, history: result.history };
+        if (stored?.resets) next = { ...next, resets: stored.resets };
         // Another tab may have stored a later head meanwhile; never move the pin back.
         const latest = await store.project(projectId);
-        if (!latest || (!latest.alert && latest.state.head.seq <= result.head.seq)) {
+        const latestHead = latest?.state && latest.history ? latest.state.head.seq : 0;
+        if (!latest?.alert && latestHead <= result.state.head.seq) {
           await store.saveProject(projectId, next);
         }
-        await noteSeenKeys(store, result);
+        await noteSeenKeys(store, result.state);
       }
     }
+    keep(projectId, next);
+    return statusOf(next);
+  }
+
+  /** `resetTrust` itself (see there). */
+  async function reset(
+    projectId: string,
+    entries: readonly LogEntryBytes[],
+    admin: { readonly userId: string; readonly email?: string; readonly code: string },
+  ): Promise<LogStatus> {
+    const store = await requireTrust();
+    const stored = await store.project(projectId);
+    if (!stored?.alert) throw keyError("no-alert", "the project's log raised no alert");
+    let state: LogState;
+    try {
+      state = await replayLog(projectId, entries);
+    } catch (error) {
+      if (error instanceof Ygg1Error) throw keyError("reset-refused", error.message);
+      throw error;
+    }
+    const keys = state.members.get(admin.userId);
+    if (keys?.role !== "admin") {
+      throw keyError("reset-refused", "the log names no such admin");
+    }
+    const digits = (code: string) => code.replace(/\D/g, "");
+    if (digits(admin.code) !== digits(await safetyCodeWith(keys))) {
+      throw keyError("safety-code-mismatch", "the safety code is not the one of these keys");
+    }
+    const done: TrustReset = {
+      at: new Date().toISOString(),
+      adminId: admin.userId,
+      ...(admin.email ? { adminEmail: admin.email } : {}),
+      alert: stored.alert,
+      head: state.head.seq,
+    };
+    const next: ProjectTrust = {
+      state,
+      alert: null,
+      history: keyChanges(entries, state),
+      resets: [...(stored.resets ?? []), done],
+    };
+    await store.saveProject(projectId, next);
+    await noteSeenKeys(store, state);
     const project = projects.get(projectId);
-    if (project && next.alert) wipeProject(project);
-    projects.set(projectId, {
-      trust: next,
-      keys: project?.keys ?? new Map(),
-      secrets: project?.secrets ?? new Map(),
-      verifiedAssets: project?.verifiedAssets ?? new Set(),
-    });
+    if (project) wipeProject(project);
+    projects.delete(projectId);
+    keep(projectId, next);
     return statusOf(next);
   }
 
@@ -982,6 +1171,9 @@ export function createKeyService() {
     /** Deletes this browser's device key for `userId`. */
     async forgetDevice(userId: string): Promise<void> {
       await deleteDeviceKey(userId);
+      for (const key of [...indexGenerations.keys()]) {
+        if (key.startsWith(`${userId} `)) indexGenerations.delete(key);
+      }
       await deleteIndexEntries(userId);
     },
 
@@ -1272,33 +1464,96 @@ export function createKeyService() {
     },
 
     /**
-     * Keeps the page's decrypted index of a project on this device, sealed under the device key
-     * (specs/ygg1 §10.3). Returns false, and stores nothing, on an untrusted device.
+     * Keeps the page's decrypted index of a project on this device as a new snapshot, sealed
+     * under the device key (specs/ygg1 §10.3); the deltas of the old one are deleted. Returns the
+     * bytes written, or null, storing nothing, on an untrusted device.
      */
-    async saveIndex(projectId: string, index: Uint8Array): Promise<boolean> {
+    async saveIndex(projectId: string, snapshot: Uint8Array): Promise<number | null> {
       const { userId } = requireUnlocked();
       requireProject(projectId);
       const device = await getDeviceKey(userId);
-      if (!device) return false;
-      const context = { type: "index-cache", objectId: projectId };
-      await putIndexEntry(userId, projectId, await sealUnderDeviceKey(device.key, index, context));
-      return true;
+      if (!device) return null;
+      const generation = randomGeneration();
+      const sealed = await sealIndexPart(device.key, projectId, generation, 0, snapshot);
+      await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
+      indexGenerations.set(indexKey(userId, projectId), {
+        generation,
+        parts: 1,
+        snapshotBytes: sealed.length,
+        deltaBytes: 0,
+      });
+      return sealed.length;
     },
 
-    /** The index `saveIndex` kept, or null; an entry that no longer opens is deleted. */
-    async loadIndex(projectId: string): Promise<Uint8Array<ArrayBuffer> | null> {
+    /**
+     * Adds what a sync changed (`ProjectIndex.takeDelta`) on top of the kept snapshot. Returns
+     * the bytes written; `snapshot` when the page must save a whole snapshot instead (nothing
+     * kept yet in this worker, another tab wrote meanwhile, or the deltas outgrew half of the
+     * snapshot); null on an untrusted device.
+     */
+    async saveIndexDelta(
+      projectId: string,
+      delta: Uint8Array,
+    ): Promise<number | "snapshot" | null> {
       const { userId } = requireUnlocked();
       requireProject(projectId);
-      const [device, sealed] = await Promise.all([
+      const device = await getDeviceKey(userId);
+      if (!device) return null;
+      const key = indexKey(userId, projectId);
+      const known = indexGenerations.get(key);
+      if (!known || known.parts >= MAX_INDEX_PARTS) return "snapshot";
+      const { generation, parts } = known;
+      const sealed = await sealIndexPart(device.key, projectId, generation, parts, delta);
+      if (known.deltaBytes + sealed.length > known.snapshotBytes / 2) return "snapshot";
+      if (!(await addIndexDelta({ userId, projectId, part: parts, generation, sealed }))) {
+        indexGenerations.delete(key);
+        return "snapshot";
+      }
+      indexGenerations.set(key, {
+        ...known,
+        parts: parts + 1,
+        deltaBytes: known.deltaBytes + sealed.length,
+      });
+      return sealed.length;
+    },
+
+    /**
+     * The index kept on this device: its snapshot and the deltas to apply on it, in order; null
+     * when nothing is kept. Parts that do not open, or do not form one generation in order, are
+     * all deleted.
+     */
+    async loadIndex(projectId: string): Promise<KeptIndex | null> {
+      const { userId } = requireUnlocked();
+      requireProject(projectId);
+      const key = indexKey(userId, projectId);
+      indexGenerations.delete(key);
+      const [device, parts] = await Promise.all([
         getDeviceKey(userId),
-        getIndexEntry(userId, projectId),
+        getIndexParts(userId, projectId),
       ]);
-      if (!sealed) return null;
+      if (parts.length === 0) return null;
       try {
         if (!device) throw new Ygg1Error("authentication-failed", "no device key");
-        const context = { type: "index-cache", objectId: projectId };
-        const index = await openUnderDeviceKey(device.key, sealed, context);
-        return transfer(index, [index.buffer]);
+        const generation = parts[0]?.generation ?? "";
+        const opened: Uint8Array<ArrayBuffer>[] = [];
+        for (const [number, part] of parts.entries()) {
+          if (part.part !== number || part.generation !== generation) {
+            throw new Ygg1Error("malformed", "the index cache's parts do not follow each other");
+          }
+          opened.push(await openIndexPart(device.key, projectId, generation, number, part.sealed));
+        }
+        const [snapshot, ...deltas] = opened;
+        if (!snapshot) throw new Ygg1Error("malformed", "no snapshot");
+        indexGenerations.set(key, {
+          generation,
+          parts: parts.length,
+          snapshotBytes: parts[0]?.sealed.length ?? 0,
+          deltaBytes: parts.slice(1).reduce((sum, part) => sum + part.sealed.length, 0),
+        });
+        return transfer(
+          { snapshot, deltas },
+          opened.map((bytes) => bytes.buffer),
+        );
       } catch (error) {
         if (!(error instanceof Ygg1Error)) throw error;
         await deleteIndexEntries(userId, projectId);
@@ -1308,7 +1563,69 @@ export function createKeyService() {
 
     /** Deletes the kept index of a project (the project went away, or its index is reset). */
     async dropIndex(projectId: string): Promise<void> {
-      await deleteIndexEntries(requireUnlocked().userId, projectId);
+      const { userId } = requireUnlocked();
+      indexGenerations.delete(indexKey(userId, projectId));
+      await deleteIndexEntries(userId, projectId);
+    },
+
+    /**
+     * Forgets a project that answered 404 (the member left or was removed, or it was deleted):
+     * deletes its index cache and its replayed log state, keeping only the pinned root and head
+     * (and an alert, if one stands), so that a return is checked against them. Returns whether
+     * anything was deleted.
+     */
+    async forgetProject(projectId: string): Promise<boolean> {
+      const { userId } = requireUnlocked();
+      indexGenerations.delete(indexKey(userId, projectId));
+      const dropped = (await deleteIndexEntries(userId, projectId)) > 0;
+      const project = projects.get(projectId);
+      if (project) wipeProject(project);
+      projects.delete(projectId);
+      return serialized(projectId, async () => {
+        const store = await requireTrust();
+        const stored = await store.project(projectId);
+        if (!stored?.state) return dropped;
+        const { root, head } = stored.state;
+        await store.saveProject(projectId, {
+          state: null,
+          alert: stored.alert,
+          pin: { root, head },
+          ...(stored.resets ? { resets: stored.resets } : {}),
+        });
+        return true;
+      });
+    },
+
+    /**
+     * The project's key changes this browser replayed, with their signers, and its trust resets.
+     * Readable while an alert stands (what was verified before it).
+     */
+    async keyHistory(projectId: string): Promise<KeyHistory> {
+      const stored = await (await requireTrust()).project(projectId);
+      return { changes: stored?.history ?? [], resets: stored?.resets ?? [] };
+    },
+
+    /**
+     * Clears the alert of a project after the member compared a safety code with an admin
+     * (specs/ygg1 §15): `entries` is the whole log from `seq` 1, replayed as a first contact; the
+     * admin (`userId`, as the server lists them) must be an admin of that log, and `code` the
+     * safety code of the member's keys and the admin's keys there, as the admin's app shows it.
+     * Then the root and head are pinned again and the reset is recorded on this device. A
+     * mismatched code (`safety-code-mismatch`) changes nothing: the project stays blocked.
+     */
+    resetTrust(
+      projectId: string,
+      entries: readonly LogEntryBytes[],
+      admin: { readonly userId: string; readonly email?: string; readonly code: string },
+    ): Promise<LogStatus> {
+      return serialized(projectId, () => reset(projectId, entries, admin));
+    },
+
+    /** The safety code of the unlocked identity and a member of the verified log (§15). */
+    async memberSafetyCode(projectId: string, userId: string): Promise<string> {
+      const member = requireProject(projectId).trust.state.members.get(userId);
+      if (!member) throw keyError("record-refused", "not a member of the verified log");
+      return safetyCodeWith(member);
     },
 
     /** The safety code of the unlocked identity and another person's public keys (§15). */

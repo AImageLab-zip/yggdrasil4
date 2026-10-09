@@ -12,7 +12,8 @@
  * `registerProcessor` registers a processor entry of the manifest with fresh keys, and
  * `propose` has it write a result through the SDK (a job created as a member's client does, then
  * `ygg-processor run --once` with the suite's test processor, `processor/e2e_proposals.py`);
- * `annotation` and `readAsset` open what members wrote.
+ * `annotation` and `readAsset` open what members wrote. `remove` removes a member with the
+ * rotation, and `forkHead` rewrites the last record in the database, as an operator could.
  */
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -36,6 +37,7 @@ import {
   type RecordBody,
   ready,
   replayLog,
+  rotateEpoch,
   sealBoundObject,
   sealKey,
   sealSmallObject,
@@ -45,7 +47,7 @@ import {
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
 import { API_PORT, API_URL, WEB_URL } from "./env.ts";
-import { createUser, run, uniqueEmail, yggAdmin } from "./helpers.ts";
+import { createUser, operatorSql, run, uniqueEmail, yggAdmin } from "./helpers.ts";
 
 /** Where the suite's test processor lives (`e2e_proposals.py`). */
 const PROCESSOR_DIR = new URL("./processor/", import.meta.url).pathname;
@@ -1037,6 +1039,70 @@ export class FreshProject {
       objectId: stored.id,
     });
     return new TextDecoder().decode(plaintext);
+  }
+
+  /** Removes `member` with a signed removal and the rotation to epoch 2 for the others. */
+  async remove(member: Account): Promise<void> {
+    if (!this.epoch) throw new Error("the project is not keyed");
+    const state = await this.replay();
+    const removal = this.sign({ type: "removal", subjectId: member.userId });
+    this.state = await replayLog(
+      this.id,
+      [{ record: fromBase64(removal.record), signature: fromBase64(removal.signature) }],
+      { state },
+    );
+    const { next, chainEntry } = await rotateEpoch(this.id, this.epoch);
+    const wraps = await Promise.all(
+      [...this.state.members].map(async ([recipientId, keys]) => ({
+        recipientId,
+        key: toBase64(await wrapEpochKeyFor(this.id, next, keys.x25519)),
+      })),
+    );
+    ok(
+      await this.admin.session.api.POST("/v1/projects/{project_id}/removals", {
+        params: this.params,
+        body: {
+          record: removal,
+          rotation: {
+            record: this.sign({ type: "epoch", epoch: next.epoch, publicKey: next.publicKey }),
+            chain: toBase64(chainEntry.key),
+            wraps,
+          },
+        },
+      }),
+      `removing ${member.email}`,
+    );
+  }
+
+  /**
+   * Replaces the log's last record, in the database, with another invitation the admin signs at
+   * the same place: a browser that pinned the old record sees a fork. The new history replays.
+   */
+  async forkHead(): Promise<void> {
+    const entries = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/log", { params: this.params }),
+      "reading the log",
+    );
+    const head = entries.at(-1);
+    if (!head || head.type !== "invitation") throw new Error("the head is not an invitation");
+    this.state = await replayLog(
+      this.id,
+      entries.slice(0, -1).map((e) => ({
+        record: fromBase64(e.record),
+        signature: fromBase64(e.signature),
+      })),
+    );
+    const forked = this.sign({
+      type: "invitation",
+      invitationId: uuidv7(),
+      email: uniqueEmail("forked"),
+      role: "viewer",
+    });
+    operatorSql(
+      "UPDATE signed_log SET record = decode(%s, 'base64'), signature = decode(%s, 'base64') " +
+        "WHERE project_id = %s AND seq = %s::int",
+      [forked.record, forked.signature, this.id, String(head.seq)],
+    );
   }
 
   /** Invites `email` with a signed invitation, as the admin's app does. */

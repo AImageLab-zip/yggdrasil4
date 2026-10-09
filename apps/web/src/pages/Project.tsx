@@ -42,9 +42,11 @@ import {
   secretsQuery,
   type TextType,
 } from "../projects/data.ts";
+import { TrustResets } from "../projects/KeyHistory.tsx";
 import { alertMessages, KeyNotice } from "../projects/KeyNotice.tsx";
 import { membersQuery } from "../projects/members.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId");
 
@@ -237,7 +239,9 @@ function Secrets({ projectId }: { projectId: string }) {
   );
 }
 
-function LogSummary({ keys }: { keys: UseQueryResult<ProjectKeys> }) {
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+function LogSummary({ projectId, keys }: { projectId: string; keys: UseQueryResult<ProjectKeys> }) {
   const intl = useIntl();
   const log = keys.data?.log;
   let body: ReactNode;
@@ -279,6 +283,7 @@ function LogSummary({ keys }: { keys: UseQueryResult<ProjectKeys> }) {
   return (
     <Section title={intl.formatMessage(messages.logTitle)} guide="log-status">
       {body}
+      <TrustResets projectId={projectId} names={NO_NAMES} />
     </Section>
   );
 }
@@ -302,7 +307,7 @@ function Overview({ project, keys }: { project: Project; keys: UseQueryResult<Pr
         title={intl.formatMessage(messages.notes)}
       />
       <Secrets projectId={project.id} />
-      <LogSummary keys={keys} />
+      <LogSummary projectId={project.id} keys={keys} />
       <Section title={intl.formatMessage(messages.recoveryTitle)} guide="project-recovery-text">
         <p className="text-sm text-fg-muted">
           <FormattedMessage {...messages.recoveryText} />
@@ -390,9 +395,12 @@ export function ProjectPage() {
 
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
-      <p role="alert" className="mx-auto max-w-3xl text-sm" data-guide="project-not-found">
-        <FormattedMessage {...messages.notFound} />
-      </p>
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="mx-auto max-w-3xl text-sm" data-guide="project-not-found">
+          <FormattedMessage {...messages.notFound} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
     );
   }
   if (project.isError) return <Failure error={project.error} />;
@@ -511,7 +519,7 @@ export function ProjectPage() {
           </Link>
         )}
       </header>
-      <KeyNotice keys={keys.data} />
+      <KeyNotice projectId={projectId} keys={keys.data} />
       <Tabs>
         <TabList aria-label={intl.formatMessage(messages.sections)}>
           <Tab id="overview" data-guide="tab-overview">

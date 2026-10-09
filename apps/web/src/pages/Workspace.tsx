@@ -46,6 +46,7 @@ import { FullAccessBadges } from "../processors/ProcessorBadges.tsx";
 import { RunProcessorButton } from "../processors/RunDialog.tsx";
 import { type Project, projectQuery, sitesQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { AccountMenu } from "../shell/Layout.tsx";
 import { fieldTypes, formFilterControls, type UrlFormFilters } from "../workspace/formFilters.ts";
 import { Worklist, type WorklistView } from "../workspace/Worklist.tsx";
@@ -697,6 +698,7 @@ export function WorkspacePage() {
           <FormattedMessage {...messages.loading} />
         </p>
       )}
+      {notFound && <ProjectForgotten projectId={projectId} />}
     </main>
   );
 }

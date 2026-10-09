@@ -16,6 +16,7 @@ import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/processors");
 
@@ -35,9 +36,12 @@ function Page({ projectId }: { projectId: string }) {
   const manifest = usePublishedManifest(project.data);
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
-      <p role="alert" className="text-sm">
-        <FormattedMessage {...messages.notFound} />
-      </p>
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="text-sm">
+          <FormattedMessage {...messages.notFound} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
     );
   }
   if (project.isError) {

@@ -14,6 +14,7 @@ or another process that appended meanwhile, never leaves a stale state in use.
 
 import uuid
 from collections import OrderedDict
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -58,6 +59,8 @@ class SignedRecord(ApiModel):
 class LogEntry(SignedRecord):
     seq: int
     type: str
+    logged_at: datetime
+    """When the server stored the record. Not signed: clients show it with key changes."""
 
 
 _SLUGS = {"malformed": "record-malformed", "authentication-failed": "record-signature"}
@@ -177,6 +180,7 @@ async def list_log(
             record=row.record,
             signature=row.signature,
             signer=row.signer_id,
+            logged_at=row.created_at,
         )
         for row in rows
     ]
@@ -216,4 +220,6 @@ async def post_genesis(
         project_id=project.id,
     )
     await db.commit()
-    return LogEntry(**body.model_dump(), seq=record.seq, type=record.type)
+    return LogEntry(
+        **body.model_dump(), seq=record.seq, type=record.type, logged_at=datetime.now(UTC)
+    )

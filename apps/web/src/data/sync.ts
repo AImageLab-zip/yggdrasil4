@@ -82,10 +82,35 @@ async function syncKinds(projectId: string, index: ProjectIndex): Promise<boolea
   return changed;
 }
 
-/** The index kept on this device, or an empty one. */
+/** The index kept on this device (its snapshot and deltas), or an empty one. */
 async function cachedIndex(projectId: string): Promise<ProjectIndex> {
-  const bytes = await keyWorker().loadIndex(projectId);
-  return (bytes && ProjectIndex.deserialize(bytes)) ?? new ProjectIndex();
+  const kept = await keyWorker().loadIndex(projectId);
+  if (!kept) return new ProjectIndex();
+  const index = ProjectIndex.deserialize(kept.snapshot);
+  if (!index || !kept.deltas.every((delta) => index.applyDelta(delta))) return new ProjectIndex();
+  return index;
+}
+
+/**
+ * Keeps `index` on this device after a sync changed it: what changed as a delta on the kept
+ * snapshot, or a whole snapshot when the worker asks for one. A failed write drops the cache, so
+ * a later delta never lands on a snapshot that missed changes.
+ */
+export async function keepIndex(projectId: string, index: ProjectIndex): Promise<void> {
+  const worker = keyWorker();
+  try {
+    const delta = index.takeDelta();
+    if (delta) {
+      const written = await worker.saveIndexDelta(projectId, transfer(delta, [delta.buffer]));
+      if (written !== "snapshot") return;
+    }
+    const bytes = index.serialize();
+    await worker.saveIndex(projectId, transfer(bytes, [bytes.buffer]));
+    index.markKept();
+  } catch (error) {
+    await worker.dropIndex(projectId).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -100,10 +125,7 @@ export const projectIndexQuery = (projectId: string) =>
       const previous = client.getQueryData<ProjectIndex>(queryKey);
       const index = previous ? previous.clone() : await cachedIndex(projectId);
       const changed = await syncIndex(projectId, index);
-      if (changed) {
-        const bytes = index.serialize();
-        await keyWorker().saveIndex(projectId, transfer(bytes, [bytes.buffer]));
-      }
+      if (changed) await keepIndex(projectId, index);
       return index;
     },
     structuralSharing: false,

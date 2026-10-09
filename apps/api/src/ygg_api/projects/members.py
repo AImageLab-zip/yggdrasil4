@@ -212,6 +212,31 @@ async def _out(db: AsyncSession, membership: Membership, user: User) -> MemberOu
 router = APIRouter(prefix="/projects/{project_id}", tags=["members"])
 
 
+@router.get("/admins")
+async def list_admins(
+    access: Annotated[ProjectAccess, allowed(Permission.PROJECT_READ)],
+    db: Session,
+) -> list[ProjectAdmin]:
+    """The project's active admins with keys, for any member: whom to compare a safety code with
+    before resetting the trust a log alert stopped (specs/ygg1 §15). The member's app finds each
+    admin's keys in the signed log, not here; this names them."""
+    rows = await db.scalars(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .where(
+            Membership.project_id == access.project.id,
+            Membership.role == Role.ADMIN,
+            Membership.state == MembershipState.ACTIVE,
+        )
+        .order_by(User.email)
+    )
+    return [
+        ProjectAdmin(email=admin.email, keys=keys)
+        for admin in rows
+        if (keys := _public_keys(admin))
+    ]
+
+
 @router.get("/members")
 async def list_members(
     access: Annotated[ProjectAccess, allowed(Permission.USAGE_READ)],

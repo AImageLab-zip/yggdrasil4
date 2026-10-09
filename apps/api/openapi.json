@@ -4971,6 +4971,12 @@
       "LogEntry": {
         "additionalProperties": false,
         "properties": {
+          "loggedAt": {
+            "description": "When the server stored the record. Not signed: clients show it with key changes.",
+            "format": "date-time",
+            "title": "Loggedat",
+            "type": "string"
+          },
           "record": {
             "contentEncoding": "base64",
             "description": "The record's exact bytes (specs/ygg1 \u00a713.1).",
@@ -5003,7 +5009,8 @@
           "signature",
           "signer",
           "seq",
-          "type"
+          "type",
+          "loggedAt"
         ],
         "title": "LogEntry",
         "type": "object"
@@ -13851,6 +13858,64 @@
         "summary": "Update Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/admins": {
+      "get": {
+        "description": "The project's active admins with keys, for any member: whom to compare a safety code with\nbefore resetting the trust a log alert stopped (specs/ygg1 \u00a715). The member's app finds each\nadmin's keys in the signed log, not here; this names them.",
+        "operationId": "members_list_admins",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectAdmin"
+                  },
+                  "title": "Response Members List Admins",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Admins",
+        "tags": [
+          "members"
         ]
       }
     },

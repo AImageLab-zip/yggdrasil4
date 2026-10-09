@@ -21,7 +21,7 @@ import type { Remote } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type ListedRow, ProjectIndex } from "../data/projectIndex.ts";
 import type { EncryptedPayload } from "./data.ts";
-import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind } from "./service.ts";
+import type { EncryptedRow, KeyService, ObjectKeyRef, RowKind, StoredBundle } from "./service.ts";
 import {
   member,
   ProjectLog,
@@ -45,6 +45,7 @@ interface Keyed {
   readonly epoch: EpochKey;
   readonly secret: Uint8Array;
   readonly log: ProjectLog;
+  readonly bundle: StoredBundle;
 }
 
 /** A member's worker holding epoch 1 of a new project. */
@@ -60,7 +61,7 @@ async function keyedProject(trustDevice = true): Promise<Keyed> {
   const key = await wrapEpochKeyFor(log.projectId, epoch, bundle.x25519);
   await keys.openWrap(log.projectId, { epoch: 1, key, chain: [] });
   const secret = await epochSecret(log.projectId, epoch);
-  return { keys, projectId: log.projectId, epoch, secret, log };
+  return { keys, projectId: log.projectId, epoch, secret, log, bundle };
 }
 
 /** A processor the project's admin registered, which the worker has read from the log. */
@@ -821,33 +822,97 @@ describe("asset uploads", () => {
 
 describe("index cache", () => {
   const index = new TextEncoder().encode('{"version":1}');
+  const delta = (n: number) => new TextEncoder().encode(`{"delta":${n}}`);
+
+  /** The raw parts of the index cache, as anyone with access to the browser profile reads them. */
+  function rawParts(
+    projectId: string,
+  ): Promise<{ part: number; generation: string; sealed: Uint8Array }[]> {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open("ygg-index");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const all = open.result.transaction("parts").objectStore("parts").getAll();
+        all.onsuccess = () =>
+          resolve(all.result.filter((p: { projectId: string }) => p.projectId === projectId));
+        all.onerror = () => reject(all.error);
+        open.result.close();
+      };
+    });
+  }
 
   it("keeps the index sealed on a trusted device only", async () => {
     const trusted = await keyedProject();
-    expect(await trusted.keys.saveIndex(trusted.projectId, index.slice())).toBe(true);
-    expect(await trusted.keys.loadIndex(trusted.projectId)).toEqual(index);
+    expect(await trusted.keys.saveIndex(trusted.projectId, index.slice())).toBeGreaterThan(0);
+    expect(await trusted.keys.loadIndex(trusted.projectId)).toEqual({
+      snapshot: index,
+      deltas: [],
+    });
     await trusted.keys.dropIndex(trusted.projectId);
     expect(await trusted.keys.loadIndex(trusted.projectId)).toBeNull();
 
     const untrusted = await keyedProject(false);
-    expect(await untrusted.keys.saveIndex(untrusted.projectId, index.slice())).toBe(false);
+    expect(await untrusted.keys.saveIndex(untrusted.projectId, index.slice())).toBeNull();
+    expect(await untrusted.keys.saveIndexDelta(untrusted.projectId, delta(1))).toBeNull();
     expect(await untrusted.keys.loadIndex(untrusted.projectId)).toBeNull();
+  });
+
+  it("adds deltas on the snapshot, and a new snapshot replaces them", async () => {
+    const { keys, projectId, log, bundle } = await keyedProject();
+    const big = new Uint8Array(4096).fill(32);
+    // Nothing kept in this worker yet: a whole snapshot first.
+    expect(await keys.saveIndexDelta(projectId, delta(1))).toBe("snapshot");
+    await keys.saveIndex(projectId, big.slice());
+    expect(await keys.saveIndexDelta(projectId, delta(1))).toBeLessThan(100);
+    expect(await keys.saveIndexDelta(projectId, delta(2))).toBeLessThan(100);
+    expect(await keys.loadIndex(projectId)).toEqual({
+      snapshot: big,
+      deltas: [delta(1), delta(2)],
+    });
+    // A reloaded worker learns the generation from `loadIndex` and continues it.
+    const again = await reload(bundle);
+    await sync(again, log);
+    expect(await again.saveIndexDelta(projectId, delta(3))).toBe("snapshot");
+    await again.loadIndex(projectId);
+    expect(await again.saveIndexDelta(projectId, delta(3))).toBeLessThan(100);
+    // Another tab (the first worker) wrote part 3 meanwhile: it must save a whole snapshot.
+    expect(await keys.saveIndexDelta(projectId, delta(4))).toBe("snapshot");
+    // Deltas outgrowing half of the snapshot ask for a snapshot too.
+    expect(await again.saveIndexDelta(projectId, new Uint8Array(3000))).toBe("snapshot");
+    await again.saveIndex(projectId, index.slice());
+    expect(await again.loadIndex(projectId)).toEqual({ snapshot: index, deltas: [] });
+    expect(await rawParts(projectId)).toHaveLength(1);
+  });
+
+  it("drops parts that do not follow each other", async () => {
+    const { keys, projectId } = await keyedProject();
+    await keys.saveIndex(projectId, new Uint8Array(4096));
+    await keys.saveIndexDelta(projectId, delta(1));
+    await keys.saveIndexDelta(projectId, delta(2));
+    // Part 1 deleted (or held back): part 2 does not apply on the snapshot.
+    const { userId } = (await keys.status()) as { userId: string };
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("ygg-index");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction("parts", "readwrite");
+        tx.objectStore("parts").delete([userId, projectId, 1]);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        open.result.close();
+      };
+    });
+    expect(await keys.loadIndex(projectId)).toBeNull();
+    expect(await rawParts(projectId)).not.toContainEqual(expect.objectContaining({ part: 2 }));
   });
 
   it("stores ciphertext and forgets it with the device", async () => {
     const project = await keyedProject();
     await project.keys.saveIndex(project.projectId, index.slice());
-    const raw = await new Promise<{ sealed: Uint8Array }[]>((resolve, reject) => {
-      const open = indexedDB.open("ygg-index");
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const all = open.result.transaction("entries").objectStore("entries").getAll();
-        all.onsuccess = () => resolve(all.result);
-        all.onerror = () => reject(all.error);
-      };
-    });
-    for (const entry of raw) {
+    await project.keys.saveIndexDelta(project.projectId, delta(1));
+    for (const entry of await rawParts(project.projectId)) {
       expect(Buffer.from(entry.sealed).includes(Buffer.from("version"))).toBe(false);
+      expect(Buffer.from(entry.sealed).includes(Buffer.from("delta"))).toBe(false);
     }
     const { userId } = (await project.keys.status()) as { userId: string };
     await project.keys.forgetDevice(userId);
@@ -902,8 +967,8 @@ describe("index performance", () => {
     return { rows, encrypted };
   }
 
-  it("decrypts and indexes 100k rows in under 5 s", async () => {
-    const project = await keyedProject();
+  /** 20k patients, 30k studies and 50k series, decrypted and indexed as `syncIndex` does. */
+  async function indexed100k(project: Keyed) {
     const patients = listed(project, "patient", 20_000, []);
     const studies = listed(
       project,
@@ -935,6 +1000,12 @@ describe("index performance", () => {
         index.apply(kind, rows.slice(at, at + 1000), opened);
       }
     }
+    return { index, patients, started };
+  }
+
+  it("decrypts and indexes 100k rows in under 5 s", async () => {
+    const project = await keyedProject();
+    const { index, patients, started } = await indexed100k(project);
     const elapsed = performance.now() - started;
     const found = index.searchPatients({ text: "p-1999", form: { sex: (v) => v?.choice === "F" } });
     console.info(`indexed 100k rows in ${elapsed.toFixed(0)} ms`);
@@ -953,4 +1024,44 @@ describe("index performance", () => {
     expect(index.studiesOf(patients.rows[0]?.id ?? "")).toHaveLength(2);
     expect(elapsed).toBeLessThan(5000);
   }, 120_000);
+
+  // Opt-in (YGG_PERF=1): the index cache after a sync that changes one row of 100,000.
+  it.skipIf(!process.env.YGG_PERF)(
+    "keeps a one-row change of a 100k index as a small delta",
+    async () => {
+      const project = await keyedProject();
+      const { index, patients } = await indexed100k(project);
+      const snapshot = index.serialize();
+      const snapshotBytes = await project.keys.saveIndex(project.projectId, snapshot);
+      index.markKept();
+
+      // The next sync lists one patient again, with new metadata at revision 1.
+      const [first] = patients.rows;
+      if (!first) throw new Error("no patients");
+      const changed = row(
+        project,
+        { kind: "patient", pseudonym: "P-RENAMED" },
+        { id: first.id, revision: 1 },
+      );
+      const updated = { ...first, encMeta: changed.encMeta, updatedAt: new Date().toISOString() };
+      const opened = await project.keys.openRows(project.projectId, "patient", [changed]);
+      index.apply("patient", [updated], opened);
+      const delta = index.takeDelta();
+      if (!delta) throw new Error("no delta");
+      const deltaBytes = await project.keys.saveIndexDelta(project.projectId, delta);
+      console.info(
+        `index cache: snapshot of 100k rows ${snapshotBytes} bytes, one-row delta ${deltaBytes} bytes`,
+      );
+      expect(typeof deltaBytes).toBe("number");
+      expect(deltaBytes as number).toBeLessThan(1000);
+
+      const kept = await project.keys.loadIndex(project.projectId);
+      const restored = kept && ProjectIndex.deserialize(kept.snapshot);
+      expect(kept?.deltas).toHaveLength(1);
+      for (const part of kept?.deltas ?? []) expect(restored?.applyDelta(part)).toBe(true);
+      expect(restored?.patients.get(first.id)?.meta.pseudonym).toBe("P-RENAMED");
+      expect(restored?.patients.size).toBe(20_000);
+    },
+    300_000,
+  );
 });

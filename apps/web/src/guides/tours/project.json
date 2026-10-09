@@ -10,6 +10,14 @@
       ]
     },
     {
+      "anchor": "log-alert",
+      "body": [
+        {
+          "message": "guide.project.logAlert"
+        }
+      ]
+    },
+    {
       "anchor": "project-workspace",
       "body": [
         {

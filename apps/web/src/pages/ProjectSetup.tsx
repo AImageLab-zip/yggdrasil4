@@ -20,6 +20,7 @@ import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { type Project, projectQuery } from "../projects/data.ts";
 import { StatusBadge } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { toasts } from "../toasts.ts";
 import { BasicsStep } from "../wizard/BasicsStep.tsx";
 import { deleteDraft, draftQuery, saveDraft } from "../wizard/draft.ts";
@@ -393,9 +394,12 @@ export function ProjectSetupPage() {
   usePageGuide(TOURS[`setup.${step}`], "setup");
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
-      <p role="alert" className="mx-auto max-w-4xl text-sm">
-        <FormattedMessage {...messages.notFound} />
-      </p>
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="mx-auto max-w-4xl text-sm">
+          <FormattedMessage {...messages.notFound} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
     );
   }
   if (project.isError) return <Failure error={project.error} />;

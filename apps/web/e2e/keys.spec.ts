@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
-import { generateRecoveryCode } from "@yggdrasil/crypto";
+import { generateRecoveryCode, safetyCode } from "@yggdrasil/crypto";
+import { expectNoViolations } from "./axe.ts";
+import { Account, FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
@@ -7,6 +9,7 @@ import {
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
+  unlockWithRecoveryCode,
   writeDownRecoveryCode,
 } from "./helpers.ts";
 
@@ -277,4 +280,122 @@ test("sign out everywhere else ends the other sessions only", async ({ browser, 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
   await context.close();
+});
+
+/** The project's secret as a member's app decrypts it on the overview. */
+async function expectSecret(page: Page, project: FreshProject): Promise<void> {
+  const secret = page.locator('[data-guide="project-secret"]').filter({ hasText: "deid-uid" });
+  await expect(secret.locator("code")).toHaveText(project.secret);
+}
+
+test("a log alert is reset after comparing the safety code with an admin", async ({ page }) => {
+  const project = await FreshProject.create("reset");
+  const member = await Account.create(uniqueEmail("reset-member"));
+  await project.admit(member, "viewer");
+  // The head the member's browser pins: an invitation the operator will rewrite.
+  await project.invite(uniqueEmail("pending"));
+  await signInWithOtp(page, member.email);
+  await unlockWithRecoveryCode(page, member.recoveryCode, { trust: true });
+  await page.getByRole("link", { name: project.title }).click();
+  await expectSecret(page, project);
+
+  // The operator rewrites the pinned head in the database: the browser stops the project.
+  await project.forkHead();
+  await page.reload();
+  const alert = page.locator('[data-guide="log-alert"]');
+  await expect(alert).toContainText("The server rewrote part of this project's signed history.");
+  await expectNoViolations(page);
+
+  await alert.getByRole("button", { name: "Reset trust for this project" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Reset trust for this project" });
+  await dialog.getByRole("button", { name: /Admin$/ }).click();
+  await page.getByRole("option", { name: project.admin.email }).click();
+  await expectNoViolations(page);
+  // What the admin's app shows for this member (Members → Safety code), computed the same way.
+  const { x25519, ed25519 } = project.admin.identity;
+  const code = await safetyCode(
+    { x25519: x25519.publicKey, ed25519: ed25519.publicKey },
+    { x25519: member.identity.x25519.publicKey, ed25519: member.identity.ed25519.publicKey },
+  );
+  const field = dialog.getByRole("textbox", { name: /Safety code/ });
+  const wrong = code.replace(/\d$/, (d) => String((Number(d) + 1) % 10));
+  await field.fill(wrong);
+  await dialog.getByRole("button", { name: "Reset trust" }).click();
+  await expect(dialog.locator('[data-guide="reset-trust-error"]')).toContainText(
+    "The codes differ",
+  );
+  await field.fill(code);
+  await dialog.getByRole("button", { name: "Reset trust" }).click();
+  await expect(dialog).toBeHidden();
+
+  // Trusted again: the alert is gone, the reset is recorded, and the secret decrypts.
+  await expect(alert).toHaveCount(0);
+  await expectSecret(page, project);
+  await expect(page.locator('[data-guide="trust-resets"]')).toContainText(project.admin.email);
+  await page.reload();
+  await expectSecret(page, project);
+});
+
+/** How many index-cache parts this browser keeps for `projectId`. */
+function cachedParts(page: Page, projectId: string): Promise<number> {
+  return page.evaluate(
+    (id) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open("ygg-index");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("parts")) {
+            db.close();
+            resolve(0);
+            return;
+          }
+          const all = db.transaction("parts").objectStore("parts").getAll();
+          all.onsuccess = () => {
+            resolve(
+              all.result.filter((part: { projectId: string }) => part.projectId === id).length,
+            );
+            db.close();
+          };
+          all.onerror = () => reject(all.error);
+        };
+      }),
+    projectId,
+  );
+}
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "ct",
+      plugin: "ygg.volume@1",
+      name: "CT",
+      formats: ["dicom"],
+      deid: { profile: "ps3.15-basic" },
+      layout: "stack",
+    },
+  ],
+  structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
+  tasks: [],
+});
+
+test("a project the member was removed from leaves no index cache", async ({ page }) => {
+  const { project, sites } = await FreshProject.createActive("left", MANIFEST, ["Modena"]);
+  await project.createSeries(sites.get("Modena") ?? "", "LEFT-001", "ct", "ygg.volume@1");
+  const member = await Account.create(uniqueEmail("leaving"));
+  await project.admit(member, "viewer");
+  await signInWithOtp(page, member.email);
+  await unlockWithRecoveryCode(page, member.recoveryCode, { trust: true });
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-workspace"]').click();
+  await expect(page.locator('[data-guide="worklist-patient"]')).toHaveCount(1);
+  await expect.poll(() => cachedParts(page, project.id)).toBeGreaterThan(0);
+
+  await project.remove(member);
+  // The next visit answers 404: the browser says it forgot the project, and the cache is gone.
+  await page.goto(`/projects/${project.id}`);
+  await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
+  await expect(page.locator('[data-guide="project-forgotten"]')).toBeVisible();
+  expect(await cachedParts(page, project.id)).toBe(0);
 });

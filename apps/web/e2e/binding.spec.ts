@@ -3,11 +3,9 @@
  * its writer saw. When the operator moves a row in the database, browsers do not show it under
  * its new parent; the worklist says a record could not be verified.
  */
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { apiEnv } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { operatorSql, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -24,21 +22,6 @@ const MANIFEST = JSON.stringify({
   structure: { timepoints: [{ id: "baseline", name: "Baseline" }] },
   tasks: [],
 });
-
-const root = new URL("../../..", import.meta.url).pathname;
-
-/** Runs one SQL statement on the E2E database, as an operator with database access could. */
-function operatorSql(statement: string, params: readonly string[]): void {
-  const script =
-    "import json, sys, psycopg\n" +
-    "with psycopg.connect(sys.argv[1]) as db:\n" +
-    "    db.execute(sys.argv[2], json.loads(sys.argv[3]))\n";
-  const url = apiEnv.YGG_DATABASE_URL ?? "";
-  execFileSync("uv", ["run", "python", "-c", script, url, statement, JSON.stringify(params)], {
-    cwd: root,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-}
 
 test("a series moved to another study through the database is not shown", async ({ page }) => {
   const { project, sites } = await FreshProject.createActive("binding", MANIFEST, ["Modena"]);

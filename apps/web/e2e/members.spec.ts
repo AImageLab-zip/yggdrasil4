@@ -128,6 +128,27 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Active");
 
+  // The same code stays at hand (Actions → Safety code), to read to the member, for instance
+  // when their browser asks for it before resetting its trust in the project.
+  await row.getByRole("button", { name: /^Actions for/ }).click();
+  await admin.getByRole("menuitem", { name: "Safety code" }).click();
+  const codeDialog = admin.getByRole("dialog", { name: "Safety code" });
+  await expect(codeDialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
+  await expectNoViolations(admin);
+  await codeDialog.getByRole("button", { name: "Close" }).click();
+  // The key change is in the member's key history and the project's, signed by the admin.
+  await row.getByRole("button", { name: /^Actions for/ }).click();
+  await admin.getByRole("menuitem", { name: "Key history" }).click();
+  const history = admin.getByRole("dialog", { name: "Key history" });
+  const changed = history.locator('[data-guide="key-change"][data-kind="key-changed"]');
+  await expect(changed).toContainText(`signed by ${project.admin.email}`);
+  await expect(history.locator('[data-guide="key-change"]')).toHaveCount(2);
+  await expectNoViolations(admin);
+  await history.getByRole("button", { name: "Close" }).click();
+  await expect(
+    admin.locator('[data-guide="key-changes"] [data-guide="key-change"][data-kind="epoch"]'),
+  ).toHaveCount(1);
+
   await member.reload();
   await expectSecret(member, project);
 });

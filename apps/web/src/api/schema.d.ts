@@ -1302,6 +1302,28 @@ export interface paths {
         patch: operations["projects_update_project"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admins
+         * @description The project's active admins with keys, for any member: whom to compare a safety code with
+         *     before resetting the trust a log alert stopped (specs/ygg1 §15). The member's app finds each
+         *     admin's keys in the signed log, not here; this names them.
+         */
+        get: operations["members_list_admins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/annotations": {
         parameters: {
             query?: never;
@@ -4974,6 +4996,12 @@ export interface components {
         };
         /** LogEntry */
         LogEntry: {
+            /**
+             * Loggedat
+             * Format: date-time
+             * @description When the server stored the record. Not signed: clients show it with key changes.
+             */
+            loggedAt: string;
             /**
              * Record
              * @description The record's exact bytes (specs/ygg1 §13.1).
@@ -10015,6 +10043,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    members_list_admins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAdmin"][];
                 };
             };
             /** @description Client error */

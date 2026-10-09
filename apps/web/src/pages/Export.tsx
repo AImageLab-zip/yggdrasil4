@@ -17,6 +17,7 @@ import { TOURS } from "../guides/tours.ts";
 import { projectQuery } from "../projects/data.ts";
 import { usePublishedManifest } from "../projects/manifest.ts";
 import { ProjectBadges } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { NotFoundInLayout } from "../shell/RouteStates.tsx";
 
 const route = getRouteApi("/app/keys/projects/$projectId/export");
@@ -37,7 +38,12 @@ function Page({ projectId }: { projectId: string }) {
   const intl = useIntl();
   const manifest = usePublishedManifest(project.data);
   if (project.error instanceof ApiError && project.error.status === 404) {
-    return <NotFoundInLayout />;
+    return (
+      <>
+        <NotFoundInLayout />
+        <ProjectForgotten projectId={projectId} />
+      </>
+    );
   }
   if (project.isError) {
     return (

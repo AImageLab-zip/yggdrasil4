@@ -1,0 +1,292 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
+import {
+  createKeyBundle,
+  createProjectEpoch,
+  generateIdentity,
+  generateRecoveryCode,
+  type Identity,
+  ready,
+  safetyCode,
+  trustStoreKey,
+  uuidv7,
+} from "@yggdrasil/crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { StoredBundle } from "./service.ts";
+import {
+  member,
+  type Person,
+  ProjectLog,
+  person,
+  rejection,
+  reload,
+  sync,
+  worker,
+} from "./testing.ts";
+import { trustStore } from "./trust.ts";
+
+// What a member's browser verified about a project (WP-74): resetting an alert after comparing a
+// safety code, the key-change history with its signers, and forgetting a project that went away.
+
+beforeAll(ready);
+
+const fromHex = (hex: string) => Uint8Array.from(Buffer.from(hex, "hex"));
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+/** The code an admin's app shows for this member (§15): the same from either side. */
+function codeOf(admin: Person, bundle: StoredBundle): Promise<string> {
+  const { x25519, ed25519 } = admin.identity;
+  return safetyCode(
+    { x25519: x25519.publicKey, ed25519: ed25519.publicKey },
+    { x25519: bundle.x25519, ed25519: bundle.ed25519 },
+  );
+}
+
+/** The same project rewritten from seq 2: the genesis, then the member admitted again. */
+async function rewritten(log: ProjectLog, bundle: StoredBundle): Promise<ProjectLog> {
+  const forked = new ProjectLog(log.projectId, log.admin);
+  await forked.push(log.at(1));
+  await forked.admit(bundle, "viewer");
+  return forked;
+}
+
+describe("trust reset", () => {
+  it("re-pins only after a matching safety code; a mismatch keeps the block", async () => {
+    const { keys, bundle } = await member();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(bundle);
+    expect(await sync(keys, log)).toMatchObject({ alert: null, head: 3 });
+    await expect(
+      keys.resetTrust(log.projectId, log.entries, {
+        userId: admin.userId,
+        code: await codeOf(admin, bundle),
+      }),
+    ).rejects.toMatchObject({ code: "no-alert" });
+
+    // The server rewrites the pinned head: a fork.
+    const forked = await rewritten(log, bundle);
+    expect(await sync(keys, forked)).toEqual({ alert: "fork" });
+
+    // A wrong code, or an account that is no admin of the log, changes nothing.
+    const code = await codeOf(admin, bundle);
+    const wrong = code.replace(/^\d/, (d) => String((Number(d) + 1) % 10));
+    const mismatch = await rejection(
+      keys.resetTrust(log.projectId, forked.entries, { userId: admin.userId, code: wrong }),
+    );
+    expect(mismatch.code).toBe("safety-code-mismatch");
+    const notAdmin = await rejection(
+      keys.resetTrust(log.projectId, forked.entries, { userId: bundle.userId, code }),
+    );
+    expect(notAdmin.code).toBe("reset-refused");
+    expect(await sync(await reload(bundle), forked)).toEqual({ alert: "fork" });
+    expect((await keys.keyHistory(log.projectId)).resets).toEqual([]);
+
+    // The matching code (spaces and all) re-pins from seq 1 and is recorded on this device.
+    const status = await keys.resetTrust(log.projectId, forked.entries, {
+      userId: admin.userId,
+      email: "admin@example.org",
+      code: code.replaceAll(" ", ""),
+    });
+    expect(status).toMatchObject({ alert: null, head: 3, admins: [admin.userId] });
+    const { resets } = await keys.keyHistory(log.projectId);
+    expect(resets).toEqual([
+      expect.objectContaining({
+        adminId: admin.userId,
+        adminEmail: "admin@example.org",
+        alert: "fork",
+        head: 3,
+      }),
+    ]);
+
+    // The project is usable again, after a reload too: the log continues from the new head.
+    await forked.publishEpoch(createProjectEpoch());
+    const again = await reload(bundle);
+    expect(await sync(again, forked)).toMatchObject({ alert: null, head: 4, epoch: 1 });
+    expect((await again.keyHistory(log.projectId)).resets).toHaveLength(1);
+  });
+
+  it("recovers an unreadable trust entry with a safety code", async () => {
+    const { keys, bundle } = await member();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(bundle);
+    await sync(keys, log);
+    // Another identity's entry (as from a damaged store) cannot be read by this one.
+    const stranger = generateIdentity();
+    const foreign = trustStore(
+      await trustStoreKey(stranger, bundle.userId),
+      bundle.userId,
+      hex(bundle.ed25519),
+    );
+    await foreign.saveProject(log.projectId, { state: null, alert: null });
+    const blocked = await reload(bundle);
+    expect(await sync(blocked, log)).toEqual({ alert: "unreadable" });
+    const status = await blocked.resetTrust(log.projectId, log.entries, {
+      userId: admin.userId,
+      code: await codeOf(admin, bundle),
+    });
+    expect(status).toMatchObject({ alert: null, head: 3 });
+  });
+});
+
+interface VectorEntry {
+  readonly record: string;
+  readonly signature: string;
+  readonly fields: {
+    readonly type: string;
+    readonly seq: number;
+    readonly signer: string;
+  } & Record<string, unknown>;
+}
+
+describe("key-change history", () => {
+  it("lists the signer of each key change of the vector log (keys-log.json)", async () => {
+    const vector = JSON.parse(
+      readFileSync(
+        new URL("../../../../specs/ygg1/vectors/keys-log.json", import.meta.url),
+        "utf8",
+      ),
+    ) as {
+      projectId: string;
+      entries: VectorEntry[];
+      state: { invitations: Record<string, unknown>; processors: Record<string, unknown> };
+    };
+    const { keys } = await member();
+    const entries = vector.entries.map((entry, n) => ({
+      seq: entry.fields.seq,
+      record: fromHex(entry.record),
+      signature: fromHex(entry.signature),
+      loggedAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString(),
+    }));
+    expect(await keys.syncLog(vector.projectId, 0, entries)).toMatchObject({ alert: null });
+
+    const { changes } = await keys.keyHistory(vector.projectId);
+    const expected = vector.entries
+      .filter(({ fields }) => !["invitation", "manifest"].includes(fields.type))
+      .map(({ fields }) => {
+        const subject = (fields.subjectId ?? null) as string | null;
+        const kind = {
+          genesis: "founded",
+          "member-key": fields.invitationId ? "admitted" : "key-changed",
+          "role-change": "role-changed",
+          epoch: "epoch",
+          processor: "processor-registered",
+          removal:
+            subject && subject in vector.state.invitations
+              ? "invitation-revoked"
+              : subject && subject in vector.state.processors
+                ? "processor-removed"
+                : "removed",
+        }[fields.type];
+        return { seq: fields.seq, kind, signer: fields.signer };
+      });
+    expect(changes.map(({ seq, kind, signer }) => ({ seq, kind, signer }))).toEqual(expected);
+    // Every key change of the vector is there, the ones bob signed as admin included.
+    expect(new Set(changes.map((c) => c.signer)).size).toBe(2);
+    expect(changes.every((c) => c.loggedAt)).toBe(true);
+    const keyChange = changes.find((c) => c.kind === "key-changed");
+    const record = vector.entries.find((e) => e.fields.seq === keyChange?.seq)?.fields;
+    expect(keyChange).toMatchObject({
+      subjectId: record?.userId,
+      keys: `${record?.x25519}${record?.ed25519}`,
+    });
+  });
+
+  it("keeps the history across syncs, and rebuilds one pinned before it existed", async () => {
+    const known = await knownMember();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(known.bundle);
+    await sync(known.keys, log);
+    await log.publishEpoch(createProjectEpoch());
+    await sync(known.keys, log);
+    const kinds = async (keys = known.keys) =>
+      (await keys.keyHistory(log.projectId)).changes.map((c) => c.kind);
+    expect(await kinds()).toEqual(["founded", "admitted", "epoch"]);
+
+    // An entry kept before WP-74 has a state but no history: the page reads from seq 1 again.
+    const store = trustStore(
+      await trustStoreKey(known.identity, known.bundle.userId),
+      known.bundle.userId,
+      hex(known.bundle.ed25519),
+    );
+    const stored = await store.project(log.projectId);
+    if (!stored?.state) throw new Error("no state");
+    await store.saveProject(log.projectId, { state: stored.state, alert: null });
+    const again = await known.reopen();
+    expect(await again.logCursor(log.projectId)).toBe(0);
+    expect(await sync(again, log)).toMatchObject({ alert: null, head: 4 });
+    expect(await kinds(again)).toEqual(["founded", "admitted", "epoch"]);
+    expect(await again.logCursor(log.projectId)).toBe(3);
+  });
+});
+
+describe("forgetting a project", () => {
+  it("drops the index and the state, keeping the root and head to check a return", async () => {
+    const { keys, bundle } = await member();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(bundle);
+    await sync(keys, log);
+    expect(await keys.saveIndex(log.projectId, new Uint8Array(64))).toBeGreaterThan(0);
+
+    expect(await keys.forgetProject(log.projectId)).toBe(true);
+    expect(await keys.forgetProject(log.projectId)).toBe(false);
+    expect((await keys.keyHistory(log.projectId)).changes).toEqual([]);
+    expect(await keys.logCursor(log.projectId)).toBe(0);
+    await expect(keys.loadIndex(log.projectId)).rejects.toMatchObject({ code: "log-unverified" });
+
+    // Coming back (re-invited): the same history continues, from seq 1, without an alert.
+    expect(await sync(keys, log)).toMatchObject({ alert: null, head: 3 });
+    expect(await keys.loadIndex(log.projectId)).toBeNull();
+    expect((await keys.keyHistory(log.projectId)).changes).toHaveLength(2);
+
+    // A history that ends before the pinned head, or has another origin, is an alert.
+    await keys.forgetProject(log.projectId);
+    const shorter = new ProjectLog(log.projectId, admin);
+    for (const entry of log.entries.slice(0, 2)) await shorter.push(entry);
+    expect(await sync(keys, shorter)).toEqual({ alert: "rollback" });
+    const other = await knownMember();
+    const forged = await ProjectLog.create(person(), log.projectId);
+    await forged.admit(other.bundle);
+    const fresh = await reload(bundle);
+    // The rollback alert stays until a reset; a forged origin after a forget alerts as well.
+    expect(await sync(fresh, forged)).toEqual({ alert: "rollback" });
+    const second = await member();
+    const project = await ProjectLog.create(person());
+    await project.admit(second.bundle);
+    await sync(second.keys, project);
+    await second.keys.forgetProject(project.projectId);
+    const impostor = await ProjectLog.create(person(), project.projectId);
+    await impostor.admit(second.bundle);
+    expect(await sync(second.keys, impostor)).toEqual({ alert: "root-changed" });
+  });
+});
+
+/** A member whose identity the test knows, unlocked in a worker with its recovery code. */
+async function knownMember(): Promise<{
+  keys: ReturnType<typeof worker>;
+  bundle: StoredBundle;
+  identity: Identity;
+  reopen: () => Promise<ReturnType<typeof worker>>;
+}> {
+  const identity = generateIdentity();
+  const userId = uuidv7();
+  const code = generateRecoveryCode();
+  const { bundle } = await createKeyBundle(identity, userId, [{ kind: "recovery", code }]);
+  const stored: StoredBundle = {
+    userId,
+    x25519: bundle.publicKeys.x25519,
+    ed25519: bundle.publicKeys.ed25519,
+    sealed: bundle.sealed,
+    slots: bundle.slots,
+  };
+  const reopen = async () => {
+    const keys = worker();
+    await keys.unlock(stored, { kind: "recovery", code });
+    return keys;
+  };
+  return { keys: await reopen(), bundle: stored, identity, reopen };
+}

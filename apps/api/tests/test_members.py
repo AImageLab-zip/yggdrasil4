@@ -282,6 +282,8 @@ async def test_invite_keys_wrap_active(
     assert admin["keys"]["userId"] == str(ring.setup.admin_id)
     assert admin["keys"]["x25519"] == b64(ring.setup.identity.x25519)
     assert admin["keys"]["ed25519"] == b64(ring.setup.identity.ed25519)
+    # Not a member yet: the project's admins list is closed to the invitee.
+    assert (await http.get(f"{ring.url}/admins")).status_code == 404
 
     # An admin's client binds the keys and wraps the epoch key to them.
     invitee = Member(http, uuid.UUID(body["user"]["id"]), email, identity, invitation_id)
@@ -291,6 +293,12 @@ async def test_invite_keys_wrap_active(
     assert (await http.get("/v1/me/invitations")).json() == []
     # Two admins now hold the key: the project accepts data.
     assert (await ring.project())["status"] == "active"
+    # Any member lists the admins with keys, whom a trust reset compares a safety code with.
+    admins = (await http.get(f"{ring.url}/admins")).json()
+    assert email in {a["email"] for a in admins}
+    assert {a["keys"]["userId"] for a in admins} == {str(ring.setup.admin_id), body["user"]["id"]}
+    entries = (await http.get(f"{ring.url}/log")).json()
+    assert all(entry["loggedAt"] for entry in entries)
 
     wrap = (await http.get(f"{ring.url}/wrap")).json()
     assert (wrap["epoch"], wrap["chain"]) == (1, [])

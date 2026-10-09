@@ -104,7 +104,7 @@ export const auditQuery = (projectId: string) =>
   });
 
 /** The project's log from `after` on, as the worker takes it. */
-async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes[]> {
+export async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes[]> {
   const entries = await allPages<Schemas["LogEntry"], number>(
     async (from) =>
       unwrap(
@@ -116,10 +116,11 @@ async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes
     PAGE,
     after,
   );
-  return entries.map(({ seq, record, signature }) => ({
+  return entries.map(({ seq, record, signature, loggedAt }) => ({
     seq,
     record: fromBase64(record),
     signature: fromBase64(signature),
+    loggedAt,
   }));
 }
 

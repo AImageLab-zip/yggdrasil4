@@ -76,6 +76,23 @@ const RESYNC_MARGIN_MS = 60_000;
 /** 2 since YGG1 1.1 (WP-47): entries carry their revision, and `revisions` is kept. */
 const SNAPSHOT_VERSION = 2;
 
+/** One row as a delta records it: what the index holds for it now (nothing: it was removed). */
+interface DeltaRow {
+  readonly kind: IndexedKind;
+  readonly id: string;
+  readonly entry?: PatientEntry | StudyEntry | SeriesEntry;
+  readonly unreadable?: UnreadableRow;
+  readonly revision?: number;
+}
+
+/** What changed since the index was last kept (`takeDelta`), applied on the kept snapshot. */
+interface Delta {
+  readonly version: number;
+  readonly delta: true;
+  readonly newest: Partial<Record<IndexedKind, string>>;
+  readonly rows: DeltaRow[];
+}
+
 interface Snapshot {
   readonly version: number;
   readonly newest: Partial<Record<IndexedKind, string>>;
@@ -110,6 +127,10 @@ export class ProjectIndex {
   private readonly seriesByStudy = new Map<string, Set<string>>();
   /** The newest `updatedAt` seen per kind (ISO strings sort by time). */
   private readonly newest: Partial<Record<IndexedKind, string>> = {};
+  /** Rows applied since the index was last kept, for `takeDelta`. */
+  private readonly touched = new Map<string, IndexedKind>();
+  /** Whether what is kept cannot be brought up to date with a delta: keep a whole snapshot. */
+  private whole = true;
 
   /**
    * Forgets every row, so the next sync lists everything again: the server answers
@@ -128,6 +149,8 @@ export class ProjectIndex {
       map.clear();
     }
     for (const kind of Object.keys(this.newest) as IndexedKind[]) delete this.newest[kind];
+    this.touched.clear();
+    this.whole = true;
   }
 
   /** Where the next sync of `kind` lists from: a minute before the newest row seen. */
@@ -154,6 +177,7 @@ export class ProjectIndex {
   apply(kind: IndexedKind, rows: readonly ListedRow[], opened: readonly OpenedRow[]): void {
     const metas = new Map(opened.map((row) => [row.id, row]));
     for (const row of rows) {
+      this.touched.set(row.id, kind);
       if (!this.newest[kind] || row.updatedAt > (this.newest[kind] ?? "")) {
         this.newest[kind] = row.updatedAt;
       }
@@ -257,9 +281,70 @@ export class ProjectIndex {
     return found.sort((a, b) => a.meta.pseudonym.localeCompare(b.meta.pseudonym));
   }
 
-  /** An independent copy: a sync builds the next index without touching the one on screen. */
+  /**
+   * An independent copy: a sync builds the next index without touching the one on screen. The
+   * copy's changes are tracked from here (`takeDelta`), as if this index had just been kept.
+   */
   clone(): ProjectIndex {
-    return ProjectIndex.fromSnapshot(this.snapshot());
+    const copy = ProjectIndex.fromSnapshot(this.snapshot());
+    copy.whole = this.whole;
+    return copy;
+  }
+
+  /**
+   * What changed since the index was last kept, as UTF-8 JSON to apply on the kept snapshot
+   * (`applyDelta`), and starts tracking again. Null when only a whole snapshot will do: nothing
+   * was kept yet, or the index was cleared.
+   */
+  takeDelta(): Uint8Array<ArrayBuffer> | null {
+    if (this.whole) return null;
+    const rows: DeltaRow[] = [];
+    for (const [id, kind] of this.touched) {
+      const entry = this.entry(kind, id) as DeltaRow["entry"];
+      const unreadable = this.unreadable.get(id);
+      const revision = this.revisions.get(id);
+      rows.push({
+        kind,
+        id,
+        ...(entry ? { entry } : {}),
+        ...(unreadable ? { unreadable } : {}),
+        ...(revision !== undefined ? { revision } : {}),
+      });
+    }
+    this.touched.clear();
+    const delta: Delta = {
+      version: SNAPSHOT_VERSION,
+      delta: true,
+      newest: { ...this.newest },
+      rows,
+    };
+    return new TextEncoder().encode(JSON.stringify(delta));
+  }
+
+  /** Records that the whole index was just kept (`serialize` saved): deltas follow from here. */
+  markKept(): void {
+    this.touched.clear();
+    this.whole = false;
+  }
+
+  /** Applies a `takeDelta` of this snapshot's version. Returns false on bytes that are not one. */
+  applyDelta(bytes: Uint8Array): boolean {
+    let delta: Delta;
+    try {
+      delta = JSON.parse(new TextDecoder().decode(bytes)) as Delta;
+    } catch {
+      return false;
+    }
+    if (delta.version !== SNAPSHOT_VERSION || delta.delta !== true) return false;
+    Object.assign(this.newest, delta.newest);
+    for (const row of delta.rows) {
+      this.remove(row.kind, row.id);
+      if (row.revision === undefined) this.revisions.delete(row.id);
+      else this.revisions.set(row.id, row.revision);
+      if (row.unreadable) this.unreadable.set(row.id, row.unreadable);
+      if (row.entry) this.put(row.kind, row.entry);
+    }
+    return true;
   }
 
   /** The index as UTF-8 JSON, for the index cache. */
@@ -289,19 +374,29 @@ export class ProjectIndex {
     };
   }
 
+  /** Files an entry of `kind` with its parent's children. */
+  private put(kind: IndexedKind, entry: PatientEntry | StudyEntry | SeriesEntry): void {
+    if (kind === "patient") this.patients.set(entry.id, entry as PatientEntry);
+    else if (kind === "study") {
+      const study = entry as StudyEntry;
+      this.studies.set(study.id, study);
+      childrenOf(this.studiesByPatient, study.patientId).add(study.id);
+    } else {
+      const series = entry as SeriesEntry;
+      this.series.set(series.id, series);
+      childrenOf(this.seriesByStudy, series.studyId).add(series.id);
+    }
+  }
+
+  /** An index read from a kept snapshot: changes are tracked from here (`takeDelta`). */
   private static fromSnapshot(snapshot: Snapshot): ProjectIndex {
     const index = new ProjectIndex();
+    index.whole = false;
     Object.assign(index.newest, snapshot.newest);
     for (const [id, revision] of snapshot.revisions) index.revisions.set(id, revision);
-    for (const patient of snapshot.patients) index.patients.set(patient.id, patient);
-    for (const study of snapshot.studies) {
-      index.studies.set(study.id, study);
-      childrenOf(index.studiesByPatient, study.patientId).add(study.id);
-    }
-    for (const series of snapshot.series) {
-      index.series.set(series.id, series);
-      childrenOf(index.seriesByStudy, series.studyId).add(series.id);
-    }
+    for (const patient of snapshot.patients) index.put("patient", patient);
+    for (const study of snapshot.studies) index.put("study", study);
+    for (const series of snapshot.series) index.put("series", series);
     for (const row of snapshot.unreadable) index.unreadable.set(row.id, row);
     return index;
   }

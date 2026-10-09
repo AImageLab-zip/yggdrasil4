@@ -22,6 +22,19 @@ export function yggAdmin(...args: string[]): string {
   }).trim();
 }
 
+/** Runs one SQL statement on the E2E database, as an operator with database access could. */
+export function operatorSql(statement: string, params: readonly string[]): void {
+  const script =
+    "import json, sys, psycopg\n" +
+    "with psycopg.connect(sys.argv[1]) as db:\n" +
+    "    db.execute(sys.argv[2], json.loads(sys.argv[3]))\n";
+  const url = apiEnv.YGG_DATABASE_URL ?? "";
+  execFileSync("uv", ["run", "python", "-c", script, url, statement, JSON.stringify(params)], {
+    cwd: root,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+}
+
 /**
  * Runs `command` without blocking the event loop, unlike `spawnSync`: a long synchronous run
  * leaves keep-alive sockets the server closed meanwhile unnoticed, and the next request on one

@@ -24,6 +24,7 @@ import {
 import {
   ArrowLeft,
   Ellipsis,
+  History,
   KeyRound,
   ShieldCheck,
   SlidersHorizontal,
@@ -42,6 +43,7 @@ import {
 } from "react-intl";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
 import type { KeyReview } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
@@ -53,6 +55,7 @@ import {
   projectQuery,
   sitesQuery,
 } from "../projects/data.ts";
+import { KeyHistory } from "../projects/KeyHistory.tsx";
 import { KeyNotice } from "../projects/KeyNotice.tsx";
 import {
   admit,
@@ -71,6 +74,7 @@ import {
   updateAccess,
 } from "../projects/members.ts";
 import { RoleName, roleMessages, StatusBadge } from "../projects/ProjectBadges.tsx";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { toasts } from "../toasts.ts";
 
 const route = getRouteApi("/app/keys/projects/$projectId/members");
@@ -115,6 +119,17 @@ const messages = defineMessages({
     defaultMessage: "Not in the signed history: nothing can be shared.",
   },
   confirmKey: { id: "members.confirmKey", defaultMessage: "Confirm key" },
+  showSafetyCode: { id: "members.showSafetyCode", defaultMessage: "Safety code" },
+  showHistory: { id: "members.showHistory", defaultMessage: "Key history" },
+  codeTitle: { id: "members.codeTitle", defaultMessage: "Safety code" },
+  historyTitle: { id: "members.historyTitle", defaultMessage: "Key history" },
+  changesTitle: { id: "members.changesTitle", defaultMessage: "Key changes" },
+  changesText: {
+    id: "members.changesText",
+    defaultMessage:
+      "Every key change this browser verified in the project's signed history, with the admin who signed it.",
+  },
+  close: { id: "members.close", defaultMessage: "Close" },
   changeRole: { id: "members.changeRole", defaultMessage: "Change role" },
   editAccess: { id: "members.editAccess", defaultMessage: "Edit flags and site" },
   removeMember: { id: "members.removeMember", defaultMessage: "Remove" },
@@ -170,6 +185,17 @@ const flagMessages = defineMessages({
 const FLAGS = Object.keys(flagMessages) as (keyof MemberFlags)[];
 
 type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
+
+const codeTextMessage = defineMessage<{ email: string }>({
+  id: "members.codeText",
+  defaultMessage:
+    "The code of your keys and {email}'s keys as this project's signed history has them. Read it to {email} by phone or in person, for instance when their browser asks them to compare one before resetting its trust in this project.",
+});
+
+const historyTextMessage = defineMessage<{ email: string }>({
+  id: "members.historyText",
+  defaultMessage: "Key changes of {email} in this project's signed history, with their signers.",
+});
 
 const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
   "key-change": defineMessage<{ email: string }>({
@@ -234,7 +260,10 @@ const actionsLabel = defineMessage<{ email: string }>({
 });
 
 type DialogState =
-  | { readonly kind: "role" | "access" | "remove"; readonly member: Member }
+  | {
+      readonly kind: "role" | "access" | "remove" | "code" | "history";
+      readonly member: Member;
+    }
   | { readonly kind: "confirm"; readonly member: Member; readonly review: ConfirmReview }
   | null;
 
@@ -704,6 +733,98 @@ function ConfirmKeyDialog({
   );
 }
 
+/** The safety code of the admin and a member of the verified log, to read out (YGG1 §15). */
+function SafetyCodeDialog({
+  projectId,
+  member,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  const code = useQuery({
+    queryKey: [...KEYED, projectId, "safety-code", member.userId],
+    queryFn: () => keyWorker().memberSafetyCode(projectId, member.userId),
+  });
+  return (
+    <MemberDialog
+      title={intl.formatMessage(messages.codeTitle)}
+      isOpen
+      close={close}
+      guide="safety-code-dialog"
+    >
+      <p className="text-sm">
+        <FormattedMessage {...codeTextMessage} values={{ email: member.email }} />
+      </p>
+      <Failure error={code.error} />
+      {code.data && (
+        <p
+          className="rounded-control bg-subtle p-3 text-center font-mono text-lg tracking-wide"
+          data-guide="safety-code"
+          translate="no"
+        >
+          {code.data}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <Button variant="primary" onPress={close}>
+          <FormattedMessage {...messages.close} />
+        </Button>
+      </div>
+    </MemberDialog>
+  );
+}
+
+/** One member's key changes in the verified log. */
+function HistoryDialog({
+  projectId,
+  member,
+  names,
+  close,
+}: {
+  projectId: string;
+  member: Member;
+  names: ReadonlyMap<string, string>;
+  close: () => void;
+}) {
+  const intl = useIntl();
+  return (
+    <MemberDialog
+      title={intl.formatMessage(messages.historyTitle)}
+      isOpen
+      close={close}
+      guide="key-history-dialog"
+    >
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...historyTextMessage} values={{ email: member.email }} />
+      </p>
+      <KeyHistory
+        projectId={projectId}
+        names={names}
+        subjectId={member.userId}
+        showResets={false}
+      />
+      <div className="flex justify-end">
+        <Button variant="primary" onPress={close}>
+          <FormattedMessage {...messages.close} />
+        </Button>
+      </div>
+    </MemberDialog>
+  );
+}
+
+/** Names for the key history: members by email (removed ones too), processors by entry. */
+function useNames(projectId: string, keys: ProjectKeys | undefined): Map<string, string> {
+  const members = useQuery(membersQuery(projectId));
+  const names = new Map<string, string>();
+  const log = keys?.log;
+  if (log && !log.alert) for (const p of log.processors) names.set(p.id, p.entryId);
+  for (const member of members.data ?? []) names.set(member.userId, member.email);
+  return names;
+}
+
 async function done(queryClient: QueryClient, projectId: string, title: string, close: () => void) {
   toasts.add({ title, tone: "ok" }, { timeout: 5000 });
   close();
@@ -838,8 +959,17 @@ function MembersTable({
     inLog: inLog(member),
     isMe: member.userId === me?.id,
   }));
+  const names = useNames(project.id, keys);
   const onAction = (member: Member, key: string) => {
-    if (key === "role" || key === "access" || key === "remove") setDialog({ kind: key, member });
+    if (
+      key === "role" ||
+      key === "access" ||
+      key === "remove" ||
+      key === "code" ||
+      key === "history"
+    ) {
+      setDialog({ kind: key, member });
+    }
   };
   return (
     <>
@@ -893,6 +1023,16 @@ function MembersTable({
                       <SlidersHorizontal aria-hidden />
                       {intl.formatMessage(messages.editAccess)}
                     </MenuItem>
+                    {inLog && !isMe ? (
+                      <MenuItem id="code">
+                        <ShieldCheck aria-hidden />
+                        {intl.formatMessage(messages.showSafetyCode)}
+                      </MenuItem>
+                    ) : null}
+                    <MenuItem id="history">
+                      <History aria-hidden />
+                      {intl.formatMessage(messages.showHistory)}
+                    </MenuItem>
                     <MenuItem id="remove">
                       <UserMinus aria-hidden />
                       {intl.formatMessage(
@@ -919,6 +1059,12 @@ function MembersTable({
           holdsKey={inLog(dialog.member)}
           close={close}
         />
+      )}
+      {dialog?.kind === "code" && (
+        <SafetyCodeDialog projectId={project.id} member={dialog.member} close={close} />
+      )}
+      {dialog?.kind === "history" && (
+        <HistoryDialog projectId={project.id} member={dialog.member} names={names} close={close} />
       )}
       {dialog?.kind === "confirm" && (
         <ConfirmKeyDialog
@@ -950,7 +1096,7 @@ export function MembersPanel({ project }: { project: Project }) {
   const current = members.data?.filter((member) => member.state !== "removed");
   return (
     <>
-      <KeyNotice keys={keys.data} />
+      <KeyNotice projectId={projectId} keys={keys.data} />
       <Failure error={keys.error ?? shared.error ?? members.error} />
       {current && <ActivationNotice project={project} members={current} />}
       {!current && !members.isError && (
@@ -959,7 +1105,23 @@ export function MembersPanel({ project }: { project: Project }) {
         </p>
       )}
       {current && <MembersTable project={project} members={current} keys={keys.data} />}
+      <KeyChanges projectId={projectId} keys={keys.data} />
     </>
+  );
+}
+
+/** The project's key changes, with their signers. */
+function KeyChanges({ projectId, keys }: { projectId: string; keys: ProjectKeys | undefined }) {
+  const intl = useIntl();
+  const names = useNames(projectId, keys);
+  return (
+    <section className="flex flex-col gap-1.5" data-guide="key-changes">
+      <h2 className="text-sm font-semibold">{intl.formatMessage(messages.changesTitle)}</h2>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.changesText} />
+      </p>
+      <KeyHistory projectId={projectId} names={names} />
+    </section>
   );
 }
 
@@ -972,9 +1134,12 @@ export function MembersPage() {
 
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
-      <p role="alert" className="mx-auto max-w-4xl text-sm">
-        <FormattedMessage {...messages.notAdmin} />
-      </p>
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="mx-auto max-w-4xl text-sm">
+          <FormattedMessage {...messages.notAdmin} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
     );
   }
   if (project.isError) return <Failure error={project.error} />;

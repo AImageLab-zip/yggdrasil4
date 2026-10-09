@@ -33,6 +33,7 @@ import { registry } from "../plugins.ts";
 import { startUploadJobs, type TriggerReport } from "../processors/trigger.ts";
 import { type Project, projectKeysQuery, projectQuery, sitesQuery } from "../projects/data.ts";
 import { deidSecret, ensureDeidSecret } from "../projects/deidSecret.ts";
+import { ProjectForgotten } from "../projects/ProjectForgotten.tsx";
 import { type HostScan, IngestHost, type UploadFile } from "../upload/ingest.ts";
 import { forgetInterrupted, interruptedUpload, keepInterrupted } from "../upload/interrupted.ts";
 import {
@@ -329,9 +330,12 @@ export function UploadPage() {
   const project = useQuery(projectQuery(projectId));
   if (project.error instanceof ApiError && project.error.status === 404) {
     return (
-      <p role="alert" className="mx-auto max-w-3xl text-sm">
-        <FormattedMessage {...messages.notFound} />
-      </p>
+      <div className="mx-auto flex max-w-4xl flex-col gap-2">
+        <p role="alert" className="mx-auto max-w-3xl text-sm">
+          <FormattedMessage {...messages.notFound} />
+        </p>
+        <ProjectForgotten projectId={projectId} />
+      </div>
     );
   }
   if (project.isError) {

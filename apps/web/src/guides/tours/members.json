@@ -40,6 +40,14 @@
           "message": "guide.members.admins"
         }
       ]
+    },
+    {
+      "anchor": "key-changes",
+      "body": [
+        {
+          "message": "guide.members.keyChanges"
+        }
+      ]
     }
   ]
 }
