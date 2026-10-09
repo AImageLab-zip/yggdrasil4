@@ -3,8 +3,10 @@
  * sequence, with a warning when a required series is missing.
  */
 import type { ManifestModality, Name, Structure } from "@yggdrasil/specs";
-import { Badge, Select, SelectItem } from "@yggdrasil/ui";
+import { Badge, Button, Menu, MenuItem, MenuTrigger, Select, SelectItem } from "@yggdrasil/ui";
+import { Merge, Split } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { canMerge, mergeInStudy, type SplitBy, splitChoices, splitInStudy } from "./grouping.ts";
 import { included, type PlanSeries, type PlanStudy } from "./plan.ts";
 import { missingSeries } from "./structure.ts";
 
@@ -16,6 +18,16 @@ const messages = defineMessages({
   noSequence: { id: "upload.study.noSequence", defaultMessage: "None" },
   flagged: { id: "upload.study.flagged", defaultMessage: "Check the pixels" },
   excluded: { id: "upload.study.excluded", defaultMessage: "Left out" },
+  merge: { id: "upload.study.merge", defaultMessage: "Merge" },
+  mergeMenu: { id: "upload.study.mergeMenu", defaultMessage: "Merge with" },
+  split: { id: "upload.study.split", defaultMessage: "Split" },
+  splitMenu: { id: "upload.study.splitMenu", defaultMessage: "Split by" },
+  splitFile: { id: "upload.study.splitFile", defaultMessage: "One series per file" },
+});
+
+const splitAttributeMessage = defineMessage<{ name: string }>({
+  id: "upload.study.splitAttribute",
+  defaultMessage: "By {name}",
 });
 
 const studyMessage = defineMessage<{ n: number }>({
@@ -81,6 +93,77 @@ export interface StudyAssignmentProps {
   readonly onChange: (update: (study: PlanStudy) => PlanStudy) => void;
 }
 
+/** A split choice as a menu key: `file`, or `attribute:<name>`. */
+const splitKey = (by: SplitBy) => (by.kind === "file" ? "file" : `attribute:${by.name}`);
+
+/** Merge and split controls of one series (WP-70), shown when they have something to offer. */
+function Regroup({
+  series,
+  study,
+  entries,
+  onChange,
+}: {
+  readonly series: PlanSeries;
+  readonly study: PlanStudy;
+  readonly entries: ReadonlyMap<string, ManifestModality>;
+  readonly onChange: StudyAssignmentProps["onChange"];
+}) {
+  const intl = useIntl();
+  const targets = study.series.filter((other) => canMerge(series, other));
+  const choices = splitChoices(series);
+  return (
+    <>
+      {targets.length > 0 && (
+        <MenuTrigger>
+          <Button variant="ghost" data-guide="upload-series-merge">
+            <Merge aria-hidden />
+            <FormattedMessage {...messages.merge} />
+          </Button>
+          <Menu
+            aria-label={intl.formatMessage(messages.mergeMenu)}
+            onAction={(key) =>
+              onChange((current) => mergeInStudy(current, series.key, String(key)))
+            }
+          >
+            {targets.map((other) => (
+              <MenuItem key={other.key} id={other.key} data-guide="upload-merge-target">
+                {intl.formatMessage(seriesMessage, {
+                  label: other.scanned.label,
+                  modality: assignmentName(entries, other.modality, other.sequence),
+                  count: other.scanned.assets.length,
+                })}
+              </MenuItem>
+            ))}
+          </Menu>
+        </MenuTrigger>
+      )}
+      {choices.length > 0 && (
+        <MenuTrigger>
+          <Button variant="ghost" data-guide="upload-series-split">
+            <Split aria-hidden />
+            <FormattedMessage {...messages.split} />
+          </Button>
+          <Menu
+            aria-label={intl.formatMessage(messages.splitMenu)}
+            onAction={(key) => {
+              const by = choices.find((choice) => splitKey(choice) === key);
+              if (by) onChange((current) => splitInStudy(current, series.key, by));
+            }}
+          >
+            {choices.map((by) => (
+              <MenuItem key={splitKey(by)} id={splitKey(by)} data-guide="upload-split-choice">
+                {by.kind === "file"
+                  ? intl.formatMessage(messages.splitFile)
+                  : intl.formatMessage(splitAttributeMessage, { name: by.name })}
+              </MenuItem>
+            ))}
+          </Menu>
+        </MenuTrigger>
+      )}
+    </>
+  );
+}
+
 export function StudyAssignment({ study, n, entries, structure, onChange }: StudyAssignmentProps) {
   const intl = useIntl();
   const timepoints = structure?.timepoints ?? [];
@@ -105,7 +188,9 @@ export function StudyAssignment({ study, n, entries, structure, onChange }: Stud
             onSelectionChange={(key) =>
               onChange((current) => {
                 const { timepoint: _, ...rest } = current;
-                return key ? { ...rest, timepoint: String(key) } : rest;
+                return key
+                  ? { ...rest, timepoint: String(key), timepointEdited: true }
+                  : { ...rest, timepointEdited: true };
               })
             }
             data-guide="upload-timepoint"
@@ -187,6 +272,7 @@ export function StudyAssignment({ study, n, entries, structure, onChange }: Stud
                   ))}
                 </Select>
               )}
+              <Regroup series={series} study={study} entries={entries} onChange={onChange} />
             </li>
           );
         })}

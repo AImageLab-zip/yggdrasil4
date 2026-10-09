@@ -43,6 +43,7 @@ import {
   isNrrdData,
   niftiKind,
 } from "./accept.ts";
+import { dicomLayout, wrapPart10 } from "./bare.ts";
 import { type DicomFileInfo, fileInfo, seriesOf, structureOf, studyOf } from "./dicom.ts";
 import { candidateEntries, deidOf, matchEntry, matchSequence } from "./match.ts";
 
@@ -52,6 +53,13 @@ export type RejectCode =
   | "format"
   /** Not a valid file of its format. */
   | "unreadable"
+  /**
+   * Named as DICOM, but neither Part 10 (preamble and `DICM`) nor a data set that starts with a
+   * valid group 0002 or 0008 element (WP-70).
+   */
+  | "not-part10"
+  /** Larger than {@link MAX_FILE_BYTES}, which de-identification cannot hold in memory. */
+  | "too-large"
   /** A DICOM Modality the plugin does not take. */
   | "modality"
   /** The same DICOM instance again. */
@@ -72,6 +80,15 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   png: "image/png",
   jpeg: "image/jpeg",
 };
+
+/**
+ * The largest file ingest reads: de-identification holds a file in one buffer, and
+ * `@yggdrasil/deid` refuses to inflate past 2 GiB (`MAX_INFLATED`) as well.
+ */
+export const MAX_FILE_BYTES = 2 ** 31;
+
+/** The DICOM fields the pseudonym is written over. */
+const PSEUDONYM_FIELDS = ["PatientName", "PatientID"] as const;
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -94,6 +111,23 @@ function unique(changes: readonly AssetChange[]): AssetChange[] {
   });
 }
 
+/**
+ * The split attributes any asset has, one value per asset (empty where it has none), as
+ * `ScannedSeries.attributes`. Those whose values are all the same are listed too: once the
+ * uploader merges two series, they may tell the halves apart.
+ */
+function splitAttributes(
+  values: readonly Readonly<Record<string, string>>[],
+): Pick<ScannedSeries, "attributes"> {
+  const keywords = [...new Set(values.flatMap((value) => Object.keys(value)))];
+  if (keywords.length === 0) return {};
+  return {
+    attributes: Object.fromEntries(
+      keywords.map((keyword) => [keyword, values.map((value) => value[keyword] ?? "")]),
+    ),
+  };
+}
+
 export function createIngest(config: IngestConfig): IngestPipeline {
   const rules = acceptRules(config);
   let files: readonly File[] = [];
@@ -105,6 +139,8 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     if (!file) throw new Error(`No file ${index}`);
     return new Uint8Array(await file.arrayBuffer());
   };
+  /** A DICOM file as Part 10, wrapped when it has no preamble (WP-70). */
+  const readDicom = async (index: number) => wrapPart10(await read(index));
 
   function uidKey(secret: Uint8Array): Promise<CryptoKey> {
     const id = Array.from(secret, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -138,17 +174,25 @@ export function createIngest(config: IngestConfig): IngestPipeline {
     if (first === undefined) throw new Error(`No asset ${index} in ${series.key}`);
     const format = series.format as FileFormat;
     const meta = { kind: "asset" as const, format, mediaType: MEDIA_TYPES[format] };
-    const input = await read(first);
+    const input = format === "dicom" ? await readDicom(first) : await read(first);
     switch (format) {
       case "dicom": {
         const result = await deidentifyPart10(input, await dicomSettings(context));
-        return {
-          bytes: new Uint8Array(result.bytes),
-          changes: result.changes.map(({ path, keyword, action, value }) => ({
+        // The profile empties Patient's Name and ID, then the pseudonym is written over them:
+        // list them as such (top level only; nested copies are removed or emptied as listed).
+        const changes: AssetChange[] = result.changes
+          .filter(({ path }) => path !== "00100010" && path !== "00100020")
+          .map(({ path, keyword, action, value }) => ({
             field: keyword || path,
             action,
             ...(value === undefined ? {} : { value }),
-          })),
+          }));
+        return {
+          bytes: new Uint8Array(result.bytes),
+          changes: [
+            ...PSEUDONYM_FIELDS.map((field) => ({ field, action: "P" as const })),
+            ...changes,
+          ],
           meta: { ...meta, dicom: structureOf(result.dataset.dict) },
         };
       }
@@ -190,6 +234,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       const rejected: { file: number; code: RejectCode }[] = [];
       const dicom = new Map<string, { info: DicomFileInfo; files: number[]; bytes: number }>();
       const order = new Map<number, number>();
+      const attributes = new Map<number, Readonly<Record<string, string>>>();
       const instances = new Set<string>();
       const singles: { file: number; format: FileFormat; files: number[] }[] = [];
       const nrrdData = new Map<string, number>();
@@ -204,6 +249,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         const format = rules.find((rule) => rule.matches(probe))?.format as FileFormat | undefined;
         if (!format) {
           rejected.push({ file: index, code: "format" });
+          continue;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+          rejected.push({ file: index, code: "too-large" });
           continue;
         }
         if (format === "nrrd") {
@@ -226,9 +275,13 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           singles.push({ file: index, format, files: [index] });
           continue;
         }
+        if (!dicomLayout(head, file.size)) {
+          rejected.push({ file: index, code: "not-part10" });
+          continue;
+        }
         let info: DicomFileInfo;
         try {
-          info = fileInfo(readPart10(await read(index), true).dict);
+          info = fileInfo(readPart10(await readDicom(index), true).dict);
         } catch {
           rejected.push({ file: index, code: "unreadable" });
           continue;
@@ -249,6 +302,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
         group.files.push(index);
         group.bytes += file.size;
         order.set(index, info.order);
+        attributes.set(index, info.attributes);
         // A series' flags are those of all its files.
         const flags = new Set([...group.info.riskFlags, ...info.riskFlags]);
         dicom.set(key, { ...group, info: { ...group.info, riskFlags: [...flags].sort() } });
@@ -348,6 +402,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           bytes: group.bytes,
           label: group.info.label,
           riskFlags: group.info.riskFlags,
+          ...splitAttributes(sorted.map((file) => attributes.get(file) ?? {})),
         });
       }
 
@@ -383,7 +438,10 @@ export function createIngest(config: IngestConfig): IngestPipeline {
       }
       const first = series.assets[0]?.[0];
       if (first === undefined) throw new Error(`No asset in ${series.key}`);
-      const { dataset } = await deidentifyPart10(await read(first), await dicomSettings(context));
+      const { dataset } = await deidentifyPart10(
+        await readDicom(first),
+        await dicomSettings(context),
+      );
       return {
         study: studyOf(dataset.dict),
         meta: seriesOf(dataset.dict),

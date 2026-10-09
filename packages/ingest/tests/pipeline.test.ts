@@ -152,6 +152,9 @@ describe("volume ingest", () => {
     expect(fields).toEqual(
       expect.arrayContaining(["U SOPInstanceUID", "X SeriesDescription", "C StudyDate"]),
     );
+    // The pseudonym is written over Patient's Name and ID: listed as such, not as emptied.
+    expect(fields?.slice(0, 2)).toEqual(["P PatientName", "P PatientID"]);
+    expect(fields?.filter((field) => / Patient(Name|ID)$/.test(field))).toHaveLength(2);
 
     const prepared = await pipeline.prepare(flair, 1, context(brain));
     expect(validate("urn:ygg:schema:data:entity-meta:1", prepared.meta).ok).toBe(true);
@@ -166,6 +169,28 @@ describe("volume ingest", () => {
     // The same input gives the same bytes, so an interrupted upload can prepare it again.
     const again = await pipeline.prepare(flair, 1, context(brain));
     expect(Buffer.from(again.bytes).equals(Buffer.from(prepared.bytes))).toBe(true);
+  });
+
+  it("lists the attributes a series can be split by", async () => {
+    const echoes = ctSeries("Doe^Jane", {
+      slices: 2,
+      size: 8,
+      modality: "MR",
+      description: "MULTI ECHO",
+      echoes: 2,
+    }).files.map((bytes, i) => file(`echo-${i}.dcm`, bytes));
+    const { series } = await opened(volume(), [brain], echoes);
+    const [scanned] = series;
+    expect(series).toHaveLength(1);
+    // Assets in instance order: two slices of echo 1, then of echo 2.
+    expect(scanned?.attributes).toMatchObject({
+      EchoNumbers: ["1", "1", "2", "2"],
+      EchoTime: ["10", "10", "20", "20"],
+      // Listed although the same: they tell series apart once merged.
+      SeriesNumber: ["1", "1", "1", "1"],
+      SeriesDescription: ["MULTI ECHO", "MULTI ECHO", "MULTI ECHO", "MULTI ECHO"],
+    });
+    expect(scanned?.attributes?.AcquisitionNumber).toBeUndefined();
   });
 
   it("prepares NIfTI and joined NRRD files with file receipts", async () => {

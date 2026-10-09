@@ -3,10 +3,12 @@
  * and study, each patient with the pseudonym the uploader assigned and its clinical form.
  * Real patient IDs live here only on the device; rows carry pseudonyms.
  */
+import { dicomPseudonym } from "@yggdrasil/deid";
 import type { PluginRegistry, ScannedSeries } from "@yggdrasil/plugin-api";
-import type { FormField } from "@yggdrasil/specs";
+import type { FormField, ManifestModality } from "@yggdrasil/specs";
 import type { PatientEntry, ProjectIndex } from "../data/projectIndex.ts";
 import { resolveFields } from "../fields/check.ts";
+import { regroup } from "./grouping.ts";
 import type { Mapping } from "./mapping.ts";
 
 /** A scanned series, with the plugin (`id@major`) whose ingest worker found it. */
@@ -23,6 +25,8 @@ export interface PlanSeries {
   readonly excluded: boolean;
   /** The uploader checked the pixels of a series with risk flags (spec §7 step 4). */
   readonly confirmed: boolean;
+  /** Made by the uploader merging or splitting series (`grouping.ts`), not by the ingest. */
+  readonly regrouped?: boolean;
 }
 
 export interface PlanStudy {
@@ -31,6 +35,8 @@ export interface PlanStudy {
   readonly series: readonly PlanSeries[];
   /** A manifest timepoint (`structure.timepoints`). */
   readonly timepoint?: string;
+  /** The uploader picked the timepoint; otherwise {@link withTimepoints} keeps it up to date. */
+  readonly timepointEdited?: boolean;
 }
 
 /** A scanned series as the plan first holds it: the plugin's assignment, nothing confirmed. */
@@ -85,6 +91,8 @@ export type PlanProblemCode =
   | "pseudonym-missing"
   | "pseudonym-duplicate"
   | "pseudonym-other-site"
+  /** It cannot be written as a DICOM Patient's Name and ID (`dicomPseudonym`). */
+  | "pseudonym-dicom"
   | "form";
 
 export interface PlanProblem {
@@ -112,7 +120,7 @@ export function planFromScan(
   timepoints: readonly string[] = [],
 ): PlanPatient[] {
   const byPatient = new Map<string, Map<string, PlanSeries[]>>();
-  for (const item of series) {
+  for (const item of regroup(series, previous)) {
     const sourceId = item.scanned.patient ?? "";
     const studies = byPatient.get(sourceId) ?? new Map<string, PlanSeries[]>();
     byPatient.set(sourceId, studies);
@@ -148,6 +156,57 @@ export function planFromScan(
     };
   });
   return [...found, ...previous.filter(isAdded)];
+}
+
+/**
+ * Each study's default timepoint, for the studies whose timepoint the uploader did not pick: the
+ * manifest's timepoints in order, continuing after the latest one the patient's studies in the
+ * index have (a patient with a study at the first timepoint gets the second for a new study),
+ * skipping those the uploader picked for its other studies.
+ */
+export function withTimepoints(
+  patients: readonly PlanPatient[],
+  index: ProjectIndex,
+  timepoints: readonly string[],
+): PlanPatient[] {
+  if (timepoints.length === 0) return [...patients];
+  return patients.map((patient) => {
+    const existing = existingPatient(index, patient.pseudonym);
+    const before = existing
+      ? index.studiesOf(existing.id).map(({ meta }) => timepoints.indexOf(meta.timepoint ?? ""))
+      : [];
+    let next = Math.max(-1, ...before) + 1;
+    const picked = new Set(
+      patient.studies.flatMap((study) =>
+        study.timepointEdited && study.timepoint ? [study.timepoint] : [],
+      ),
+    );
+    let changed = false;
+    const studies = patient.studies.map((study) => {
+      if (study.timepointEdited) return study;
+      while (next < timepoints.length && picked.has(timepoints[next] ?? "")) next++;
+      const timepoint = timepoints[next++];
+      if (timepoint === study.timepoint) return study;
+      changed = true;
+      const { timepoint: _, ...rest } = study;
+      return timepoint ? { ...rest, timepoint } : rest;
+    });
+    return changed ? { ...patient, studies } : patient;
+  });
+}
+
+/** Whether a manifest entry takes DICOM files, whose pseudonyms must then be DICOM values. */
+export function takesDicom(
+  entries: readonly ManifestModality[],
+  registry: PluginRegistry,
+): boolean {
+  return entries.some(
+    (entry) =>
+      (!entry.formats || entry.formats.includes("dicom")) &&
+      // DICOM goes only to entries with the DICOM profile (the default).
+      (entry.deid?.profile ?? "ps3.15-basic") === "ps3.15-basic" &&
+      !!registry.modality(entry.plugin)?.descriptor.formats.some(({ id }) => id === "dicom"),
+  );
 }
 
 /** A patient without files, for clinical forms only. */
@@ -204,13 +263,17 @@ export function effectiveForm(
   return existingPatient(index, patient.pseudonym)?.meta.form ?? patient.form;
 }
 
-/** Why the plan cannot be uploaded yet; empty when it can. */
+/**
+ * Why the plan cannot be uploaded yet; empty when it can. With `dicom` (the project takes DICOM,
+ * `takesDicom`), and for any patient with DICOM series, pseudonyms must be DICOM values.
+ */
 export function planProblems(
   patients: readonly PlanPatient[],
   index: ProjectIndex,
   siteId: string | undefined,
   form: readonly FormField[],
   registry: PluginRegistry,
+  dicom = false,
 ): PlanProblem[] {
   if (patients.length === 0) return [{ code: "empty" }];
   const problems: PlanProblem[] = [];
@@ -221,8 +284,13 @@ export function planProblems(
   }
   for (const patient of patients) {
     const pseudonym = patient.pseudonym.trim();
+    const hasDicom = patient.studies.some((study) =>
+      study.series.some(({ scanned }) => scanned.format === "dicom"),
+    );
     if (!pseudonym) problems.push({ code: "pseudonym-missing", patient: patient.key });
-    else if ((counts.get(pseudonym) ?? 0) > 1) {
+    else if ((dicom || hasDicom) && !dicomPseudonym(pseudonym)) {
+      problems.push({ code: "pseudonym-dicom", patient: patient.key });
+    } else if ((counts.get(pseudonym) ?? 0) > 1) {
       problems.push({ code: "pseudonym-duplicate", patient: patient.key });
     } else {
       const existing = existingPatient(index, pseudonym);

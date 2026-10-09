@@ -116,7 +116,9 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
     "6 files: 3 series of 2 patients.",
   );
-  await expect(page.locator('[data-guide="upload-unrecognized"]')).toContainText("notes.txt");
+  await expect(
+    page.locator('[data-guide="upload-rejected-reason"][data-reason="format"]'),
+  ).toContainText("notes.txt");
   await expect(patientCard(page, 0)).toContainText("Real patient ID from the files: MRN-1");
   await expect(patientCard(page, 0)).toContainText("CT · 3 files");
   await expect(patientCard(page, 0)).toContainText("Clinical photo · 1 file");

@@ -287,6 +287,17 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
   return { studyUid, seriesUid, files };
 }
 
+/**
+ * A Part 10 file without its 128-byte preamble and `DICM` (WP-70): starting with its file meta
+ * information (`meta`), or with its data set alone (`bare`, group 0008 first).
+ */
+export function withoutPreamble(file: Uint8Array, start: "meta" | "bare"): Uint8Array {
+  if (start === "meta") return file.slice(132);
+  // (0002,0000) File Meta Information Group Length: its value at 140 counts the rest of the meta.
+  const length = new DataView(file.buffer, file.byteOffset, file.byteLength).getUint32(140, true);
+  return file.slice(144 + length);
+}
+
 function ctValue(x: number, y: number, slice: number, size: number, slices: number): number {
   const cx = (x - size / 2) / (size * 0.42);
   const cy = (y - size / 2) / (size * 0.34);

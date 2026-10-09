@@ -4,6 +4,7 @@
  * Modality is read by walking the start of its data set, without a DICOM library.
  */
 import type { AcceptRule, FileProbe } from "@yggdrasil/plugin-api";
+import { dicomLayout, EXPLICIT_LITTLE, IMPLICIT_LITTLE } from "./bare.ts";
 
 export type FileFormat = "dicom" | "nifti" | "nrrd" | "png" | "jpeg";
 
@@ -70,18 +71,22 @@ export const isNiftiImage = (name: string) => /\.img(?:\.gz)?$/i.test(name);
  */
 export const isNrrdData = (name: string) => /\.(?:raw|raw\.gz|raw\.bz2|zraw)$/i.test(name);
 
+/** A file named as DICOM, which the ingest worker refuses when it is not (`not-part10`). */
+export const isDicomName = (name: string) => /\.(?:dcm|dicom|dic)$/i.test(name);
+
 /**
- * The Modality of a DICOM Part 10 file from its first bytes: the value, null when the data set
- * has none, or undefined when the bytes do not tell (a deflated data set, or one whose elements
- * before Modality do not fit in them).
+ * The Modality of a DICOM file from its first bytes: the value, null when the data set has none,
+ * or undefined when the bytes do not tell (a deflated data set, one whose elements before
+ * Modality do not fit in them, or not DICOM). Files without the Part 10 preamble count (WP-70).
  */
-export function dicomModality(head: Uint8Array): string | null | undefined {
-  if (!isDicom(head)) return undefined;
+export function dicomModality(head: Uint8Array, size = head.length): string | null | undefined {
+  const layout = dicomLayout(head, size);
+  if (!layout) return undefined;
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   // File meta information: explicit VR little endian, group 0002.
-  let at = 132;
-  let syntax = "";
-  while (at + 8 <= head.length && view.getUint16(at, true) === 0x0002) {
+  let at = layout.kind === "part10" ? 132 : 0;
+  let syntax = layout.kind === "bare" ? (layout.explicit ? EXPLICIT_LITTLE : IMPLICIT_LITTLE) : "";
+  while (layout.kind !== "bare" && at + 8 <= head.length && view.getUint16(at, true) === 0x0002) {
     const element = readElement(view, at, true, true);
     if (!element || element.length === undefined) return undefined;
     if (view.getUint16(at + 2, true) === 0x0010) {
@@ -178,13 +183,12 @@ export function acceptRules(config: IngestConfig): AcceptRule[] {
     dicom: {
       format: "dicom",
       headBytes: DICOM_HEAD,
-      matches: ({ head }) => {
-        const modality = dicomModality(head);
+      matches: ({ head, name, size }) => {
+        // Files named as DICOM that are not go to the first plugin, which says why (`not-part10`).
+        if (!dicomLayout(head, size)) return isDicomName(name);
+        const modality = dicomModality(head, size);
         // Undecided files go to the first plugin; its ingest checks the parsed Modality.
-        return (
-          isDicom(head) &&
-          (modality === undefined || config.dicomModalities.includes(modality ?? ""))
-        );
+        return modality === undefined || config.dicomModalities.includes(modality ?? "");
       },
     },
     nifti: { format: "nifti", headBytes: 348, matches: isNifti },

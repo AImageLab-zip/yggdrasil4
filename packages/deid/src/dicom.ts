@@ -13,6 +13,7 @@ import {
   SUPPLEMENTARY_RULES,
 } from "./generated/rules.ts";
 import { checkPart10 } from "./part10.ts";
+import { dicomPseudonym } from "./pseudonym.ts";
 import { TOOL } from "./tool.ts";
 import { remapUid } from "./uid.ts";
 import { NOT_IN_DATA_SETS, unlistedAction } from "./unlisted.ts";
@@ -250,8 +251,7 @@ function checkedShift(days: number): number {
 }
 
 function checkedPseudonym(pseudonym: string): string {
-  // A PN component group and an LO value hold 64 characters, without delimiters or controls.
-  if (!/^[^\\^=\p{Cc}]{1,64}$/u.test(pseudonym) || pseudonym.trim() !== pseudonym) {
+  if (!dicomPseudonym(pseudonym)) {
     throw new DeidError("pseudonym", "The pseudonym cannot be a DICOM patient name and ID");
   }
   return pseudonym;

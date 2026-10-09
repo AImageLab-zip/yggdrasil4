@@ -151,6 +151,12 @@ export interface ScannedSeries {
    * de-identification: the uploader confirms or excludes a flagged series (spec §7 step 4).
    */
   readonly riskFlags: readonly string[];
+  /**
+   * Attributes the uploader may split the series by (WP-70), by name: each holds one value per
+   * asset (`values[i]` is asset `i`'s; empty where the asset has none). The upload page offers
+   * those whose values differ. Read before de-identification, so they never leave the device.
+   */
+  readonly attributes?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** What de-identifying a series needs from the orchestrator. */
@@ -178,14 +184,17 @@ export interface DescribedSeries {
 export interface AssetReview {
   /** The paths of the asset's files, as `open` received them. Never uploaded. */
   readonly files: readonly string[];
-  /** What de-identification removed (X), emptied (Z), replaced (D, U) or cleaned (C). */
+  /**
+   * What de-identification removed (X), emptied (Z), replaced (D, U) or cleaned (C), and the
+   * fields the pseudonym is written over (P).
+   */
   readonly changes: readonly AssetChange[];
 }
 
 export interface AssetChange {
   /** The format's name for the field (a DICOM keyword, a NIfTI field, a PNG chunk), never its value. */
   readonly field: string;
-  readonly action: "X" | "Z" | "D" | "C" | "U";
+  readonly action: "X" | "Z" | "D" | "C" | "U" | "P";
   /**
    * The cleaned text of a C change (Clean Descriptors), for the uploader to check what stays. It is
    * shown on the review screen only and never leaves the device.

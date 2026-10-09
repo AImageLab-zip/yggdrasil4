@@ -40,6 +40,11 @@ const messages = defineMessages({
     id: "upload.patient.otherSite",
     defaultMessage: "A patient of another site has this pseudonym.",
   },
+  dicom: {
+    id: "upload.patient.dicomPseudonym",
+    defaultMessage:
+      "DICOM files take a pseudonym of at most 64 characters, without \\, ^, = or spaces at either end.",
+  },
 });
 
 const fromFilesMessage = defineMessage<{ id: string }>({
@@ -51,6 +56,7 @@ const pseudonymErrors: Partial<Record<PlanProblemCode, keyof typeof messages>> =
   "pseudonym-missing": "missing",
   "pseudonym-duplicate": "duplicate",
   "pseudonym-other-site": "otherSite",
+  "pseudonym-dicom": "dicom",
 };
 
 export interface PatientCardProps {

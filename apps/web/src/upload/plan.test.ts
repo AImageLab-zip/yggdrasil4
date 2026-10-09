@@ -12,7 +12,9 @@ import {
   planFromScan,
   planProblems,
   planSeries,
+  takesDicom,
   unconfirmedSeries,
+  withTimepoints,
 } from "./plan.ts";
 
 function at<T>(list: readonly T[], index: number): T {
@@ -203,5 +205,108 @@ describe("upload plan", () => {
       series: study.series.map((item) => ({ ...item, confirmed: false, excluded: true })),
     }));
     expect(unconfirmedSeries([{ ...at(rescanned, 0), studies: excluded }])).toEqual([]);
+  });
+});
+
+describe("pseudonyms of DICOM data (WP-70)", () => {
+  const index = new ProjectIndex();
+  const patient = (pseudonym: string, withSeries = true) => ({
+    ...at(planFromScan(withSeries ? [series("a", "MRN-1", "S1")] : []), 0),
+    pseudonym,
+  });
+  const codes = (patients: Parameters<typeof planProblems>[0], dicom = false) =>
+    planProblems(patients, index, MODENA, [], registry, dicom).map((p) => p.code);
+
+  it("refuses pseudonyms a DICOM Patient's Name and ID cannot hold", () => {
+    for (const bad of ["Doe^Jane", "A\\B", "A=B", "x".repeat(65)]) {
+      expect(codes([patient(bad)]), bad).toEqual(["pseudonym-dicom"]);
+    }
+    expect(codes([patient("x".repeat(64))])).toEqual([]);
+    expect(codes([patient("P-001")])).toEqual([]);
+  });
+
+  it("applies to patients without DICOM files only when the project takes DICOM", () => {
+    const formsOnly = { ...addedPatient([]), pseudonym: "Doe^Jane" };
+    expect(codes([formsOnly])).toEqual([]);
+    expect(codes([formsOnly], true)).toEqual(["pseudonym-dicom"]);
+  });
+
+  it("knows which manifests take DICOM", () => {
+    const entry = { id: "e", name: "E", plugin: "ygg.volume@1" };
+    expect(takesDicom([entry], registry)).toBe(true);
+    expect(takesDicom([{ ...entry, formats: ["nifti"] }], registry)).toBe(false);
+    expect(takesDicom([{ ...entry, plugin: "ygg.forms@1" }], registry)).toBe(false);
+    const strip = { ...entry, plugin: "ygg.image2d@1", deid: { profile: "strip-metadata" } };
+    expect(takesDicom([strip], registry)).toBe(false);
+  });
+});
+
+describe("default timepoints (WP-70)", () => {
+  const TIMEPOINTS = ["baseline", "follow-up", "late"];
+  /** An index whose patient `pseudonym` has studies at these timepoints. */
+  function indexWithStudies(pseudonym: string, timepoints: string[]): ProjectIndex {
+    const index = indexWith(pseudonym, MODENA);
+    const at = "2026-10-04T10:00:00Z";
+    const rows = timepoints.map((_, i) => ({
+      id: `s${i}`,
+      patientId: "p1",
+      siteId: MODENA,
+      ordinal: i,
+      encMeta: { enc: "", epoch: 1, keyMode: "derived" as const, revision: 0 },
+      createdAt: at,
+      updatedAt: at,
+      deletedAt: null,
+    }));
+    index.apply(
+      "study",
+      rows,
+      timepoints.map((timepoint, i) => ({
+        id: `s${i}`,
+        meta: { kind: "study" as const, timepoint },
+        revision: 0,
+      })),
+    );
+    return index;
+  }
+  const planned = (pseudonym: string) =>
+    planFromScan([series("a", "MRN-1", "S1"), series("b", "MRN-1", "S2")], [], TIMEPOINTS).map(
+      (patient) => ({ ...patient, pseudonym }),
+    );
+  const timepointsOf = (patients: ReturnType<typeof withTimepoints>) =>
+    at(patients, 0).studies.map(({ timepoint }) => timepoint);
+
+  it("continues after an existing patient's studies", () => {
+    const index = indexWithStudies("P-1", ["baseline"]);
+    expect(timepointsOf(withTimepoints(planned("P-1"), index, TIMEPOINTS))).toEqual([
+      "follow-up",
+      "late",
+    ]);
+    // A new patient starts at the first timepoint.
+    expect(timepointsOf(withTimepoints(planned("P-2"), index, TIMEPOINTS))).toEqual([
+      "baseline",
+      "follow-up",
+    ]);
+    // Past the last timepoint: none.
+    const late = indexWithStudies("P-1", ["late"]);
+    expect(timepointsOf(withTimepoints(planned("P-1"), late, TIMEPOINTS))).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("keeps the timepoints the uploader picked and skips them for the others", () => {
+    const index = indexWithStudies("P-1", ["baseline"]);
+    const [patient] = planned("P-1");
+    if (!patient) throw new Error("no patient");
+    const picked = {
+      ...patient,
+      studies: patient.studies.map((study, i) =>
+        i === 1 ? { ...study, timepoint: "follow-up", timepointEdited: true } : study,
+      ),
+    };
+    expect(timepointsOf(withTimepoints([picked], index, TIMEPOINTS))).toEqual([
+      "late",
+      "follow-up",
+    ]);
   });
 });

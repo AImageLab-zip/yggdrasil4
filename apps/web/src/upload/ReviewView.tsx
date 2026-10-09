@@ -51,6 +51,7 @@ const actionMessages: Record<AssetChange["action"], MessageDescriptor> = defineM
   D: { id: "upload.review.action.dummy", defaultMessage: "Replaced with a dummy value" },
   C: { id: "upload.review.action.cleaned", defaultMessage: "Cleaned" },
   U: { id: "upload.review.action.uids", defaultMessage: "Replaced UIDs" },
+  P: { id: "upload.review.action.pseudonym", defaultMessage: "Replaced by the pseudonym" },
 });
 
 const flagMessages: Record<string, MessageDescriptor> = defineMessages({

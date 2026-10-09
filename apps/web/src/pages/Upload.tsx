@@ -55,7 +55,9 @@ import {
   type PlanPatient,
   planFromScan,
   planProblems,
+  takesDicom,
   unconfirmedSeries,
+  withTimepoints,
 } from "../upload/plan.ts";
 import { ReviewView, type SeriesReview } from "../upload/ReviewView.tsx";
 import { isAbort } from "../upload/retry.ts";
@@ -200,20 +202,87 @@ const summaryMessage = defineMessage<{ files: number; series: number; patients: 
   defaultMessage:
     "{files, plural, one {# file} other {# files}}: {series, plural, one {# series} other {# series}} of {patients, plural, one {# patient} other {# patients}}.",
 });
-const unrecognizedMessage = defineMessage<{ count: number; names: string }>({
-  id: "upload.unrecognized",
-  defaultMessage:
-    "{count, plural, one {# file is} other {# files are}} not of a format this project accepts: {names}",
-});
-const rejectedMessage = defineMessage<{ count: number; names: string }>({
-  id: "upload.rejected",
-  defaultMessage: "{count, plural, one {# file} other {# files}} could not be read: {names}",
-});
-const bzip2Message = defineMessage<{ count: number; names: string }>({
-  id: "upload.rejectedBzip2",
-  defaultMessage:
-    "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2 compression, which this app cannot read. Save the volume with raw or gzip encoding: {names}",
-});
+/** Why files are not uploaded, in the order the page lists them (WP-70). */
+type RejectReason =
+  | "format"
+  | "not-part10"
+  | "modality"
+  | "too-large"
+  | "unreadable"
+  | "duplicate"
+  | "partner"
+  | "bzip2";
+
+/** The reason of each ingest reject code (`RejectCode`); other codes read as unreadable. */
+const REASONS: Readonly<Record<string, RejectReason>> = {
+  format: "format",
+  "no-entry": "format",
+  "not-part10": "not-part10",
+  modality: "modality",
+  "too-large": "too-large",
+  unreadable: "unreadable",
+  duplicate: "duplicate",
+  "nrrd-data": "partner",
+  "nifti-pair": "partner",
+  "nrrd-bzip2": "bzip2",
+};
+
+const rejectMessages = {
+  format: defineMessage<{ count: number; names: string }>({
+    id: "upload.unrecognized",
+    defaultMessage:
+      "{count, plural, one {# file is} other {# files are}} not of a format this project accepts: {names}",
+  }),
+  "not-part10": defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedPart10",
+    defaultMessage:
+      "{count, plural, one {# file is} other {# files are}} named as DICOM but not a DICOM Part 10 file, nor a data set that starts with a DICOM element: {names}",
+  }),
+  modality: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedModality",
+    defaultMessage:
+      "{count, plural, one {# DICOM file has} other {# DICOM files have}} a Modality that no modality of this project takes: {names}",
+  }),
+  "too-large": defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedTooLarge",
+    defaultMessage:
+      "{count, plural, one {# file is} other {# files are}} larger than 2 GiB, the most this app de-identifies: {names}",
+  }),
+  unreadable: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejected",
+    defaultMessage: "{count, plural, one {# file} other {# files}} could not be read: {names}",
+  }),
+  duplicate: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedDuplicate",
+    defaultMessage:
+      "{count, plural, one {# file repeats} other {# files repeat}} a DICOM instance found in another file: {names}",
+  }),
+  partner: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedPartner",
+    defaultMessage:
+      "{count, plural, one {# file lacks} other {# files lack}} its other half: an NRRD header and its data files, or a NIfTI .hdr and its .img, must be in the same folder: {names}",
+  }),
+  bzip2: defineMessage<{ count: number; names: string }>({
+    id: "upload.rejectedBzip2",
+    defaultMessage:
+      "{count, plural, one {# NRRD file uses} other {# NRRD files use}} bzip2 compression, which this app cannot read. Save the volume with raw or gzip encoding: {names}",
+  }),
+} satisfies Record<RejectReason, unknown>;
+
+const REASON_ORDER = Object.keys(rejectMessages) as RejectReason[];
+
+/** The files the scan leaves out, grouped by reason, in {@link REASON_ORDER}. */
+function rejections(scan: HostScan): { reason: RejectReason; files: File[] }[] {
+  const byReason = new Map<RejectReason, File[]>();
+  const add = (reason: RejectReason, file: File) =>
+    byReason.set(reason, [...(byReason.get(reason) ?? []), file]);
+  for (const file of scan.unrecognized) add("format", file);
+  for (const { file, code } of scan.rejected) add(REASONS[code] ?? "unreadable", file);
+  return REASON_ORDER.flatMap((reason) => {
+    const files = byReason.get(reason);
+    return files ? [{ reason, files }] : [];
+  });
+}
 const mappingErrorMessage = defineMessage<{ line: number }>({
   id: "upload.mappingError",
   defaultMessage: "The mapping file is not valid (line {line}). Expected CSV: real_id, pseudonym.",
@@ -397,7 +466,13 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   const [notice, setNotice] = useState<{ text: string; alert: boolean } | undefined>(() =>
     restored ? { text: intl.formatMessage(messages.interrupted), alert: false } : undefined,
   );
-  const [patients, setPatients] = useState<PlanPatient[]>(() => [...(restored?.patients ?? [])]);
+  const [patients, setPlanPatients] = useState<PlanPatient[]>(() => [
+    ...(restored?.patients ?? []),
+  ]);
+  // Every change of the plan keeps the studies' default timepoints up to date: they continue
+  // after an existing patient's studies once its pseudonym is known.
+  const setPatients = (update: (previous: PlanPatient[]) => PlanPatient[]) =>
+    setPlanPatients((previous) => withTimepoints(update(previous), index, timepoints));
   const [mapping, setMapping] = useState<Mapping>(() => restored?.mapping ?? new Map());
   const [showProblems, setShowProblems] = useState(false);
   const [phase, setPhase] = useState<Phase>(restored?.run ? "stopped" : "edit");
@@ -518,9 +593,13 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     }
   }
 
-  const problems = planProblems(patients, index, siteId, form, registry);
+  const dicom = useMemo(() => takesDicom(manifest.modalities, registry), [manifest]);
+  const problems = planProblems(patients, index, siteId, form, registry, dicom);
+  // A pseudonym DICOM cannot hold is shown as it is typed; the rest after a first attempt.
   const problemsOf = (key: string) =>
-    showProblems ? problems.filter((p) => p.patient === key).map((p) => p.code) : [];
+    problems
+      .filter((p) => p.patient === key && (showProblems || p.code === "pseudonym-dicom"))
+      .map((p) => p.code);
 
   /** The project's `deid-uid` secret; an admin's first upload creates it. */
   async function loadSecret(): Promise<Uint8Array | undefined> {
@@ -640,7 +719,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
     setReviews(new Map());
     setFiles([]);
     setScan(undefined);
-    setPatients([]);
+    setPlanPatients([]);
     setSeries(new Map());
     setPatientStates(new Map());
     setShowProblems(false);
@@ -649,6 +728,7 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
   }
 
   const fileCount = files.length;
+  const rejected = scan ? rejections(scan) : [];
   const seriesCount = scan?.series.length ?? 0;
   const editing = phase === "edit";
   const reviewing = phase === "review";
@@ -736,37 +816,17 @@ function Uploader({ project, manifest, sites, index }: UploaderProps) {
                   patients: patients.filter(hasSeries).length,
                 })}
               </p>
-              {scan.unrecognized.length > 0 && (
-                <p className="text-warn-fg" data-guide="upload-unrecognized">
-                  {intl.formatMessage(unrecognizedMessage, {
-                    count: scan.unrecognized.length,
-                    names: names(scan.unrecognized),
-                  })}
-                </p>
-              )}
-              {scan.rejected.some(({ code }) => code !== "nrrd-bzip2") && (
-                <p className="text-warn-fg" data-guide="upload-rejected">
-                  {intl.formatMessage(rejectedMessage, {
-                    count: scan.rejected.filter(({ code }) => code !== "nrrd-bzip2").length,
-                    names: names(
-                      scan.rejected
-                        .filter(({ code }) => code !== "nrrd-bzip2")
-                        .map(({ file }) => file),
-                    ),
-                  })}
-                </p>
-              )}
-              {scan.rejected.some(({ code }) => code === "nrrd-bzip2") && (
-                <p className="text-warn-fg" data-guide="upload-rejected-bzip2">
-                  {intl.formatMessage(bzip2Message, {
-                    count: scan.rejected.filter(({ code }) => code === "nrrd-bzip2").length,
-                    names: names(
-                      scan.rejected
-                        .filter(({ code }) => code === "nrrd-bzip2")
-                        .map(({ file }) => file),
-                    ),
-                  })}
-                </p>
+              {rejected.length > 0 && (
+                <ul className="flex flex-col gap-1 text-warn-fg" data-guide="upload-rejected">
+                  {rejected.map(({ reason, files: left }) => (
+                    <li key={reason} data-guide="upload-rejected-reason" data-reason={reason}>
+                      {intl.formatMessage(rejectMessages[reason], {
+                        count: left.length,
+                        names: names(left),
+                      })}
+                    </li>
+                  ))}
+                </ul>
               )}
               <Button variant="ghost" className="self-start" onPress={clearFiles}>
                 <FormattedMessage {...messages.clearFiles} />

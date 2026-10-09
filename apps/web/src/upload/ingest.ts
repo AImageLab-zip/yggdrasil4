@@ -3,6 +3,8 @@
  * their first bytes, and each plugin's ingest runs in a small pool of its workers. Workers get
  * the upload's files once (`open`) and are terminated when the upload is done with them.
  */
+
+import { dicomModality } from "@yggdrasil/ingest/accept";
 import {
   type AcceptRule,
   type AssetReview,
@@ -29,7 +31,11 @@ export interface HostScan {
   readonly series: PlanSeries[];
   /** Files no plugin of the project's manifest accepts. */
   readonly unrecognized: File[];
-  /** Files a plugin accepted but could not ingest, with its code. */
+  /**
+   * Files a plugin accepted but could not ingest, with its code (`RejectCode` of
+   * `@yggdrasil/ingest` for the built-in plugins), and DICOM files of a Modality no plugin of the
+   * manifest takes (`modality`).
+   */
   readonly rejected: { readonly file: File; readonly code: string }[];
 }
 
@@ -109,15 +115,21 @@ export class IngestHost {
     return this.plugins.length > 0;
   }
 
-  /** The plugin, of those the manifest uses, whose accept rules match the file. */
-  private async route(file: File): Promise<string | undefined> {
+  /**
+   * The plugin, of those the manifest uses, whose accept rules match the file; else whether it is
+   * DICOM of a Modality none takes (`modality`), or not of an accepted format at all.
+   */
+  private async route(file: File): Promise<string | { readonly unrouted: "format" | "modality" }> {
     const wanted = Math.min(
       MAX_HEAD,
       Math.max(0, ...this.plugins.flatMap(({ rules }) => rules.map((rule) => rule.headBytes))),
     );
     const head = new Uint8Array(await file.slice(0, wanted).arrayBuffer());
     const probe = { name: file.name, size: file.size, head };
-    return this.plugins.find(({ rules }) => rules.some((rule) => rule.matches(probe)))?.ref;
+    const ref = this.plugins.find(({ rules }) => rules.some((rule) => rule.matches(probe)))?.ref;
+    if (ref !== undefined) return ref;
+    const dicom = this.plugins.some(({ rules }) => rules.some((rule) => rule.format === "dicom"));
+    return { unrouted: dicom && dicomModality(head, file.size) ? "modality" : "format" };
   }
 
   /** Routes the files and scans them, replacing the workers of an earlier scan. */
@@ -125,13 +137,14 @@ export class IngestHost {
     this.dispose();
     const routed = new Map<string, UploadFile[]>();
     const unrecognized: File[] = [];
+    const rejected: HostScan["rejected"] = [];
     for (const upload of files) {
       const ref = await this.route(upload.file);
-      if (ref === undefined) unrecognized.push(upload.file);
-      else routed.set(ref, [...(routed.get(ref) ?? []), upload]);
+      if (typeof ref === "string") routed.set(ref, [...(routed.get(ref) ?? []), upload]);
+      else if (ref.unrouted === "modality") rejected.push({ file: upload.file, code: "modality" });
+      else unrecognized.push(upload.file);
     }
     const series: PlanSeries[] = [];
-    const rejected: HostScan["rejected"] = [];
     for (const { ref, plugin } of this.plugins) {
       const own = routed.get(ref);
       if (!own || !plugin.ingest) continue;

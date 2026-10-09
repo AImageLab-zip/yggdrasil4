@@ -3,10 +3,11 @@ import { expect, type Page, test } from "@playwright/test";
 import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/crypto";
 import { readPart10 } from "@yggdrasil/deid";
 import { validate } from "@yggdrasil/specs";
-import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
+import { ctSeries, newUid, withoutPreamble } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
 import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { openSeries } from "./phantom.ts";
 
 // Real ingest (WP-22): synthetic DICOM MR studies go through the volume plugin's ingest worker,
 // are grouped, assigned to sequences and timepoints, reviewed and uploaded.
@@ -223,4 +224,188 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   const dict = readPart10(plaintext).dict;
   expect(["ING-001", "ING-002"]).toContain(dict["00100020"]?.Value?.[0]);
   expect(new TextDecoder("latin1").decode(plaintext)).not.toContain("MRN-7");
+});
+
+/** Writes the files into the test's output folder and picks them on the upload page. */
+async function pick(
+  page: Page,
+  testInfo: { outputPath: (name: string) => string },
+  files: [string, Uint8Array][],
+) {
+  const paths = files.map(([name, bytes]) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, bytes);
+    return path;
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator('[data-guide="upload-choose-files"]').click();
+  await (await chooser).setFiles(paths);
+}
+
+const mrSeries = (description: string, studyUid: string, options: { echoes?: number } = {}) =>
+  ctSeries(REAL_NAME, {
+    slices: 2,
+    size: 16,
+    modality: "MR",
+    description,
+    patientId: "MRN-81",
+    studyUid,
+    studyDate: "20240301",
+    ...options,
+  }).files;
+
+test("rejects with reasons, refuses DICOM-invalid pseudonyms, merges and splits, continues timepoints", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const { project } = await FreshProject.createActive("regroup", MANIFEST, ["Modena"]);
+  const studyUid = newUid();
+  const echoes = mrSeries("AX T2 ME", studyUid, { echoes: 2 });
+  const t1 = mrSeries("AX T1", studyUid);
+  const t1b = mrSeries("AX T1 PART2", studyUid);
+  const xray = ctSeries(REAL_NAME, { slices: 1, size: 8, modality: "DX" }).files[0];
+  if (!xray || !t1[0]) throw new Error("no files");
+  const named = (prefix: string, list: Uint8Array[]) =>
+    list.map((bytes, i): [string, Uint8Array] => [`${prefix}-${i}.dcm`, bytes]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  await pick(page, testInfo, [
+    ...named("echo", echoes),
+    ...named("t1", t1),
+    ...named("t1b", t1b),
+    ["xray.dcm", xray],
+    ["junk.dcm", new TextEncoder().encode("not a DICOM file")],
+    ["copy.dcm", t1[0]],
+    ["notes.txt", new TextEncoder().encode("notes")],
+  ]);
+
+  // Rejected files, grouped by reason.
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+    "12 files: 3 series of 1 patient.",
+  );
+  const reason = (name: string) =>
+    page.locator(`[data-guide="upload-rejected-reason"][data-reason="${name}"]`);
+  await expect(reason("format")).toContainText("not of a format this project accepts: notes.txt");
+  await expect(reason("not-part10")).toContainText("named as DICOM but not a DICOM Part 10 file");
+  await expect(reason("not-part10")).toContainText("junk.dcm");
+  await expect(reason("modality")).toContainText(
+    "a Modality that no modality of this project takes: xray.dcm",
+  );
+  await expect(reason("duplicate")).toContainText("copy.dcm");
+  await expect(page.locator('[data-guide="upload-rejected-reason"]')).toHaveCount(4);
+
+  // A pseudonym DICOM cannot hold is refused as it is typed, and the review does not start.
+  const patient = card(page, 0);
+  const pseudonym = patient.getByRole("textbox", { name: "Pseudonym" });
+  await pseudonym.fill("Doe^Jane");
+  await expect(patient).toContainText("DICOM files take a pseudonym of at most 64 characters");
+  const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-review"]').click();
+  await expect(status).toHaveAttribute("data-phase", "edit");
+  await expect(status).toContainText("Fix the marked fields before uploading.");
+  await pseudonym.fill("REG-001");
+  await expect(patient).not.toContainText("DICOM files take a pseudonym");
+
+  // Split the two-echo series by echo, and merge the two T1 halves.
+  const row = (label: string) =>
+    patient.locator('[data-guide="upload-patient-series"]').filter({ hasText: label });
+  await expect(row("AX T2 ME")).toContainText("AX T2 ME · Brain MRI T2 · 4 files");
+  await row("AX T2 ME").locator('[data-guide="upload-series-split"]').click();
+  await page.getByRole("menuitem", { name: "By EchoNumbers" }).click();
+  await expect(row("AX T2 ME · EchoNumbers 1")).toContainText("Brain MRI T2 · 2 files");
+  await expect(row("AX T2 ME · EchoNumbers 2")).toContainText("Brain MRI T2 · 2 files");
+  await row("AX T1 PART2").locator('[data-guide="upload-series-merge"]').click();
+  await page.getByRole("menuitem", { name: /^AX T1 · Brain MRI T1 · 2 files/ }).click();
+  await expect(patient.locator('[data-guide="upload-patient-series"]')).toHaveCount(3);
+  await expect(row("AX T1 PART2")).toContainText("AX T1 PART2 · Brain MRI T1 · 4 files");
+  await expectNoViolations(page);
+
+  // The review says the pseudonym replaces Patient's Name and ID.
+  await page.locator('[data-guide="upload-review"]').click();
+  await expect(status).toHaveAttribute("data-phase", "review");
+  const reviewed = page.locator('[data-guide="upload-review-series"]');
+  await expect(reviewed).toHaveCount(3);
+  await expect(reviewed.and(page.locator('[data-state="done"]'))).toHaveCount(3, {
+    timeout: 60_000,
+  });
+  await expect(reviewed.first().locator('[data-guide="upload-review-summary"]')).toContainText(
+    "Replaced by the pseudonym (2 fields): PatientName, PatientID",
+  );
+  await expect(reviewed.first().locator('[data-guide="upload-review-summary"]')).not.toContainText(
+    /Emptied \([^)]*PatientName/,
+  );
+  await page.locator('[data-guide="upload-start"]').click();
+  await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
+
+  const { api } = project.admin.session;
+  const params = { params: { path: { project_id: project.id } } };
+  const seriesRows = (await api.GET("/v1/projects/{project_id}/series", params)).data?.items ?? [];
+  expect(seriesRows.map(({ assetCount }) => assetCount).sort()).toEqual([2, 2, 4]);
+
+  // A new study of the same patient: its timepoint continues after Baseline.
+  await page.locator('[data-guide="upload-more"]').click();
+  await pick(page, testInfo, named("later", mrSeries("AX T1", newUid())));
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText("2 files: 1 series");
+  const timepoint = card(page, 0).locator('[data-guide="upload-timepoint"]');
+  await expect(timepoint).toContainText("Baseline");
+  await card(page, 0).getByRole("textbox", { name: "Pseudonym" }).fill("REG-001");
+  await expect(card(page, 0).locator('[data-guide="upload-patient-match"]')).toHaveText(
+    "Existing patient",
+  );
+  await expect(timepoint).toContainText("Follow-up");
+});
+
+test("a DICOM series without the Part 10 preamble uploads and opens", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const { project } = await FreshProject.createActive("preamble", MANIFEST, ["Modena"]);
+  const slices = ctSeries(REAL_NAME, {
+    slices: 6,
+    size: 16,
+    modality: "MR",
+    description: "AX T1",
+    patientId: "MRN-91",
+    studyDate: "20240301",
+  }).files;
+  // Two slices start with their file meta, two with the data set alone, two are Part 10.
+  const files = slices.map((bytes, i): [string, Uint8Array] => [
+    `slice-${i}`,
+    i < 2 ? withoutPreamble(bytes, "meta") : i < 4 ? withoutPreamble(bytes, "bare") : bytes,
+  ]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-upload"]').click();
+  await pick(page, testInfo, files);
+  await expect(page.locator('[data-guide="upload-scan"]')).toContainText(
+    "6 files: 1 series of 1 patient.",
+  );
+  await expect(page.locator('[data-guide="upload-rejected"]')).toHaveCount(0);
+  await card(page, 0).getByRole("textbox", { name: "Pseudonym" }).fill("PRE-001");
+  const status = page.locator('[data-guide="upload-status"]');
+  await page.locator('[data-guide="upload-review"]').click();
+  await expect(page.locator('[data-guide="upload-review-series"]')).toHaveAttribute(
+    "data-state",
+    "done",
+    { timeout: 60_000 },
+  );
+  await page.locator('[data-guide="upload-start"]').click();
+  await expect(status).toHaveText("Upload complete.", { timeout: 60_000 });
+
+  // Every instance is stored as Part 10, and the series opens as one volume.
+  const { api } = project.admin.session;
+  const params = { params: { path: { project_id: project.id } } };
+  const assets = (await api.GET("/v1/projects/{project_id}/assets", params)).data?.items ?? [];
+  expect(assets).toHaveLength(6);
+  for (const asset of assets) {
+    const plaintext = await project.readAsset(asset.id);
+    expect(new TextDecoder().decode(plaintext.subarray(128, 132))).toBe("DICM");
+    expect(readPart10(plaintext).dict["00100020"]?.Value).toEqual(["PRE-001"]);
+  }
+  await page.goto("/");
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await openSeries(page, project);
 });

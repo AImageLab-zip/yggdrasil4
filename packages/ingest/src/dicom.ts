@@ -33,6 +33,36 @@ export interface DicomFileInfo {
   readonly label: string;
   readonly order: number;
   readonly riskFlags: string[];
+  /** Values of the attributes a series may be split by ({@link SPLIT_ATTRIBUTES}), by keyword. */
+  readonly attributes: Readonly<Record<string, string>>;
+}
+
+/**
+ * Attributes that tell apart images a scanner put into one series (echoes, acquisitions, phases,
+ * b-values, orientations, image types), and the series' own number and description, which
+ * differ after the uploader merged two series (WP-70). None names the patient.
+ */
+export const SPLIT_ATTRIBUTES: readonly (readonly [string, string])[] = [
+  ["SeriesNumber", "00200011"],
+  ["SeriesDescription", "0008103E"],
+  ["ImageType", "00080008"],
+  ["AcquisitionNumber", "00200012"],
+  ["EchoNumbers", "00180086"],
+  ["EchoTime", "00180081"],
+  ["TemporalPositionIdentifier", "00200100"],
+  ["TriggerTime", "00181060"],
+  ["DiffusionBValue", "00189087"],
+  ["ImageOrientationPatient", "00200037"],
+];
+
+/** An attribute's values as one string (`\`-joined, as DICOM writes them). */
+function joined(dict: Dataset, tag: string): string | undefined {
+  const element = dict[tag];
+  if (!element) return undefined;
+  const values: (string | number)[] = numbers(dict, tag);
+  if (values.length === 0) values.push(...dicomStrings(element).map((value) => value.trim()));
+  const value = values.join("\\");
+  return value === "" ? undefined : value;
 }
 
 export function fileInfo(dict: Dataset): DicomFileInfo {
@@ -48,6 +78,12 @@ export function fileInfo(dict: Dataset): DicomFileInfo {
     label: text(dict, "0008103E") ?? [modality ?? "DICOM", number].filter((part) => part).join(" "),
     order: numbers(dict, "00200013")[0] ?? Number.MAX_SAFE_INTEGER,
     riskFlags: dicomRiskFlags(dict),
+    attributes: Object.fromEntries(
+      SPLIT_ATTRIBUTES.flatMap(([keyword, tag]) => {
+        const value = joined(dict, tag);
+        return value === undefined ? [] : [[keyword, value]];
+      }),
+    ),
   };
 }
 
