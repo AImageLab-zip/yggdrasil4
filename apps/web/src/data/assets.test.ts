@@ -92,17 +92,25 @@ afterEach(() => {
 describe("AssetLoader whole-asset reads", () => {
   const plaintext = Uint8Array.from({ length: CHUNK + 1000 }, (_, i) => (i * 7) % 251);
 
-  it("checks the container's SHA-256 against the row, then serves later reads from the cache", async () => {
+  it("checks the container's SHA-256 against the row once, and caches only range reads", async () => {
     const stored = container(plaintext);
     const requests = serve(stored);
     const row = rowFor(stored);
     const loader = new AssetLoader("project");
 
     expect(await loader.read(row)).toEqual(plaintext);
-    const fetched = requests.length;
+    // Whole reads are not cached (WP-69): the next one fetches its chunks again, by range and
+    // without the digest check.
+    const whole = requests.length;
+    expect(requests).toContain(`bytes=${HEADER}-${stored.length - 1}`);
     expect(await loader.read(row)).toEqual(plaintext);
-    expect(await loader.read(row, 10, 20)).toEqual(plaintext.slice(10, 20));
-    expect(requests.length).toBe(fetched);
+    expect(requests.slice(whole)).toEqual([`bytes=${HEADER}-${stored.length - 1}`]);
+    // Range reads are cached, and whole reads use what they cached.
+    expect(await loader.read(row, 10, CHUNK + 20)).toEqual(plaintext.slice(10, CHUNK + 20));
+    const ranged = requests.length;
+    expect(await loader.read(row, 30, 40)).toEqual(plaintext.slice(30, 40));
+    expect(await loader.read(row)).toEqual(plaintext);
+    expect(requests.length).toBe(ranged);
   });
 
   it("rejects a downloaded object whose SHA-256 differs from the row", async () => {

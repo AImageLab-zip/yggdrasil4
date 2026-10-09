@@ -30,7 +30,6 @@ import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-rea
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
-import { NoImageDecoderError } from "./decode.ts";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
@@ -77,11 +76,6 @@ const messages = defineMessages({
   someFailed: {
     id: "stackViewer.someFailed",
     defaultMessage: "Some images of this series could not be shown.",
-  },
-  noDecoder: {
-    id: "stackViewer.noDecoder",
-    defaultMessage:
-      "This browser cannot decode PNG or JPEG images in memory (WebCodecs ImageDecoder). Use a recent Chrome, Edge or Firefox.",
   },
   empty: { id: "stackViewer.empty", defaultMessage: "This series has no readable images." },
 });
@@ -136,7 +130,7 @@ interface Overlay {
 type Status =
   | { kind: "loading" }
   | { kind: "ready"; modality?: string }
-  | { kind: "error"; message: "failed" | "noDecoder" | "empty" }
+  | { kind: "error"; message: "failed" | "empty" }
   | { kind: "unsupported"; format: string };
 
 /** The camera and display state the view controls change, for undo. */
@@ -390,10 +384,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
-      setStatus({
-        kind: "error",
-        message: error instanceof NoImageDecoderError ? "noDecoder" : "failed",
-      });
+      setStatus({ kind: "error", message: "failed" });
     });
 
     return () => {

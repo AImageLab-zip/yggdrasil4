@@ -109,10 +109,26 @@ test("a large CT series: scan, review, upload, first view", async ({ page }, tes
     );
   });
 
+  // The page's memory with the series open (WP-69), after two garbage collections: the JS heap
+  // and the ArrayBuffer backing stores (decrypted chunks, Part 10 instances, the volume).
+  const cdp = await page.context().newCDPSession(page);
+  for (let i = 0; i < 2; i++) await cdp.send("HeapProfiler.collectGarbage");
+  const usage = (await cdp.send("Runtime.getHeapUsage")) as {
+    usedSize: number;
+    backingStorageSize?: number;
+  };
+  const mib = (value: number) => Math.round(value / 2 ** 20);
+  const memory = {
+    jsHeapMiB: mib(usage.usedSize),
+    arrayBuffersMiB: mib(usage.backingStorageSize ?? 0),
+    totalMiB: mib(usage.usedSize + (usage.backingStorageSize ?? 0)),
+  };
+
   const report = {
     slices: SLICES,
     size: SIZE,
     dicomMiB: Math.round(bytes / 2 ** 20),
+    memory,
     seconds: timings,
     uploadMiBPerSecond: Math.round((bytes / 2 ** 20 / (timings.upload ?? 1)) * 10) / 10,
   };

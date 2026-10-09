@@ -809,6 +809,80 @@ export function grey16Png({ interlaced = false } = {}): Uint8Array {
   ]);
 }
 
+/** What {@link synthPng} writes. */
+export interface SynthPngOptions {
+  readonly width: number;
+  readonly height: number;
+  /** PNG colour type: 0 grey, 2 RGB, 3 palette, 4 grey and alpha, 6 RGBA. */
+  readonly colourType: 0 | 2 | 3 | 4 | 6;
+  /** 1, 2 or 4 (grey and palette only) or 8. */
+  readonly bitDepth: 1 | 2 | 4 | 8;
+  readonly interlaced?: boolean;
+  /** PLTE's entries (colour type 3). */
+  readonly palette?: readonly (readonly [number, number, number])[];
+}
+
+/**
+ * A PNG of any colour type at 8 bits or fewer (WP-69): `pixel(x, y)` gives the samples the colour
+ * type stores (a palette index for type 3), packed most significant first below 8 bits. Each row
+ * uses a filter in turn (none, sub, up, average, Paeth), and `interlaced` stores it with Adam7.
+ */
+export function synthPng(
+  options: SynthPngOptions,
+  pixel: (x: number, y: number) => readonly number[],
+): Uint8Array {
+  const { width, height, colourType, bitDepth, interlaced = false } = options;
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colourType];
+  const passes = interlaced
+    ? [
+        [0, 0, 8, 8],
+        [4, 0, 8, 8],
+        [0, 4, 4, 8],
+        [2, 0, 4, 4],
+        [0, 2, 2, 4],
+        [1, 0, 2, 2],
+        [0, 1, 1, 2],
+      ]
+    : [[0, 0, 1, 1]];
+  const bpp = Math.max(1, (channels * bitDepth) >> 3);
+  const lines: Uint8Array[] = [];
+  let row = 0;
+  for (const [x0 = 0, y0 = 0, dx = 1, dy = 1] of passes) {
+    const w = Math.ceil(Math.max(0, width - x0) / dx);
+    if (w === 0) continue;
+    const lineBytes = Math.ceil((w * channels * bitDepth) / 8);
+    let previous = new Uint8Array(lineBytes);
+    for (let y = y0; y < height; y += dy) {
+      const line = new Uint8Array(lineBytes);
+      let bit = 0;
+      for (let i = 0; i < w; i++) {
+        for (const sample of pixel(x0 + i * dx, y)) {
+          const at = bit >> 3;
+          line[at] = (line[at] ?? 0) | ((sample << (8 - bitDepth - (bit & 7))) & 0xff);
+          bit += bitDepth;
+        }
+      }
+      const filter = row++ % 5;
+      lines.push(concat([new Uint8Array([filter]), filterLine(filter, line, previous, bpp)]));
+      previous = line;
+    }
+  }
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = bitDepth;
+  header[9] = colourType;
+  header[12] = interlaced ? 1 : 0;
+  return concat([
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    ...(options.palette ? [chunk("PLTE", Uint8Array.from(options.palette.flat()))] : []),
+    chunk("IDAT", deflateSync(concat(lines))),
+    chunk("IEND", new Uint8Array()),
+  ]);
+}
+
 /** Applies PNG filter `type` to a scanline (PNG §9), from the unfiltered line above. */
 function filterLine(type: number, line: Uint8Array, above: Uint8Array, bpp: number): Uint8Array {
   const out = new Uint8Array(line.length);

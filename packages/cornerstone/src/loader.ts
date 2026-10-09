@@ -6,7 +6,10 @@
  *
  * - DICOM: the Part 10 buffer goes into Cornerstone's naturalized metadata store
  *   (`prefetchPart10Instance`), then `wadouri.loadImageFromNaturalizedMetadata` decodes the frame
- *   (in the decode worker for compressed transfer syntaxes).
+ *   (in the decode worker for compressed transfer syntaxes). Once every frame of an instance is
+ *   decoded, its pixel data leaves the store (WP-69): the decoded frames (Cornerstone's cache, or
+ *   a volume's voxels) are the one copy, and a frame needed again (evicted from the cache) reads
+ *   the instance again.
  * - PNG and JPEG: decoded with `ImageDecoder` (`decode.ts`) into an image object, with this
  *   module's metadata provider describing its pixels.
  */
@@ -46,6 +49,10 @@ const instances = new Map<string, Promise<void>>();
 const naturalized = new Set<string>();
 /** Pixel and plane metadata of decoded PNG and JPEG images, by image ID. */
 const pictures = new Map<string, Record<string, unknown>>();
+/** Frames of each instance decoded since it was registered, and decodes still running. */
+const decodes = new Map<string, { readonly frames: Set<number>; running: number }>();
+/** Instances whose pixel data was dropped from the metadata store once decoded. */
+const released = new Set<string>();
 
 /** Makes `assetId` loadable; a viewer calls this before showing its images. */
 export function registerSource(assetId: string, source: ImageSource): void {
@@ -60,6 +67,8 @@ export function releaseAsset(assetId: string, imageIds: readonly string[]): void
   sources.delete(assetId);
   instances.delete(assetId);
   naturalized.delete(assetId);
+  decodes.delete(assetId);
+  released.delete(assetId);
   for (const imageId of imageIds) {
     uncacheImage(imageId);
     pictures.delete(imageId);
@@ -82,6 +91,8 @@ export function releaseAll(): void {
   sources.clear();
   instances.clear();
   naturalized.clear();
+  decodes.clear();
+  released.clear();
   pictures.clear();
   metadataUtilities.clearCacheData();
 }
@@ -131,10 +142,59 @@ function checkFrameSize(imageId: string): void {
   }
 }
 
+/** Keys under which the naturalized data set holds pixel data (as Cornerstone looks them up). */
+const PIXEL_KEYS = ["PixelData", "FloatPixelData", "DoubleFloatPixelData", "7FE00010", "7fe00010"];
+
+/**
+ * Drops an instance's pixel data from the metadata store once each of its frames is decoded and
+ * no decode of it is running: the rest of its data set stays, for the image plane, the window
+ * and the rescale.
+ */
+function releasePixels(assetId: string): void {
+  const decoding = decodes.get(assetId);
+  if (!decoding || decoding.running > 0 || !naturalized.has(assetId)) return;
+  const natural = metaData.get(MetadataEnums.MetadataModules.NATURALIZED, baseImageId(assetId)) as
+    | Record<string, unknown>
+    | undefined;
+  if (!natural) return;
+  const frames = Number(natural.NumberOfFrames ?? 1) || 1;
+  if (decoding.frames.size < frames) return;
+  for (const key of PIXEL_KEYS) delete natural[key];
+  released.add(assetId);
+}
+
+/** Puts a released instance back in the metadata store, read again from its source. */
+function reacquire(assetId: string): Promise<void> {
+  released.delete(assetId);
+  instances.delete(assetId);
+  naturalized.delete(assetId);
+  decodes.delete(assetId);
+  metadataUtilities.clearTypedCacheData(
+    MetadataEnums.MetadataModules.NATURALIZED,
+    baseImageId(assetId),
+  );
+  return prefetchInstance(assetId);
+}
+
 async function loadDicom(imageId: string, options: Record<string, unknown>) {
-  await prefetchInstance(assetOf(imageId));
+  const assetId = assetOf(imageId);
+  await (released.has(assetId) ? reacquire(assetId) : prefetchInstance(assetId));
   checkFrameSize(imageId);
-  return (await wadouri.loadImageFromNaturalizedMetadata(imageId, options).promise) as Types.IImage;
+  let decoding = decodes.get(assetId);
+  if (!decoding) {
+    decoding = { frames: new Set(), running: 0 };
+    decodes.set(assetId, decoding);
+  }
+  decoding.running++;
+  try {
+    const image = (await wadouri.loadImageFromNaturalizedMetadata(imageId, options)
+      .promise) as Types.IImage;
+    decoding.frames.add(frameOf(imageId) ?? 1);
+    return image;
+  } finally {
+    decoding.running--;
+    if (decodes.get(assetId) === decoding) releasePixels(assetId);
+  }
 }
 
 async function loadPicture(imageId: string): Promise<Types.IImage> {

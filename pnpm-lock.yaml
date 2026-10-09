@@ -179,6 +179,18 @@ catalogs:
     '@cornerstonejs/codec-charls':
       specifier: 1.2.7
       version: 1.2.7
+    '@cornerstonejs/codec-libjpeg-turbo-8bit':
+      specifier: 1.2.7
+      version: 1.2.7
+    '@cornerstonejs/codec-libjxl':
+      specifier: 1.1.1
+      version: 1.1.1
+    '@cornerstonejs/codec-openjpeg':
+      specifier: 1.3.6
+      version: 1.3.6
+    '@cornerstonejs/codec-openjph':
+      specifier: 2.4.11
+      version: 2.4.11
     '@cornerstonejs/core':
       specifier: 5.11.4
       version: 5.11.4
@@ -339,7 +351,7 @@ overrides:
   uuid@<11.1.1: 11.1.1
 
 patchedDependencies:
-  '@cornerstonejs/dicom-image-loader@5.11.4': 7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703
+  '@cornerstonejs/dicom-image-loader@5.11.4': 99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6
 
 importers:
 
@@ -491,6 +503,18 @@ importers:
       '@cornerstonejs/codec-charls':
         specifier: 'catalog:'
         version: 1.2.7
+      '@cornerstonejs/codec-libjpeg-turbo-8bit':
+        specifier: 'catalog:'
+        version: 1.2.7
+      '@cornerstonejs/codec-libjxl':
+        specifier: 'catalog:'
+        version: 1.1.1
+      '@cornerstonejs/codec-openjpeg':
+        specifier: 'catalog:'
+        version: 1.3.6
+      '@cornerstonejs/codec-openjph':
+        specifier: 'catalog:'
+        version: 2.4.11
       '@formatjs/cli':
         specifier: 'catalog:'
         version: 6.16.32
@@ -550,7 +574,7 @@ importers:
         version: 5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
         specifier: 'catalog:'
-        version: 5.11.4(patch_hash=7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
+        version: 5.11.4(patch_hash=99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)
       '@cornerstonejs/metadata':
         specifier: 'catalog:'
         version: 5.11.4
@@ -5315,7 +5339,7 @@ snapshots:
       - autoprefixer
       - wslink
 
-  '@cornerstonejs/dicom-image-loader@5.11.4(patch_hash=7977e20ef04ac26db71f02a10c89b2357959669c9526cde5172749da635ac703)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
+  '@cornerstonejs/dicom-image-loader@5.11.4(patch_hash=99df747053749767feeab43f453b8675c4bf5fb18af55f9500a9bc2021912ba6)(@cornerstonejs/core@5.11.4(@cornerstonejs/metadata@5.11.4)(@cornerstonejs/utils@5.11.4)(autoprefixer@10.6.1(postcss@8.5.28))(wslink@2.5.0))(@cornerstonejs/metadata@5.11.4)(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.7

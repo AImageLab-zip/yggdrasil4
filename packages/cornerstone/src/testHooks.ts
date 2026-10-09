@@ -26,6 +26,12 @@ export interface ViewerHook {
   sampleWorld(world: [number, number, number]): Sample;
   /** What is displayed at the centre of pixel `[column, row]` of the current image's file. */
   sampleImage(pixel: [number, number]): Sample;
+  /**
+   * The decoded samples of pixel `[column, row]` of the current image (WP-69): one value for
+   * grey images (stored values, modality-rescaled when the loader pre-scales them), red, green
+   * and blue for colour ones.
+   */
+  imageValues(pixel: [number, number]): number[];
   /** Where pixel `[column, row]` (continuous) of the current image is in the page (client pixels). */
   clientPointOfImage(pixel: [number, number]): [number, number];
   /** Red, green, blue and alpha of the 2D mask layer at the centre of pixel `[column, row]`. */
@@ -139,6 +145,14 @@ export function exposeViewer(
       const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);
       if (!world) throw new Error("no image displayed");
       return sampleWorld(world as [number, number, number]);
+    },
+    imageValues([column, row]) {
+      const image = viewport.getCornerstoneImage();
+      if (!image) throw new Error("no image displayed");
+      const pixels = image.getPixelData();
+      const components = pixels.length / (image.rows * image.columns);
+      const at = (row * image.columns + column) * components;
+      return [...pixels.subarray(at, at + Math.min(components, 3))];
     },
     clientPointOfImage([column, row]) {
       const world = viewport.getImageData()?.imageData.indexToWorld?.([column, row, 0]);

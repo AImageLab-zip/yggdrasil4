@@ -1455,7 +1455,6 @@
   "stackViewer.loadingViewer": "Loading the viewer…",
   "stackViewer.magnify": "Magnifier",
   "stackViewer.next": "Next image",
-  "stackViewer.noDecoder": "This browser cannot decode PNG or JPEG images in memory (WebCodecs ImageDecoder). Use a recent Chrome, Edge or Firefox.",
   "stackViewer.pan": "Pan",
   "stackViewer.position": "Image {index} of {count}",
   "stackViewer.preset.bone": "Bone",

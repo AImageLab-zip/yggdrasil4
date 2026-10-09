@@ -2,8 +2,8 @@
  * Reading encrypted assets (architecture §4.3, §4.7, §8). The page asks the API for presigned GETs
  * in batches and renews them before they expire, reads containers with HTTP Range requests (a
  * fixed number at a time), and has the crypto worker decrypt whole chunks, whose plaintext comes
- * back in transferred ArrayBuffers. Decrypted chunks stay in a bounded LRU cache in page memory,
- * cleared when the keys lock. Plaintext never goes into a Blob, a File or an object URL.
+ * back in transferred ArrayBuffers. Chunks decrypted for range reads stay in a bounded LRU cache in
+ * page memory, cleared when the keys lock; whole-asset reads are not cached. Plaintext never goes into a Blob, a File or an object URL.
  *
  * Chunk geometry comes from the row (`size`, `chunkSize`); the container header, fetched once per
  * asset, is the authority: the worker refuses chunks that do not match it.
@@ -144,6 +144,8 @@ export class AssetLoader {
     if (start === 0 && stop === geometry.plaintextLength && !this.verified.has(asset.id)) {
       return this.readVerified(asset, geometry);
     }
+    // Whole reads are not cached (WP-69): the caller holds the whole plaintext.
+    const keep = !(start === 0 && stop === geometry.plaintextLength);
     const out = new Uint8Array(stop - start);
     if (stop === start) return out;
     const first = Math.floor(start / geometry.chunkSize);
@@ -151,7 +153,7 @@ export class AssetLoader {
     const pending: Promise<Uint8Array>[] = [];
     let run: number[] = [];
     const flush = () => {
-      if (run.length > 0) pending.push(...this.fetchRun(asset, geometry, run));
+      if (run.length > 0) pending.push(...this.fetchRun(asset, geometry, run, keep));
       run = [];
     };
     for (let index = first; index <= last; index++) {
@@ -188,8 +190,10 @@ export class AssetLoader {
 
   /**
    * The whole plaintext of an asset, from the whole container: its SHA-256 must be the row's
-   * (`AssetIntegrityError` otherwise) before anything is decrypted. The chunks are cached and
-   * the asset counts as verified, so later reads of it use the cache.
+   * (`AssetIntegrityError` otherwise) before anything is decrypted. The asset then counts as
+   * verified, so later reads of it go by range. Like every whole read, it is not cached (WP-69):
+   * the caller holds the whole plaintext, and the viewers drop it once decoded, so a cached copy
+   * would keep an open series in memory twice.
    */
   private async readVerified(
     asset: AssetSource,
@@ -226,11 +230,6 @@ export class AssetLoader {
           sealed[n] ?? new Uint8Array(),
         );
         out.set(plain, first * geometry.chunkSize);
-        if (generation !== this.generation) return;
-        for (let index = first; index < runEnd(first); index++) {
-          const offset = (index - first) * geometry.chunkSize;
-          this.remember(`${asset.id}:${index}`, plain.slice(offset, offset + geometry.chunkSize));
-        }
       }),
     );
     if (generation === this.generation) {
@@ -240,8 +239,11 @@ export class AssetLoader {
     return out;
   }
 
-  /** Fetches and decrypts consecutive chunks with one Range request; one promise per chunk. */
-  private fetchRun(asset: AssetSource, geometry: AssetGeometry, indices: number[]) {
+  /**
+   * Fetches and decrypts consecutive chunks with one Range request; one promise per chunk. The
+   * chunks go into the cache with `keep`.
+   */
+  private fetchRun(asset: AssetSource, geometry: AssetGeometry, indices: number[], keep: boolean) {
     const first = indices[0] ?? 0;
     const start = chunkRange(geometry, first).start;
     const end = chunkRange(geometry, first + indices.length - 1).end;
@@ -260,7 +262,7 @@ export class AssetLoader {
       );
       return indices.map((index, n) => {
         const chunk = plain.slice(n * geometry.chunkSize, (n + 1) * geometry.chunkSize);
-        if (generation === this.generation) this.remember(`${asset.id}:${index}`, chunk);
+        if (keep && generation === this.generation) this.remember(`${asset.id}:${index}`, chunk);
         return chunk;
       });
     })();

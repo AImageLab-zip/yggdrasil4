@@ -42,6 +42,10 @@
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
     "@cornerstonejs/codec-charls": "catalog:",
+    "@cornerstonejs/codec-libjpeg-turbo-8bit": "catalog:",
+    "@cornerstonejs/codec-libjxl": "catalog:",
+    "@cornerstonejs/codec-openjpeg": "catalog:",
+    "@cornerstonejs/codec-openjph": "catalog:",
     "@formatjs/cli": "catalog:",
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",

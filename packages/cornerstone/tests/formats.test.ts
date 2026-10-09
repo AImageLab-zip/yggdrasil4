@@ -3,7 +3,7 @@
 import type { ViewerAsset } from "@yggdrasil/plugin-api";
 import { GREY16_PNG, grey16Png, photoPng } from "@yggdrasil/scripts/synthetic";
 import { describe, expect, it } from "vitest";
-import { decodePng16, isPng16, PngError } from "../src/png16.ts";
+import { decodePng16, isPng16, PngError } from "../src/png.ts";
 import {
   imageAtFraction,
   nearestImage,

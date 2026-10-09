@@ -1,10 +1,17 @@
 /**
- * 16-bit PNG decoding (WP-68). `ImageDecoder` hands frames to a canvas, which holds 8 bits per
- * sample, so a 16-bit radiograph exported as PNG would lose its low byte. PNGs of bit depth 16 are
- * decoded here instead, from memory: the image data inflated through `DecompressionStream`
- * (bounded by the size IHDR implies), unfiltered and de-interlaced (Adam7). Grey images (and
- * colour ones whose pixels are all grey) keep 16 bits per sample; colour images keep the high byte
- * of each sample, as the viewer shows colour at 8 bits. Alpha is dropped, as on the canvas path.
+ * PNG decoding from memory. `ImageDecoder` hands frames to a canvas, which holds 8 bits per
+ * sample, so a 16-bit radiograph exported as PNG would lose its low byte: PNGs of bit depth 16 are
+ * decoded here (WP-68). So are all PNGs where the browser has no `ImageDecoder` (WP-69), since a
+ * Blob or a URL is never an option for plaintext. The image data is inflated through
+ * `DecompressionStream` (bounded by the size IHDR implies), unfiltered and de-interlaced (Adam7).
+ *
+ * - 16 bits: grey images (and colour ones whose pixels are all grey) keep 16 bits per sample;
+ *   colour images keep the high byte of each sample, as the viewer shows colour at 8 bits.
+ * - 8 bits and fewer: samples as the canvas path gives them, grey of 1, 2 or 4 bits scaled to
+ *   0–255 and palette indices looked up in PLTE (`decodePng8` returns RGBA).
+ *
+ * Alpha is dropped by the caller, as on the canvas path, and so is a palette's tRNS. No colour
+ * management: the stored samples are what the viewer shows (gAMA, cHRM, sRGB and iCCP ignored).
  */
 import type { DecodedImage } from "./decode.ts";
 
@@ -21,12 +28,13 @@ const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** The largest side decoded: the viewer's WebGL limit (`MAX_FRAME_SIDE` in `loader.ts`). */
 const MAX_SIDE = 16384;
 
-/** Samples per pixel by colour type, at bit depth 16 (types 0, 2, 4 and 6). */
-const CHANNELS = new Map([
-  [0, 1],
-  [2, 3],
-  [4, 2],
-  [6, 4],
+/** Samples per pixel and the bit depths PNG allows, by colour type (PNG §11.2.2). */
+const COLOUR_TYPES = new Map([
+  [0, { channels: 1, depths: [1, 2, 4, 8, 16] }],
+  [2, { channels: 3, depths: [8, 16] }],
+  [3, { channels: 1, depths: [1, 2, 4, 8] }],
+  [4, { channels: 2, depths: [8, 16] }],
+  [6, { channels: 4, depths: [8, 16] }],
 ]);
 
 interface Header {
@@ -80,41 +88,60 @@ function passesOf({ width, height, interlaced }: Header) {
   }));
 }
 
-/** Decodes a PNG of bit depth 16 (colour types 0, 2, 4 and 6; interlaced or not). */
-export async function decodePng16(bytes: Uint8Array): Promise<DecodedImage> {
+interface Samples {
+  readonly header: Header;
+  readonly channels: number;
+  /** Every pixel's samples in row-major order, unscaled (indices for palette images). */
+  readonly samples: Uint16Array;
+  /** PLTE's entries as RGB triples (palette images). */
+  readonly palette?: Uint8Array;
+}
+
+/** Reads, inflates, unfilters and de-interlaces a PNG's samples. */
+async function readSamples(bytes: Uint8Array): Promise<Samples> {
   const header = pngHeader(bytes);
   if (!header) throw new PngError("not a PNG");
   const { width, height, bitDepth, colorType } = header;
-  const channels = CHANNELS.get(colorType);
-  if (bitDepth !== 16 || channels === undefined) throw new PngError("not a 16-bit PNG");
+  const type = COLOUR_TYPES.get(colorType);
+  if (!type?.depths.includes(bitDepth)) {
+    throw new PngError(`colour type ${colorType} at bit depth ${bitDepth} is not valid`);
+  }
+  const { channels } = type;
   if (!(width >= 1 && height >= 1 && width <= MAX_SIDE && height <= MAX_SIDE)) {
     throw new PngError(`a ${width} × ${height} image is not one the viewer decodes`);
   }
   if (bytes[26] !== 0 || bytes[27] !== 0) throw new PngError("unknown compression or filter");
 
-  // The image data: every IDAT chunk's payload, in order.
+  // The image data: every IDAT chunk's payload, in order; the palette from PLTE.
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const parts: Uint8Array[] = [];
+  let palette: Uint8Array | undefined;
   for (let at = 8; at + 12 <= bytes.length; ) {
     const length = view.getUint32(at);
-    const type = ascii(bytes, at + 4);
+    const chunk = ascii(bytes, at + 4);
     if (at + 12 + length > bytes.length) throw new PngError("truncated chunk");
-    if (type === "IDAT") parts.push(bytes.subarray(at + 8, at + 8 + length));
-    if (type === "IEND") break;
+    if (chunk === "IDAT") parts.push(bytes.subarray(at + 8, at + 8 + length));
+    if (chunk === "PLTE") palette = bytes.slice(at + 8, at + 8 + length);
+    if (chunk === "IEND") break;
     at += 12 + length;
   }
-  const bpp = 2 * channels;
+  if (colorType === 3 && (!palette || palette.length % 3 !== 0 || palette.length === 0)) {
+    throw new PngError("a palette image without a valid PLTE");
+  }
+  const pixelBits = channels * bitDepth;
+  const bpp = Math.max(1, pixelBits >> 3);
   const passes = passesOf(header);
-  const expected = passes.reduce((sum, { w, h }) => sum + (w && h ? h * (1 + w * bpp) : 0), 0);
+  const strideOf = (w: number) => Math.ceil((w * pixelBits) / 8);
+  const expected = passes.reduce((sum, { w, h }) => sum + (w && h ? h * (1 + strideOf(w)) : 0), 0);
   const raw = await inflate(parts, expected);
   if (raw.length < expected) throw new PngError("the image data is truncated");
 
-  // Unfiltered samples of the whole image, 16-bit big-endian, `channels` per pixel.
   const samples = new Uint16Array(width * height * channels);
+  const mask = (1 << bitDepth) - 1;
   let at = 0;
   for (const { x0, y0, dx, dy, w, h } of passes) {
     if (!w || !h) continue;
-    const stride = w * bpp;
+    const stride = strideOf(w);
     let previous = new Uint8Array(stride);
     for (let y = 0; y < h; y++) {
       const filter = raw[at] ?? 0;
@@ -124,14 +151,65 @@ export async function decodePng16(bytes: Uint8Array): Promise<DecodedImage> {
       for (let x = 0; x < w; x++) {
         const out = ((y0 + y * dy) * width + (x0 + x * dx)) * channels;
         for (let c = 0; c < channels; c++) {
-          const i = x * bpp + 2 * c;
-          samples[out + c] = ((line[i] ?? 0) << 8) | (line[i + 1] ?? 0);
+          const index = x * channels + c;
+          if (bitDepth === 16) {
+            samples[out + c] = ((line[2 * index] ?? 0) << 8) | (line[2 * index + 1] ?? 0);
+          } else if (bitDepth === 8) {
+            samples[out + c] = line[index] ?? 0;
+          } else {
+            // Packed samples, most significant bits first (PNG §7.2).
+            const bit = index * bitDepth;
+            samples[out + c] = ((line[bit >> 3] ?? 0) >> (8 - bitDepth - (bit & 7))) & mask;
+          }
         }
       }
       previous = line;
     }
   }
-  return toImage(samples, width, height, channels);
+  return { header, channels, samples, palette };
+}
+
+/** Decodes a PNG of bit depth 16 (colour types 0, 2, 4 and 6; interlaced or not). */
+export async function decodePng16(bytes: Uint8Array): Promise<DecodedImage> {
+  if (!isPng16(bytes)) throw new PngError("not a 16-bit PNG");
+  const { header, channels, samples } = await readSamples(bytes);
+  return toImage(samples, header.width, header.height, channels);
+}
+
+/**
+ * Decodes a PNG of bit depth 8 or fewer into RGBA, 8 bits per sample, as a canvas would hold it
+ * (alpha 255 where the image has none; a palette's tRNS is not applied).
+ */
+export async function decodePng8(
+  bytes: Uint8Array,
+): Promise<{ width: number; height: number; rgba: Uint8Array }> {
+  const { header, channels, samples, palette } = await readSamples(bytes);
+  const { width, height, bitDepth, colorType } = header;
+  if (bitDepth > 8) throw new PngError("not a PNG of 8 bits or fewer");
+  const count = width * height;
+  const rgba = new Uint8Array(count * 4);
+  const scale = 255 / ((1 << bitDepth) - 1);
+  for (let i = 0; i < count; i++) {
+    const s = channels * i;
+    let rgb: [number, number, number];
+    let alpha = 255;
+    if (colorType === 3) {
+      const entry = (samples[s] ?? 0) * 3;
+      if (!palette || entry + 3 > palette.length)
+        throw new PngError("a palette index out of range");
+      rgb = [palette[entry] ?? 0, palette[entry + 1] ?? 0, palette[entry + 2] ?? 0];
+    } else if (channels <= 2) {
+      const grey = Math.round((samples[s] ?? 0) * scale);
+      rgb = [grey, grey, grey];
+      if (channels === 2) alpha = samples[s + 1] ?? 255;
+    } else {
+      rgb = [samples[s] ?? 0, samples[s + 1] ?? 0, samples[s + 2] ?? 0];
+      if (channels === 4) alpha = samples[s + 3] ?? 255;
+    }
+    rgba.set(rgb, 4 * i);
+    rgba[4 * i + 3] = alpha;
+  }
+  return { width, height, rgba };
 }
 
 /** Grey images keep 16 bits; colour ones the high byte of R, G and B. Alpha goes. */

@@ -49,15 +49,25 @@ export function viewerHook(page: Page, id: string) {
   const call = hookCaller(page, id);
   return {
     render: () => call<void>("render"),
+    /** How many images the stack has. */
+    count: () =>
+      page.evaluate(
+        (id) =>
+          (globalThis as { __yggViewers?: Record<string, { count: number }> }).__yggViewers?.[id]
+            ?.count ?? 0,
+        id,
+      ),
     /** The index of the image on screen. */
     index: () => call<number>("index"),
     interpolation: () => call<string>("interpolation"),
     setIndex: (index: number) => call<void>("setIndex", index),
     /** What is displayed at the centre of pixel `[column, row]` of the current image's file. */
-    sampleImage: async (pixel: Point) => {
+    sampleImage: async (pixel: readonly [number, number]) => {
       await call<void>("render");
       return call<Sample>("sampleImage", pixel);
     },
+    /** The decoded samples of pixel `[column, row]` of the current image (grey, or RGB). */
+    imageValues: (pixel: readonly [number, number]) => call<number[]>("imageValues", pixel),
     /** Where pixel `[column, row]` of the current image is in the page, for mouse events. */
     clientPointOfImage: (pixel: Point) => call<Point>("clientPointOfImage", pixel),
     /** Red, green, blue and alpha of the 2D mask layer at pixel `[column, row]`, once drawn. */

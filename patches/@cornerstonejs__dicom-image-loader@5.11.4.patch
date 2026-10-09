@@ -100,3 +100,22 @@ index b10d24e8443ed5c54301f3ff7ad7ab31ca6ba978..a40b31252b7e02378abd40e7775b3ec9
 +    return Promise.reject(new Error('decodeJPEGBaseline8BitColor is disabled: JPEG Baseline frames decode in the worker'));
  }
  export default decodeJPEGBaseline8BitColor;
+diff --git a/dist/esm/imageLoader/isColorConversionRequired.js b/dist/esm/imageLoader/isColorConversionRequired.js
+index 33469a31b3e5281f30c402779e08f6f7016865f0..e61fd779dca7bab586da0ddd236be3454f6a46cc 100644
+--- a/dist/esm/imageLoader/isColorConversionRequired.js
++++ b/dist/esm/imageLoader/isColorConversionRequired.js
+@@ -14,10 +14,10 @@ export default function isColorConversionRequired(imageFrame) {
+             (3 * Math.ceil(columns / 2) + Math.floor(columns / 2)) * rows);
+     }
+     else if (photometricInterpretation.endsWith('422')) {
+-        return (pixelDataLength ===
+-            (3 * Math.ceil(columns / 2) + Math.floor(columns / 2)) *
+-                Math.ceil(rows / 2) +
+-                Math.floor(rows / 2) * columns);
++        // Yggdrasil (WP-69): native YBR_FULL_422 holds two samples per pixel (Y Y Cb Cr for each
++        // horizontal pair, PS3.3 C.7.6.3.1.2). Upstream compared the length with a 4:2:0
++        // layout's, so such frames were never converted and showed as garbage.
++        return pixelDataLength === 2 * columns * rows;
+     }
+     else {
+         return photometricInterpretation !== 'RGB' || planarConfiguration === 1;
