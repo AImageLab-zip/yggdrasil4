@@ -257,7 +257,8 @@ def main(argv: list[str] | None = None) -> None:
     reset = commands.add_parser(
         "reset-identity",
         help="Clear an account's identity keys after verifying the person out of band. Their "
-        "projects wait until an admin compares safety codes with them and shares the key again.",
+        "projects wait until an admin compares safety codes with them and shares the key again; "
+        "every project is a first contact again for them.",
     )
     reset.add_argument("email", type=_email)
     reset.set_defaults(run=_reset_identity)
@@ -266,7 +267,8 @@ def main(argv: list[str] | None = None) -> None:
         "restore-keys",
         help="Put back the keys an account's last change replaced (a lost new recovery code, a "
         "way to unlock removed by mistake), from the last few kept. Running it again undoes it. "
-        "The identity stays the same, so projects need nothing.",
+        "The identity stays the same, so projects need nothing. Updates the user signed from the "
+        "restored keys verify again (YGG1 §11.5).",
     )
     restore.add_argument("email", type=_email)
     restore.set_defaults(run=_restore_keys)

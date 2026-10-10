@@ -72,6 +72,11 @@ const messages = defineMessages({
       "Your keys are locked in this tab: a passkey added now signs in, but does not unlock your keys.",
   },
   lockedUnlock: { id: "passkeys.lockedUnlock", defaultMessage: "Unlock your keys" },
+  notRemovable: {
+    id: "passkeys.notRemovable",
+    defaultMessage:
+      "To delete a passkey, sign in with a passkey that unlocks your keys. A session from an email code cannot delete passkeys.",
+  },
 });
 
 const ADDED: Record<PasskeyAdded, { id: string; defaultMessage: string }> = {
@@ -277,6 +282,11 @@ export function PasskeysPage() {
           data-guide="passkeys-empty"
         />
       )}
+      {!required && passkeys.data?.some((passkey) => !passkey.removable) && (
+        <p className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.notRemovable} />
+        </p>
+      )}
       {passkeys.data && passkeys.data.length > 0 && (
         <ul
           aria-label={intl.formatMessage(messages.listLabel)}
@@ -313,7 +323,7 @@ export function PasskeysPage() {
                   />
                 </span>
               </div>
-              {!required && (
+              {!required && passkey.removable && (
                 <DialogTrigger>
                   <Button variant="secondary" data-guide="passkey-delete">
                     <FormattedMessage {...messages.delete} />

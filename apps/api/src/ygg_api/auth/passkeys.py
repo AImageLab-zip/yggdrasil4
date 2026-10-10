@@ -14,7 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Request, Response
 from pydantic import StringConstraints
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn import (
     generate_authentication_options,
@@ -32,9 +32,17 @@ from webauthn.helpers.structs import (
 )
 
 from ygg_api.auth import ratelimit
-from ygg_api.auth.models import CeremonyKind, Passkey, SignInMethod, User, WebAuthnChallenge
+from ygg_api.auth.models import (
+    CeremonyKind,
+    KeySlot,
+    Passkey,
+    SignInMethod,
+    User,
+    WebAuthnChallenge,
+)
 from ygg_api.auth.sessions import (
     AppSettings,
+    Auth,
     CurrentAuth,
     SignedIn,
     client_network,
@@ -93,9 +101,11 @@ class PasskeyCredential(ApiModel):
     """The credential is synced (a multi-device passkey)."""
     created_at: datetime
     last_used_at: datetime | None
+    removable: bool
+    """This session may delete it (`DELETE /v1/me/passkeys/{id}`; review finding G2-L5)."""
 
     @classmethod
-    def of(cls, row: Passkey) -> PasskeyCredential:
+    def of(cls, row: Passkey, *, removable: bool) -> PasskeyCredential:
         return cls(
             id=row.id,
             credential_id=row.credential_id,
@@ -105,6 +115,7 @@ class PasskeyCredential(ApiModel):
             backed_up=row.backed_up,
             created_at=row.created_at,
             last_used_at=row.last_used_at,
+            removable=removable,
         )
 
 
@@ -215,7 +226,7 @@ async def register_passkey(
     )
     db.add(row)
     await db.commit()
-    return PasskeyCredential.of(row)
+    return PasskeyCredential.of(row, removable=await _may_remove(db, auth, row.id))
 
 
 def _transports(credential: dict[str, Any]) -> list[str]:
@@ -235,16 +246,68 @@ def _prf_enabled(credential: dict[str, Any]) -> bool:
 @me_router.get("")
 async def list_passkeys(auth: SignedIn, db: Session) -> list[PasskeyCredential]:
     """The account's passkeys, oldest first."""
-    rows = await db.scalars(
-        select(Passkey).where(Passkey.user_id == auth.user.id).order_by(Passkey.id)
+    rows = list(
+        await db.scalars(
+            select(Passkey).where(Passkey.user_id == auth.user.id).order_by(Passkey.id)
+        )
     )
-    return [PasskeyCredential.of(row) for row in rows]
+    unlocking = await _unlocking_passkeys(db, auth.user.id)
+    return [
+        PasskeyCredential.of(row, removable=_removable(auth, unlocking, row.id)) for row in rows
+    ]
+
+
+async def _unlocking_passkeys(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
+    """The account's passkeys that hold a `passkey-prf` slot of its key bundle: they unlock the
+    keys, and only a change signed by the identity adds such a slot (specs/ygg1 §11.5)."""
+    return set(
+        await db.scalars(
+            select(Passkey.id)
+            .join(
+                KeySlot,
+                and_(
+                    KeySlot.user_id == Passkey.user_id,
+                    KeySlot.credential_id == Passkey.credential_id,
+                ),
+            )
+            .where(Passkey.user_id == user_id)
+        )
+    )
+
+
+def _removable(auth: Auth, unlocking: set[uuid.UUID], passkey_id: uuid.UUID) -> bool:
+    """Whether this session may delete the passkey (review finding G2-L5).
+
+    An emailed code never may: a mailbox alone must not take away the account's passkeys. A
+    passkey session may delete the passkey that opened it; any other only if no passkey of the
+    account unlocks the keys, or if the session's own passkey does. A mailbox can register a
+    passkey of its own, but cannot give it a key slot.
+    """
+    if auth.session.method is not SignInMethod.PASSKEY:
+        return False
+    current = auth.session.passkey_id
+    return not unlocking or (current is not None and current in unlocking | {passkey_id})
+
+
+async def _may_remove(db: AsyncSession, auth: Auth, passkey_id: uuid.UUID) -> bool:
+    return _removable(auth, await _unlocking_passkeys(db, auth.user.id), passkey_id)
 
 
 @me_router.delete("/{passkey_id}", status_code=204, response_class=Response)
 async def delete_passkey(passkey_id: uuid.UUID, auth: CurrentAuth, db: Session) -> Response:
     """Remove a passkey from the account and end the sessions it opened (the current one
-    included). Key-bundle slots are the client's to update (a signed change, specs/ygg1 §11.5)."""
+    included). Key-bundle slots are the client's to update (a signed change, specs/ygg1 §11.5).
+
+    Needs a session opened with a passkey: the one being removed, or one that unlocks the keys
+    while any passkey of the account does (review finding G2-L5); otherwise 403
+    `passkey-session-required`.
+    """
+    if not await _may_remove(db, auth, passkey_id):
+        raise ProblemError(
+            403,
+            "passkey-session-required",
+            "Sign in with a passkey that unlocks your keys to delete passkeys.",
+        )
     await revoke_passkey_sessions(db, auth.user.id, passkey_id)
     deleted = await db.scalar(
         delete(Passkey)

@@ -39,15 +39,17 @@ Pinned versions: `pnpm-workspace.yaml` (`catalog:`) with `pnpm-lock.yaml`, and `
 
 | File | Role |
 | --- | --- |
-| `worker.ts`, `service.ts` | The crypto worker: the only holder of private keys. `service.ts` is its whole RPC surface; every key operation sits behind `requireUnlocked()`. |
+| `worker.ts`, `service.ts` | The crypto worker: the only holder of private keys. `service.ts` is its whole RPC surface; every key operation sits behind `requireUnlocked()`. It makes each upload's container header and re-seals a range of it only from the plaintext whose chunk hashes it kept (`sealAsset`, `encryptChunks`; G2-L1), and checks a served manifest's exact text against the log's latest `manifest` record (`checkManifest`, G2-M7). |
 | `keys.ts` | The page's side: starts the worker, reads and saves the key bundle (`PUT /v1/me/keys` with `previous`, compare-and-swap), locks across tabs. |
 | `passkeys.ts`, `deviceKeys.ts` | WebAuthn PRF evaluation on the page (the output crosses into the worker once); device keys in IndexedDB `ygg-keys`, opened only by the worker. |
 | `trust.ts` | The trust store (YGG1 §10.1): pinned roots and heads, log alerts, member keys seen. Entries name the identity that sealed them; one of this identity that does not open raises the `unreadable` alert (WP-50, L18). Project safety codes over the pinned root (§15.1) are computed in `service.ts` (`safetyCodeWith`, used by `reviewKey`, `resetTrust` and `memberSafetyCode`; G2-H1). |
 | `drafts.ts`, `annotationDrafts.ts`, `indexCache.ts`, `labelmapDrafts.ts` | Encrypted local stores (§10.2–§10.5). |
-| `data.ts` | Opening rows (version 2, bound to the parent column and the highest revision seen; `checkKeyMode`) and annotations (bound to target and task), verifying processors' outputs against the log (`outputVerifier`), opening asset chunks, sealing uploads and metadata. |
+| `data.ts` | Opening rows (version 2, bound to the parent the reader listed them under and the highest revision seen; `checkKeyMode`) and annotations (bound to target and task), verifying processors' outputs against the log (`outputVerifier`), opening asset chunks, sealing uploads and metadata. |
 | `processors.ts` | Processor registrations, full-project wraps (`bound-epoch-key`), per-job key grants (`bound-object-key-grant`) and export grants (`export-key-grant`, `grantExportKeys` in `service.ts`, export workers only), job and export parameters under derived keys, bound to the job or to the export and its destination (YGG1 1.2), and their HMAC (`sealParameters`, `openParameters`), signed job logs bound to their job. |
 | `keyChanges.ts` | Key changes replayed from the log; `pendingRotation`, which stops sealing while a removal waits for its rotation (§12.5, G2-I2). |
-| `../processors/descriptor.ts`, `../processors/inputs.ts` | The registration checks before signing and the served-descriptor check (WP-48); the verified grant scope of a job (`jobInputs`, WP-49). |
+| `../processors/descriptor.ts`, `../processors/inputs.ts`, `../export/inputs.ts` | The registration checks before signing and the served-descriptor check (WP-48); the verified grant scope of a job (`jobInputs`, WP-49) and of an export, under the IDs the client asked for (G2-M1, G2-M2). |
+| `../data/verify.ts` | Rows the server returns are checked against the ID asked for (`checkId`, `fetchRow`) and opened under the parent the reader listed them under, never the server's parent column (`underParent`; G2-M1 to G2-M3, G2-L2). |
+| `../data/projectIndex.ts`, `../data/sync.ts` | The per-device revision floor (`minRevision`): the highest metadata revision verified per row, kept across tombstones, `sync-expired` and 404s (G2-M4), and in the sealed index cache on a trusted device. |
 | `../projects/members.ts` | Admin operations driven from the page: reads the log into the worker, then asks it to sign, wrap, rotate. |
 | `../data/assets.ts`, `../upload/` | Fetching and uploading ciphertext; plaintext only as transferred ArrayBuffers. |
 | `apps/web/scripts/sri.ts` | Subresource Integrity and the import map of every built script (arch §17). |
@@ -64,9 +66,9 @@ The server never decrypts. What it checks:
 | `projects/log.py` | Appends signed records with compare-and-swap on the head after replaying them with `yggdrasil_processor.crypto.replay_log` (defence in depth; clients verify themselves). |
 | `projects/epochs.py` | Epoch records with their chain entry and wraps in one transaction; refuses writes under a stale epoch (`check_current`). |
 | `projects/members.py` | Invitations, admissions (a `member-key` record plus the wrap), removals (a `removal` record plus the rotation). |
-| `auth/keys.py` | Stores the bundle and slots as opaque bytes; the identity is set once; slot changes are compare-and-swap (`previous`). |
+| `auth/keys.py` | Stores the bundle and slots as opaque bytes; the identity is set once; every later change is signed by the identity (`verify_bundle_update`, YGG1 §11.5) and compare-and-swap (`previous`). The five keys each change replaced are kept for `ygg-admin restore-keys` (`admin.py`), which makes a signature from the restored keys valid again (YGG1 §11.5, G2-I4). |
 | `projects/authz.py` | Every project route: one permission against role, flags, status and site (`require`, `allowed`). Swept by `tests/test_authz_sweep.py`. |
-| `auth/otp.py`, `auth/sessions.py`, `auth/passkeys.py` | Email codes (HMAC with a pepper, rate-limited), sessions (hashed tokens, rotating refresh), passkeys (py_webauthn). |
+| `auth/otp.py`, `auth/sessions.py`, `auth/passkeys.py` | Email codes (HMAC with a pepper, rate-limited), sessions (hashed tokens, rotating refresh), passkeys (py_webauthn). Deleting a passkey needs a session opened with a passkey: the one deleted, or one holding a key slot while any of the account's passkeys does (`_removable`, G2-L5). |
 | `origin.py`, `hardening.py` | The `Origin` check for unsafe methods; request size limit and response headers. |
 | `processors/` | Registration against the signed `processor` record and the descriptor's exact bytes (`descriptorBytes`), per-job grants covering exactly a job's inputs, leases, sealed outputs under the current epoch that must carry an output signature (stored, not verified: clients verify), one `job.cancel` audit event per job a revocation cancels. |
 
@@ -75,9 +77,9 @@ The server never decrypts. What it checks:
 | File | Role |
 | --- | --- |
 | `crypto.py` | YGG1 (above). |
-| `trust.py` | Replays from seq 1 against the trust anchor (`--root` / `YGG_PROCESSOR_ROOT`; TOFU only with `--tofu`), pins the root and the furthest head, checks its own `processor` record (keys, entry, access, descriptor SHA-256). |
+| `trust.py` | Replays from seq 1 against the trust anchor (`--root` / `YGG_PROCESSOR_ROOT`; TOFU only with `--tofu`), pins the root and the furthest head, checks its own `processor` record (keys, entry, access, descriptor SHA-256), and uses a manifest version only when the SHA-256 of its exact served text is the log's `manifest` record (`check_manifest`, G2-M6). Keeps no revision floor for rows (G2-L6). |
 | `keys.py` | The processor's key file (`ygg-processor keygen`). |
-| `export/worker.py` | The export worker: opens only `export-key-grant` grants for the lease's export ID and `bound-export-parameters` for its export ID and destination (1.2, G2-H2). |
+| `export/worker.py` | The export worker: opens only `export-key-grant` grants for the lease's export ID and `bound-export-parameters` for its export ID and destination (1.2, G2-H2); deletes what it wrote of a failed or cancelled export and confirms the server's purges (G2-L4). |
 | `runner.py`, `job.py` | Opens grants under the verified root, the job's parameters only as `bound-job-parameters` of the lease's job (1.2), member inputs as version 2 bound to the lease's parents (with `check_key_mode`), decrypts granted inputs (streaming assets into a per-job directory deleted with the job), seals outputs to the epoch key from the verified log as version 2 objects signed with the processor's key, and states `parametersHash` as the HMAC of §4.2. |
 
 ## De-identification (`packages/deid`)

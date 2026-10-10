@@ -868,6 +868,10 @@ export interface paths {
          * Delete Passkey
          * @description Remove a passkey from the account and end the sessions it opened (the current one
          *     included). Key-bundle slots are the client's to update (a signed change, specs/ygg1 §11.5).
+         *
+         *     Needs a session opened with a passkey: the one being removed, or one that unlocks the keys
+         *     while any passkey of the account does (review finding G2-L5); otherwise 403
+         *     `passkey-session-required`.
          */
         delete: operations["me_delete_passkey"];
         options?: never;
@@ -5751,6 +5755,11 @@ export interface components {
              * @description The authenticator supports the PRF extension, so it can unlock keys.
              */
             prf: boolean;
+            /**
+             * Removable
+             * @description This session may delete it (`DELETE /v1/me/passkeys/{id}`; review finding G2-L5).
+             */
+            removable: boolean;
         };
         /** PasskeyRegistration */
         PasskeyRegistration: {

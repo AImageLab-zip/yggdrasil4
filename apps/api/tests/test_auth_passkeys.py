@@ -1,4 +1,6 @@
 import base64
+import os
+import uuid
 from typing import Any
 
 import httpx2
@@ -112,14 +114,100 @@ async def test_rejects_wrong_origin_replayed_challenge_and_unknown_credentials(
         assert (await fresh.post("/v1/auth/passkey/verify", json=payload)).status_code == 400
 
 
-async def test_passkeys_can_be_deleted_only_by_their_owner(sign_in: SignIn) -> None:
+async def test_passkeys_can_be_deleted_only_by_their_owner(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
     owner, _ = await sign_in()
     stranger, _ = await sign_in()
-    passkey = (await register(owner, SoftAuthenticator(WEB_ORIGIN))).json()
+    authenticator = SoftAuthenticator(WEB_ORIGIN)
+    passkey = (await register(owner, authenticator)).json()
+    other = SoftAuthenticator(WEB_ORIGIN)
+    assert (await register(stranger, other)).status_code == 201
 
-    assert (await stranger.delete(f"/v1/me/passkeys/{passkey['id']}")).status_code == 404
-    assert (await owner.delete(f"/v1/me/passkeys/{passkey['id']}")).status_code == 204
+    async with make_client() as by_owner, make_client() as by_stranger:
+        assert (await passkey_sign_in(by_owner, authenticator)).status_code == 200
+        assert (await passkey_sign_in(by_stranger, other)).status_code == 200
+        url = f"/v1/me/passkeys/{passkey['id']}"
+        assert (await by_stranger.delete(url)).status_code == 404
+        assert (await by_owner.delete(url)).status_code == 204
     assert (await owner.get("/v1/me/passkeys")).json() == []
+
+
+def _id_of(listed: list[dict[str, Any]], authenticator: SoftAuthenticator) -> str:
+    credential_id = base64.b64encode(authenticator.credential_id).decode()
+    return next(str(p["id"]) for p in listed if p["credentialId"] == credential_id)
+
+
+async def test_an_email_code_session_cannot_delete_passkeys(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    """Review finding G2-L5: a mailbox alone must not take away the account's passkeys. It may
+    register one of its own and sign in with it, but that passkey holds no key slot (adding one
+    needs the identity's signature), so it can delete only itself."""
+    from test_auth_keys import b64, keys
+
+    otp, _ = await sign_in()
+    unlocks = SoftAuthenticator(WEB_ORIGIN)
+    signs_in = SoftAuthenticator(WEB_ORIGIN)
+    thief = SoftAuthenticator(WEB_ORIGIN)
+    for authenticator in (unlocks, signs_in):
+        assert (await register(otp, authenticator)).status_code == 201
+    slot = {
+        "id": str(uuid.uuid7()),
+        "kind": "passkey-prf",
+        "wrapped": b64(os.urandom(72)),
+        "credentialId": b64(unlocks.credential_id),
+    }
+    assert (await otp.put("/v1/me/keys", json=keys(slots=[slot]))).status_code == 200
+    listed = (await otp.get("/v1/me/passkeys")).json()
+    unlocks_id, signs_in_id = _id_of(listed, unlocks), _id_of(listed, signs_in)
+    assert [p["removable"] for p in listed] == [False, False]
+
+    for passkey_id in (unlocks_id, signs_in_id):
+        refused = await otp.delete(f"/v1/me/passkeys/{passkey_id}")
+        assert refused.status_code == 403
+        assert problem_type(refused) == "passkey-session-required"
+
+    # The mailbox's own passkey: it signs in, deletes nothing but itself.
+    assert (await register(otp, thief)).status_code == 201
+    async with make_client() as by_thief:
+        assert (await passkey_sign_in(by_thief, thief)).status_code == 200
+        listed = (await by_thief.get("/v1/me/passkeys")).json()
+        thief_id = _id_of(listed, thief)
+        assert {p["id"]: p["removable"] for p in listed} == {
+            unlocks_id: False,
+            signs_in_id: False,
+            thief_id: True,
+        }
+        for passkey_id in (unlocks_id, signs_in_id):
+            refused = await by_thief.delete(f"/v1/me/passkeys/{passkey_id}")
+            assert refused.status_code == 403
+            assert problem_type(refused) == "passkey-session-required"
+        assert (await by_thief.delete(f"/v1/me/passkeys/{thief_id}")).status_code == 204
+        assert (await by_thief.get("/v1/me")).status_code == 401
+
+    # A sign-in-only passkey cannot delete the one that unlocks; that one can delete it.
+    async with make_client() as by_signs_in, make_client() as by_unlocks:
+        assert (await passkey_sign_in(by_signs_in, signs_in)).status_code == 200
+        refused = await by_signs_in.delete(f"/v1/me/passkeys/{unlocks_id}")
+        assert refused.status_code == 403
+        assert (await passkey_sign_in(by_unlocks, unlocks)).status_code == 200
+        assert all(p["removable"] for p in (await by_unlocks.get("/v1/me/passkeys")).json())
+        assert (await by_unlocks.delete(f"/v1/me/passkeys/{signs_in_id}")).status_code == 204
+    assert [p["id"] for p in (await otp.get("/v1/me/passkeys")).json()] == [unlocks_id]
+
+
+async def test_without_unlocking_passkeys_any_passkey_session_deletes(
+    sign_in: SignIn, make_client: ClientFactory
+) -> None:
+    otp, _ = await sign_in()
+    first, second = SoftAuthenticator(WEB_ORIGIN), SoftAuthenticator(WEB_ORIGIN)
+    for authenticator in (first, second):
+        assert (await register(otp, authenticator)).status_code == 201
+    first_id = _id_of((await otp.get("/v1/me/passkeys")).json(), first)
+    async with make_client() as by_second:
+        assert (await passkey_sign_in(by_second, second)).status_code == 200
+        assert (await by_second.delete(f"/v1/me/passkeys/{first_id}")).status_code == 204
 
 
 async def test_suspended_account_cannot_sign_in_with_a_passkey(

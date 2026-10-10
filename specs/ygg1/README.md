@@ -322,6 +322,8 @@ A reader MUST verify `σ` before it trusts the object: it rebuilds the message f
 
 Because the message binds the sealed key and the content, a server that opens a key the processor sealed to a forged `pk_e` and re-seals it to the real one breaks the signature, and so does one that substitutes its own key, object, revision, epoch or ciphertext. HPKE's authenticated mode (`mode_auth`) would also authenticate the sender, but pyca `cryptography` (50) offers only the base mode, and the processors' Ed25519 keys are already in the signed log.
 
+What the signature does not bind (note, 1.2; review finding G2-I3): a derived asset's job, target and series. They are plaintext columns, and a derived asset carries no context-bound metadata (§4.1), so a server can list a validly signed derived asset under another job, target or series. A reader MUST therefore reach a derived asset only through a verified payload that names it: an `annotation-payload` the processor signed, bound to its target and task (§4.1), whose asset IDs the reader then opens. It MUST NOT treat an asset as a result of a job, or of a target, because the server lists it under that job, target or series.
+
 ## 7. Object IDs
 
 Clients and processors generate the IDs of the objects they encrypt, because the IDs are bound into the ciphertext. Since version 1.2 this includes the IDs of jobs and exports, which their parameters and an export's grants bind (§4.2, §4.3, §6.1). They MUST be UUIDv7 (RFC 9562 §5.7): a 48-bit Unix millisecond timestamp, version 7, 74 random bits and variant `10`. The server validates their format and uniqueness. Both reference implementations include a generator that does not depend on a standard-library UUIDv7.
@@ -508,6 +510,8 @@ message = "YGG1-BUNDLE" ‖ u8(1) ‖ userId ‖ D(p) ‖ D(k)
 
 The server stores `k` only if `σ` verifies under the stored `ed25519` (`authentication-failed`), `D(p)` is the digest of what it stores at that moment and `k` keeps the stored public keys. Binding `D(p)` makes a signature good for one transition only: it cannot be replayed once the keys have changed, nor applied to keys the signer never saw. The message starts with a different domain string than a log record's (`"YGG1-REC"`, §13.1), so neither can stand for the other.
 
+Restored keys (note, 1.2; review finding G2-I4): "once the keys have changed" holds only while the stored keys never return to an earlier state. A server that puts back keys an update replaced (the reference server's `ygg-admin restore-keys`, or a database rollback) makes every update signed from those keys verify again, so whoever kept such an update can re-apply it. It re-applies a transition the identity signed, never a new one. Nothing in the format detects it; the reference server records each restore in the instance audit chain (`user.keys-restore`).
+
 ## 12. Project epochs
 
 ### 12.1 Epoch keys
@@ -653,6 +657,8 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 - A new member trusts the log on first contact, so the server could show them a forged project with admins of its own, or a forged history that admits the real admins with their real keys. Comparing a project safety code (§15.1) with a known admin detects either, as it does the reverse; comparing identity safety codes detects only the first (G2-H1). Until the member compares one, the first contact is unchecked.
 - An admin can sign anything the log allows, including removing other admins.
 - The server can withhold the newest records. A client cannot detect that alone, but it never accepts a history that rewrites what it has already replayed.
+- An identity reset (§10, §11.5) gives the account a new identity, which opens none of the trust entries the old one sealed (§10.1): every project is a first contact again for that account, with the same limits as a new member's until it compares a project safety code (review finding G2-L6).
+- Processors keep no per-row revision state between jobs (the reference SDK persists only its trust pin), so each job is a first sight of every row's metadata revision: the server can serve them an older revision whose binding still holds (§4.1; G2-L6).
 - `invitation` records carry the invitee's email, so everyone who reads the log (every member and every processor) sees the email of every invitee. Version 1.1 keeps this (decided in WP-46): a salted hash would still be open to a dictionary search by anyone who holds the log, the server knows the emails anyway, and records already signed cannot be rewritten.
 
 ## 15. Safety codes

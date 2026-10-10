@@ -45,6 +45,10 @@ const messages = defineMessages({
     id: "errors.passkeyExists",
     defaultMessage: "This passkey is already registered.",
   },
+  passkeySessionRequired: {
+    id: "errors.passkeySessionRequired",
+    defaultMessage: "Sign in with a passkey that unlocks your keys to delete passkeys.",
+  },
   passkeyCancelled: {
     id: "errors.passkeyCancelled",
     defaultMessage: "The passkey prompt was cancelled or timed out.",
@@ -155,6 +159,8 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.passkeyInvalid);
       case "passkey-exists":
         return intl.formatMessage(messages.passkeyExists);
+      case "passkey-session-required":
+        return intl.formatMessage(messages.passkeySessionRequired);
       case "confirmation-mismatch":
         return intl.formatMessage(messages.confirmationMismatch);
       case "status-transition":

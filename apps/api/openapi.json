@@ -6225,6 +6225,11 @@
             "description": "The authenticator supports the PRF extension, so it can unlock keys.",
             "title": "Prf",
             "type": "boolean"
+          },
+          "removable": {
+            "description": "This session may delete it (`DELETE /v1/me/passkeys/{id}`; review finding G2-L5).",
+            "title": "Removable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6235,7 +6240,8 @@
           "prf",
           "backedUp",
           "createdAt",
-          "lastUsedAt"
+          "lastUsedAt",
+          "removable"
         ],
         "title": "PasskeyCredential",
         "type": "object"
@@ -12625,7 +12631,7 @@
     },
     "/v1/me/passkeys/{passkey_id}": {
       "delete": {
-        "description": "Remove a passkey from the account and end the sessions it opened (the current one\nincluded). Key-bundle slots are the client's to update (a signed change, specs/ygg1 \u00a711.5).",
+        "description": "Remove a passkey from the account and end the sessions it opened (the current one\nincluded). Key-bundle slots are the client's to update (a signed change, specs/ygg1 \u00a711.5).\n\nNeeds a session opened with a passkey: the one being removed, or one that unlocks the keys\nwhile any passkey of the account does (review finding G2-L5); otherwise 403\n`passkey-session-required`.",
         "operationId": "me_delete_passkey",
         "parameters": [
           {

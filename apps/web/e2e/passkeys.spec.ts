@@ -51,10 +51,24 @@ test("delete a passkey", async ({ page }) => {
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toContainText("Unnamed passkey");
 
+  // Review finding G2-L5: an email-code session cannot delete passkeys.
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await expect(
+    page.getByText("A session from an email code cannot delete passkeys.", { exact: false }),
+  ).toBeVisible();
+
+  await accountMenu(page, email, "Sign out");
+  await page.getByRole("button", { name: "Sign in with passkey" }).click();
+  await expect(page).toHaveURL("/");
+  await page.goto("/passkeys");
   await page.getByRole("button", { name: "Delete" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete this passkey?" });
   await dialog.getByRole("button", { name: "Delete" }).click();
 
+  // The passkey opened this session, which ends with it.
+  await expect(page).toHaveURL(/\/sign-in/);
+  await signInWithOtp(page, email);
+  await page.goto("/passkeys");
   await expect(page.getByText("No passkeys yet.")).toBeVisible();
 });
 

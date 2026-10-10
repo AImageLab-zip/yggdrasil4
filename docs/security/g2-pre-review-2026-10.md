@@ -7,7 +7,7 @@ A cryptography review of the G2 package, run before it goes to the external revi
 - **Mode:** read-only. The reviewer read YGG1 (`specs/ygg1/README.md`) in full, both reference implementations (`packages/crypto/src/*`, `sdk/python-processor/src/yggdrasil_processor/crypto.py`, `trust.py`, `runner.py`), the crypto worker's RPC surface (`apps/web/src/crypto/service.ts`), the web paths that build grants and scopes, the export worker and the export link handling, and spot-checked the internal review's H and M resolutions. Parts of the web app, export and internal-review sweeps were done with helper agents; the cited lines of every finding were re-read before it was included.
 - **Tests run, all passing:** `pnpm --filter @yggdrasil/crypto test` (338 passed); the Python crypto, vector, trust and interop tests with `YGG_REQUIRE_INTEROP=1` (382 passed, 1 skipped by design).
 - **Severity:** H (high), M (medium), L (low), I (informational). Each finding's *Scope* says whether its fix needs a YGG1 change (and therefore a contracts release, `specs/README.md`) or code and docs only.
-- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes come in eight batches, one pull request each (*Fix batches*, below).
+- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes came in eight batches (*Fix batches*, below), merged as PRs #101 to #107 (batches 7 and 8 together). All 19 findings are resolved: 15 fixed, 1 noted for the next format version (G2-I1) and 3 documented as limits (G2-L6, G2-I3, G2-I4).
 
 **Count by severity:**
 
@@ -271,7 +271,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Threat model §4 says the mailbox "cannot replace or wipe" the keys. True, but passkeys are wipeable.
 - **Fix:** once an account has a passkey, require a passkey-backed session (or a signed request, as in §11.5) to delete one.
 - **Scope:** code and docs. Medium confidence on user-visible impact.
-- **Resolution:** Open (batch 7).
+- **Resolution:** **Fixed in batch 7** (PR #107). Deleting a passkey (`DELETE /v1/me/passkeys/{id}`) needs a session opened with a passkey: the one being deleted, or, while any of the account's passkeys holds a `passkey-prf` key slot, one of those (`_removable` in `auth/passkeys.py`); otherwise 403 `passkey-session-required`. A plain passkey session would not do: the mailbox can register a passkey and sign in with it, but only a change signed by the identity adds a slot (YGG1 §11.5), so a mailbox alone deletes only the passkey it added. Accounts whose passkeys unlock nothing keep the mailbox as their strongest factor (threat model §4). The passkey list says which passkeys this session may delete (`removable`); the Passkeys page shows Delete only for those and explains why. Registration still takes any session, so the superadmin bootstrap and recovery (a lost passkey's slot removed on the Security page with the recovery code, then the passkey; or a superadmin's "Remove passkey") work as before. The authorization sweep has a new gate, `PASSKEY_SESSION`. Tests: `apps/api/tests/test_auth_passkeys.py::test_an_email_code_session_cannot_delete_passkeys` (the attack: an email-code session, and a passkey the mailbox registered, refused for the account's passkeys), `::test_without_unlocking_passkeys_any_passkey_session_deletes`, `::test_passkeys_can_be_deleted_only_by_their_owner`; `test_authz_sweep.py` (`me_delete_passkey`); `apps/web/e2e/passkeys.spec.ts` › "delete a passkey".
 
 ### G2-L6 — Undocumented first-contact situations
 
@@ -285,7 +285,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Neither is stated.
 - **Fix:** state both in limit 3. Optionally, have the SDK persist a revision floor per project next to its pin.
 - **Scope:** docs (code optional).
-- **Resolution:** Open (batch 8). **Batch 5** (PR #105) kept the SDK without a revision floor: its only persisted state is the optional trust pin (not kept when an anchored processor's state directory is read-only), a floor would be one entry per row across jobs running at once, and a lost file would undo it silently. The processor SDK README states the limit; batch 8 states it in limit 3.
+- **Resolution:** **Documented in batches 5 and 8** (PRs #105, #107). Batch 5 kept the SDK without a revision floor: its only persisted state is the optional trust pin (not kept when an anchored processor's state directory is read-only), a floor would be one entry per row across jobs running at once, and a lost file would undo it silently; the processor SDK README states it. Batch 8 states both situations in threat-model limit 3 (and limit 19, reviewer question 3), YGG1 §14.4, architecture §16 and the `reset-identity` help: processors and export workers see every row's revision for the first time on every job and export, and an identity reset makes every project a first contact again for that account, until it compares a project safety code. Docs only; no test.
 
 ### G2-I1 — The parameters-hash HMAC reuses the AEAD key (reviewer Q13)
 
@@ -309,7 +309,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - The signature covers the asset ID, header and sealed key. The asset's `target` and series are plaintext, and derived assets carry no bound `enc_meta`. This is safe as long as clients reach derived assets only through verified payloads that name them, which is the case for grant scope and export.
 - Say this explicitly in §6.2 and limit 19, so no future view lists derived assets by their plaintext parent.
 - **Scope:** docs.
-- **Resolution:** Open (batch 8).
+- **Resolution:** **Documented in batch 8** (PR #107): a note in YGG1 §6.2 (a reader MUST reach a derived asset only through a verified payload that names it, never by its plaintext job, target or series), threat-model limit 19 and reviewer question 12, and architecture §16. Re-checked: job grant scope, export scope and the mask loader (`annotate/labelmaps.ts`, rows by the IDs a verified payload names) already follow it. Docs only; no test.
 
 ### G2-I4 — `restore-keys` revives old bundle-update signatures
 
@@ -317,7 +317,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - After an operator restores an earlier key state, a previously signed update from that state verifies again.
 - Impact is low: it re-applies a change the user signed. It is an operator capability already covered by limit 22's spirit. Mention it in §11.5.
 - **Scope:** docs.
-- **Resolution:** Open (batch 8).
+- **Resolution:** **Documented in batch 8** (PR #107): a note in YGG1 §11.5 (a restore or a database rollback makes updates signed from the restored keys verify again; the reference server audits each restore), threat-model limit 23 and reviewer question 5, architecture §4 (key slots) and §16, and the `ygg-admin restore-keys` help. Docs only; no test.
 
 ---
 
@@ -386,9 +386,9 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
 | G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |
-| G2-L5 | 7 | Open |
-| G2-L6 | 8 (5) | Open (batch 5: no SDK floor, stated in the SDK README; docs in batch 8) |
+| G2-L5 | 7 | Fixed (batch 7, PR #107; `apps/api/tests/test_auth_passkeys.py`, `test_authz_sweep.py`, `e2e/passkeys.spec.ts`) |
+| G2-L6 | 8 (5) | Documented (SDK README, PR #105; limit 3, YGG1 §14.4, PR #107) |
 | G2-I1 | 1 | Noted in YGG1 1.2 §4.2 (PR #101) |
 | G2-I2 | 1 (note), 2 | Noted in YGG1 1.2 §12.5 (PR #101); fixed in batch 2 (PR #102) |
-| G2-I3 | 8 | Open |
-| G2-I4 | 8 | Open |
+| G2-I3 | 8 | Documented (YGG1 §6.2, limit 19, PR #107) |
+| G2-I4 | 8 | Documented (YGG1 §11.5, limit 23, PR #107) |

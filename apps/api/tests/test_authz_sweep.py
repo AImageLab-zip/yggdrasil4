@@ -62,6 +62,9 @@ class Gate(Enum):
     """Any session, including a superadmin's before their passkey (`SignedIn`)."""
     USER = "user"
     """A full session (`CurrentAuth`): any active account."""
+    PASSKEY_SESSION = "passkey-session"
+    """A full session opened with a passkey (deleting passkeys, review finding G2-L5); an
+    emailed code's gets 403 `passkey-session-required`."""
     CO_MEMBER = "co-member"
     """A full session that shares a project with the user named in the path, where one of the
     two is active: invitees and members awaiting their key see the members (architecture §7)."""
@@ -124,7 +127,7 @@ GATES: dict[str, GateSpec] = {
     "me_list_passkeys": Gate.SIGNED_IN,
     "me_start_passkey_registration": Gate.SIGNED_IN,
     "me_register_passkey": Gate.SIGNED_IN,
-    "me_delete_passkey": Gate.USER,
+    "me_delete_passkey": Gate.PASSKEY_SESSION,
     "me_list_my_invitations": Gate.USER,
     "me_invitation_log": Gate.INVITEE,
     "me_get_keys": Gate.USER,
@@ -294,6 +297,8 @@ class Actor:
     full: bool = True
     """A full session (not a superadmin before their passkey)."""
     superadmin: bool = False
+    passkey: bool = False
+    """Signed in with a passkey (the superadmin's session)."""
 
 
 @dataclass
@@ -372,6 +377,8 @@ def refusal(
         return 403  # passkey-required
     if gate is Gate.USER:
         return None
+    if gate is Gate.PASSKEY_SESSION:
+        return None if actor.passkey else 403
     if gate is Gate.SUPERADMIN:
         return None if actor.superadmin else 403
     if gate is Gate.CO_MEMBER:
@@ -511,7 +518,7 @@ async def bench(
             granted = permissions_of(role, flags) if active else frozenset()
             bench.actors.append(Actor(name, http, granted, member=active, pending=pending))
 
-        bench.actors.append(Actor("superadmin", superadmin, superadmin=True))
+        bench.actors.append(Actor("superadmin", superadmin, superadmin=True, passkey=True))
         # A superadmin who signed in by email only: may only register a passkey.
         email = f"root-otp-{uuid.uuid4().hex[:8]}@example.org"
         user = await create_user(sessionmaker, email, is_superadmin=True)
