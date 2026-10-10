@@ -11,7 +11,7 @@
  * names (the worker's `processorOf`).
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { uuidv7 } from "@yggdrasil/crypto";
+import { statementHash, uuidv7 } from "@yggdrasil/crypto";
 import { type ExportWorkerDescriptor, validate } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
@@ -497,7 +497,13 @@ export const exportErrorQuery = (projectId: string, row: ExportRow) =>
       const content = detail.error.content;
       const [opened] = await keyWorker().openJobLogs(
         projectId,
-        { id: row.id, processor: row.worker },
+        {
+          id: row.id,
+          processor: row.worker,
+          statementHash: detail.statement
+            ? statementHash(fromBase64(detail.statement.statement))
+            : null,
+        },
         [
           {
             id: detail.error.id,

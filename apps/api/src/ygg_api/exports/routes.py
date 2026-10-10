@@ -229,6 +229,9 @@ class ExportDetail(ExportOut):
     """The sealed, signed details the worker gave when it failed the export, if any."""
     location: JobError | None
     """`worker` destination: the sealed, signed note of where the worker stored the archive."""
+    statement: SignedStatement | None
+    """The export statement the creating admin signed (YGG1 1.3 §6.3); its SHA-256 is what the
+    worker's version 2 signatures of `error` and `location` bind (§6.2). Null before 1.3."""
     inputs: list[ExportInputOut]
     """A page of the granted objects, in ID order."""
     next: str | None
@@ -715,6 +718,9 @@ async def get_export(
         parameters=GrantedPayload.model_validate(export.parameters),
         error=JobError.model_validate(export.error) if export.error else None,
         location=JobError.model_validate(export.location) if export.location else None,
+        statement=None
+        if export.statement is None or export.statement_signature is None
+        else SignedStatement(statement=export.statement, signature=export.statement_signature),
         inputs=[
             ExportInputOut(kind=row.kind, id=row.object_id, revision=row.revision, epoch=row.epoch)
             for row in rows

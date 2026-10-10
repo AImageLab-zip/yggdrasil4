@@ -1193,6 +1193,7 @@
   "processors.register.perJob": "Per-job access: each job grants only the keys of its inputs.",
   "processors.register.submit": "Sign and register",
   "processors.register.title": "Register a processor",
+  "processors.removedProposer": "{name} (removed processor)",
   "processors.run.cancel": "Cancel",
   "processors.run.fullAccess": "This processor holds the project key (full-project access).",
   "processors.run.grants": "Per-job access: only the keys of these inputs are re-sealed to the processor.",

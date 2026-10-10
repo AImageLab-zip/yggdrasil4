@@ -14,6 +14,7 @@ What a job writes (WP-29b) is recorded as its outputs: each derived asset with t
 requested for, and each result annotation. Its log lines are sealed `job-log` small objects.
 """
 
+import hashlib
 import uuid
 from datetime import datetime
 from enum import StrEnum
@@ -183,6 +184,17 @@ class Job(IdMixin, TimestampMixin, Base):
     """Leases that expired; the third makes the job `expired`."""
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The failure's sealed details (`JobError`: an ID and a `job-log` small object)."""
+    statement: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The job statement the triggering member signed (YGG1 1.3 §6.3; plaintext, spec §4): the
+    job's ID, processor, targets, parameters and grants, which the processor verifies against the
+    signed log. Null for jobs created before 1.3, which processors refuse."""
+    statement_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The member's Ed25519 signature over `statement`."""
+
+    @property
+    def statement_hash(self) -> bytes | None:
+        """`H(statement)`, which the processor's version 2 output signatures bind (§6.2)."""
+        return None if self.statement is None else hashlib.sha256(self.statement).digest()
 
 
 class JobInput(Base):

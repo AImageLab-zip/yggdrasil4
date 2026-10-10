@@ -45,11 +45,14 @@ from .crypto import (
     EpochWrap,
     LogState,
     Output,
+    StatementGrant,
+    StatementTarget,
     Ygg1Error,
     check_key_mode,
     derive_object_key,
     encrypt_asset,
     epoch_secret,
+    grants_digest,
     open_bound_object,
     open_epoch_chain,
     open_key,
@@ -58,7 +61,11 @@ from .crypto import (
     seal_bound_object,
     seal_key,
     sign_output,
+    statement_hash,
+    statement_parameters,
     uuid7,
+    verify_job_statement,
+    verify_output,
 )
 from .job import Annotation, Asset, Entity, Job, JobCancelled, OutputAsset, input_suffix
 from .keys import ProcessorKeys
@@ -71,8 +78,11 @@ log = logging.getLogger("yggdrasil_processor")
 ProcessorFunction = Callable[[Job], None] | Callable[[Job], Awaitable[None]]
 
 _PARENT_KIND = {"study": "patient", "series": "study"}
-_MEMBER_KINDS = frozenset({"patient", "study", "series"})
-"""Kinds only members write (specs/ygg1 §2.3): their keys are ``derived``, never ``sealed``."""
+_ENTITY_KINDS = frozenset({"patient", "study", "series"})
+"""Kinds only members write (specs/ygg1 §2.3): their keys are ``derived``, never ``sealed``.
+Assets and annotations have either writer: the lease says which (a source asset carries
+metadata, an annotation's envelope names its author), and a processor's output must carry a
+signature that verifies (§6.2) before its ``sealed`` key is used (YGG1 1.3; R1-M3)."""
 
 _BATCH = 50
 """Assets per upload request and annotations per results request."""
@@ -128,22 +138,33 @@ class Context:
         return self.verified.manifest
 
     def seal(
-        self, object_id: str, plaintext: bytes, context: BoundContext, revision: int = 0
+        self,
+        object_id: str,
+        plaintext: bytes,
+        context: BoundContext,
+        revision: int = 0,
+        *,
+        statement: bytes | None,
     ) -> dict[str, Any]:
         """A signed ``SealedPayload``: a context-bound small object (YGG1 1.1 §4.1, version 2)
         under a fresh key sealed to the epoch key, with the processor's output signature over
         the sealed key and the ciphertext (§6.2). ``context`` is a ``job-log`` (log lines,
-        failure details) or ``annotation-payload`` context."""
+        failure details) or ``annotation-payload`` context. ``statement`` is the hash of the
+        verified job or export statement (YGG1 1.3: a version 2 signature); None only for the
+        failure details of one refused before its statement verified (version 1)."""
         key = random_object_key()
         sealed_key = self.seal_key(object_id, key)
         ciphertext = seal_bound_object(
             key, plaintext, context, object_id=object_id, revision=revision
         )
+        signature = self.sign(
+            context.type, object_id, sealed_key, ciphertext, revision, statement=statement
+        )
         return {
             "epoch": self.epoch,
             "sealedKey": _b64(sealed_key),
             "ciphertext": _b64(ciphertext),
-            "signature": _b64(self.sign(context.type, object_id, sealed_key, ciphertext, revision)),
+            "signature": _b64(signature),
         }
 
     def seal_key(self, object_id: str, key: bytes) -> bytes:
@@ -156,10 +177,18 @@ class Context:
         )
 
     def sign(
-        self, output_type: str, object_id: str, sealed_key: bytes, content: bytes, revision: int = 0
+        self,
+        output_type: str,
+        object_id: str,
+        sealed_key: bytes,
+        content: bytes,
+        revision: int = 0,
+        *,
+        statement: bytes | None,
     ) -> bytes:
         """The output signature (§6.2) under the verified root: ``content`` is an asset's
-        37-byte container header or a sealed small object."""
+        37-byte container header or a sealed small object; ``statement`` the hash of the job's
+        or export's statement (version 2, YGG1 1.3), None for version 1."""
         return sign_output(
             self.signing_seed,
             self.state.root,
@@ -171,6 +200,7 @@ class Context:
                 sealed_key=sealed_key,
                 content=content,
                 revision=revision,
+                statement_hash=statement,
             ),
         )
 
@@ -210,6 +240,9 @@ class _Run:
     lines: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
     lines_lock: threading.Lock = field(default_factory=threading.Lock)
     seq: int = field(default_factory=lambda: time.time_ns() // 1000)
+    statement: bytes | None = None
+    """The hash of the job's statement once it verified (YGG1 1.3 §6.3): every output's
+    signature binds it (§6.2, version 2)."""
 
     @property
     def job_id(self) -> str:
@@ -265,7 +298,10 @@ class _Run:
                             "seq": seq,
                             "time": _now(),
                             "content": context.seal(
-                                line_id, content, BoundContext.job_log(context.project, self.job_id)
+                                line_id,
+                                content,
+                                BoundContext.job_log(context.project, self.job_id),
+                                statement=self.statement,
                             ),
                         }
                     )
@@ -314,6 +350,65 @@ class _Run:
             except httpx2.TransportError as error:
                 log.warning("job %s: heartbeat failed: %s", self.job_id, error)
 
+    # --- The statement ------------------------------------------------------------------------
+
+    def _check_statement(self) -> bytes:
+        signed = self.lease.get("statement")
+        if not isinstance(signed, dict):
+            raise TrustError(
+                f"job {self.job_id} carries no signed statement (created before YGG1 1.3, or not "
+                "by a member's client): trigger it again"
+            )
+        state = self.runner.context.state
+        granted = self.lease.get("parameters")
+        per_job = self.runner.context.verified.registration.access == "per-job"
+        grants = None
+        if per_job:
+            grants = grants_digest(
+                StatementGrant(
+                    str(obj["envelope"]["id"] if obj["kind"] == "annotation" else obj["id"]),
+                    int(obj["key"]["epoch"]),
+                    _unb64(obj["key"]["grant"]),
+                )
+                for obj in self.lease["objects"]
+                if "grant" in obj["key"]
+            )
+        data = _unb64(signed["statement"])
+        try:
+            verify_job_statement(
+                state,
+                data,
+                _unb64(signed["signature"]),
+                job_id=self.job_id,
+                processor_id=self.runner.processor_id,
+                targets=[StatementTarget(t["kind"], str(t["id"])) for t in self.lease["targets"]],
+                parameters=None
+                if granted is None
+                else statement_parameters(
+                    str(granted["id"]), int(granted["epoch"]), _unb64(granted["ciphertext"])
+                ),
+                grants=grants,
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the statement of job {self.job_id} does not verify: no member of the signed log "
+                f"asked for it as the lease states it ({error.code}: {error})"
+            ) from None
+        return statement_hash(data)
+
+    async def check_statement(self) -> None:
+        """The job statement (YGG1 1.3 §6.3; review finding R1-M3): signed by a member of the log
+        this processor replayed, for this job, this processor, the lease's targets, the exact
+        parameters and (per-job access) exactly the lease's grants. Grants and bound parameters
+        say which job a key belongs to, never who asked: without this check, a server could make
+        up a job, its inputs and its parameters under keys of its own. Checked before any key is
+        opened; a signer this replay does not know yet makes it read the log again once."""
+        try:
+            self.statement = self._check_statement()
+        except TrustError:
+            await self.runner.refresh()
+            self.statement = self._check_statement()
+
     # --- Inputs -------------------------------------------------------------------------------
 
     def open_grant(self, object_id: str, sealed: bytes, epoch: int) -> bytes:
@@ -335,18 +430,24 @@ class _Run:
                 f"({error.code})"
             ) from None
 
-    def object_key(self, object_id: str, access: dict[str, Any], kind: str) -> bytes:
+    def object_key(
+        self, object_id: str, access: dict[str, Any], kind: str, writer: str = "member"
+    ) -> bytes:
+        """An input's key: granted for this job (per-job access, covered by the statement), or
+        derived or opened under the epoch key (full-project access), in the key mode its kind
+        and writer admit (YGG1 §2.3; for every member-written kind since 1.3, review finding
+        R1-M3). A processor's ``sealed`` output is used only once its signature verifies
+        (:meth:`check_written_by`)."""
         epoch = int(access["epoch"])
         if "grant" in access:
             return self.open_grant(object_id, _unb64(access["grant"]), epoch)
         epoch_key = self.runner.context.epoch_keys.get(epoch)
         if epoch_key is None:
             raise TrustError(f"no key of epoch {epoch}: this processor holds no project key")
-        if kind in _MEMBER_KINDS:
-            try:
-                check_key_mode(kind, "member", str(access.get("mode")))
-            except Ygg1Error as error:
-                raise TrustError(f"{kind} {object_id}: {error}") from None
+        try:
+            check_key_mode(kind, writer, str(access.get("mode")))
+        except Ygg1Error as error:
+            raise TrustError(f"{kind} {object_id}: {error}") from None
         if access.get("mode") == "derived":
             return derive_object_key(epoch_secret(self.runner.project, epoch_key), object_id)
         return open_key(
@@ -356,6 +457,39 @@ class _Run:
             subject_id=object_id,
             epoch=epoch,
         )
+
+    def check_written_by(
+        self, obj: dict[str, Any], output_type: str, object_id: str, content: bytes, revision: int
+    ) -> None:
+        """A processor's ``sealed`` output among the inputs (full-project access): its signature
+        (§6.2) must verify against a processor of the replayed log, over the sealed key the
+        lease gives and ``content`` (an asset's header, an annotation's payload). Anyone can
+        seal a key to the epoch key, the server included (YGG1 §2.2, §2.3)."""
+        access = obj["key"]
+        written = obj.get("writtenBy")
+        if not isinstance(written, dict):
+            raise TrustError(f"{output_type} {object_id}: a sealed input without its signature")
+        statement = written.get("statementHash")
+        try:
+            verify_output(
+                self.runner.context.state,
+                Output(
+                    processor_id=str(written["processor"]),
+                    type=output_type,
+                    object_id=object_id,
+                    epoch=int(access["epoch"]),
+                    sealed_key=_unb64(access["sealedKey"]),
+                    content=content,
+                    revision=revision,
+                    statement_hash=None if statement is None else _unb64(statement),
+                ),
+                _unb64(written["signature"]),
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"{output_type} {object_id}: no processor of the signed log signed it "
+                f"({error.code})"
+            ) from None
 
     def parameters(self) -> tuple[dict[str, Any], str]:
         granted = self.lease.get("parameters")
@@ -440,6 +574,9 @@ class _Run:
             mode = access.get("mode")
             if mode is not None and header.key_mode != mode:
                 raise TrustError(f"asset {asset_id} has another key mode than its key")
+            if mode == "sealed":
+                # A processor's output: trusted only with its signature over this header.
+                self.check_written_by(obj, "asset", asset_id, header.raw, 0)
 
         def fresh() -> tuple[Any, AssetDecryptor]:
             return hashlib.sha256(), AssetDecryptor(
@@ -499,8 +636,10 @@ class _Run:
             raise TrustError(f"asset {asset_id} does not have the SHA-256 the lease states")
 
     async def prepare(self) -> Job:
+        # The statement first: nothing is opened for a job no member asked for.
+        await self.check_statement()
         context = self.runner.context
-        # Parameters first: invalid ones fail the job before anything is downloaded.
+        # Parameters next: invalid ones fail the job before anything is downloaded.
         parameters, parameters_hash = self.parameters()
         entities: dict[str, Entity] = {}
         assets: dict[str, Asset] = {}
@@ -512,11 +651,21 @@ class _Run:
             kind = obj["kind"]
             if kind == "annotation":
                 envelope = obj["envelope"]
-                key = self.object_key(envelope["id"], obj["key"], kind)
-                payload = self.open_payload(key, envelope, _unb64(obj["payload"]))
+                actor = (envelope.get("provenance") or {}).get("actor") or {}
+                writer = "processor" if actor.get("kind") == "processor" else "member"
+                key = self.object_key(envelope["id"], obj["key"], kind, writer)
+                sealed = _unb64(obj["payload"])
+                if obj["key"].get("mode") == "sealed":
+                    self.check_written_by(
+                        obj, "annotation-payload", envelope["id"], sealed, int(envelope["revision"])
+                    )
+                payload = self.open_payload(key, envelope, sealed)
                 annotations.append(Annotation(envelope, json.loads(payload)))
                 continue
-            key = self.object_key(obj["id"], obj["key"], kind)
+            # A source asset carries its metadata (members write it); a derived asset, a
+            # processor's output, does not.
+            writer = "member" if kind in _ENTITY_KINDS or obj.get("meta") else "processor"
+            key = self.object_key(obj["id"], obj["key"], kind, writer)
             meta = None
             if obj.get("meta"):
                 meta = json.loads(self.open_meta(key, obj))
@@ -608,7 +757,7 @@ class _Run:
             _b64(sealed_key),
             context.epoch,
             # The header's hash is bound into every chunk under this key (§3.2, §6.2).
-            _b64(context.sign("asset", asset.id, sealed_key, header)),
+            _b64(context.sign("asset", asset.id, sealed_key, header, statement=self.statement)),
         )
 
     async def upload(self, assets: list[OutputAsset]) -> None:
@@ -731,6 +880,7 @@ class _Run:
                                 job.output_tasks[a.output],
                             ),
                             revision=1,
+                            statement=self.statement,
                         ),
                     }
                     if a.assets:
@@ -757,7 +907,10 @@ class _Run:
             details = {
                 "id": error_id,
                 "content": context.seal(
-                    error_id, content, BoundContext.job_log(context.project, self.job_id)
+                    error_id,
+                    content,
+                    BoundContext.job_log(context.project, self.job_id),
+                    statement=self.statement,
                 ),
             }
             try:

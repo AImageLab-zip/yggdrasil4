@@ -186,6 +186,7 @@ export class TestProcessor {
     sealedKey: Uint8Array,
     content: Uint8Array,
     revision = 0,
+    statementHash: Uint8Array | null = null,
   ): Promise<Uint8Array> {
     const root = await recordHash(this.log.at(1).record);
     return signOutput(this.identity.ed25519.privateKey, {
@@ -197,6 +198,7 @@ export class TestProcessor {
       epoch,
       sealedKey,
       content,
+      statementHash,
     });
   }
 
@@ -207,6 +209,7 @@ export class TestProcessor {
     plaintext: Uint8Array,
     context: BoundContext,
     revision = 0,
+    statementHash: Uint8Array | null = null,
   ): Promise<{ sealedKey: Uint8Array; ciphertext: Uint8Array; signature: Uint8Array }> {
     const key = randomObjectKey();
     const sealedKey = await sealKey(epoch.publicKey, key, {
@@ -216,7 +219,15 @@ export class TestProcessor {
     });
     const ciphertext = sealBoundObject(key, plaintext, { context, objectId, revision });
     const type = context.type as OutputType;
-    const signature = await this.sign(type, objectId, epoch.epoch, sealedKey, ciphertext, revision);
+    const signature = await this.sign(
+      type,
+      objectId,
+      epoch.epoch,
+      sealedKey,
+      ciphertext,
+      revision,
+      statementHash,
+    );
     return { sealedKey, ciphertext, signature };
   }
 }

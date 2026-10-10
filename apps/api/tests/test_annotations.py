@@ -308,6 +308,7 @@ async def test_create_read_list_and_envelope(lab: Lab) -> None:
         "keyMode": "derived",
         "sealedKey": None,
         "signature": None,
+        "statementHash": None,
     }
     assert annotation["siteId"] == lab.data.sites[0]
     assert list(contracts.validator(ENVELOPE).iter_errors(envelope(annotation))) == []

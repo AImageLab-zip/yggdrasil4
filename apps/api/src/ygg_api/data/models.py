@@ -202,3 +202,6 @@ class Asset(EncryptedRow, Base):
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
     processor outputs written since WP-49, which members' clients verify before trusting them."""
+    statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
+    that wrote it, which the version 2 output signature binds (§6.2; plaintext, spec §4)."""

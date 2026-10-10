@@ -2,13 +2,16 @@
  * Whose proposal a member sees (spec §10): a processor's annotation is named after the verified
  * descriptor of the registration that signed it (`OpenedAnnotation.signer`), with the version its
  * provenance states, never after the server's copy of the descriptor. Without a verified
- * descriptor the provenance names it: "Processor {entry} {version}".
+ * descriptor the provenance names it: "Processor {entry} {version}". A registration the verified
+ * log has removed is marked as such (YGG1 §6.2, review finding R1-L2): its earlier outputs still
+ * verify, but whoever kept its key could have written them.
  */
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
 import { createContext, type ReactNode, useContext } from "react";
 import { defineMessage, type IntlShape, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "../annotate/api.ts";
+import { projectKeysQuery } from "../projects/data.ts";
 import { descriptorCheckQuery, processorsQuery } from "./api.ts";
 
 export const processorLabel = defineMessage<{ id: string; version: string }>({
@@ -21,10 +24,17 @@ const namedLabel = defineMessage<{ name: string; version: string }>({
   defaultMessage: "{name} {version}",
 });
 
+const removedLabel = defineMessage<{ name: string }>({
+  id: "processors.removedProposer",
+  defaultMessage: "{name} (removed processor)",
+});
+
 /** Verified descriptors by registration ID. */
 type Verified = ReadonlyMap<string, ProcessorDescriptor>;
 
 const VerifiedDescriptors = createContext<Verified>(new Map());
+/** Registrations the verified log removed. */
+const RemovedProcessors = createContext<ReadonlySet<string>>(new Set());
 
 /** The verified descriptors of the project's processors, for the proposals below it. */
 export function ProcessorNamesProvider({
@@ -43,7 +53,17 @@ export function ProcessorNamesProvider({
     const check = checks[i]?.data;
     if (check?.status === "verified") verified.set(processor.id, check.descriptor);
   });
-  return <VerifiedDescriptors.Provider value={verified}>{children}</VerifiedDescriptors.Provider>;
+  // Removed according to the log this browser verified, never the server's status column.
+  const keys = useQuery(projectKeysQuery(projectId));
+  const log = keys.data?.log;
+  const removed = new Set<string>(
+    log && "processors" in log ? log.processors.filter((p) => !p.active).map((p) => p.id) : [],
+  );
+  return (
+    <VerifiedDescriptors.Provider value={verified}>
+      <RemovedProcessors.Provider value={removed}>{children}</RemovedProcessors.Provider>
+    </VerifiedDescriptors.Provider>
+  );
 }
 
 /** The name of a processor annotation's author, from what `verified` holds. */
@@ -51,16 +71,20 @@ export function proposerName(
   intl: IntlShape,
   verified: Verified,
   { row, signer }: Pick<OpenedAnnotation, "row" | "signer">,
+  removed: ReadonlySet<string> = new Set(),
 ): string {
   const actor = row.provenance.actor;
   const descriptor = signer === undefined ? undefined : verified.get(signer);
-  if (actor.kind === "processor" && descriptor) {
-    return intl.formatMessage(namedLabel, { name: descriptor.name, version: actor.version });
-  }
-  return intl.formatMessage(processorLabel, {
-    id: actor.id,
-    version: actor.kind === "processor" ? actor.version : "",
-  });
+  const name =
+    actor.kind === "processor" && descriptor
+      ? intl.formatMessage(namedLabel, { name: descriptor.name, version: actor.version })
+      : intl.formatMessage(processorLabel, {
+          id: actor.id,
+          version: actor.kind === "processor" ? actor.version : "",
+        });
+  return signer !== undefined && removed.has(signer)
+    ? intl.formatMessage(removedLabel, { name })
+    : name;
 }
 
 /** `proposerName` with the descriptors of the nearest `ProcessorNamesProvider`. */
@@ -69,5 +93,6 @@ export function useProposerName(): (
 ) => string {
   const intl = useIntl();
   const verified = useContext(VerifiedDescriptors);
-  return (annotation) => proposerName(intl, verified, annotation);
+  const removed = useContext(RemovedProcessors);
+  return (annotation) => proposerName(intl, verified, annotation, removed);
 }

@@ -61,6 +61,7 @@ from ..crypto import (
     Ygg1Error,
     open_bound_object,
     open_key,
+    statement_hash,
     statement_parameters,
     uuid7,
     verify_export_statement,
@@ -242,6 +243,8 @@ class _Export:
         self.objects_done = 0
         self.bytes_done = 0
         self.open_sink: Sink | None = None
+        self.statement: bytes | None = None
+        """The hash of the export's statement once it verified: notes bind it (YGG1 1.3 §6.2)."""
         self.created = native.uuid7_time(self.export_id)
         limits = lease.get("limits") or {}
         settings = worker.settings
@@ -365,10 +368,11 @@ class _Export:
                 "or not by an admin's client): create it again"
             )
         granted = self.lease["parameters"]
+        data = _unb64(signed["statement"])
         try:
             verify_export_statement(
                 self.worker.runner.context.state,
-                _unb64(signed["statement"]),
+                data,
                 _unb64(signed["signature"]),
                 export_id=self.export_id,
                 worker_id=self.worker.runner.processor_id,
@@ -383,6 +387,7 @@ class _Export:
                 f"the statement of export {self.export_id} does not verify: no admin of the "
                 f"signed log asked for it as the lease states it ({error.code}: {error})"
             ) from None
+        self.statement = statement_hash(data)
 
     def parameters(self) -> Parameters:
         """The admin's choices (YGG1 1.2 §4.3): bound to the export ID and the destination of
@@ -1533,6 +1538,7 @@ class _Export:
             folder = self.worker.settings.output_dir or Path()
             location = self.worker.seal_note(
                 self.export_id,
+                self.statement,
                 {
                     "level": "info",
                     "message": f"{socket.gethostname()}:{(folder / self.export_id).resolve()}",
@@ -1547,7 +1553,7 @@ class _Export:
 
     async def fail(self, message: str) -> None:
         details = self.worker.seal_note(
-            self.export_id, {"level": "error", "message": message[:10_000]}
+            self.export_id, self.statement, {"level": "error", "message": message[:10_000]}
         )
         try:
             await self.api.fail_export(self.export_id, self.lease_id, details)
@@ -1555,7 +1561,7 @@ class _Export:
             if error.slug == "epoch-mismatch":
                 await self.worker.runner.refresh()
                 details = self.worker.seal_note(
-                    self.export_id, {"level": "error", "message": message[:10_000]}
+                    self.export_id, self.statement, {"level": "error", "message": message[:10_000]}
                 )
                 await self.api.fail_export(self.export_id, self.lease_id, details)
                 return
@@ -1616,16 +1622,23 @@ class ExportWorker:
         """Stop claiming; the current export, if any, finishes first."""
         self._stopping.set()
 
-    def seal_note(self, export_id: str, entry: dict[str, Any]) -> dict[str, Any]:
+    def seal_note(
+        self, export_id: str, statement: bytes | None, entry: dict[str, Any]
+    ) -> dict[str, Any]:
         """A ``job-log`` small object bound to the project and the export, sealed to the epoch
-        and signed: failure details, or the ``worker`` destination's location."""
+        and signed, binding the hash of the export's verified ``statement`` (YGG1 1.3 §6.2,
+        version 2; None, version 1, only for the failure of an export refused before it
+        verified): failure details, or the ``worker`` destination's location."""
         context = self.runner.context
         note_id = uuid7()
         content = json.dumps(entry, separators=(",", ":")).encode()
         return {
             "id": note_id,
             "content": context.seal(
-                note_id, content, BoundContext.job_log(context.project, export_id)
+                note_id,
+                content,
+                BoundContext.job_log(context.project, export_id),
+                statement=statement,
             ),
         }
 

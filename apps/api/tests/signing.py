@@ -1,6 +1,7 @@
 """Identities and signed log records for tests, built with the SDK's record encoding."""
 
 import base64
+import os
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,10 +11,16 @@ from nacl.signing import SigningKey
 
 from yggdrasil_processor.crypto import (
     ExportStatement,
+    JobStatement,
     Record,
+    StatementGrant,
+    StatementTarget,
+    Ygg1Error,
     encode_record,
+    grants_digest,
     record_hash,
     sign_export_statement,
+    sign_job_statement,
     statement_parameters,
 )
 
@@ -45,6 +52,8 @@ class Log:
     project_id: uuid.UUID
     seq: int = 0
     head: bytes = bytes(32)
+    root: bytes | None = None
+    """The genesis record's hash, once this log signed it."""
 
     def sign(
         self,
@@ -61,8 +70,50 @@ class Log:
         )
         if advance:
             self.seq, self.head = self.seq + 1, record_hash(record)
+            if self.seq == 1:
+                self.root = self.head
         signature = identity.signing.sign(record).signature
         return {"record": b64(record), "signature": b64(signature), "signer": str(signer)}
+
+
+def job_statement(
+    identity: Identity,
+    signer: uuid.UUID | str,
+    root: bytes,
+    body: dict[str, Any],
+) -> dict[str, str]:
+    """The statement a member's client signs for a job create request ``body`` (YGG1 1.3 §6.3):
+    its ID, processor, targets, parameters and grants. A body the encoder refuses (a grant listed
+    twice) gets a statement of random bytes: the server refuses it before reading the statement."""
+    parameters = body.get("parameters")
+    grants = body.get("grants")
+    try:
+        data, signature = sign_job_statement(
+            bytes(identity.signing),
+            JobStatement(
+                root,
+                str(body["id"]),
+                str(signer),
+                str(body["processor"]),
+                tuple(StatementTarget(t["kind"], str(t["id"])) for t in body["targets"]),
+                None
+                if parameters is None
+                else statement_parameters(
+                    str(parameters["id"]),
+                    int(parameters["epoch"]),
+                    base64.b64decode(parameters["ciphertext"]),
+                ),
+                None
+                if grants is None
+                else grants_digest(
+                    StatementGrant(str(g["object"]), int(g["epoch"]), base64.b64decode(g["key"]))
+                    for g in grants
+                ),
+            ),
+        )
+    except Ygg1Error:
+        data, signature = os.urandom(100), os.urandom(64)
+    return {"statement": b64(data), "signature": b64(signature)}
 
 
 def export_statement(

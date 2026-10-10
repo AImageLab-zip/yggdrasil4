@@ -16,7 +16,7 @@
  * inputs from the checked descriptor only.
  */
 import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { uuidv7 } from "@yggdrasil/crypto";
+import { statementHash, uuidv7 } from "@yggdrasil/crypto";
 import type { ManifestProcessor, ProcessorDescriptor } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
@@ -223,7 +223,13 @@ export const jobLogQuery = (projectId: string, job: JobDetail) =>
         sealed.length > 0
           ? await keyWorker().openJobLogs(
               projectId,
-              { id: job.id, processor: job.processor },
+              {
+                id: job.id,
+                processor: job.processor,
+                statementHash: job.statement
+                  ? statementHash(fromBase64(job.statement.statement))
+                  : null,
+              },
               sealed,
             )
           : [];
@@ -520,6 +526,15 @@ export async function runJob(
     // cannot attach them to another job (review finding G2-L3).
     const jobId = uuidv7();
     const sealed = await worker.sealJobParameters(projectId, processor.id, jobId, text);
+    // The member's statement of the job (YGG1 1.3 §6.3): the processor refuses a job no member
+    // signed as its lease states it (review finding R1-M3).
+    const statement = await worker.signJobStatement(projectId, {
+      jobId,
+      processorId: processor.id,
+      targets: targets.map(({ kind, id }) => ({ kind, id })),
+      parameters: { id: sealed.id, epoch: sealed.epoch, ciphertext: sealed.ciphertext },
+      grants: grants ? grants.map((grant) => ({ ...grant, key: fromBase64(grant.key) })) : null,
+    });
     return unwrap(
       await api.POST("/v1/projects/{project_id}/jobs", {
         params: path(projectId),
@@ -533,6 +548,10 @@ export async function runJob(
             epoch: sealed.epoch,
             key: toBase64(sealed.key),
             ciphertext: toBase64(sealed.ciphertext),
+          },
+          statement: {
+            statement: toBase64(statement.statement),
+            signature: toBase64(statement.signature),
           },
         },
       }),

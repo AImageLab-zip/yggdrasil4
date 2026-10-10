@@ -22,9 +22,15 @@ from fake_api import DESCRIPTOR_BYTES, STORAGE, FakeApi, problem
 from yggdrasil_processor import Job, Runner
 from yggdrasil_processor.crypto import (
     HEADER_BYTES,
+    BoundContext,
     Output,
     Ygg1Error,
+    encrypt_asset,
     parameters_hash,
+    random_object_key,
+    seal_bound_object,
+    seal_key,
+    sign_output,
     uuid7,
     verify_output,
 )
@@ -119,8 +125,7 @@ def test_every_output_is_signed(tmp_path: Path) -> None:
     (specs/ygg1 §6.2), which verifies under the key its `processor` record registered."""
     fake = FakeApi()
     fake.add_job(b"abc")
-    failing = fake.add_job(b"abc")
-    fake.queue[-1]["parameters"] = None  # gain 2: the second job fails below.
+    failing = fake.add_job(b"abc", parameters=None)  # gain 2: the second job fails below.
 
     def function(job: Job) -> None:
         if job.parameters["gain"] == 2:
@@ -133,6 +138,7 @@ def test_every_output_is_signed(tmp_path: Path) -> None:
     def check(
         type_: str, object_id: str, sealed: dict[str, Any], content: bytes, revision: int
     ) -> None:
+        # Version 2 (YGG1 1.3): bound to the hash of the statement of the job that wrote it.
         output = Output(
             processor_id=fake.processor_id,
             type=type_,
@@ -141,8 +147,17 @@ def test_every_output_is_signed(tmp_path: Path) -> None:
             sealed_key=base64.b64decode(sealed["sealedKey"]),
             content=content,
             revision=revision,
+            statement_hash=fake.statements[fake.jobs_of[object_id]],
         )
         verify_output(state, output, base64.b64decode(sealed["signature"]))
+        # Read as version 1, or under another job's statement, it does not verify.
+        for other in (None, hashlib.sha256(b"another statement").digest()):
+            with pytest.raises(Ygg1Error):
+                verify_output(
+                    state,
+                    Output(**{**output.__dict__, "statement_hash": other}),
+                    base64.b64decode(sealed["signature"]),
+                )
         # Another key, or the same signature over other content, does not verify.
         with pytest.raises(Ygg1Error):
             verify_output(
@@ -513,7 +528,8 @@ def test_a_forged_log_at_first_contact(tmp_path: Path, caplog: pytest.LogCapture
     assert operator.results == [] and operator.uploaded == {}
     error = operator.errors[job]
     message = operator.opened(error["id"], error["content"], "job-log")["message"]
-    assert "does not open under this project's root" in message
+    # Refused at its statement (YGG1 1.3), which the real member signed under the real root.
+    assert "a statement of another project history" in message
 
 
 def test_a_full_project_wrap_opens_only_under_its_root(tmp_path: Path) -> None:
@@ -564,3 +580,148 @@ def test_member_rows_with_a_sealed_key_are_refused(tmp_path: Path) -> None:
     assert fake.status[job] == "failed"
     error = fake.errors[job]
     assert "key mode" in fake.opened(error["id"], error["content"], "job-log")["message"]
+
+
+# --- Job statements (YGG1 1.3 §6.3; review finding R1-M3) ---------------------------------------
+
+
+def _forge_asset(fake: FakeApi, lease: dict[str, Any], content: bytes, mode: str) -> None:
+    """The server replaces the job's asset with one of its own making, under a key of its own:
+    granted to the processor (``grant``, per-job) or sealed to the epoch key (``sealed``), its
+    metadata a member's, as it can with public keys only."""
+    obj = next(o for o in lease["objects"] if o["kind"] == "asset")
+    key = random_object_key()
+    container = b"".join(
+        encrypt_asset(
+            key,
+            obj["id"],
+            epoch=1,
+            key_mode="derived" if mode == "grant" else "sealed",
+            plaintext_length=len(content),
+            source=[content],
+        )
+    )
+    fake.objects[obj["url"]] = container
+    meta = {"kind": "asset", "format": "nifti", "mediaType": "application/gzip"}
+    obj.update(
+        size=len(container),
+        sha256=hashlib.sha256(container).hexdigest(),
+        meta=base64.b64encode(
+            seal_bound_object(
+                key,
+                json.dumps(meta).encode(),
+                BoundContext.entity_meta(fake.project, "asset", obj["parent"]),
+                object_id=obj["id"],
+            )
+        ).decode(),
+    )
+    if mode == "grant":
+        obj["key"] = fake.grant(obj["id"], key)
+    else:
+        sealed = seal_key(
+            bytes(fake.epochs[1].public_key),
+            key,
+            purpose="object-key",
+            subject_id=obj["id"],
+            epoch=1,
+        )
+        obj["key"] = {"epoch": 1, "mode": "sealed", "sealedKey": base64.b64encode(sealed).decode()}
+
+
+@pytest.mark.parametrize("access", ["per-job", "full-project"])
+@pytest.mark.parametrize(
+    "forgery", ["no-statement", "outsider", "inputs", "parameters", "targets", "another-job"]
+)
+def test_a_job_no_member_asked_for_is_refused(tmp_path: Path, access: str, forgery: str) -> None:
+    """Review finding R1-M3: with public keys only, the server can grant a processor keys of its
+    own and seal parameters of its own for the real job ID (HPKE base mode authenticates no
+    sender), and list a member-style asset `sealed` to the public epoch key. Before YGG1 1.3 the
+    runner ran such a job on server-chosen pixels and parameters and signed the results. The
+    member's job statement covers the job, the targets, the parameters and the grants: a job
+    without one, signed by a key the log does not make a member's, or whose inputs, parameters
+    or targets differ from it, fails before anything is opened."""
+    fake = FakeApi(access=access)
+    job = fake.add_job(b"real", signed=forgery != "no-statement")
+    lease = fake.queue[-1]
+    expected = "does not verify"
+    if forgery == "no-statement":
+        expected = "carries no signed statement"
+    elif forgery == "outsider":
+        lease["statement"] = fake.job_statement(lease, seed=random_object_key())
+    elif forgery == "inputs":
+        _forge_asset(fake, lease, b"FORGED-PIXELS", "grant" if access == "per-job" else "sealed")
+        if access == "full-project":
+            # No grants to cover: a member's asset is `derived`, never `sealed` (YGG1 §2.3).
+            expected = "a member's asset uses key mode derived"
+    elif forgery == "parameters":
+        parameters_id, key = uuid7(), random_object_key()
+        lease["parameters"] = {
+            "id": parameters_id,
+            "epoch": 1,
+            "key": fake.grant(parameters_id, key)["grant"],
+            "ciphertext": base64.b64encode(
+                seal_bound_object(
+                    key,
+                    b'{"gain":7}',
+                    BoundContext.job_parameters(fake.project, job),
+                    object_id=parameters_id,
+                )
+            ).decode(),
+        }
+    elif forgery == "targets":
+        lease["targets"].append({"kind": "series", "id": uuid7()})
+    else:
+        # The statement of another job the member asked for.
+        fake.add_job(b"other")
+        lease["statement"] = fake.queue.pop()["statement"]
+    ran: list[Job] = []
+    run(runner(fake, ran.append, tmp_path).run(max_jobs=1))
+    assert ran == [] and fake.status[job] == "failed"
+    error = fake.errors[job]
+    assert expected in fake.opened(error["id"], error["content"], "job-log")["message"]
+    assert fake.results == [] and fake.uploaded == {}
+
+
+def test_a_processors_sealed_input_needs_its_signature(tmp_path: Path) -> None:
+    """A full-project processor reads another processor's output (a derived asset, `sealed`)
+    only once its output signature verifies against a processor of the log (YGG1 §2.3, §6.2):
+    without it, or signed by another key, the job fails; with it, the job runs."""
+    for case in ("unsigned", "forged", "signed"):
+        fake = FakeApi(access="full-project")
+        job = fake.add_job(b"real")
+        lease = fake.queue[-1]
+        _forge_asset(fake, lease, b"PROCESSOR OUTPUT", "sealed")
+        obj = next(o for o in lease["objects"] if o["kind"] == "asset")
+        del obj["meta"]  # a processor's output carries no metadata
+        output = Output(
+            processor_id=fake.processor_id,
+            type="asset",
+            object_id=obj["id"],
+            epoch=1,
+            sealed_key=base64.b64decode(obj["key"]["sealedKey"]),
+            content=fake.objects[obj["url"]][:HEADER_BYTES],
+            statement_hash=hashlib.sha256(b"its job's statement").digest(),
+        )
+        seed = fake.keys.ed25519_seed if case == "signed" else random_object_key()
+        if case != "unsigned":
+            obj["writtenBy"] = {
+                "processor": fake.processor_id,
+                "signature": base64.b64encode(sign_output(seed, fake.root, output)).decode(),
+                "statementHash": base64.b64encode(output.statement_hash or b"").decode(),
+            }
+        lease["statement"] = fake.job_statement(lease)
+        read: list[bytes] = []
+
+        def function(j: Job, read: list[bytes] = read) -> None:
+            (series,) = j.targets_as("series")
+            read.append(series.assets[0].read_bytes())
+
+        (tmp_path / case).mkdir()
+        run(runner(fake, function, tmp_path / case).run(max_jobs=1))
+        if case == "signed":
+            assert read == [b"PROCESSOR OUTPUT"] and fake.status[job] == "succeeded"
+        else:
+            assert read == [] and fake.status[job] == "failed"
+            error = fake.errors[job]
+            message = fake.opened(error["id"], error["content"], "job-log")["message"]
+            assert ("without its signature" if case == "unsigned" else "signed it") in message

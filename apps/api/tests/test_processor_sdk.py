@@ -29,7 +29,7 @@ import numpy as np
 import pytest
 from conftest import ClientFactory
 from fastapi import FastAPI
-from signing import b64
+from signing import b64, job_statement
 from test_annotations import LABEL, TASKS, Lab, lab, manifest_text  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import REPOSITORY, publication
@@ -132,6 +132,8 @@ class Member:
     project_root: bytes = b""
     parameters_keys: dict[str, bytes] = field(default_factory=dict)
     """The key of each job's parameters, by their ID."""
+    statements: dict[str, bytes] = field(default_factory=dict)
+    """The hash of each job's statement this client signed (YGG1 1.3), by job ID."""
     plaintexts: dict[str, bytes] = field(default_factory=dict)
     """The plaintext of each asset it uploaded, by ID."""
 
@@ -337,6 +339,10 @@ class Member:
                 ),
             },
         }
+        setup = self.lab.data.ring.setup
+        statement = job_statement(setup.identity, setup.admin_id, root, body)
+        body["statement"] = statement
+        self.statements[job_id] = hashlib.sha256(base64.b64decode(statement["statement"])).digest()
         valid("job-create-request", body)
         created = await self.post("/jobs", body)
         assert created["id"] == job_id
@@ -353,7 +359,8 @@ class Member:
 
     def verify(self, output: Output, signature: str | None) -> None:
         """What a member's client checks before trusting a processor's output (YGG1 1.1 §6.2):
-        a signature by one of the processors the log registered."""
+        a signature by one of the processors the log registered; version 2 (YGG1 1.3) when the
+        output names its job's statement."""
         assert signature, f"{output.type} {output.object_id} is not signed"
         for processor_id, ed25519 in self.signers.items():
             try:
@@ -374,14 +381,15 @@ class Member:
         sealed: dict[str, Any],
         context: BoundContext,
         revision: int = 0,
+        statement: bytes | None = None,
     ) -> Any:
         """A processor-written small object (``SealedPayload`` or the API's stored shape), signed
-        and bound to its job or its target and task."""
+        and bound to its job or its target and task, and (version 2) to ``statement``."""
         epoch = int(sealed["epoch"])
         sealed_key = base64.b64decode(sealed["sealedKey"])
         ciphertext = base64.b64decode(str(sealed.get("ciphertext", sealed.get("enc"))))
         self.verify(
-            Output("", context.type, object_id, epoch, sealed_key, ciphertext, revision),
+            Output("", context.type, object_id, epoch, sealed_key, ciphertext, revision, statement),
             sealed.get("signature"),
         )
         key = open_key(
@@ -401,12 +409,16 @@ class Member:
         context = BoundContext.annotation_payload(
             str(self.lab.data.ring.setup.id), target["kind"], target["id"], annotation["task"]
         )
-        return self.opened(annotation["id"], annotation["payload"], context, revision=1)
+        # The row names the statement its job's processor signed under (YGG1 1.3 §6.2).
+        stated = annotation["payload"].get("statementHash")
+        statement = base64.b64decode(stated) if stated else None
+        assert statement == self.statements.get(annotation["provenance"]["job"])
+        return self.opened(annotation["id"], annotation["payload"], context, 1, statement)
 
     def log_entry(self, job_id: str, entry: dict[str, Any]) -> Any:
         """A log line or failure details (``{id, content}``) of job ``job_id``."""
         context = BoundContext.job_log(str(self.lab.data.ring.setup.id), job_id)
-        return self.opened(entry["id"], entry["content"], context)
+        return self.opened(entry["id"], entry["content"], context, 0, self.statements.get(job_id))
 
     async def log_messages(self, job_id: str) -> list[str]:
         page = (await self.http.get(f"{self.url}/jobs/{job_id}/logs")).json()
@@ -427,7 +439,11 @@ class Member:
         async with httpx2.AsyncClient() as storage:
             container = (await storage.get(downloads.json()["downloads"][0]["url"])).content
         sealed_key = base64.b64decode(meta["sealedKey"])
-        output = Output("", "asset", asset_id, epoch, sealed_key, container[:HEADER_BYTES])
+        statement = base64.b64decode(row["statementHash"]) if row.get("statementHash") else None
+        assert statement is not None and statement in self.statements.values()
+        output = Output(
+            "", "asset", asset_id, epoch, sealed_key, container[:HEADER_BYTES], 0, statement
+        )
         self.verify(output, row["signature"])
         return decrypt_asset(key, asset_id, container)
 

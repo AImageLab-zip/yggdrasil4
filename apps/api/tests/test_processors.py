@@ -20,13 +20,13 @@ from typing import Any
 import httpx2
 import pytest
 from conftest import ClientFactory, NewProject, SignIn
-from signing import Identity, b64
+from signing import Identity, b64, job_statement
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import TASKS, Lab, lab, manifest_text, member  # noqa: F401
 from test_data import data  # noqa: F401
 from test_manifests import publication
-from test_members import Keyring, replay
+from test_members import Keyring, Member, replay
 from test_projects import problem_type
 
 from ygg_api import contracts
@@ -229,8 +229,13 @@ class Bench:
         epoch: int = 1,
         parameters: bytes | None = b'{"threshold":300}',
         kind: str = "series",
+        job_id: str | None = None,
+        signer: Member | None = None,
     ) -> dict[str, Any]:
+        """A job create request as a member's client makes it, with its signed statement (YGG1
+        1.3 §6.3), by the ring's admin unless ``signer``."""
         body: dict[str, Any] = {
+            "id": job_id or str(uuid.uuid7()),
             "processor": proc.id,
             "targets": [{"kind": kind, "id": target} for target in targets],
         }
@@ -271,7 +276,17 @@ class Bench:
                     )
                 ),
             }
-        return body
+        return self.signed(body, signer)
+
+    def signed(self, body: dict[str, Any], signer: Member | None = None) -> dict[str, Any]:
+        """``body`` with its statement signed again (after a test changed it)."""
+        setup = self.ring.setup
+        root = setup.log.root
+        assert root is not None
+        identity, signer_id = (
+            (setup.identity, setup.admin_id) if signer is None else (signer.identity, signer.id)
+        )
+        return {**body, "statement": job_statement(identity, signer_id, root, body)}
 
     async def create(
         self, body: dict[str, Any], http: httpx2.AsyncClient | None = None
@@ -682,15 +697,16 @@ async def test_job_creation_is_checked(bench: Bench, sign_in: SignIn) -> None:
     plain = await bench.create(bench.job(proc, [series], everything), bench.lab.annotator.http)
     assert (plain.status_code, problem_type(plain)) == (403, "forbidden")
     runner = await member(bench.lab.data, sign_in, flags={"canRunProcessors": True})
-    allowed = await bench.create(bench.job(proc, [series], everything), runner.http)
+    allowed = await bench.create(bench.job(proc, [series], everything, signer=runner), runner.http)
     assert allowed.status_code == 201, allowed.text
     scoped = await member(
         bench.lab.data, sign_in, flags={"canRunProcessors": True}, siteId=bench.lab.data.sites[1]
     )
-    hidden = await bench.create(bench.job(proc, [series], everything), scoped.http)
+    hidden = await bench.create(bench.job(proc, [series], everything, signer=scoped), scoped.http)
     assert (hidden.status_code, problem_type(hidden)) == (422, "unknown-target")
     own = await bench.create(
-        bench.job(proc, [scoped_series], [scoped_series, *scoped_assets]), scoped.http
+        bench.job(proc, [scoped_series], [scoped_series, *scoped_assets], signer=scoped),
+        scoped.http,
     )
     assert own.status_code == 201, own.text
 
@@ -802,10 +818,10 @@ async def test_client_chosen_job_id(bench: Bench) -> None:
     proc = await bench.register()
     series, assets = await bench.series_with_assets()
     job_id = str(uuid.uuid7())
-    created = await bench.create(bench.job(proc, [series], [series, *assets]) | {"id": job_id})
+    created = await bench.create(bench.job(proc, [series], [series, *assets], job_id=job_id))
     assert created.status_code == 201, created.text
     assert created.json()["id"] == job_id
-    again = await bench.create(bench.job(proc, [series], [series, *assets]) | {"id": job_id})
+    again = await bench.create(bench.job(proc, [series], [series, *assets], job_id=job_id))
     assert (again.status_code, problem_type(again)) == (409, "id-taken")
     body = bench.job(proc, [series], [series, *assets]) | {"id": str(uuid.uuid4())}
     response = await bench.admin.post(f"{bench.url}/jobs", json=body)
@@ -885,7 +901,9 @@ async def test_cancel_and_fail(bench: Bench, sign_in: SignIn) -> None:
 
     # The creator cancels; a processor holding the lease learns it from its heartbeat.
     job_id = await bench.queued(proc, [series], objects)
-    created_by_runner = await bench.create(bench.job(proc, [series], objects), runner.http)
+    created_by_runner = await bench.create(
+        bench.job(proc, [series], objects, signer=runner), runner.http
+    )
     runner_job = created_by_runner.json()["id"]
     lease = await proc.claim()
     assert lease is not None and lease["job"] == job_id
@@ -1074,3 +1092,32 @@ async def test_revocation_audits_every_cancelled_job(bench: Bench) -> None:
     removed = await bench.admin.post(f"{bench.url}/removals", json={"record": record})
     assert removed.status_code == 200, removed.text
     assert (await bench.actions()).count("job.cancel") == len(cancels)
+
+
+async def test_the_job_statement_must_name_the_job(bench: Bench, sign_in: SignIn) -> None:
+    """YGG1 1.3 §6.3 (review finding R1-M3): the server queues a job only with the caller's
+    statement, signed as a member of the log, naming exactly this job. Defence in depth: the
+    processor verifies it against its own replay, and refuses a job without one."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets()
+    body = bench.job(proc, [series], [series, *assets])
+    without_parameters = {k: v for k, v in body.items() if k != "parameters"}
+    for changed in (
+        body | {"id": str(uuid.uuid7())},
+        body
+        | {"grants": [*body["grants"][:-1], {**body["grants"][-1], "key": b64(os.urandom(80))}]},
+        without_parameters,
+    ):
+        response = await bench.create(changed)
+        assert (response.status_code, problem_type(response)) == (422, "invalid-statement"), changed
+    other = await member(bench.lab.data, sign_in, flags={"canRunProcessors": True})
+    theirs = bench.signed(body, other)
+    response = await bench.create(theirs)
+    assert (response.status_code, problem_type(response)) == (422, "invalid-statement")
+    unsigned = {k: v for k, v in body.items() if k != "statement"}
+    response = await bench.admin.post(f"{bench.url}/jobs", json=unsigned)
+    assert response.status_code == 422, response.text
+    created = await bench.create(body)
+    assert created.status_code == 201, created.text
+    lease = await proc.claim()
+    assert lease is not None and lease["statement"] == body["statement"]

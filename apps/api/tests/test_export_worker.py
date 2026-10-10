@@ -49,6 +49,7 @@ from yggdrasil_processor.crypto import (
     BoundContext,
     EpochKey,
     Output,
+    Ygg1Error,
     derive_object_key,
     encrypt_asset,
     epoch_secret,
@@ -158,6 +159,8 @@ class Rig:
     keys: ProcessorKeys = field(default_factory=ProcessorKeys.generate)
     worker_id: str = ""
     token: str = ""
+    statements: dict[str, bytes] = field(default_factory=dict)
+    """The hash of each export's statement the admin signed (YGG1 1.3), by export ID."""
 
     @property
     def url(self) -> str:
@@ -409,6 +412,9 @@ class Rig:
         }
         setup = self.lab.data.ring.setup
         body["statement"] = export_statement(setup.identity, setup.admin_id, root, body)
+        self.statements[export_id] = hashlib.sha256(
+            base64.b64decode(body["statement"]["statement"])
+        ).digest()
         draft = await self.post("/exports", body)
         assert draft["id"] == export_id
         items = [
@@ -489,12 +495,30 @@ class Rig:
         epoch = int(content["epoch"])
         sealed_key = base64.b64decode(content["sealedKey"])
         ciphertext = base64.b64decode(content.get("ciphertext") or content["enc"])
-        verify_output_signature(
-            self.keys.ed25519,
-            self.root_bytes,
-            Output(self.worker_id, "job-log", note["id"], epoch, sealed_key, ciphertext),
-            base64.b64decode(content["signature"]),
-        )
+        # Version 2, bound to the export's statement (YGG1 1.3); version 1 only for the failure
+        # of an export refused before its statement verified.
+        statement = self.statements.get(export_id)
+        for hashed in [statement, None] if statement else [None]:
+            try:
+                verify_output_signature(
+                    self.keys.ed25519,
+                    self.root_bytes,
+                    Output(
+                        self.worker_id,
+                        "job-log",
+                        note["id"],
+                        epoch,
+                        sealed_key,
+                        ciphertext,
+                        0,
+                        hashed,
+                    ),
+                    base64.b64decode(content["signature"]),
+                )
+                break
+            except Ygg1Error:
+                if hashed is None:
+                    raise
         key = open_key(
             bytes(self.lab.data.ring.epochs[epoch]),
             sealed_key,

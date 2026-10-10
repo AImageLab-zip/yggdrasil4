@@ -3199,6 +3199,8 @@ export interface components {
              * @description The revision's `annotation-payload` small object.
              */
             payload: string;
+            /** @description For a processor's revision: its signature, which the reader checks (YGG1 §2.3, §6.2). */
+            writtenBy?: components["schemas"]["WrittenBy"] | null;
         };
         /**
          * AnnotationOut
@@ -3440,6 +3442,8 @@ export interface components {
              * Format: date-time
              */
             urlExpires: string;
+            /** @description For a processor's output: its signature, which the reader checks (YGG1 §2.3, §6.2). */
+            writtenBy?: components["schemas"]["WrittenBy"] | null;
         };
         /** AssetOut */
         AssetOut: {
@@ -3484,6 +3488,12 @@ export interface components {
             /** Size */
             size: number;
             state: components["schemas"]["AssetState"];
+            /**
+             * Statementhash
+             * @description For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
+             *     that wrote it, which its signature (version 2, specs/ygg1 §6.2) binds.
+             */
+            statementHash: string | null;
             /**
              * Updatedat
              * Format: date-time
@@ -4202,6 +4212,11 @@ export interface components {
             size: number;
             /** Started */
             started: string | null;
+            /**
+             * @description The export statement the creating admin signed (YGG1 1.3 §6.3); its SHA-256 is what the
+             *     worker's version 2 signatures of `error` and `location` bind (§6.2). Null before 1.3.
+             */
+            statement: components["schemas"]["SignedStatement"] | null;
             status: components["schemas"]["ExportStatus"];
             /** @description The inputs and their ciphertext bytes (fixed once started). */
             totals: components["schemas"]["ygg_api__exports__routes__Counters"];
@@ -4848,16 +4863,24 @@ export interface components {
             grants?: components["schemas"]["KeyGrant"][] | null;
             /**
              * Id
-             * @description The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.
-             *     A new UUIDv7 when absent.
+             * Format: uuid
+             * @description The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` and its
+             *     statement are bound to it.
              */
-            id?: string | null;
+            id: string;
             parameters?: components["schemas"]["GrantedPayload"] | null;
             /**
              * Processor
              * Format: uuid
              */
             processor: string;
+            /**
+             * @description The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
+             *     this ID, processor, targets, parameters and grants. The processor verifies it against the
+             *     signed log and refuses the job otherwise; the server checks that it is the caller's, a
+             *     member's of the log, and names this request.
+             */
+            statement: components["schemas"]["SignedStatement"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
         };
@@ -4911,6 +4934,11 @@ export interface components {
              *     member's client compares them with the HMAC of `parameters` (review finding L20).
              */
             statedParametersHashes: string[];
+            /**
+             * @description The job statement its triggering member signed (YGG1 1.3 §6.3); null for jobs created
+             *     before 1.3. Its SHA-256 is what the processor's output signatures bind (§6.2).
+             */
+            statement: components["schemas"]["SignedStatement"] | null;
             status: components["schemas"]["JobStatus"];
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
@@ -5166,6 +5194,11 @@ export interface components {
             /** Outputs */
             outputs: components["schemas"]["OutputTask"][];
             parameters?: components["schemas"]["GrantedPayload"] | null;
+            /**
+             * @description The triggering member's signed job statement (YGG1 1.3 §6.3), which the processor verifies
+             *     before it opens any key; absent for jobs created before 1.3, which processors refuse.
+             */
+            statement?: components["schemas"]["SignedStatement"] | null;
             /** Targets */
             targets: components["schemas"]["JobTarget"][];
         };
@@ -5891,6 +5924,12 @@ export interface components {
              *     of processors since WP-49 (their results route), absent on members' payloads.
              */
             signature?: string | null;
+            /**
+             * Statementhash
+             * @description With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,
+             *     which the signature (version 2, §6.2) binds. The server sets it from the job.
+             */
+            statementHash?: string | null;
         };
         /**
          * PendingMembership
@@ -7494,6 +7533,27 @@ export interface components {
              * @description A member's user ID, or the ID of a processor with full-project access.
              */
             recipientId: string;
+        };
+        /**
+         * WrittenBy
+         * @description For an object a processor wrote (since YGG1 1.3): its output signature and what a reader
+         *     needs besides the object to verify it (specs/ygg1 §6.2). A processor trusts a `sealed` input
+         *     only once this verifies against a processor of its replayed log (§2.3).
+         */
+        WrittenBy: {
+            /**
+             * Processor
+             * Format: uuid
+             * @description The registration ID of the processor that wrote it.
+             */
+            processor: string;
+            /** Signature */
+            signature: string;
+            /**
+             * Statementhash
+             * @description The SHA-256 of the writing job's statement, for a version 2 signature.
+             */
+            statementHash?: string | null;
         };
         /** Slot */
         ygg_api__auth__keys__Slot: {

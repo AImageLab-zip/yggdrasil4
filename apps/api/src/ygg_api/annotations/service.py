@@ -70,6 +70,9 @@ class Payload(ApiModel):
     signature: OutputSignature | None = None
     """A processor's output signature (specs/ygg1 §6.2) over the sealed key and `enc`: required
     of processors since WP-49 (their results route), absent on members' payloads."""
+    statement_hash: Annotated[Base64Bytes, byte_length(32, 32)] | None = None
+    """With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,
+    which the signature (version 2, §6.2) binds. The server sets it from the job."""
 
     @model_validator(mode="after")
     def _sealed_key_iff_sealed(self) -> Self:
@@ -77,6 +80,8 @@ class Payload(ApiModel):
             raise ValueError("sealedKey is required for, and only for, the sealed key mode")
         if self.signature is not None and self.key_mode is not KeyMode.SEALED:
             raise ValueError("Only processors' sealed payloads carry a signature")
+        if self.statement_hash is not None and self.signature is None:
+            raise ValueError("Only processors' signed payloads carry a statement hash")
         return self
 
     @classmethod
@@ -87,6 +92,7 @@ class Payload(ApiModel):
             key_mode=row.key_mode,
             sealed_key=row.sealed_key,
             signature=row.signature,
+            statement_hash=row.statement_hash,
         )
 
 
@@ -371,6 +377,7 @@ def revision_row(
         key_mode=content.payload.key_mode,
         sealed_key=content.payload.sealed_key,
         signature=content.payload.signature,
+        statement_hash=content.payload.statement_hash,
     )
 
 

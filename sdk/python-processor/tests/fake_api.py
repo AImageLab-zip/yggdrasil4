@@ -20,13 +20,18 @@ from yggdrasil_processor.crypto import (
     HEADER_BYTES,
     BoundContext,
     EpochKey,
+    JobStatement,
     Output,
     Record,
+    StatementGrant,
+    StatementTarget,
+    Ygg1Error,
     decrypt_asset,
     derive_object_key,
     encode_record,
     encrypt_asset,
     epoch_secret,
+    grants_digest,
     open_bound_object,
     open_key,
     random_object_key,
@@ -34,6 +39,9 @@ from yggdrasil_processor.crypto import (
     seal_bound_object,
     seal_key,
     seal_small_object,
+    sign_job_statement,
+    statement_hash,
+    statement_parameters,
     uuid7,
     verify_output_signature,
 )
@@ -125,6 +133,8 @@ class FakeApi:
         default_factory=dict
     )
     """Per route (``uploads``, ``results``, ``heartbeat``…): may answer instead of the fake."""
+    statements: dict[str, bytes] = field(default_factory=dict)
+    """The hash of each job's signed statement (YGG1 1.3 §6.3), which outputs bind (§6.2)."""
     jobs_of: dict[str, str] = field(default_factory=dict)
     """The job of each log line and failure details the processor wrote, by object ID."""
     manifest_versions: int = 3
@@ -304,13 +314,16 @@ class FakeApi:
         *,
         parameters_of: str | None = None,
         legacy_parameters: bool = False,
+        signed: bool = True,
     ) -> str:
         """A queued series job reading one asset holding ``content``. Its parameters are bound to
         the job (YGG1 1.2), or to the job ``parameters_of`` (a server swapping them, G2-L3), or a
-        version 1 ``job-parameters`` object with ``legacy_parameters``."""
+        version 1 ``job-parameters`` object with ``legacy_parameters``. A member (the log's
+        admin) signs its statement (YGG1 1.3), unless ``signed`` is False."""
         job, study, series, asset = uuid7(), uuid7(), uuid7(), uuid7()
         series_key, series_access = self.object_key(series, "derived")
-        asset_key, asset_access = self.object_key(asset, "sealed")
+        # A source asset, written by a member: `derived`, never `sealed` (YGG1 §2.3).
+        asset_key, asset_access = self.object_key(asset, "derived")
         # Metadata as members write it (YGG1 1.1): bound to the parent row and the revision.
         series_meta = seal_bound_object(
             series_key,
@@ -332,7 +345,7 @@ class FakeApi:
                 asset_key,
                 asset,
                 epoch=1,
-                key_mode="derived" if self.access == "per-job" else "sealed",
+                key_mode="derived",
                 plaintext_length=len(content),
                 source=[content],
             )
@@ -392,9 +405,49 @@ class FakeApi:
                     )
                 ),
             }
+        if signed:
+            lease["statement"] = self.job_statement(lease)
         self.queue.append(lease)
         self.status[job] = "queued"
         return job
+
+    def job_statement(
+        self, lease: dict[str, Any], *, seed: bytes | None = None, signer: str | None = None
+    ) -> dict[str, str]:
+        """The statement a member signs for ``lease`` as its client created the job (YGG1 1.3
+        §6.3): the job, this processor, the targets, the parameters and the grants."""
+        granted = lease.get("parameters")
+        grants = (
+            grants_digest(
+                StatementGrant(
+                    obj["envelope"]["id"] if obj["kind"] == "annotation" else obj["id"],
+                    int(obj["key"]["epoch"]),
+                    base64.b64decode(obj["key"]["grant"]),
+                )
+                for obj in lease["objects"]
+                if "grant" in obj["key"]
+            )
+            if self.access == "per-job"
+            else None
+        )
+        data, signature = sign_job_statement(
+            seed or bytes(self.admin),
+            JobStatement(
+                self.root,
+                lease["job"],
+                signer or self.admin_id,
+                self.processor_id,
+                tuple(StatementTarget(t["kind"], t["id"]) for t in lease["targets"]),
+                None
+                if granted is None
+                else statement_parameters(
+                    granted["id"], int(granted["epoch"]), base64.b64decode(granted["ciphertext"])
+                ),
+                grants,
+            ),
+        )
+        self.statements[lease["job"]] = statement_hash(data)
+        return {"statement": b64(data), "signature": b64(signature)}
 
     # --- Reading what the processor wrote -----------------------------------------------------
 
@@ -410,20 +463,33 @@ class FakeApi:
         processor's registered Ed25519 key, for this project's root."""
         signature = sealed.get("signature")
         assert signature is not None, f"the {object_type} {object_id} is not signed"
-        verify_output_signature(
-            self.keys.ed25519,
-            self.root,
-            Output(
-                processor_id=self.processor_id,
-                type=object_type,
-                object_id=object_id,
-                epoch=int(sealed["epoch"]),
-                sealed_key=base64.b64decode(sealed["sealedKey"]),
-                content=content,
-                revision=revision,
-            ),
-            base64.b64decode(signature),
-        )
+        # Version 2 (YGG1 1.3): bound to the statement of the job that wrote it; version 1 only
+        # for the failure details of a job refused before its statement verified, which a
+        # reader that takes the hash from the job (not the row) tries next.
+        job = self.jobs_of.get(object_id)
+        statement = self.statements.get(job) if job is not None else None
+        for hashed in [statement, None] if statement is not None else [None]:
+            try:
+                verify_output_signature(
+                    self.keys.ed25519,
+                    self.root,
+                    Output(
+                        processor_id=self.processor_id,
+                        type=object_type,
+                        object_id=object_id,
+                        epoch=int(sealed["epoch"]),
+                        sealed_key=base64.b64decode(sealed["sealedKey"]),
+                        content=content,
+                        revision=revision,
+                        statement_hash=hashed,
+                    ),
+                    base64.b64decode(signature),
+                )
+            except Ygg1Error:
+                if hashed is None or object_type != "job-log":
+                    raise
+                continue
+            return
 
     def opened(
         self, object_id: str, sealed: dict[str, Any], object_type: str, revision: int = 0
@@ -540,6 +606,7 @@ class FakeApi:
                     return problem(409, "epoch-mismatch")
             for asset in body["assets"]:
                 self.uploaded[asset["id"]] = asset
+                self.jobs_of[asset["id"]] = job
                 url = f"{STORAGE}/upload/{asset['id']}"
                 if self.multipart:
                     count = max(1, -(-asset["size"] // 100))
@@ -581,6 +648,8 @@ class FakeApi:
                 if annotation["payload"]["epoch"] != self.epoch:
                     return problem(409, "epoch-mismatch")
             self.results.extend(body["annotations"])
+            for annotation in body["annotations"]:
+                self.jobs_of[annotation["id"]] = job
             return httpx2.Response(
                 200, json={"annotations": [{"id": a["id"]} for a in body["annotations"]]}
             )

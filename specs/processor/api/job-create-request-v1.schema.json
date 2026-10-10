@@ -39,6 +39,10 @@
         "additionalProperties": false
       }
     },
+    "statement": {
+      "description": "The job statement the triggering member signed (since 1.4.0, YGG1 1.3 §6.3): the job's `id`, the processor, the targets, the parameters' ID, epoch and SHA-256, and the count and digest of `grants`. The processor verifies it against its replayed log before it opens any key and refuses a job without one; the reference server requires it and checks that it is the caller's and names this request. Optional in this schema only so that earlier requests stay valid.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/signedStatement"
+    },
     "parameters": {
       "description": "Job parameters: UTF-8 JSON as a YGG1 small object of type `bound-job-parameters` (bound to the job's `id`; `job-parameters` before YGG1 1.2), its key granted to the processor.",
       "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"

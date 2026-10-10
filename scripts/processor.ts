@@ -24,11 +24,15 @@ import {
   deriveObjectKey,
   type EpochKey,
   epochSecret,
+  grantsDigest,
   openBoundObject,
   openKey,
   ready,
   sealBoundObject,
   sealKey,
+  signJobStatement,
+  statementHash,
+  statementParameters,
   uuidv7,
   verifyOutput,
   wrapEpochKeyForProcessor,
@@ -309,13 +313,33 @@ async function job(values: Record<string, string | string[] | boolean | undefine
   if (!epochKey) throw new Error(`no key of epoch ${epoch}`);
   // Derived like every member-written object, so members can check results' parametersHash.
   const parametersKey = deriveObjectKey(await epochSecret(project.id, epochKey), parametersId);
+  const ciphertext = sealBoundObject(parametersKey, parameters, {
+    context: { type: "bound-job-parameters", projectId: project.id, jobId },
+    objectId: parametersId,
+  });
+  const jobTargets = targets.map((id) => ({ kind: "series" as const, id }));
+  // The member's statement of the job (YGG1 1.3 §6.3): processors refuse a job without it.
+  const statement = signJobStatement(project.admin.identity.ed25519.privateKey, {
+    root: project.log.root,
+    jobId,
+    signer: project.admin.userId,
+    processorId,
+    targets: jobTargets,
+    parameters: statementParameters({ id: parametersId, epoch, ciphertext }),
+    grants:
+      registration.access === "per-job"
+        ? grantsDigest(
+            grants.map((g) => ({ objectId: g.object, epoch: g.epoch, key: fromBase64(g.key) })),
+          )
+        : null,
+  });
   const created = ok(
     await api.POST("/v1/projects/{project_id}/jobs", {
       params: { path: { project_id: project.id } },
       body: {
         id: jobId,
         processor: processorId,
-        targets: targets.map((id) => ({ kind: "series" as const, id })),
+        targets: jobTargets,
         ...(registration.access === "per-job" ? { grants } : {}),
         parameters: {
           id: parametersId,
@@ -328,12 +352,11 @@ async function job(values: Record<string, string | string[] | boolean | undefine
               root: project.log.root,
             }),
           ),
-          ciphertext: toBase64(
-            sealBoundObject(parametersKey, parameters, {
-              context: { type: "bound-job-parameters", projectId: project.id, jobId },
-              objectId: parametersId,
-            }),
-          ),
+          ciphertext: toBase64(ciphertext),
+        },
+        statement: {
+          statement: toBase64(statement.statement),
+          signature: toBase64(statement.signature),
         },
       },
     }),
@@ -354,9 +377,18 @@ async function status(values: Record<string, string | string[] | boolean | undef
   const params = { path: { project_id: project.id, job_id: jobId } };
   const detail = ok(await api.GET("/v1/projects/{project_id}/jobs/{job_id}", { params }), "job");
   /** A processor's output, as members' clients read it: signed (YGG1 1.1 §6.2) and bound. */
+  // The hash of the job's statement, which its processor's version 2 signatures bind (YGG1 1.3).
+  const jobStatement = detail.statement
+    ? statementHash(fromBase64(detail.statement.statement))
+    : null;
   const opened = async (
     objectId: string,
-    sealed: { epoch: number; sealedKey?: string | null; signature?: string | null },
+    sealed: {
+      epoch: number;
+      sealedKey?: string | null;
+      signature?: string | null;
+      statementHash?: string | null;
+    },
     ciphertext: string,
     context: BoundContext,
     revision = 0,
@@ -367,19 +399,23 @@ async function status(values: Record<string, string | string[] | boolean | undef
     const sealedKey = fromBase64(sealed.sealedKey);
     const content = fromBase64(ciphertext);
     const type = context.type as "annotation-payload" | "job-log";
-    verifyOutput(
-      state,
-      {
-        processorId: detail.processor,
-        type,
-        objectId,
-        revision,
-        epoch: sealed.epoch,
-        sealedKey,
-        content,
-      },
-      fromBase64(sealed.signature),
-    );
+    const output = {
+      processorId: detail.processor,
+      type,
+      objectId,
+      revision,
+      epoch: sealed.epoch,
+      sealedKey,
+      content,
+      statementHash: sealed.statementHash ? fromBase64(sealed.statementHash) : jobStatement,
+    };
+    try {
+      verifyOutput(state, output, fromBase64(sealed.signature));
+    } catch (error) {
+      // A log line's hash comes from the job: version 1 for a job refused before it verified.
+      if (type !== "job-log" || !output.statementHash) throw error;
+      verifyOutput(state, { ...output, statementHash: null }, fromBase64(sealed.signature));
+    }
     const objectKey = await openKey(key.privateKey, sealedKey, {
       purpose: "object-key",
       subjectId: objectId,

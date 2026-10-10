@@ -452,6 +452,7 @@ async def request_uploads(
             key_mode=KeyMode.SEALED,
             sealed_key=item.sealed_key,
             signature=item.signature,
+            statement_hash=job.statement_hash,
             creator_processor_id=caller.processor.id,
         )
         db.add(row)
@@ -720,6 +721,7 @@ async def post_results(
                     key_mode=KeyMode.SEALED,
                     sealed_key=item.payload.sealed_key,
                     signature=item.payload.signature,
+                    statement_hash=job.statement_hash,
                 ),
                 assets=list(item.assets or []),
                 derived_from=list(item.derived_from or []),

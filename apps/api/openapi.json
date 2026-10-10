@@ -1060,6 +1060,17 @@
             "description": "The revision's `annotation-payload` small object.",
             "title": "Payload",
             "type": "string"
+          },
+          "writtenBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrittenBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a processor's revision: its signature, which the reader checks (YGG1 \u00a72.3, \u00a76.2)."
           }
         },
         "required": [
@@ -1530,6 +1541,17 @@
             "format": "date-time",
             "title": "Urlexpires",
             "type": "string"
+          },
+          "writtenBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrittenBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a processor's output: its signature, which the reader checks (YGG1 \u00a72.3, \u00a76.2)."
           }
         },
         "required": [
@@ -1616,6 +1638,19 @@
           "state": {
             "$ref": "#/components/schemas/AssetState"
           },
+          "statementHash": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job\nthat wrote it, which its signature (version 2, specs/ygg1 \u00a76.2) binds.",
+            "title": "Statementhash"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
@@ -1635,7 +1670,8 @@
           "chunkSize",
           "state",
           "role",
-          "signature"
+          "signature",
+          "statementHash"
         ],
         "title": "AssetOut",
         "type": "object"
@@ -3107,6 +3143,17 @@
             ],
             "title": "Started"
           },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export statement the creating admin signed (YGG1 1.3 \u00a76.3); its SHA-256 is what the\nworker's version 2 signatures of `error` and `location` bind (\u00a76.2). Null before 1.3."
+          },
           "status": {
             "$ref": "#/components/schemas/ExportStatus"
           },
@@ -3151,6 +3198,7 @@
           "parameters",
           "error",
           "location",
+          "statement",
           "inputs",
           "next"
         ],
@@ -4448,17 +4496,10 @@
             "title": "Grants"
           },
           "id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.\nA new UUIDv7 when absent.",
-            "title": "Id"
+            "description": "The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` and its\nstatement are bound to it.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           },
           "parameters": {
             "anyOf": [
@@ -4475,6 +4516,10 @@
             "title": "Processor",
             "type": "string"
           },
+          "statement": {
+            "$ref": "#/components/schemas/SignedStatement",
+            "description": "The job statement the triggering member signed (YGG1 1.3 \u00a76.3; review finding R1-M3):\nthis ID, processor, targets, parameters and grants. The processor verifies it against the\nsigned log and refuses the job otherwise; the server checks that it is the caller's, a\nmember's of the log, and names this request."
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/JobTarget"
@@ -4486,8 +4531,10 @@
           }
         },
         "required": [
+          "id",
           "processor",
-          "targets"
+          "targets",
+          "statement"
         ],
         "title": "JobCreateRequest",
         "type": "object"
@@ -4567,6 +4614,17 @@
             "title": "Statedparametershashes",
             "type": "array"
           },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job statement its triggering member signed (YGG1 1.3 \u00a76.3); null for jobs created\nbefore 1.3. Its SHA-256 is what the processor's output signatures bind (\u00a76.2)."
+          },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           },
@@ -4596,7 +4654,8 @@
           "inputs",
           "error",
           "parameters",
-          "statedParametersHashes"
+          "statedParametersHashes",
+          "statement"
         ],
         "title": "JobDetail",
         "type": "object"
@@ -5074,6 +5133,17 @@
                 "type": "null"
               }
             ]
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The triggering member's signed job statement (YGG1 1.3 \u00a76.3), which the processor verifies\nbefore it opens any key; absent for jobs created before 1.3, which processors refuse."
           },
           "targets": {
             "items": {
@@ -6495,6 +6565,19 @@
             ],
             "description": "A processor's output signature (specs/ygg1 \u00a76.2) over the sealed key and `enc`: required\nof processors since WP-49 (their results route), absent on members' payloads.",
             "title": "Signature"
+          },
+          "statementHash": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With a processor's signature written since YGG1 1.3: the SHA-256 of its job's statement,\nwhich the signature (version 2, \u00a76.2) binds. The server sets it from the job.",
+            "title": "Statementhash"
           }
         },
         "required": [
@@ -9758,6 +9841,42 @@
           "key"
         ],
         "title": "Wrap",
+        "type": "object"
+      },
+      "WrittenBy": {
+        "additionalProperties": false,
+        "description": "For an object a processor wrote (since YGG1 1.3): its output signature and what a reader\nneeds besides the object to verify it (specs/ygg1 \u00a76.2). A processor trusts a `sealed` input\nonly once this verifies against a processor of its replayed log (\u00a72.3).",
+        "properties": {
+          "processor": {
+            "description": "The registration ID of the processor that wrote it.",
+            "format": "uuid",
+            "title": "Processor",
+            "type": "string"
+          },
+          "signature": {
+            "contentEncoding": "base64",
+            "title": "Signature",
+            "type": "string"
+          },
+          "statementHash": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The SHA-256 of the writing job's statement, for a version 2 signature.",
+            "title": "Statementhash"
+          }
+        },
+        "required": [
+          "processor",
+          "signature"
+        ],
+        "title": "WrittenBy",
         "type": "object"
       },
       "ygg_api__auth__keys__Slot": {

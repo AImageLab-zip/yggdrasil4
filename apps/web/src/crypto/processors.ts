@@ -54,6 +54,11 @@ export interface SealedLogEntry {
 export interface LogJob {
   readonly id: string;
   readonly processor: string;
+  /**
+   * The SHA-256 of the job's (or export's) statement (YGG1 1.3 §6.3), which its processor's
+   * version 2 signatures bind; null for one created before 1.3.
+   */
+  readonly statementHash?: Uint8Array | null;
 }
 
 export type OpenedLogEntry =
@@ -237,11 +242,25 @@ export async function openLogEntries(
   for (const { id, epoch, sealedKey, ciphertext, signature } of items) {
     let key: Uint8Array | undefined;
     try {
-      verify(
-        { type: "job-log", objectId: id, epoch, sealedKey, content: ciphertext },
-        signature,
-        (processorId) => processorId === job.processor,
-      );
+      const output = {
+        type: "job-log" as const,
+        objectId: id,
+        epoch,
+        sealedKey,
+        content: ciphertext,
+      };
+      const ofJob = (processorId: string) => processorId === job.processor;
+      try {
+        // Version 2: bound to the job's statement (YGG1 1.3 §6.2).
+        verify({ ...output, statementHash: job.statementHash ?? null }, signature, ofJob);
+      } catch (error) {
+        // The hash comes from the job, not the line's row: a version 1 signature is what a
+        // processor writes before 1.3, and for the failure of a job it refused before its
+        // statement verified. It binds no statement, which is all it then claims.
+        if (!job.statementHash || !(error instanceof Ygg1Error)) throw error;
+        if (error.code !== "authentication-failed") throw error;
+        verify(output, signature, ofJob);
+      }
       key = await keyOf({ id, epoch, keyMode: "sealed", sealedKey });
       const context = { type: "job-log" as const, projectId, jobId: job.id };
       const plaintext = openBoundObject(key, ciphertext, { context, objectId: id });

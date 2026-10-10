@@ -943,6 +943,21 @@ export interface AssetObject {
    */
   metaRevision?: number;
   key: KeyAccess;
+  writtenBy?: WrittenBy;
+}
+/**
+ * For an object a processor wrote (a derived asset, a processor's annotation revision; since 1.4.0): its output signature (specs/ygg1 §6.2) and what a reader needs besides the object to rebuild the signed message. A processor MUST NOT trust a `sealed` input before this verifies against a processor of its replayed log (YGG1 §2.3), and MUST refuse a `sealed` input without it.
+ */
+export interface WrittenBy {
+  /**
+   * The registration ID of the processor that wrote the object.
+   */
+  processor: Uuid;
+  signature: Ed25519Signature;
+  /**
+   * For a version 2 signature (YGG1 1.3): the SHA-256 of the statement of the job the object was written under, in base64; absent for a version 1 signature.
+   */
+  statementHash?: Base64;
 }
 export interface AnnotationObject {
   kind: "annotation";
@@ -952,6 +967,7 @@ export interface AnnotationObject {
    */
   payload: Base64;
   key: KeyAccess;
+  writtenBy?: WrittenBy;
 }
 export interface ExportCounters {
   /**
@@ -1893,6 +1909,10 @@ export interface JobCreateRequest {
    */
   grants?: KeyGrant[];
   /**
+   * The job statement the triggering member signed (since 1.4.0, YGG1 1.3 §6.3): the job's `id`, the processor, the targets, the parameters' ID, epoch and SHA-256, and the count and digest of `grants`. The processor verifies it against its replayed log before it opens any key and refuses a job without one; the reference server requires it and checks that it is the caller's and names this request. Optional in this schema only so that earlier requests stay valid.
+   */
+  statement?: SignedStatement;
+  /**
    * Job parameters: UTF-8 JSON as a YGG1 small object of type `bound-job-parameters` (bound to the job's `id`; `job-parameters` before YGG1 1.2), its key granted to the processor.
    */
   parameters?: GrantedPayload;
@@ -1998,6 +2018,10 @@ export interface Lease {
    * Job parameters granted to the processor, if any: a `bound-job-parameters` small object bound to the job's `id` (specs/ygg1 §4.2; `job-parameters` before YGG1 1.2, which processors refuse since).
    */
   parameters?: GrantedPayload;
+  /**
+   * The job statement the triggering member signed (since 1.4.0, YGG1 1.3 §6.3). A processor MUST verify it against its replayed log (a member's signature; the job, the processor, the targets, the parameters and the grants of this lease) before it opens any key, MUST refuse a job without one, and binds its hash into every output signature (§6.2, version 2). Optional in this schema only so that earlier leases stay valid.
+   */
+  statement?: SignedStatement;
   /**
    * Every encrypted object the job may read.
    *

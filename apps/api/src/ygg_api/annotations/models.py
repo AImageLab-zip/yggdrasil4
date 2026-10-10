@@ -183,5 +183,8 @@ class AnnotationRevision(Base):
     signature: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
     processor outputs written since WP-49, which members' clients verify before trusting them."""
+    statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """For a processor's revision written since YGG1 1.3: the SHA-256 of its job's statement,
+    which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     """When the revision was written (the envelope's `modified`)."""

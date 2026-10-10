@@ -49,6 +49,11 @@ export interface ObjectKeyRef {
   readonly sealedKey?: Uint8Array | null;
   /** A processor's output signature (§6.2), which a `sealed` asset needs before it is read. */
   readonly signature?: Uint8Array | null;
+  /**
+   * The SHA-256 of the statement of the job that wrote it, as its row states it (YGG1 1.3): the
+   * signature is then version 2. Absent for outputs written before 1.3 (version 1).
+   */
+  readonly statementHash?: Uint8Array | null;
 }
 
 /** What a processor's output signature covers, but the root and the processor (§6.2). */
@@ -214,6 +219,8 @@ export interface EncryptedPayload {
     readonly sealedKey?: string | null;
     /** A processor's output signature (§6.2). */
     readonly signature?: string | null;
+    /** The SHA-256 of its job's statement, which a version 2 signature binds (YGG1 1.3). */
+    readonly statementHash?: string | null;
   };
 }
 
@@ -270,6 +277,7 @@ export async function openPayloads(
             epoch,
             sealedKey: sealedBytes,
             content: sealed,
+            statementHash: payload.statementHash ? fromBase64(payload.statementHash) : null,
           },
           payload.signature ? fromBase64(payload.signature) : null,
           (_, entry) => processor === undefined || entry.entryId === processor,
@@ -333,6 +341,7 @@ export function verifyAsset(asset: ObjectKeyRef, header: Uint8Array, verify: Ver
       epoch: asset.epoch,
       sealedKey: asset.sealedKey,
       content: header.subarray(0, HEADER_BYTES),
+      statementHash: asset.statementHash ?? null,
     },
     asset.signature,
   );

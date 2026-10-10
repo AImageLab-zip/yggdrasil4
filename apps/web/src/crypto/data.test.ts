@@ -371,6 +371,51 @@ describe("annotation payloads", () => {
     };
   }
 
+  it("binds a processor's payload to its job's statement (YGG1 1.3, R1-M3)", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const processor = await processorOf(project);
+    const base = await processorPayload(project, processor);
+    const statement = new Uint8Array(32).fill(9);
+    const context = {
+      type: "annotation-payload",
+      projectId,
+      targetKind: base.target.kind,
+      targetId: base.target.id,
+      task: base.task,
+    } as BoundContext;
+    const out = await processor.seal(
+      project.epoch,
+      base.id,
+      encoder.encode(JSON.stringify(PAYLOAD)),
+      context,
+      1,
+      statement,
+    );
+    const v2: EncryptedPayload = {
+      ...base,
+      payload: {
+        enc: toBase64(out.ciphertext),
+        epoch: 1,
+        keyMode: "sealed",
+        sealedKey: toBase64(out.sealedKey),
+        signature: toBase64(out.signature),
+        statementHash: toBase64(statement),
+      },
+    };
+    // The server drops the row's statement hash, or names another job's.
+    const stripped = { ...v2, payload: { ...v2.payload, statementHash: null } };
+    const another = {
+      ...v2,
+      payload: { ...v2.payload, statementHash: toBase64(new Uint8Array(32).fill(1)) },
+    };
+    expect(await keys.openAnnotations(projectId, [v2, stripped, another])).toEqual([
+      { id: v2.id, revision: 1, payload: PAYLOAD, signer: processor.processorId },
+      { id: v2.id, revision: 1, error: "authentication-failed" },
+      { id: v2.id, revision: 1, error: "authentication-failed" },
+    ]);
+  });
+
   it("refuses what a removed processor seals to an epoch after its removal (R1-L2)", async () => {
     const project = await keyedProject();
     const { keys, projectId, log } = project;

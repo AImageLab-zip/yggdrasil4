@@ -42,6 +42,7 @@ import {
   epochSecret,
   generateIdentity,
   generateRecoveryCode,
+  grantsDigest,
   type Identity,
   type IdentityPublicKeys,
   type KeyBundle,
@@ -64,11 +65,13 @@ import {
   type SignedStatement,
   type SlotKind,
   type SlotSecret,
+  type StatementTarget,
   type StoredKeys,
   sealBoundObject,
   sealUnderDeviceKey,
   signBundleUpdate,
   signExportStatement,
+  signJobStatement,
   signRecord,
   statementParameters,
   trustStoreKey,
@@ -424,7 +427,10 @@ interface ProjectKeys {
   readonly keys: Map<number, EpochKey>;
   /** Epoch secrets derived so far. */
   readonly secrets: Map<number, Uint8Array>;
-  /** Processors' assets whose signature was verified: ID, sealed key, signature and header. */
+  /**
+   * Processors' assets whose signature was verified: ID, sealed key, signature, statement hash
+   * and header.
+   */
   readonly verifiedAssets: Set<string>;
 }
 
@@ -1533,7 +1539,13 @@ export function createKeyService() {
       const parsed = await assetHeader(asset, header);
       if (asset.keyMode === "sealed") {
         // A processor's output: its signature over the sealed key and this header (§6.2).
-        const seen = [asset.id, asset.sealedKey, asset.signature, header.subarray(0, 37)]
+        const seen = [
+          asset.id,
+          asset.sealedKey,
+          asset.signature,
+          asset.statementHash,
+          header.subarray(0, 37),
+        ]
           .map((part) => (typeof part === "string" ? part : hex(part ?? new Uint8Array())))
           .join(":");
         if (!project.verifiedAssets.has(seen)) {
@@ -2040,6 +2052,48 @@ export function createKeyService() {
         plaintext,
         (ref) => objectKey(projectId, project, ref),
       );
+    },
+
+    /**
+     * The job statement this member signs for a job it creates (YGG1 1.3 §6.3; review finding
+     * R1-M3): the job ID this client chose, the processor of the verified log (one that runs
+     * jobs), the targets, the parameters' exact object and the grants made for it. The processor
+     * verifies it against its replayed log before it opens any key, so the server can neither
+     * make up a job nor change its inputs or parameters.
+     */
+    signJobStatement(
+      projectId: string,
+      fields: {
+        readonly jobId: string;
+        readonly processorId: string;
+        readonly targets: readonly StatementTarget[];
+        readonly parameters: { id: string; epoch: number; ciphertext: Uint8Array } | null;
+        readonly grants: readonly { object: string; epoch: number; key: Uint8Array }[] | null;
+      },
+    ): SignedStatement {
+      const { identity, userId } = requireUnlocked();
+      const project = requireProject(projectId);
+      const { state } = project.trust;
+      const entry = jobProcessorOf(state, fields.processorId);
+      if (!state.members.has(userId)) {
+        throw keyError("record-refused", "only a member of the verified log creates a job");
+      }
+      if ((fields.grants === null) !== (entry.access === "full-project")) {
+        throw keyError("record-refused", "grants go with per-job access, and only with it");
+      }
+      return signJobStatement(identity.ed25519.privateKey, {
+        root: state.root,
+        jobId: fields.jobId,
+        signer: userId,
+        processorId: fields.processorId,
+        targets: fields.targets,
+        parameters: fields.parameters && statementParameters(fields.parameters),
+        grants:
+          fields.grants &&
+          grantsDigest(
+            fields.grants.map(({ object, epoch, key }) => ({ objectId: object, epoch, key })),
+          ),
+      });
     },
 
     /**

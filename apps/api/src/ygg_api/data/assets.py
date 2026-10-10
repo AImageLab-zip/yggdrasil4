@@ -180,6 +180,9 @@ class AssetOut(RowOut):
     """The processor's output signature over the sealed key and the container's header
     (specs/ygg1 §6.2) for a processor's output; null for members' assets (and for processor
     outputs from before WP-49, which clients show as unverifiable)."""
+    statement_hash: Base64Bytes | None
+    """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
+    that wrote it, which its signature (version 2, specs/ygg1 §6.2) binds."""
 
     @classmethod
     def of(cls, row: Asset) -> AssetOut:
@@ -192,6 +195,7 @@ class AssetOut(RowOut):
             state=row.state,
             role=row.role,
             signature=row.signature,
+            statement_hash=row.statement_hash,
         )
 
 

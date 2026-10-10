@@ -285,5 +285,9 @@ describe("job targets and proposal names (WP-65)", () => {
       "Processor threshold 1.0.0",
     );
     expect(proposerName(intl, verified, { row })).toBe("Processor threshold 1.0.0");
+    // A registration the verified log removed is marked (YGG1 §6.2, R1-L2).
+    expect(proposerName(intl, verified, { row, signer: "reg" }, new Set(["reg"]))).toMatch(
+      /\(removed processor\)$/,
+    );
   });
 });

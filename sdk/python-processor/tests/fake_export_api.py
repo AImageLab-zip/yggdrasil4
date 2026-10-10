@@ -26,6 +26,7 @@ from yggdrasil_processor.crypto import (
     seal_bound_object,
     seal_key,
     sign_export_statement,
+    statement_hash,
     statement_parameters,
     uuid7,
 )
@@ -300,7 +301,7 @@ class FakeExportApi(FakeApi):
         signer: str | None = None,
     ) -> dict[str, str]:
         """The statement the admin signs (YGG1 1.3 §6.3), as the lease carries it."""
-        statement, signature = sign_export_statement(
+        data, signature = sign_export_statement(
             seed or bytes(self.admin),
             ExportStatement(
                 self.root,
@@ -312,7 +313,9 @@ class FakeExportApi(FakeApi):
                 statement_parameters(parameters_id, epoch, ciphertext),
             ),
         )
-        return {"statement": b64(statement), "signature": b64(signature)}
+        if seed is None:
+            self.statements[export] = statement_hash(data)
+        return {"statement": b64(data), "signature": b64(signature)}
 
     def replay(self, export: str, *, destination: str | None = None, same_id: bool = False) -> str:
         """What a malicious server can do with a stored export (review finding G2-H2): queue

@@ -250,7 +250,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix:** make `job-parameters` context-bound (v2, context `projectId ‖ jobId`, with the job ID chosen by the client), or document it as a limit.
 - **Scope:** spec (or docs-only, if accepted as a limit).
 - **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.2: `bound-job-parameters`, context `projectId ‖ jobId`; client-chosen job IDs, `id` of `processor/api/job-create-request-v1`; PR #101). Tests: `sdk/python-processor/tests/test_crypto_v11.py::test_parameters_bound_to_their_job_and_export`; vectors `bound-job-parameters`, `job-parameters-of-another-job`, `job-parameters-version-1` in `small-objects-v2.json`; `apps/api/tests/test_processors.py::test_client_chosen_job_id`. **Adopted in batch 2** (PR #102): the web app picks the job ID, sends it as the job's `id` and seals `bound-job-parameters` (`sealJobParameters`, `processors/api.ts`); members open them with the job's ID and show a pre-1.2 `job-parameters` object as not bound to the job; the SDK runner opens only `bound-job-parameters` of its lease's job (`runner.py`); `scripts/processor.ts` and the E2E helper likewise. Tests: `sdk/python-processor/tests/test_runner.py::test_parameters_of_another_job_are_refused` (the attack: another job's parameters, and a version 1 object); `apps/web/src/crypto/processors.test.ts` › "binds job parameters to their job: another job's do not open (G2-L3)"; `apps/api/tests/test_processor_sdk.py` (the real stack).
-- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-M3): another job's parameters are refused, but the server can seal new parameters for the real job ID under a key of its own, and `parametersHash` is an unsigned plaintext column. YGG1 1.3 defines the job statements that close it (PR #108); their adoption is R1-M3's open part.
+- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-M3): another job's parameters are refused, but the server can seal new parameters for the real job ID under a key of its own, and `parametersHash` is an unsigned plaintext column. Fixed by the job statements of YGG1 1.3 (R1-M3, PRs #108 and #109).
 
 ### G2-L4 — An institution worker keeps plaintext after failed or cancelled `worker`-destination exports
 
@@ -388,7 +388,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M7 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`) |
 | G2-L1 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`, `upload/sealing.test.ts`) |
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
-| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102); **reopened** by R1-M3 ([g2-review-1.md](g2-review-1.md)) |
+| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102); **reopened** by R1-M3 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PRs #108, #109) |
 | G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |
 | G2-L5 | 7 | Fixed (batch 7, PR #107; `apps/api/tests/test_auth_passkeys.py`, `test_authz_sweep.py`, `e2e/passkeys.spec.ts`); **reopened** by R1-L4 ([g2-review-1.md](g2-review-1.md)) |
 | G2-L6 | 8 (5) | Documented (SDK README, PR #105; limit 3, YGG1 §14.4, PR #107) |

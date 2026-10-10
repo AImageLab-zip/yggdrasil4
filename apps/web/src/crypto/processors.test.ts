@@ -7,6 +7,7 @@ import {
   type EpochKey,
   epochSecret,
   generateIdentity,
+  grantsDigest,
   NO_PARAMETERS_HASH,
   openBoundObject,
   openEpochChain,
@@ -20,6 +21,7 @@ import {
   statementParameters,
   uuidv7,
   verifyExportStatement,
+  verifyJobStatement,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
@@ -468,5 +470,91 @@ describe("job logs", () => {
       good,
     ]);
     expect(unknown).toEqual([{ id: good.id, error: "rejected" }]);
+  });
+
+  it("binds lines to the job's statement, version 1 only as what it is (R1-M3)", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    const processor = await TestProcessor.register(log);
+    await sync(keys, log);
+    const jobId = uuidv7();
+    const statement = new Uint8Array(32).fill(5);
+    const message = { level: "info", message: "done" };
+    const id = uuidv7();
+    const context = { type: "job-log" as const, projectId: log.projectId, jobId };
+    const v2 = {
+      id,
+      epoch: 1,
+      ...(await processor.seal(epoch, id, encode(message), context, 0, statement)),
+    };
+    const job = { id: jobId, processor: processor.processorId, statementHash: statement };
+    const another = { ...job, statementHash: new Uint8Array(32).fill(6) };
+    const v1 = await signed(processor, log.projectId, epoch, jobId, message);
+    expect(await keys.openJobLogs(log.projectId, job, [v2, v1])).toEqual([
+      { id, entry: message },
+      { id: v1.id, entry: message },
+    ]);
+    // Under another statement the version 2 line does not verify.
+    expect(await keys.openJobLogs(log.projectId, another, [v2])).toEqual([
+      { id, error: "authentication-failed" },
+    ]);
+  });
+});
+
+describe("job statements", () => {
+  it("signs what the job asks, for a processor of the log, as a member (R1-M3)", async () => {
+    const admin = await adminWorker();
+    const { keys, log, bundle } = admin;
+    const perJob = await registered(admin, "per-job");
+    const full = await registered(admin, "full-project");
+    const exporter = await registered(admin, "per-job", "export");
+    const state = await replayLog(log.projectId, log.entries);
+    const jobId = uuidv7();
+    const targets = [{ kind: "series" as const, id: uuidv7() }];
+    const parameters = { id: uuidv7(), epoch: 1, ciphertext: new Uint8Array(60).fill(1) };
+    const grants = [{ object: uuidv7(), epoch: 1, key: new Uint8Array(80).fill(2) }];
+    const fields = { jobId, processorId: perJob.processorId, targets, parameters, grants };
+    const signed = await keys.signJobStatement(log.projectId, fields);
+    const expected = {
+      jobId,
+      processorId: perJob.processorId,
+      targets,
+      parameters: statementParameters(parameters),
+      grants: grantsDigest([
+        { objectId: grants[0]?.object ?? "", epoch: 1, key: grants[0]?.key ?? new Uint8Array() },
+      ]),
+    };
+    expect(verifyJobStatement(state, signed, expected).signer).toBe(bundle.userId);
+    // Another grant: the processor refuses it.
+    expect(() =>
+      verifyJobStatement(state, signed, {
+        ...expected,
+        grants: grantsDigest([{ objectId: uuidv7(), epoch: 1, key: new Uint8Array(80) }]),
+      }),
+    ).toThrow(expect.objectContaining({ code: "rejected" }));
+    // Grants go with per-job access only; no statement for an export worker or an unknown one.
+    const refused = [
+      keys.signJobStatement(log.projectId, { ...fields, grants: null }),
+      keys.signJobStatement(log.projectId, { ...fields, processorId: full.processorId }),
+      keys.signJobStatement(log.projectId, { ...fields, processorId: exporter.processorId }),
+      keys.signJobStatement(log.projectId, { ...fields, processorId: uuidv7() }),
+    ];
+    expect(await Promise.all(refused.map(async (call) => (await rejection(call)).code))).toEqual([
+      "record-refused",
+      "record-refused",
+      "no-processor",
+      "no-processor",
+    ]);
+    const forFull = await keys.signJobStatement(log.projectId, {
+      ...fields,
+      processorId: full.processorId,
+      grants: null,
+    });
+    expect(
+      verifyJobStatement(state, forFull, {
+        ...expected,
+        processorId: full.processorId,
+        grants: null,
+      }).signer,
+    ).toBe(bundle.userId);
   });
 });

@@ -30,6 +30,8 @@ export type AssetRow = Schemas["AssetOut"];
  */
 export type AssetSource = Pick<AssetRow, "id" | "size" | "sha256" | "chunkSize" | "encMeta"> & {
   readonly signature?: string | null;
+  /** Its job's statement hash, which a version 2 signature binds (YGG1 1.3 §6.2). */
+  readonly statementHash?: string | null;
 };
 
 /** A downloaded container whose SHA-256 is not the one its row records. */
@@ -85,6 +87,7 @@ function keyRef(asset: AssetSource): ObjectKeyRef {
     keyMode,
     sealedKey: sealedKey ? base64Bytes(sealedKey) : null,
     signature: asset.signature ? base64Bytes(asset.signature) : null,
+    statementHash: asset.statementHash ? base64Bytes(asset.statementHash) : null,
   };
 }
 

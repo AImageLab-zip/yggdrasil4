@@ -63,7 +63,7 @@ from ygg_api.processors.schema import (
 from ygg_api.projects import epochs
 from ygg_api.projects.log import SignedRecord
 from ygg_api.projects.models import KeyEpoch, LogRecord, Project, ProjectStatus
-from ygg_api.schema import UUID7, ApiModel, Base64Bytes
+from ygg_api.schema import UUID7, ApiModel, Base64Bytes, SignedStatement
 from ygg_api.settings import Settings
 from ygg_api.storage import AppStorage, Storage
 
@@ -242,6 +242,18 @@ class SealedKey(ApiModel):
 type KeyAccess = GrantedKey | DerivedKey | SealedKey
 
 
+class WrittenBy(ApiModel):
+    """For an object a processor wrote (since YGG1 1.3): its output signature and what a reader
+    needs besides the object to verify it (specs/ygg1 §6.2). A processor trusts a `sealed` input
+    only once this verifies against a processor of its replayed log (§2.3)."""
+
+    processor: uuid.UUID
+    """The registration ID of the processor that wrote it."""
+    signature: Base64Bytes
+    statement_hash: Annotated[Base64Bytes | None, Field(exclude_if=is_none)] = None
+    """The SHA-256 of the writing job's statement, for a version 2 signature."""
+
+
 class EntityObject(ApiModel):
     kind: Literal["patient", "study", "series"]
     id: uuid.UUID
@@ -276,6 +288,8 @@ class AssetObject(ApiModel):
     meta_revision: Annotated[int | None, Field(exclude_if=is_none)] = None
     """The revision `meta` is bound to, with `meta`."""
     key: KeyAccess
+    written_by: Annotated[WrittenBy | None, Field(exclude_if=is_none)] = None
+    """For a processor's output: its signature, which the reader checks (YGG1 §2.3, §6.2)."""
 
 
 class Envelope(ApiModel):
@@ -314,6 +328,8 @@ class AnnotationObject(ApiModel):
     payload: Base64Bytes
     """The revision's `annotation-payload` small object."""
     key: KeyAccess
+    written_by: Annotated[WrittenBy | None, Field(exclude_if=is_none)] = None
+    """For a processor's revision: its signature, which the reader checks (YGG1 §2.3, §6.2)."""
 
 
 type InputObject = EntityObject | AssetObject | AnnotationObject
@@ -337,6 +353,9 @@ class LeaseOut(ApiModel):
     targets: list[JobTarget]
     outputs: list[OutputTask]
     parameters: Annotated[GrantedPayload | None, Field(exclude_if=is_none)] = None
+    statement: Annotated[SignedStatement | None, Field(exclude_if=is_none)] = None
+    """The triggering member's signed job statement (YGG1 1.3 §6.3), which the processor verifies
+    before it opens any key; absent for jobs created before 1.3, which processors refuse."""
     objects: list[InputObject]
 
 
@@ -533,6 +552,17 @@ async def input_objects(
             .order_by(Asset.id)
         )
         for asset in assets:
+            written_by = (
+                WrittenBy(
+                    processor=asset.creator_processor_id,
+                    signature=asset.signature,
+                    statement_hash=asset.statement_hash,
+                )
+                if asset.key_mode is KeyMode.SEALED
+                and asset.creator_processor_id is not None
+                and asset.signature is not None
+                else None
+            )
             objects.append(
                 AssetObject(
                     id=asset.id,
@@ -545,6 +575,7 @@ async def input_objects(
                     meta=asset.enc_meta or None,
                     meta_revision=asset.meta_revision if asset.enc_meta else None,
                     key=_key(asset.epoch, asset.key_mode, asset.sealed_key, given[asset.id]),
+                    written_by=written_by,
                 )
             )
 
@@ -560,13 +591,29 @@ async def input_objects(
             )
         }
         keys = [(row_id, given[row_id].revision or 0) for row_id in annotations]
-        revisions = await db.scalars(
-            select(AnnotationRevision)
-            .where(tuple_(AnnotationRevision.annotation_id, AnnotationRevision.revision).in_(keys))
-            .order_by(AnnotationRevision.annotation_id)
+        revisions = list(
+            await db.scalars(
+                select(AnnotationRevision)
+                .where(
+                    tuple_(AnnotationRevision.annotation_id, AnnotationRevision.revision).in_(keys)
+                )
+                .order_by(AnnotationRevision.annotation_id)
+            )
+        )
+        # The processor that wrote each processor revision: its job's.
+        job_ids = {r.job_id for r in revisions if r.signature is not None and r.job_id is not None}
+        writers = (
+            dict(
+                (
+                    await db.execute(select(Job.id, Job.processor_id).where(Job.id.in_(job_ids)))
+                ).all()
+            )
+            if job_ids
+            else {}
         )
         for revision in revisions:
             annotation = annotations[revision.annotation_id]
+            writer = writers.get(revision.job_id) if revision.job_id is not None else None
             objects.append(
                 AnnotationObject(
                     envelope=envelope(annotation, revision),
@@ -574,6 +621,15 @@ async def input_objects(
                     key=_key(
                         revision.epoch, revision.key_mode, revision.sealed_key, given[annotation.id]
                     ),
+                    written_by=WrittenBy(
+                        processor=writer,
+                        signature=revision.signature,
+                        statement_hash=revision.statement_hash,
+                    )
+                    if revision.key_mode is KeyMode.SEALED
+                    and writer is not None
+                    and revision.signature is not None
+                    else None,
                 )
             )
     return objects
@@ -656,6 +712,9 @@ async def _try_claim(
         targets=[JobTarget.model_validate(target) for target in job.targets],
         outputs=outputs,
         parameters=GrantedPayload.model_validate(job.parameters) if job.parameters else None,
+        statement=None
+        if job.statement is None or job.statement_signature is None
+        else SignedStatement(statement=job.statement, signature=job.statement_signature),
         objects=objects,
     )
 

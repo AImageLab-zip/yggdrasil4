@@ -20,6 +20,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import Field
 from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.annotations import tasks
@@ -51,10 +52,18 @@ from ygg_api.processors.schema import (
     outputs_of,
     utc,
 )
-from ygg_api.projects import epochs
+from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap
-from ygg_api.schema import UUID7, ApiModel
+from ygg_api.schema import UUID7, ApiModel, SignedStatement
+from yggdrasil_processor.crypto import (
+    StatementGrant,
+    StatementTarget,
+    Ygg1Error,
+    grants_digest,
+    statement_parameters,
+    verify_job_statement,
+)
 
 MAX_TARGETS = 1000
 MAX_ERRORS = 100
@@ -71,14 +80,19 @@ class KeyGrant(ApiModel):
 class JobCreateRequest(ApiModel):
     """`urn:ygg:schema:processor:api:job-create-request:1`."""
 
-    id: UUID7 | None = None
-    """The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.
-    A new UUIDv7 when absent."""
+    id: UUID7
+    """The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` and its
+    statement are bound to it."""
     processor: uuid.UUID
     targets: Annotated[list[JobTarget], Field(min_length=1, max_length=MAX_TARGETS)]
     grants: Annotated[list[KeyGrant], Field(max_length=inputs.MAX_INPUTS)] | None = None
     """One per input object for per-job access; absent for full-project access."""
     parameters: GrantedPayload | None = None
+    statement: SignedStatement
+    """The job statement the triggering member signed (YGG1 1.3 §6.3; review finding R1-M3):
+    this ID, processor, targets, parameters and grants. The processor verifies it against the
+    signed log and refuses the job otherwise; the server checks that it is the caller's, a
+    member's of the log, and names this request."""
 
 
 class ProjectJob(JobOut):
@@ -108,6 +122,9 @@ class JobDetail(ProjectJob):
     stated_parameters_hashes: list[str]
     """The distinct `parametersHash` values the job's result revisions state, lowercase hex: a
     member's client compares them with the HMAC of `parameters` (review finding L20)."""
+    statement: SignedStatement | None
+    """The job statement its triggering member signed (YGG1 1.3 §6.3); null for jobs created
+    before 1.3. Its SHA-256 is what the processor's output signatures bind (§6.2)."""
 
 
 class JobLogOut(ApiModel):
@@ -232,12 +249,13 @@ async def create_job(
             409, "processor-not-keyed", "Share the current epoch key with the processor first."
         )
 
-    if body.id is not None and await db.get(Job, body.id) is not None:
+    if await db.get(Job, body.id) is not None:
         raise ProblemError(409, "id-taken", "Another job uses this ID.")
     site, needed = await inputs.collect(db, access, processor.descriptor, body.targets)
     grants = _check_grants(body.grants, needed) if body.grants is not None else {}
+    await _check_statement(db, project.id, auth.user.id, body)
     job = Job(
-        id=body.id or uuid.uuid7(),
+        id=body.id,
         project_id=project.id,
         processor_id=processor.id,
         created_by=auth.user.id,
@@ -247,6 +265,8 @@ async def create_job(
         parameters=body.parameters.model_dump(mode="json", by_alias=True)
         if body.parameters
         else None,
+        statement=body.statement.statement,
+        statement_signature=body.statement.signature,
     )
     db.add(job)
     await db.flush()
@@ -285,6 +305,55 @@ async def create_job(
     await db.commit()
     await db.refresh(job)
     return await JobOut.load(db, job)
+
+
+async def _check_statement(
+    db: AsyncSession, project_id: uuid.UUID, caller: uuid.UUID, body: JobCreateRequest
+) -> None:
+    """The job statement must name this job as the request does, and be signed by the caller as
+    a member of the replayed log (YGG1 1.3 §6.3). Defence in depth: the processor verifies it
+    against its own replay, whatever the server says."""
+    state = await log.log_state(db, project_id)
+    if state is None:
+        raise ProblemError(409, "log-missing", "The project has no signed log.")
+    parameters = body.parameters
+    try:
+        statement = verify_job_statement(
+            state,
+            body.statement.statement,
+            body.statement.signature,
+            job_id=str(body.id),
+            processor_id=str(body.processor),
+            targets=[StatementTarget(target.kind, str(target.id)) for target in body.targets],
+            parameters=None
+            if parameters is None
+            else statement_parameters(str(parameters.id), parameters.epoch, parameters.ciphertext),
+            grants=None
+            if body.grants is None
+            else grants_digest(
+                StatementGrant(str(grant.object), grant.epoch, grant.key) for grant in body.grants
+            ),
+        )
+    except Ygg1Error as error:
+        raise ProblemError(
+            422,
+            "invalid-statement",
+            f"The job statement does not verify: {error}",
+            errors=[
+                InvalidParam(pointer="/body/statement", detail=str(error), code="invalid-statement")
+            ],
+        ) from None
+    if statement.signer != str(caller):
+        raise ProblemError(
+            422,
+            "invalid-statement",
+            "The job statement is not the caller's.",
+            errors=[
+                InvalidParam(
+                    pointer="/body/statement", detail="Another member signed it.", code="signer"
+                )
+            ],
+        )
 
 
 async def _job(db: Session, access: ProjectAccess, job_id: uuid.UUID, *, lock: bool = False) -> Job:
@@ -408,6 +477,9 @@ async def get_job(
         error=JobError.model_validate(job.error) if job.error else None,
         parameters=GrantedPayload.model_validate(job.parameters) if job.parameters else None,
         stated_parameters_hashes=sorted(h.hex() for h in stated if h is not None),
+        statement=None
+        if job.statement is None or job.statement_signature is None
+        else SignedStatement(statement=job.statement, signature=job.statement_signature),
         inputs=[
             JobInputOut(
                 kind=row.kind,

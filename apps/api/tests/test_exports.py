@@ -495,7 +495,12 @@ async def test_workers_and_processors_stay_apart(bench: Bench) -> None:
     tree = await bench.lab.tree()
     job = await bench.admin.post(
         f"{bench.url}/jobs",
-        json={"processor": worker.id, "targets": [{"kind": "series", "id": tree.series[0]}]},
+        json={
+            "id": str(uuid.uuid7()),
+            "processor": worker.id,
+            "targets": [{"kind": "series", "id": tree.series[0]}],
+            "statement": {"statement": b64(b"YGG1-JOB"), "signature": b64(bytes(64))},
+        },
     )
     assert (job.status_code, problem_type(job)) == (422, "not-a-processor")
     claimed = await worker.post("/jobs:claim", {"wait": 0})

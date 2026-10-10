@@ -169,6 +169,7 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
     error: null,
     parameters: null,
     statedParametersHashes: [],
+    statement: null,
   };
   const log = useQuery({
     ...jobLogQuery(project.id, shown),

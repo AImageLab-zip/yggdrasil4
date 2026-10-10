@@ -29,6 +29,7 @@ import {
   epochSecret,
   generateIdentity,
   generateRecoveryCode,
+  grantsDigest,
   type Identity,
   type LogRecord,
   type LogState,
@@ -40,7 +41,9 @@ import {
   rotateEpoch,
   sealBoundObject,
   sealKey,
+  signJobStatement,
   signRecord,
+  statementParameters,
   uuidv7,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
@@ -645,13 +648,34 @@ export class FreshProject {
     const jobId = uuidv7();
     const parametersId = uuidv7();
     const parametersKey = await this.objectKey(parametersId);
+    const ciphertext = sealBoundObject(
+      parametersKey,
+      new TextEncoder().encode(JSON.stringify(parameters)),
+      {
+        context: { type: "bound-job-parameters", projectId: this.id, jobId },
+        objectId: parametersId,
+      },
+    );
+    const targets = [{ kind: "series" as const, id: seriesId }];
+    // The admin's statement of the job (YGG1 1.3 §6.3), which the processor verifies.
+    const statement = signJobStatement(this.admin.identity.ed25519.privateKey, {
+      root: state.root,
+      jobId,
+      signer: this.admin.userId,
+      processorId: processor.id,
+      targets,
+      parameters: statementParameters({ id: parametersId, epoch: 1, ciphertext }),
+      grants: grantsDigest(
+        grants.map((g) => ({ objectId: g.object, epoch: g.epoch, key: fromBase64(g.key) })),
+      ),
+    });
     const job = ok(
       await api.POST("/v1/projects/{project_id}/jobs", {
         params: this.params,
         body: {
           id: jobId,
           processor: processor.id,
-          targets: [{ kind: "series", id: seriesId }],
+          targets,
           grants,
           parameters: {
             id: parametersId,
@@ -664,12 +688,11 @@ export class FreshProject {
                 root: state.root,
               }),
             ),
-            ciphertext: toBase64(
-              sealBoundObject(parametersKey, new TextEncoder().encode(JSON.stringify(parameters)), {
-                context: { type: "bound-job-parameters", projectId: this.id, jobId },
-                objectId: parametersId,
-              }),
-            ),
+            ciphertext: toBase64(ciphertext),
+          },
+          statement: {
+            statement: toBase64(statement.statement),
+            signature: toBase64(statement.signature),
           },
         },
       }),
