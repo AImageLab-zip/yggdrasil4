@@ -43,7 +43,8 @@ function parentOf(row: ListedRow): string | null {
 
 /**
  * Brings `index` up to date, in place. Returns whether anything changed. An index last synced
- * before the server's sync horizon (it deletes tombstones after a while) is rebuilt from scratch.
+ * before the server's sync horizon (it deletes tombstones after a while) is rebuilt from scratch,
+ * keeping its revision floors (G2-M4): a server answering `sync-expired` cannot roll a row back.
  */
 export async function syncIndex(projectId: string, index: ProjectIndex): Promise<boolean> {
   try {
@@ -86,9 +87,7 @@ async function syncKinds(projectId: string, index: ProjectIndex): Promise<boolea
 async function cachedIndex(projectId: string): Promise<ProjectIndex> {
   const kept = await keyWorker().loadIndex(projectId);
   if (!kept) return new ProjectIndex();
-  const index = ProjectIndex.deserialize(kept.snapshot);
-  if (!index || !kept.deltas.every((delta) => index.applyDelta(delta))) return new ProjectIndex();
-  return index;
+  return ProjectIndex.fromKept(kept.snapshot, kept.deltas) ?? new ProjectIndex();
 }
 
 /**

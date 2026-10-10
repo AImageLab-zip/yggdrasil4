@@ -15,6 +15,7 @@ import {
   uuidv7,
 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
+import { ProjectIndex } from "../data/projectIndex.ts";
 import type { StoredBundle } from "./service.ts";
 import {
   member,
@@ -342,6 +343,45 @@ describe("forgetting a project", () => {
     const impostor = await ProjectLog.create(person(), project.projectId);
     await impostor.admit(second.bundle);
     expect(await sync(second.keys, impostor)).toEqual({ alert: "root-changed" });
+  });
+
+  // G2-M4: a 404 must not reset the revision floors either, or the server could answer one and
+  // then serve an older revision of a row this device verified.
+  it("keeps the index's revision floors, and nothing else of it", async () => {
+    const { keys, bundle } = await member();
+    const log = await ProjectLog.create(person());
+    await log.admit(bundle);
+    await sync(keys, log);
+    const index = new ProjectIndex();
+    const row = "01928c4e-0000-7000-8000-0000000000aa";
+    const encMeta = { enc: "", epoch: 1, keyMode: "derived" as const, revision: 3 };
+    const at = "2026-10-04T10:00:00Z";
+    index.apply(
+      "patient",
+      [
+        {
+          id: row,
+          siteId: row,
+          encMeta,
+          createdAt: at,
+          updatedAt: at,
+          deletedAt: null,
+          completion: {},
+        },
+      ],
+      [{ id: row, meta: { kind: "patient", pseudonym: "P-001" }, revision: 3 }],
+    );
+    expect(await keys.saveIndex(log.projectId, index.serialize())).toBeGreaterThan(0);
+
+    expect(await keys.forgetProject(log.projectId)).toBe(true);
+    expect(await keys.forgetProject(log.projectId)).toBe(false);
+    await sync(keys, log);
+    const kept = await keys.loadIndex(log.projectId);
+    const back = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
+    expect(back?.holdsRows()).toBe(false);
+    expect(back?.patients.size).toBe(0);
+    expect(back?.since("patient")).toBeUndefined();
+    expect(back?.minRevision(row)).toBe(3);
   });
 });
 

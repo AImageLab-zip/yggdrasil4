@@ -1242,7 +1242,7 @@
   "project.back": "Projects",
   "project.decrypting": "Decrypting…",
   "project.export": "Export",
-  "project.forgotten": "This browser deleted what it kept for this project: its cached index and its copy of the signed history. It keeps only the history's origin and last record, to check the project against them if it comes back.",
+  "project.forgotten": "This browser deleted what it kept for this project: its cached index and its copy of the signed history. It keeps only the history's origin and last record, and the newest metadata version it verified per patient, study and series, to check the project against them if it comes back.",
   "project.loading": "Loading the project…",
   "project.log": "{records, plural, one {# record} other {# records}} verified in this browser. Origin {root}. Key epoch {epoch}; your app holds {keys, plural, =0 {no project keys} one {# key} other {# keys}}.",
   "project.logTitle": "Signed history",

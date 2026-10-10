@@ -183,7 +183,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Impact:** the server answers `sync-expired` once, or tombstones and resurrects a row, then serves an older `enc_meta` revision of a row the reader has already verified, and it is accepted. Contradicts YGG1 §4.1 ("one that serves an older revision of a row the reader has seen is detected") and is worse than limit 19.
 - **Fix:** keep `revisions` across `clear()`, keep a floor for tombstoned IDs, and persist both in the index cache.
 - **Scope:** code.
-- **Resolution:** Open (batch 4).
+- **Resolution:** **Fixed in batch 4** (PR #104). A floor only ever rises (`ProjectIndex.raise`): `clear()` keeps `revisions`, a tombstone keeps its row's floor, and a delta never removes one, so snapshots and deltas in the index cache (format unchanged, snapshot version 2) carry them. The same reset through a 404 is closed too: `forgetProject` replaces the index cache with a snapshot of the floors alone (`floorsOnly`: IDs and numbers, no metadata). Limit 19, threat-model §4, architecture §5 and YGG1 §4.1 now say the floor is per device and never lowered by the server, and when a reader has none. Tests: `apps/web/src/data/sync.test.ts` (an older revision after `sync-expired`, and after a tombstone, is `rejected`), `data/projectIndex.test.ts` › "keeps revision floors across a clear, tombstones and the index cache (G2-M4)", `crypto/trust.test.ts` › "keeps the index's revision floors, and nothing else of it".
 
 ### G2-M5 — Resuming an export grants keys to the server's choice of worker and destination, and `grantKeys` does not require an export worker
 
@@ -369,7 +369,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M1 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M3 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
-| G2-M4 | 4 | Open |
+| G2-M4 | 4 | Fixed (batch 4, PR #104; `apps/web/src/data/sync.test.ts`, `projectIndex.test.ts`, `crypto/trust.test.ts`) |
 | G2-M5 | 2 | Fixed (batch 2, PR #102) |
 | G2-M6 | 5 | Open |
 | G2-L1 | 6 | Open |

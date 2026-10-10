@@ -75,6 +75,7 @@ import {
   Ygg1Error,
 } from "@yggdrasil/crypto";
 import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
+import { ProjectIndex } from "../data/projectIndex.ts";
 import { annotationDrafts, type OpenedDraft, reviewDrafts } from "./annotationDrafts.ts";
 import {
   assetHeader,
@@ -691,6 +692,48 @@ export function createKeyService() {
   >();
   /** The last sync of each project (`serialized`). */
   const syncing = new Map<string, Promise<unknown>>();
+
+  /**
+   * The index cache kept for a project on this device, opened: its snapshot and the deltas on it,
+   * and its generation recorded for later deltas. Null when nothing is kept; parts that do not
+   * open, or do not form one generation in order, are all deleted.
+   */
+  async function openKeptIndex(
+    userId: string,
+    projectId: string,
+  ): Promise<{ snapshot: Uint8Array<ArrayBuffer>; deltas: Uint8Array<ArrayBuffer>[] } | null> {
+    const key = indexKey(userId, projectId);
+    indexGenerations.delete(key);
+    const [device, parts] = await Promise.all([
+      getDeviceKey(userId),
+      getIndexParts(userId, projectId),
+    ]);
+    if (parts.length === 0) return null;
+    try {
+      if (!device) throw new Ygg1Error("authentication-failed", "no device key");
+      const generation = parts[0]?.generation ?? "";
+      const opened: Uint8Array<ArrayBuffer>[] = [];
+      for (const [number, part] of parts.entries()) {
+        if (part.part !== number || part.generation !== generation) {
+          throw new Ygg1Error("malformed", "the index cache's parts do not follow each other");
+        }
+        opened.push(await openIndexPart(device.key, projectId, generation, number, part.sealed));
+      }
+      const [snapshot, ...deltas] = opened;
+      if (!snapshot) throw new Ygg1Error("malformed", "no snapshot");
+      indexGenerations.set(key, {
+        generation,
+        parts: parts.length,
+        snapshotBytes: parts[0]?.sealed.length ?? 0,
+        deltaBytes: parts.slice(1).reduce((sum, part) => sum + part.sealed.length, 0),
+      });
+      return { snapshot, deltas };
+    } catch (error) {
+      if (!(error instanceof Ygg1Error)) throw error;
+      await deleteIndexEntries(userId, projectId);
+      return null;
+    }
+  }
 
   /** Drops the trust store key and every project's keys: on lock, or for another identity. */
   function forgetProjects(): void {
@@ -1572,40 +1615,8 @@ export function createKeyService() {
     async loadIndex(projectId: string): Promise<KeptIndex | null> {
       const { userId } = requireUnlocked();
       requireProject(projectId);
-      const key = indexKey(userId, projectId);
-      indexGenerations.delete(key);
-      const [device, parts] = await Promise.all([
-        getDeviceKey(userId),
-        getIndexParts(userId, projectId),
-      ]);
-      if (parts.length === 0) return null;
-      try {
-        if (!device) throw new Ygg1Error("authentication-failed", "no device key");
-        const generation = parts[0]?.generation ?? "";
-        const opened: Uint8Array<ArrayBuffer>[] = [];
-        for (const [number, part] of parts.entries()) {
-          if (part.part !== number || part.generation !== generation) {
-            throw new Ygg1Error("malformed", "the index cache's parts do not follow each other");
-          }
-          opened.push(await openIndexPart(device.key, projectId, generation, number, part.sealed));
-        }
-        const [snapshot, ...deltas] = opened;
-        if (!snapshot) throw new Ygg1Error("malformed", "no snapshot");
-        indexGenerations.set(key, {
-          generation,
-          parts: parts.length,
-          snapshotBytes: parts[0]?.sealed.length ?? 0,
-          deltaBytes: parts.slice(1).reduce((sum, part) => sum + part.sealed.length, 0),
-        });
-        return transfer(
-          { snapshot, deltas },
-          opened.map((bytes) => bytes.buffer),
-        );
-      } catch (error) {
-        if (!(error instanceof Ygg1Error)) throw error;
-        await deleteIndexEntries(userId, projectId);
-        return null;
-      }
+      const kept = await openKeptIndex(userId, projectId);
+      return kept && transfer(kept, [kept.snapshot.buffer, ...kept.deltas.map((d) => d.buffer)]);
     },
 
     /** Deletes the kept index of a project (the project went away, or its index is reset). */
@@ -1618,13 +1629,29 @@ export function createKeyService() {
     /**
      * Forgets a project that answered 404 (the member left or was removed, or it was deleted):
      * deletes its index cache and its replayed log state, keeping only the pinned root and head
-     * (and an alert, if one stands), so that a return is checked against them. Returns whether
-     * anything was deleted.
+     * (and an alert, if one stands), and the index's revision floors (G2-M4), so that a return is
+     * checked against them. Returns whether anything was deleted.
      */
     async forgetProject(projectId: string): Promise<boolean> {
       const { userId } = requireUnlocked();
+      const kept = await openKeptIndex(userId, projectId);
+      const index = kept && ProjectIndex.fromKept(kept.snapshot, kept.deltas);
       indexGenerations.delete(indexKey(userId, projectId));
-      const dropped = (await deleteIndexEntries(userId, projectId)) > 0;
+      const deleted = (await deleteIndexEntries(userId, projectId)) > 0;
+      const dropped = deleted && !(index && !index.holdsRows());
+      const floors = index?.floorsOnly();
+      const device = floors && (await getDeviceKey(userId));
+      if (floors && device) {
+        const generation = randomGeneration();
+        const sealed = await sealIndexPart(
+          device.key,
+          projectId,
+          generation,
+          0,
+          floors.serialize(),
+        );
+        await putIndexSnapshot({ userId, projectId, part: 0, generation, sealed });
+      }
       const project = projects.get(projectId);
       if (project) wipeProject(project);
       projects.delete(projectId);

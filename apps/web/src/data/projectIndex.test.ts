@@ -69,6 +69,40 @@ describe("ProjectIndex", () => {
     expect(index.studiesOf("a")).toEqual([]);
   });
 
+  // G2-M4: the server must not reset a row's revision floor by answering `sync-expired` (which
+  // clears the index) or by tombstoning a row and listing it again.
+  it("keeps revision floors across a clear, tombstones and the index cache (G2-M4)", () => {
+    const at = (revision: number): OpenedRow => ({ ...named("a", "MO-001"), revision });
+    const index = new ProjectIndex();
+    index.apply("patient", [patient("a", "2026-10-04T10:00:00Z")], [at(3)]);
+    index.apply("patient", [patient("b", "2026-10-04T10:00:00Z")], [{ ...at(5), id: "b" }]);
+    index.markKept();
+
+    index.clear();
+    expect(index.minRevision("a")).toBe(3);
+    index.apply("patient", [patient("b", "2026-10-04T10:01:00Z", "2026-10-04T10:01:00Z")], []);
+    expect(index.patients.has("b")).toBe(false);
+    expect(index.minRevision("b")).toBe(5);
+    // A lower revision never lowers the floor (the worker would have refused it anyway).
+    index.apply("patient", [patient("a", "2026-10-04T10:02:00Z")], [at(1)]);
+    expect(index.minRevision("a")).toBe(3);
+
+    // Kept as a snapshot (after a clear) and read back.
+    expect(index.takeDelta()).toBeNull();
+    const kept = ProjectIndex.deserialize(index.serialize());
+    expect(kept?.minRevision("a")).toBe(3);
+    expect(kept?.minRevision("b")).toBe(5);
+
+    // Kept as a delta: a tombstone on the kept snapshot keeps the floor too.
+    const next = kept?.clone();
+    next?.apply("patient", [patient("a", "2026-10-04T10:03:00Z", "2026-10-04T10:03:00Z")], []);
+    const delta = next?.takeDelta();
+    expect(delta).toBeTruthy();
+    expect(kept?.applyDelta(delta ?? new Uint8Array())).toBe(true);
+    expect(kept?.patients.has("a")).toBe(false);
+    expect(kept?.minRevision("a")).toBe(3);
+  });
+
   it("searches pseudonyms and form fields, and walks studies", () => {
     const index = new ProjectIndex();
     index.apply(

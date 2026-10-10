@@ -383,7 +383,9 @@ const MANIFEST = JSON.stringify({
   tasks: [],
 });
 
-test("a project the member was removed from leaves no index cache", async ({ page }) => {
+test("a project the member was removed from keeps only revision floors in the index cache", async ({
+  page,
+}) => {
   const { project, sites } = await FreshProject.createActive("left", MANIFEST, ["Modena"]);
   await project.createSeries(sites.get("Modena") ?? "", "LEFT-001", "ct", "ygg.volume@1");
   const member = await Account.create(uniqueEmail("leaving"));
@@ -396,9 +398,10 @@ test("a project the member was removed from leaves no index cache", async ({ pag
   await expect.poll(() => cachedParts(page, project.id)).toBeGreaterThan(0);
 
   await project.remove(member);
-  // The next visit answers 404: the browser says it forgot the project, and the cache is gone.
+  // The next visit answers 404: the browser says it forgot the project, and the cache is one
+  // snapshot of the revision floors alone (review finding G2-M4).
   await page.goto(`/projects/${project.id}`);
   await expect(page.locator('[data-guide="project-not-found"]')).toBeVisible();
   await expect(page.locator('[data-guide="project-forgotten"]')).toBeVisible();
-  expect(await cachedParts(page, project.id)).toBe(0);
+  expect(await cachedParts(page, project.id)).toBe(1);
 });

@@ -8,7 +8,9 @@
  *
  * Each row's metadata is bound to its parent and its metadata revision (YGG1 1.1). The index
  * remembers the highest revision it verified per row, kept with the cached index, and the next
- * sync rejects a lower one (`rejected`): the server cannot roll a row's metadata back.
+ * sync rejects a lower one (`rejected`): the server cannot roll a row's metadata back. Nothing the
+ * server says resets that floor (G2-M4): it outlives a tombstone (a deleted row that comes back
+ * still needs a revision at least as high) and a `sync-expired` rebuild (`clear`).
  */
 import type { PatientMeta, SeriesMeta, StudyMeta } from "@yggdrasil/specs";
 import type { Schemas } from "../api/client.ts";
@@ -119,8 +121,8 @@ export class ProjectIndex {
   /** Rows that could not be read, by ID; they stay out of the maps above. */
   readonly unreadable = new Map<string, UnreadableRow>();
   /**
-   * The highest metadata revision verified per row ID, kept while a row is unreadable so a
-   * rollback stays refused; forgotten with the row's tombstone.
+   * The highest metadata revision verified per row ID. Only ever raised: kept while a row is
+   * unreadable, after its tombstone and across `clear`, so a rollback stays refused (G2-M4).
    */
   private readonly revisions = new Map<string, number>();
   private readonly studiesByPatient = new Map<string, Set<string>>();
@@ -134,7 +136,8 @@ export class ProjectIndex {
 
   /**
    * Forgets every row, so the next sync lists everything again: the server answers
-   * `sync-expired` to an `updatedSince` older than the deletions it still keeps.
+   * `sync-expired` to an `updatedSince` older than the deletions it still keeps. The revision
+   * floors stay: the server must not be able to reset them by claiming the sync expired.
    */
   clear(): void {
     for (const map of [
@@ -142,7 +145,6 @@ export class ProjectIndex {
       this.studies,
       this.series,
       this.unreadable,
-      this.revisions,
       this.studiesByPatient,
       this.seriesByStudy,
     ]) {
@@ -182,10 +184,8 @@ export class ProjectIndex {
         this.newest[kind] = row.updatedAt;
       }
       this.remove(kind, row.id);
-      if (row.deletedAt) {
-        this.revisions.delete(row.id);
-        continue;
-      }
+      // A tombstone keeps the row's floor: the same ID listed again later is checked against it.
+      if (row.deletedAt) continue;
       const result = metas.get(row.id);
       if (!result) continue;
       if ("error" in result) {
@@ -197,7 +197,7 @@ export class ProjectIndex {
         });
         continue;
       }
-      this.revisions.set(row.id, Math.max(result.revision, this.revisions.get(row.id) ?? 0));
+      this.raise(row.id, result.revision);
       const base = {
         id: row.id,
         siteId: row.siteId,
@@ -230,6 +230,11 @@ export class ProjectIndex {
         childrenOf(this.seriesByStudy, row.studyId).add(row.id);
       }
     }
+  }
+
+  /** Raises row `id`'s revision floor to `revision`; a floor never goes down. */
+  private raise(id: string, revision: number): void {
+    this.revisions.set(id, Math.max(revision, this.revisions.get(id) ?? 0));
   }
 
   private entry(kind: IndexedKind, id: string): Entry | undefined {
@@ -339,8 +344,7 @@ export class ProjectIndex {
     Object.assign(this.newest, delta.newest);
     for (const row of delta.rows) {
       this.remove(row.kind, row.id);
-      if (row.revision === undefined) this.revisions.delete(row.id);
-      else this.revisions.set(row.id, row.revision);
+      if (row.revision !== undefined) this.raise(row.id, row.revision);
       if (row.unreadable) this.unreadable.set(row.id, row.unreadable);
       if (row.entry) this.put(row.kind, row.entry);
     }
@@ -388,12 +392,41 @@ export class ProjectIndex {
     }
   }
 
+  /**
+   * The index the index cache keeps (`loadIndex`: its snapshot and the deltas on it); null when
+   * the parts are not of this version.
+   */
+  static fromKept(snapshot: Uint8Array, deltas: readonly Uint8Array[]): ProjectIndex | null {
+    const index = ProjectIndex.deserialize(snapshot);
+    return index && deltas.every((delta) => index.applyDelta(delta)) ? index : null;
+  }
+
+  /**
+   * An index holding only this one's revision floors, no rows: what a device keeps of a project
+   * that answered 404 (`forgetProject`), so a return syncs everything again against the floors
+   * (G2-M4). Null when there are none.
+   */
+  floorsOnly(): ProjectIndex | null {
+    if (this.revisions.size === 0) return null;
+    const index = new ProjectIndex();
+    for (const [id, revision] of this.revisions) index.revisions.set(id, revision);
+    return index;
+  }
+
+  /** Whether the index holds anything besides revision floors (rows, or a sync position). */
+  holdsRows(): boolean {
+    return (
+      this.patients.size + this.studies.size + this.series.size + this.unreadable.size > 0 ||
+      Object.keys(this.newest).length > 0
+    );
+  }
+
   /** An index read from a kept snapshot: changes are tracked from here (`takeDelta`). */
   private static fromSnapshot(snapshot: Snapshot): ProjectIndex {
     const index = new ProjectIndex();
     index.whole = false;
     Object.assign(index.newest, snapshot.newest);
-    for (const [id, revision] of snapshot.revisions) index.revisions.set(id, revision);
+    for (const [id, revision] of snapshot.revisions) index.raise(id, revision);
     for (const patient of snapshot.patients) index.put("patient", patient);
     for (const study of snapshot.studies) index.put("study", study);
     for (const series of snapshot.series) index.put("series", series);
