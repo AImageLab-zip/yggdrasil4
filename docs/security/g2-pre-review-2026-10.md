@@ -155,7 +155,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Open the asset's `enc_meta` bound to the expected parent before adding it.
   - Check the target's parent against the verified index.
 - **Scope:** code.
-- **Resolution:** Open (batch 3).
+- **Resolution:** **Fixed in batch 3** (PR #103). One verification path for server IDs and parents, `apps/web/src/data/verify.ts`: `fetchRow` refuses a single-row answer for another ID than the one asked (`substituted-row`), and `jobInputs` uses it for the target, for every row `within()` walks up, and for derived assets, which are granted under the ID the verified payload names. A member's derived asset is granted only when its `enc_meta` opens against its series and that series lies inside the target; a processor's (sealed, no metadata) is bound by the signed payload naming it. The target's parent needs no separate index check: the target row, now the one asked for, opens only against the parent its writer sealed. The internal review's M3 resolution now points here. Tests: `apps/web/src/data/verify.test.ts` › "per-job scope (G2-M1)": "refuses a target the server substituted" and "grants a derived asset under the ID the payload names, inside the target only" (substituted mask; another patient's mask named by a payload); all fail on the code before this fix.
 
 ### G2-M2 — The export scope has the same ID substitution
 
@@ -164,7 +164,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Impact:** the server can add any project asset to an admin's export. That contradicts "the server cannot widen an export by listing extra IDs" (threat model §4). With an institution worker and a `host` destination, the operator reads unselected images.
 - **Fix:** as G2-M1: check the ID, use `assetId`, open the metadata against the expected parent.
 - **Scope:** code.
-- **Resolution:** Open (batch 3).
+- **Resolution:** **Fixed in batch 3** (PR #103), with G2-M1's `fetchRow`: `collectInputs` takes a derived asset under the ID the payload names, never the response's, and a member's only when its series is one of the export's verified series and its `enc_meta` opens against it. Test: `apps/web/src/data/verify.test.ts` › "export scope (G2-M2)" (substituted mask refused, another patient's mask `outside-selection`).
 
 ### G2-M3 — The series viewer binds asset metadata to the server's parent column, so moved rows are not detected
 
@@ -173,7 +173,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Impact:** the server can list another patient's assets under series S. They verify against their true parent and are shown, and can be annotated, as S's images. This is the moved-row attack §4.1 and threat-model §4 say is detected, and it is a clinical misattribution risk. The job and export paths do this correctly.
 - **Fix:** `parentId: seriesId`, and drop rows whose `seriesId` differs.
 - **Scope:** code.
-- **Resolution:** Open (batch 3).
+- **Resolution:** **Fixed in batch 3** (PR #103). `seriesAssetsQuery` keeps only rows whose `seriesId` is the series asked for (`underParent`, `data/verify.ts`) and opens them against that series, not their column, so another patient's asset listed there is dropped, or, with its column rewritten, fails as `authentication-failed` and is counted unreadable. Test: `apps/web/src/data/verify.test.ts` › "series viewer (G2-M3)". The member's derived masks, read by ID in `annotate/labelmaps.ts`, also go through `fetchRow`.
 
 ### G2-M4 — The server can reset the revision floor
 
@@ -231,7 +231,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Impact:** the server can load the user's own annotation from another target or task into this slot. It opens, because it is bound to its true target, and the user may re-submit it here.
 - **Fix:** filter on `row.target.kind/id` and the task ref.
 - **Scope:** code.
-- **Resolution:** Open (batch 3).
+- **Resolution:** **Fixed in batch 3** (PR #103). `isMine` (`annotate/api.ts`) also requires the row's target kind and ID and its task ID to be the slot's; `fetchMine` and the shape branch of the backend's `fetchMine` (`annotate/backend.ts`) both use it, and `fetchAnnotation` refuses an answer for another annotation ID (`SubstitutedRow`). A row whose columns match opens only if its payload is bound to them. Test: `apps/web/src/data/verify.test.ts` › "my annotation (G2-L2)".
 
 ### G2-L3 — `job-parameters` are not bound to their job
 
@@ -332,7 +332,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **L20:** the HMAC is checked by members (`processors.ts:139-158`).
 
 **Not holding:**
-- **M3:** see G2-M1 (and G2-M2 for export).
+- **M3:** see G2-M1 (and G2-M2 for export). Fixed in batch 3 (PR #103); the internal review's M3 resolution points there.
 
 ---
 
@@ -366,14 +366,14 @@ The bundled worker's root-from-server is limit 15 as stated.
 | --- | --- | --- |
 | G2-H1 | 1 (format), 2 | Fixed (YGG1 1.2 §15.1, PR #101; adopted in batch 2, PR #102) |
 | G2-H2 | 1 (format), 2 | Fixed (YGG1 1.2 §4.3, §6.1, PR #101; adopted in batch 2, PR #102) |
-| G2-M1 | 3 | Open |
-| G2-M2 | 3 | Open |
-| G2-M3 | 3 | Open |
+| G2-M1 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
+| G2-M2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
+| G2-M3 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M4 | 4 | Open |
 | G2-M5 | 2 | Fixed (batch 2, PR #102) |
 | G2-M6 | 5 | Open |
 | G2-L1 | 6 | Open |
-| G2-L2 | 3 | Open |
+| G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
 | G2-L4 | 5 | Open |
 | G2-L5 | 7 | Open |

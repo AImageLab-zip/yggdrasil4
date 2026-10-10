@@ -11,13 +11,21 @@
  * status and label: their payloads are opened in the worker (bound to their target, a
  * processor's signature checked), labels read from the opened body, and an annotation is taken
  * only when its target is one of the verified objects; the derived assets it references only when
- * its verified payload names them. What fails is left out and reported.
+ * its verified payload names them, under the ID asked for (review finding G2-M2, `data/verify.ts`)
+ * and, for a member's, with its `enc_meta` opened against a verified series of the export. What
+ * fails is left out and reported.
  */
 import type { AnnotationPayload } from "@yggdrasil/specs";
-import { type Annotation, type AnnotationStatus, encryptedPayload } from "../annotate/api.ts";
+import {
+  type Annotation,
+  type AnnotationStatus,
+  encryptedPayload,
+  taskIdOf,
+} from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
+import { fetchRow, type RowsOf, SubstitutedRow } from "../data/verify.ts";
 import type { Resolved } from "./selection.ts";
 
 export type InputKind = Schemas["ExportInputKind"];
@@ -109,10 +117,7 @@ function names(value: unknown, id: string): boolean {
   return false;
 }
 
-/** The task ID of an annotation's `task@version`. */
-export function taskIdOf(task: string): string {
-  return task.split("@")[0] ?? task;
-}
+export { taskIdOf };
 
 /** The live annotations of one task, every page. */
 export async function taskAnnotations(projectId: string, task: string): Promise<Annotation[]> {
@@ -289,6 +294,7 @@ export async function collectInputs(
     )
   ).filter((row) => seriesParents.has(row.id));
   const keptSeries = await verified("series", seriesRows, (r) => seriesParents.get(r.id) ?? null);
+  const keptSeriesIds = new Set(keptSeries.map((row) => row.id));
   for (const row of keptSeries) {
     inputs.set(row.id, { kind: "series", ref: refOf(row.id, row.encMeta) });
   }
@@ -342,15 +348,26 @@ export async function collectInputs(
           leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
           continue;
         }
-        const asset = unwrap(
-          await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
-            params: { path: { project_id, asset_id: assetId } },
-          }),
-        );
-        if (asset.state === "complete" && !asset.deletedAt) {
-          inputs.set(asset.id, { kind: "asset", ref: refOf(asset.id, asset.encMeta) });
-          bytes += asset.size ?? 0;
+        let asset: RowsOf["asset"];
+        try {
+          asset = await fetchRow(projectId, "asset", assetId);
+        } catch (error) {
+          if (!(error instanceof SubstitutedRow)) throw error;
+          leftOut.push({ kind: "asset", id: assetId, reason: error.code });
+          continue;
         }
+        if (asset.state !== "complete" || asset.deletedAt) continue;
+        if (asset.encMeta.keyMode === "derived") {
+          // A member's: opened against its series, which must be one of the export's. A
+          // processor's (sealed, no metadata) is bound by the signed payload naming it.
+          if (!keptSeriesIds.has(asset.seriesId)) {
+            leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
+            continue;
+          }
+          if ((await verified("asset", [asset], () => asset.seriesId)).length === 0) continue;
+        }
+        inputs.set(assetId, { kind: "asset", ref: refOf(assetId, asset.encMeta) });
+        bytes += asset.size ?? 0;
       }
       report(1);
     }

@@ -11,6 +11,7 @@ import type { AnnotationPayload } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { EncryptedPayload } from "../crypto/service.ts";
+import { checkId } from "../data/verify.ts";
 import { type EncryptedText, projectKeysQuery } from "../projects/data.ts";
 
 export type Annotation = Schemas["AnnotationOut"];
@@ -113,6 +114,28 @@ export const patientAnnotationsQuery = (projectId: string, patientId: string) =>
     staleTime: 30_000,
   });
 
+/** The task ID of an annotation's `task@version`. */
+export function taskIdOf(task: string): string {
+  return task.split("@")[0] ?? task;
+}
+
+/**
+ * Whether `row` is `userId`'s live annotation of task `taskId` on `target`, by its columns. Its
+ * payload is bound to the target and task ref the columns name (YGG1 1.1 §4.1), so one that also
+ * opens is that slot's: the server cannot hand over the caller's annotation of another target or
+ * task (review finding G2-L2).
+ */
+export function isMine(row: Annotation, userId: string, taskId: string, target: Target): boolean {
+  return (
+    row.deletedAt === null &&
+    row.provenance.actor.kind === "user" &&
+    row.provenance.actor.id === userId &&
+    row.target.kind === target.kind &&
+    row.target.id === target.id &&
+    taskIdOf(row.task) === taskId
+  );
+}
+
 /** The caller's live annotation of `task` on `target`, opened, or null. */
 export async function fetchMine(
   projectId: string,
@@ -121,18 +144,16 @@ export async function fetchMine(
   target: Target,
 ): Promise<OpenedAnnotation | null> {
   const rows = await listAnnotations(projectId, { targetId: target.id, task });
-  const mine = rows.find(
-    (row) =>
-      row.deletedAt === null &&
-      row.provenance.actor.kind === "user" &&
-      row.provenance.actor.id === userId,
-  );
+  const mine = rows.find((row) => isMine(row, userId, task, target));
   if (!mine) return null;
   const [opened] = await openAnnotations(projectId, [mine]);
   return opened ?? null;
 }
 
-/** Annotation `id` as the server has it now, opened; null once it is deleted or gone. */
+/**
+ * Annotation `id` as the server has it now, opened; null once it is deleted or gone. An answer
+ * for another annotation is refused (`SubstitutedRow`).
+ */
 export async function fetchAnnotation(
   projectId: string,
   id: string,
@@ -141,7 +162,7 @@ export async function fetchAnnotation(
     params: { path: { project_id: projectId, annotation_id: id } },
   });
   if (result.response.status === 404) return null;
-  const row = unwrap(result);
+  const row = checkId("annotation", id, unwrap(result));
   if (row.deletedAt !== null) return null;
   const [opened] = await openAnnotations(projectId, [row]);
   return opened ?? null;

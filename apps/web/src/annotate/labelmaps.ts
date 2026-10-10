@@ -51,9 +51,10 @@ import {
 } from "@yggdrasil/viewer-shell";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
-import { ApiError, api, unwrap } from "../api/client.ts";
+import { ApiError } from "../api/client.ts";
 import { keyWorker } from "../crypto/keys.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
+import { fetchRow } from "../data/verify.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { uploadAssets } from "../upload/client.ts";
 import { isTransient } from "../upload/retry.ts";
@@ -176,12 +177,8 @@ export function apiIo(queryClient: QueryClient, projectId: string): LabelmapIo {
   return {
     parse: readLabelmapInWorker,
     async read(assetId) {
-      const row = unwrap(
-        await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
-          params: { path: { project_id: projectId, asset_id: assetId } },
-        }),
-      );
-      return assetLoader(projectId).read(row);
+      // The mask asked for, never another row the server answers with (`data/verify.ts`).
+      return assetLoader(projectId).read(await fetchRow(projectId, "asset", assetId));
     },
     async write(seriesId, assetId, plaintext) {
       const attempt = async (id: string) => {

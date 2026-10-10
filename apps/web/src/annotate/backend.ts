@@ -11,6 +11,7 @@ import {
   deleteAnnotation,
   fetchAnnotation,
   fetchMine,
+  isMine,
   type OpenedAnnotation,
   reviseAnnotation,
   setStatus,
@@ -145,8 +146,7 @@ export function apiBackend(queryClient: QueryClient, projectId: string, userId: 
       mapped(async () => {
         if (info.shape !== undefined) {
           const shape = await fetchAnnotation(projectId, id);
-          const actor = shape?.row.provenance.actor;
-          return shape && actor?.kind === "user" && actor.id === userId
+          return shape && isMine(shape.row, userId, info.taskId, info.target)
             ? serverAnnotation(shape, true)
             : null;
         }

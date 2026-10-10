@@ -20,6 +20,7 @@ import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
 import type { ObjectKeyRef } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
+import { underParent } from "./verify.ts";
 
 export type AssetRow = Schemas["AssetOut"];
 
@@ -430,12 +431,18 @@ export const seriesAssetsQuery = (projectId: string, seriesId: string) =>
             params: { path: { project_id: projectId }, query: { seriesId, cursor, limit: 1000 } },
           }),
         );
-        rows.push(...page.items.filter((row) => row.state === "complete"));
+        rows.push(
+          // Only rows filed under this series (review finding G2-M3): a row the server lists
+          // here with another parent column is not this series' image, whatever it is.
+          ...underParent("asset", page.items, seriesId).filter((row) => row.state === "complete"),
+        );
         cursor = page.next ?? undefined;
       } while (cursor);
+      // Opened against the series asked for, never the rows' own column: an asset its writer
+      // sealed under another series (another patient's image, listed here) does not open.
       const encrypted = rows.map((row) => ({
         id: row.id,
-        parentId: row.seriesId,
+        parentId: seriesId,
         encMeta: row.encMeta,
       }));
       const opened =

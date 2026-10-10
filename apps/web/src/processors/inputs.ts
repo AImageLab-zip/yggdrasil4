@@ -13,14 +13,24 @@
  * YGG1 1.1 §4.1), so the chain from every granted object up to the job's target is the one its
  * writers sealed; an annotation's payload is opened against its target (and, for a processor's,
  * its signature checked) and the target's chain verified the same way; a derived asset is granted
- * only when the verified payload that references it names it. Candidates that fail are left out
- * and reported (`JobScope.leftOut`); the server then refuses the job if it wanted them.
+ * only when the verified payload that references it names it. IDs are the reader's, never the
+ * server's (review finding G2-M1, `data/verify.ts`): a single-row answer for another ID than the
+ * one asked is refused, and a member's derived asset opens against its series, which must lie
+ * inside the target. Candidates that fail are left out and reported (`JobScope.leftOut`); the
+ * server then refuses the job if it wanted them.
  */
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
 import { encryptedPayload } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
+import {
+  fetchRow,
+  PARENT_KIND,
+  parentColumn,
+  type RowsOf,
+  SubstitutedRow,
+} from "../data/verify.ts";
 
 export type TargetKind = "patient" | "study" | "series";
 
@@ -93,38 +103,10 @@ type Row = {
   deletedAt?: string | null;
 };
 
+/** Row `id` of `kind` (the one asked for: `fetchRow`) and the parent its column names. */
 async function rowOf(projectId: string, kind: RowKind, id: string) {
-  const project_id = projectId;
-  if (kind === "patient") {
-    const row = unwrap(
-      await api.GET("/v1/projects/{project_id}/patients/{patient_id}", {
-        params: { path: { project_id, patient_id: id } },
-      }),
-    );
-    return { row, parentId: null };
-  }
-  if (kind === "study") {
-    const row = unwrap(
-      await api.GET("/v1/projects/{project_id}/studies/{study_id}", {
-        params: { path: { project_id, study_id: id } },
-      }),
-    );
-    return { row, parentId: row.patientId };
-  }
-  if (kind === "series") {
-    const row = unwrap(
-      await api.GET("/v1/projects/{project_id}/series/{series_id}", {
-        params: { path: { project_id, series_id: id } },
-      }),
-    );
-    return { row, parentId: row.studyId };
-  }
-  const row = unwrap(
-    await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
-      params: { path: { project_id, asset_id: id } },
-    }),
-  );
-  return { row, parentId: row.seriesId };
+  const row = await fetchRow(projectId, kind, id);
+  return { row: row as Row, parentId: parentColumn(kind, row) };
 }
 
 async function studiesOf(projectId: string, patientId: string) {
@@ -187,13 +169,6 @@ function names(value: unknown, id: string): boolean {
   return false;
 }
 
-const PARENT: Readonly<Record<RowKind, RowKind | null>> = {
-  patient: null,
-  study: "patient",
-  series: "study",
-  asset: "series",
-};
-
 /**
  * The scope of a job of `descriptor` on `targets`: every object it reads, each verified to lie
  * inside its target, with what was left out.
@@ -231,9 +206,46 @@ export async function jobInputs(
     });
   }
 
+  /**
+   * Adds derived asset `assetId`, which a verified payload names (review finding G2-M1): the row
+   * asked for, never the one the server answers with, and a member's only when its `enc_meta`
+   * opens against its series and that series lies inside the target. A processor's (sealed, no
+   * metadata) is bound by the signed payload that names it. Returns why it was left out, or null.
+   */
+  async function derivedAsset(
+    assetId: string,
+    inside: (kind: RowKind, id: string) => Promise<boolean>,
+  ): Promise<string | null> {
+    let asset: RowsOf["asset"];
+    try {
+      asset = await fetchRow(projectId, "asset", assetId);
+    } catch (error) {
+      if (error instanceof SubstitutedRow) return error.code;
+      throw error;
+    }
+    if (asset.state !== "complete" || asset.deletedAt) return null;
+    if (asset.encMeta.keyMode === "derived") {
+      // `verified` reports a row that does not open.
+      if ((await verified("asset", asset.seriesId, [asset])).length === 0) return null;
+      if (!(await inside("series", asset.seriesId))) return "outside-target";
+    }
+    add("asset", assetId, asset.encMeta);
+    return null;
+  }
+
   for (const job of targets) {
-    const { row, parentId } = await rowOf(projectId, job.kind, job.id);
-    const [target] = await verified(job.kind, parentId, [row as Row]);
+    let looked: Awaited<ReturnType<typeof rowOf>>;
+    try {
+      looked = await rowOf(projectId, job.kind, job.id);
+    } catch (error) {
+      if (!(error instanceof SubstitutedRow)) throw error;
+      leftOut.push({ kind: job.kind, id: job.id, reason: error.code });
+      continue;
+    }
+    // Opened against its own ID and the parent its column names: a row that opens there was
+    // sealed there, so the parent (used below to list the patient's annotations) is verified.
+    const { row, parentId } = looked;
+    const [target] = await verified(job.kind, parentId, [row]);
     if (!target) continue;
     add(job.kind, target.id, target.encMeta);
     /** The verified objects of this target, and the chain each verified one walks up. */
@@ -269,11 +281,11 @@ export async function jobInputs(
       const known = inside.get(id);
       if (known !== undefined) return known;
       let result = false;
-      const parentKind = PARENT[kind];
+      const parentKind = PARENT_KIND[kind];
       if (parentKind) {
         try {
           const { row: listed, parentId: parent } = await rowOf(projectId, kind, id);
-          const [ok] = parent ? await verified(kind, parent, [listed as Row]) : [];
+          const [ok] = parent ? await verified(kind, parent, [listed]) : [];
           result = ok !== undefined && parent !== null && (await within(parentKind, parent));
         } catch {
           result = false;
@@ -324,12 +336,8 @@ export async function jobInputs(
             leftOut.push({ kind: "asset", id: assetId, reason: "outside-target" });
             continue;
           }
-          const asset = unwrap(
-            await api.GET("/v1/projects/{project_id}/assets/{asset_id}", {
-              params: { path: { project_id: projectId, asset_id: assetId } },
-            }),
-          );
-          if (asset.state === "complete" && !asset.deletedAt) add("asset", asset.id, asset.encMeta);
+          const reason = await derivedAsset(assetId, within);
+          if (reason) leftOut.push({ kind: "asset", id: assetId, reason });
         }
       }
     }
