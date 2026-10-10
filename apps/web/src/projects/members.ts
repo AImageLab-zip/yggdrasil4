@@ -209,6 +209,23 @@ export function remove(queryClient: QueryClient, projectId: string, member: Memb
 }
 
 /**
+ * Rotates the project key on its own (`POST …/epochs`): what the admin's app offers once a key
+ * change is confirmed, since the member's old keys still open the current key (YGG1 1.3 §14.3,
+ * review finding R1-L3).
+ */
+export function rotateKey(queryClient: QueryClient, projectId: string) {
+  return onLatestLog(queryClient, projectId, async () => {
+    const next = await keyWorker().rotateProjectKey(projectId);
+    return unwrap(
+      await api.POST("/v1/projects/{project_id}/epochs", {
+        params: path(projectId),
+        body: rotation(next),
+      }),
+    );
+  });
+}
+
+/**
  * Binds `candidate`'s keys and wraps the project key to them. Unless the worker's policy allows
  * it without asking, the admin must have `confirmed` the safety code.
  */

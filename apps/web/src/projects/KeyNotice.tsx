@@ -32,12 +32,12 @@ const messages = defineMessages({
   resetText: {
     id: "project.reset.text",
     defaultMessage:
-      "This browser stopped trusting the project's signed history because of the change above. Resetting reads the whole history again from its first record and pins it, as on a first visit. Do it only after checking with an admin you know.",
+      "This browser stopped trusting the project's signed history because of the change above. Resetting reads the whole history again from its first record. A history that still holds everything this browser verified clears the block; one with another first record is pinned anew, as on a first visit. Do it only after checking with an admin you know.",
   },
   resetHow: {
     id: "project.reset.how",
     defaultMessage:
-      "Call or meet the admin; do not rely on a message sent through this site. Ask them to open the project's Members page, choose Safety code in your row's actions and read you the code. Type it below: the reset goes ahead only if it matches the code of your keys, that admin's keys and the project's history from its start.",
+      "Call or meet the admin; do not rely on a message sent through this site. Ask them to open the project's Members page, choose Safety code in your row's actions and read you the code. Type it below: the reset goes ahead only if it matches the code of your keys, that admin's keys and the project's first record. The code does not cover the records after it, so a history that ends early or departs from what this browser verified stays blocked, whatever the code.",
   },
   admin: { id: "project.reset.admin", defaultMessage: "Admin" },
   noAdmins: {
@@ -55,6 +55,11 @@ const messages = defineMessages({
     id: "project.reset.mismatch",
     defaultMessage:
       "The codes differ, so nothing was reset and the project stays blocked. Check the digits with the admin; if they still differ, the server may be showing one of you keys that are not the other's.",
+  },
+  rollback: {
+    id: "project.reset.rollback",
+    defaultMessage:
+      "The server's history starts with this project's first record but lacks the last record this browser verified, or has another one in its place. No safety code clears that, so nothing was reset. Tell the admin: the block clears once the server serves the whole history again.",
   },
   refused: {
     id: "project.reset.refused",
@@ -98,12 +103,15 @@ function resetError(intl: IntlShape, error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "safety-code-mismatch") return intl.formatMessage(messages.mismatch);
   if (code === "reset-refused") return intl.formatMessage(messages.refused);
+  if (code === "reset-rollback") return intl.formatMessage(messages.rollback);
   return errorMessage(intl, error);
 }
 
 /**
- * Resetting a log alert (specs/ygg1 §15): the member picks an admin, types the safety code the
- * admin reads them, and the worker re-pins the history only if the code matches.
+ * Resetting a log alert (specs/ygg1 §14.2, §15.1): the member picks an admin, types the safety
+ * code the admin reads them, and the worker re-pins the history only if the code matches. A
+ * history of the pinned root must also contain the pinned head: a code binds the root only, so
+ * a rollback or a fork of the same genesis is never cleared by one (review finding R1-M1).
  */
 function ResetTrustDialog({ projectId, close }: { projectId: string; close: () => void }) {
   const intl = useIntl();

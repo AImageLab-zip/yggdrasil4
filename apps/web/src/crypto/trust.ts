@@ -3,12 +3,17 @@
  * kept in the IndexedDB database `ygg-trust` as `trust-store` small objects under the
  * trust-store key (§10.1), so nothing in it is plaintext. Only the crypto worker opens it.
  *
- * Entries, per account:
- * - per project (object ID = project ID): the replayed log state, whose root is the pinned root
- *   and whose head is the pinned head, the alert that stopped the project, if any, the key
- *   changes replayed with their signers and the trust resets made here (`ProjectTrust`); after a
- *   404 only the pinned root and head are left;
- * - across projects (object ID = user ID): the member keys this client has seen.
+ * Entries, per account, of two kinds kept apart by their storage key (YGG1 1.3 §10.1, review
+ * finding R1-I2: project IDs are the server's, so one can equal the user's ID):
+ * - `project:<project ID>` (object ID = project ID): the replayed log state, whose root is the
+ *   pinned root and whose head is the pinned head, the alert that stopped the project, if any,
+ *   the key changes replayed with their signers and the trust resets made here
+ *   (`ProjectTrust`); after a 404 only the pinned root and head are left;
+ * - `seen-keys` (object ID = user ID): the member keys this client has seen, by account and by
+ *   signed invitation email (`SeenKeys`).
+ * A reader checks that what it opened is of the kind it asked for: anything else is unreadable.
+ * Entries of the earlier layout (stored under the bare project or user ID) are moved on first
+ * use (`migrate`).
  *
  * Each entry names, in plaintext, the identity whose trust-store key sealed it (`keyId`, the hex
  * of its Ed25519 public key). An entry of an earlier identity of the account (after an identity
@@ -66,6 +71,11 @@ export interface KeyChange {
   readonly epoch?: number;
   /** Hex of `x25519 ‖ ed25519` of the keys a record binds. */
   readonly keys?: string;
+  /**
+   * For `admitted`, the email of the signed invitation the member joined through (review finding
+   * R1-L5); absent on entries replayed before it was kept, which are replayed again.
+   */
+  readonly email?: string;
   /** User ID of the admin who signed the record. */
   readonly signer: string;
   /** When the server says it logged the record; the record does not sign it. */
@@ -106,8 +116,26 @@ export interface ProjectTrust {
   readonly resets?: readonly TrustReset[];
 }
 
-/** Member keys seen in any project: user ID → hex of `x25519 ‖ ed25519`, oldest first. */
-export type SeenKeys = ReadonlyMap<string, readonly string[]>;
+/**
+ * Member keys seen in any project's replayed history (hex of `x25519 ‖ ed25519`, oldest first):
+ * by account (user ID, which the server mints) and by the signed invitation email the keys were
+ * admitted under (lower-cased; review finding R1-L5), so a known person under a new account ID
+ * is still known.
+ */
+export interface SeenKeys {
+  readonly byUser: ReadonlyMap<string, readonly string[]>;
+  readonly byEmail: ReadonlyMap<string, readonly string[]>;
+}
+
+export const NO_SEEN_KEYS: SeenKeys = { byUser: new Map(), byEmail: new Map() };
+
+/** The storage key of a project's entry (§10.1: kinds kept apart where they are stored). */
+export function projectEntryId(projectId: string): string {
+  return `project:${projectId}`;
+}
+
+/** The storage key of the seen-keys entry. */
+export const SEEN_KEYS_ENTRY = "seen-keys";
 
 /** A stored entry that exists but does not open under this identity's trust-store key. */
 export const UNREADABLE = "unreadable";
@@ -155,13 +183,54 @@ function decode<T>(bytes: Uint8Array): T {
  * public key is `keyId` (hex).
  */
 export function trustStore(key: Uint8Array, userId: string, keyId: string) {
-  async function read<T>(id: string): Promise<T | typeof UNREADABLE | undefined> {
+  let migrated: Promise<void> | undefined;
+
+  /**
+   * Moves the entries of the earlier layout (storage key = object ID, review finding R1-I2) to
+   * the storage key of their kind, once per store. A project's entry moves as it is; the entry
+   * under the user's own ID is opened to tell the seen keys from a project of that ID.
+   */
+  function migrate(): Promise<void> {
+    migrated ??= (async () => {
+      const range = IDBKeyRange.bound([userId], [userId, []]);
+      const entries = (await withStore("readonly", (s) => s.getAll(range))) as StoredEntry[];
+      for (const entry of entries) {
+        if (entry.id.includes(":") || entry.id === SEEN_KEYS_ENTRY) continue;
+        let target = projectEntryId(entry.id);
+        if (entry.id === userId) {
+          try {
+            const value = decode<unknown>(
+              openSmallObject(key, entry.enc, { type: TYPE, objectId: entry.id }),
+            );
+            if (!isProjectTrust(value)) target = SEEN_KEYS_ENTRY;
+          } catch (error) {
+            if (!(error instanceof Ygg1Error)) throw error;
+            // Unknown kind: as seen keys it fails closed (every wrap waits for a safety code).
+            target = SEEN_KEYS_ENTRY;
+          }
+        }
+        const moved: StoredEntry = { ...entry, id: target };
+        await withStore("readwrite", (s) => s.add(moved)).catch(() => undefined);
+        await withStore("readwrite", (s) => s.delete([userId, entry.id]));
+      }
+    })();
+    return migrated;
+  }
+
+  async function read<T>(
+    id: string,
+    objectId: string,
+    ofKind: (value: unknown) => value is T,
+  ): Promise<T | typeof UNREADABLE | undefined> {
+    await migrate();
     const entry = (await withStore("readonly", (s) => s.get([userId, id]))) as
       | StoredEntry
       | undefined;
     if (!entry) return undefined;
     try {
-      return decode<T>(openSmallObject(key, entry.enc, { type: TYPE, objectId: id }));
+      const value = decode<unknown>(openSmallObject(key, entry.enc, { type: TYPE, objectId }));
+      // An entry of another kind is not this one's (§10.1): unreadable, never reinterpreted.
+      return ofKind(value) ? value : UNREADABLE;
     } catch (error) {
       if (!(error instanceof Ygg1Error)) throw error;
       if (entry.keyId !== undefined && entry.keyId !== keyId) {
@@ -173,8 +242,9 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
     }
   }
 
-  async function write(id: string, value: unknown): Promise<void> {
-    const enc = sealSmallObject(key, encode(value), { type: TYPE, objectId: id });
+  async function write(id: string, objectId: string, value: unknown): Promise<void> {
+    await migrate();
+    const enc = sealSmallObject(key, encode(value), { type: TYPE, objectId });
     const entry: StoredEntry = { userId, id, keyId, enc };
     await withStore("readwrite", (s) => s.put(entry));
   }
@@ -182,15 +252,44 @@ export function trustStore(key: Uint8Array, userId: string, keyId: string) {
   return {
     /** The project's trust; an entry that does not open is the `unreadable` alert. */
     project: async (projectId: string): Promise<ProjectTrust | undefined> => {
-      const trust = await read<ProjectTrust>(projectId);
+      const trust = await read(projectEntryId(projectId), projectId, isProjectTrust);
       return trust === UNREADABLE ? { state: null, alert: UNREADABLE } : trust;
     },
-    saveProject: (projectId: string, trust: ProjectTrust) => write(projectId, trust),
+    saveProject: (projectId: string, trust: ProjectTrust) =>
+      write(projectEntryId(projectId), projectId, trust),
     /** The keys seen across projects, or `unreadable` when that entry does not open. */
-    seenKeys: async (): Promise<SeenKeys | typeof UNREADABLE> =>
-      (await read<SeenKeys>(userId)) ?? new Map(),
-    saveSeenKeys: (keys: SeenKeys) => write(userId, keys),
+    seenKeys: async (): Promise<SeenKeys | typeof UNREADABLE> => {
+      const seen = await read(SEEN_KEYS_ENTRY, userId, isSeenKeys);
+      if (seen === undefined) return NO_SEEN_KEYS;
+      if (seen === UNREADABLE) return seen;
+      if ("byUser" in seen) return { byUser: seen.byUser, byEmail: seen.byEmail };
+      return { byUser: seen, byEmail: new Map() };
+    },
+    saveSeenKeys: (keys: SeenKeys) =>
+      write(SEEN_KEYS_ENTRY, userId, { kind: SEEN_KEYS_ENTRY, ...keys }),
   };
+}
+
+/** A project's trust as `saveProject` writes it: never a `Map`, always with `alert`. */
+function isProjectTrust(value: unknown): value is ProjectTrust {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Map) &&
+    "alert" in value &&
+    !("kind" in value)
+  );
+}
+
+/**
+ * Seen keys as `saveSeenKeys` writes them, or as a bare `Map` by account (the layout before
+ * review finding R1-L5, which kept no emails).
+ */
+function isSeenKeys(value: unknown): value is SeenKeys | ReadonlyMap<string, readonly string[]> {
+  if (value instanceof Map) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const { kind, byUser, byEmail } = value as Record<string, unknown>;
+  return kind === SEEN_KEYS_ENTRY && byUser instanceof Map && byEmail instanceof Map;
 }
 
 export type TrustStore = ReturnType<typeof trustStore>;

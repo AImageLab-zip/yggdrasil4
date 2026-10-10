@@ -66,7 +66,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** undoes removals, rotations and revocations the member had verified.
 - **Fix:** refuse a code-based reset of a same-root rollback or fork unless the served log contains the pinned head, or have both sides compare the head too; correct the spec, the threat model and the UI text.
 - **Scope:** spec, code, docs.
-- **Resolution:** **Spec fixed in batch 1** (PR #108): YGG1 1.3 §14.2 ("What a code cannot check": a client MUST NOT clear a rollback or a same-root fork by comparing a code; only a log that contains the pinned head and continues from it clears it) and §15.1 (a code binds the genesis record, not the records since). **Open:** the web app's `reset` and the reset dialog's text, the threat model's wording (a later batch).
+- **Resolution:** **Spec fixed in batch 1** (PR #108): YGG1 1.3 §14.2 ("What a code cannot check": a client MUST NOT clear a rollback or a same-root fork by comparing a code; only a log that contains the pinned head and continues from it clears it) and §15.1 (a code binds the genesis record, not the records since). **Fixed in the web app in batch 3** (PR #110): `reset` (`apps/web/src/crypto/service.ts`) refuses, before comparing any code, a history whose root is the pinned one (the replayed state's, or the pin kept after a 404) unless it contains the pinned head (same `seq` and record hash), with the new error `reset-rollback`; a history of another root still needs the matching project safety code, and one that extends the pinned head clears the alert. The reset dialog says what the code covers (the first record) and what it cannot clear, with its own message for `reset-rollback` (`projects/KeyNotice.tsx`); the Members page's code dialog, architecture §4.5 and §17 (project keys), threat model §4, limit 4 and the WP-74 entry, and the landing page's security page were reworded. Tests: `apps/web/src/crypto/trust.test.ts` › "never clears a rollback or a fork of the pinned root with a code (R1-M1)" (the reviewer's repros: a rollback before a removal and its rotation, and an admin-signed same-root fork, both refused with the right code; the whole history then clears it, epoch 2 and the removal kept), "keeps the pin of a project that went away: a rollback on return is no code's to clear", "re-pins another root only after a matching safety code; a mismatch keeps the block"; `apps/web/e2e/keys.spec.ts` › "a rewritten history stays blocked whatever the code; the whole history clears it".
 
 ### R1-M2 — Member, invitation and processor IDs share one namespace: a server-chosen user ID changes what a signed removal removes
 
@@ -115,7 +115,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** after an identity reset made because the old keys were exposed, the old X25519 key still opens the current epoch's wrap and reads what is written until the next rotation.
 - **Fix:** rotate on a confirmed key change, or document it and offer a rotation.
 - **Scope:** spec or docs.
-- **Resolution:** **Documented in batch 1** (PR #108): YGG1 1.3 §14.3 ("Key changes do not rotate"): only removals rotate; an admin's client that confirms a key change SHOULD offer to rotate at once and say why. Offering it in the web app is left to a later batch.
+- **Resolution:** **Documented in batch 1** (PR #108): YGG1 1.3 §14.3 ("Key changes do not rotate"): only removals rotate; an admin's client that confirms a key change SHOULD offer to rotate at once and say why. **Offered in batch 3** (PR #110): once an admin confirms a key change (`key-change`), the Members page's dialog offers "Rotate project key" and says why (`pages/Members.tsx`); the worker signs the next epoch on the verified head with the chain entry and a wrap per recipient of the log (`rotateProjectKey`, `crypto/service.ts`; `rotateKey`, `projects/members.ts`, `POST …/epochs`). Threat model limit 5. Tests: `apps/web/src/crypto/members.test.ts` › "asks for the safety code when a member's keys change" (the rotation's wraps go to the log's members, the new keys included); `apps/web/e2e/members.spec.ts` › "a changed key waits for the admin to confirm the safety code" (offered, rotated, the member still decrypts).
 
 ### R1-L4 — G2-L5 bypass through a dangling `passkey-prf` slot's credential ID
 
@@ -131,7 +131,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** a known person (the same signed invitation email) under a fresh account ID is admitted without a safety code; so is a removed member re-invited, on a device that synced after the removal.
 - **Fix:** keep the seen keys by the signed invitation email too, seeded from the replayed history; fix the wording.
 - **Scope:** code, docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 3** (PR #110). The seen keys are kept by account and by the signed invitation email the keys were admitted under (lower-cased), seeded from each replayed history's admissions and key changes, removed members' included (`keysSeenIn`, `crypto/keyChanges.ts`; `noteSeenKeys`, `crypto/service.ts`); `review` asks for a code (`known-person`) when the invitation's email has keys on record, whatever the account ID, and counts keys seen under another email as `keys-of-another`. Admissions in the stored key-change history now carry the invitation email; a history kept before is replayed from `seq` 1 again (`historyCurrent`). Architecture §4.5 and §17, threat model §4. Tests: `apps/web/src/crypto/members.test.ts` › "knows a person by the signed invitation email, under any account ID (R1-L5)" (the reviewer's repro: server keys under Bob's account or a fresh one both need a code), "knows a removed member from the history, on a device that synced after (R1-L5)"; `apps/web/src/crypto/trust.test.ts` › "replays a history kept without invitation emails from seq 1 again (R1-L5)".
 
 ### R1-L6 — Bundle-update signatures replay after an ordinary add-then-remove
 
@@ -179,7 +179,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** local only: a Basics draft of a project whose ID the server chose overwrites another project's kept upload (its mapping included).
 - **Fix:** keep each kind apart (a kind in the storage key and the type, or domain-separated IDs); say so in YGG1 §10.2.
 - **Scope:** code, YGG1 §10.2 text.
-- **Resolution:** **Spec text in batch 1** (PR #108): YGG1 1.3 §10.2 ("Kinds of drafts": each kind kept apart, never by altering an ID; readers check the kind). **Open:** the web app's draft stores (a later batch).
+- **Resolution:** **Spec text in batch 1** (PR #108): YGG1 1.3 §10.2 ("Kinds of drafts": each kind kept apart, never by altering an ID; readers check the kind). **Fixed in the web app in batch 3** (PR #110): the draft store takes a kind (`manifest`, `basics`, `upload`, `export-form`, `descriptors`) and the project ID (`loadDraft`, `saveDraft`, `deleteDraft`); an entry's storage key is `<kind>:<project ID>`, its object ID the project's, its plaintext names the kind and the reader checks it (`crypto/drafts.ts`). The last-byte masks are gone. Drafts of the earlier layout are moved on first use to the kind their format shows and the project their mask gives, so autosaved work survives; a draft another identity sealed stays where it was. Architecture §17 and the entries that named the masks. Tests: `apps/web/src/crypto/setup.test.ts` › "keeps kinds apart whatever project IDs the server chooses (R1-L11)" (the reviewer's probe: Basics of Y and the kept upload of X), "reads only a draft of the kind asked for, whatever the storage key holds", "moves the drafts of the earlier layout to their kind, by what they hold (R1-L11)".
 
 ### R1-L12 — A presigned GET outlives revocation and bypasses a link's code
 
@@ -198,7 +198,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 ### R1-I2 — The trust store's project and seen-keys entries share an ID space
 
 - **Location:** `apps/web/src/crypto/trust.ts:158-193`. A project whose ID equals the user's ID collides with the seen-keys entry; it fails closed (denial of service only).
-- **Resolution:** **Spec text in batch 1** (PR #108): YGG1 1.3 §10.1 ("Kinds of entries": kept apart where they are stored; readers check the kind). **Open:** the web app's trust store (a later batch).
+- **Resolution:** **Spec text in batch 1** (PR #108): YGG1 1.3 §10.1 ("Kinds of entries": kept apart where they are stored; readers check the kind). **Fixed in the web app in batch 3** (PR #110): project entries are stored under `project:<project ID>` and the seen keys under `seen-keys` (`crypto/trust.ts`); a reader checks the shape of what it opened (a project's trust, or seen keys), and an entry of the other kind is `unreadable`, never reinterpreted. Entries of the earlier layout move on first use (the one under the user's own ID is opened to tell seen keys from a project). Tests: `apps/web/src/crypto/projects.test.ts` › "keeps a project whose ID is the user's apart from the seen keys (R1-I2)", "moves the entries of the earlier layout to their kind (R1-I2)".
 
 ### R1-I3 — Page script can add a persistent unlock slot from any unlocked session
 
@@ -230,7 +230,7 @@ Version 1 AADs are 26 to 57 bytes, not 25 to 57; unbound HPKE `info` is 58 to 89
 
 1. **YGG1 1.3 and its adoption**, in two PRs. PR #108: the format of every finding that needs one (R1-H1, R1-M2, R1-M3, R1-L2), the spec text of R1-M1, R1-L3, R1-L11, R1-I2 and R1-I7, both libraries and their vectors; R1-H1 adopted end to end (web, API, export worker, scripts, the shipped descriptor); R1-M2 in the web app (refusal before signing, key changes per record, old states replayed again); R1-L2 in the readers; this record. PR #109: R1-M3 adopted end to end (job statements in the web app, the processor API and the runner; output signatures version 2 written by processors and export workers and verified by readers; §2.3 for every member kind in the runner, and other processors' outputs checked by their signatures); the R1-L2 mark.
 2. (merged into batch 1)
-3. Web trust and keys: R1-M1 (reset), R1-L3 (offer a rotation), R1-L5, R1-L11, R1-I2.
+3. Web trust and keys (PR #110): R1-M1 (reset), R1-L3 (offer a rotation), R1-L5, R1-L11, R1-I2.
 4. Web grant scope: R1-M4, R1-L7, R1-L8, R1-L9, R1-L1.
 5. API and export operations: R1-L4, R1-L10, R1-L12, R1-I1.
 6. Docs: threat model §4 and limits 3, 8, 14, 15, 17, 19, 20, 22, 23; R1-L6, R1-I3 to R1-I6.
@@ -240,24 +240,24 @@ Version 1 AADs are 26 to 57 bytes, not 25 to 57; unbound HPKE `info` is 58 to 89
 | Finding | Batch | Resolution |
 | --- | --- | --- |
 | R1-H1 | 1 | Fixed (YGG1 1.3 §4.3, §6.3; adopted in the web app, the API, the export worker and `scripts/export.ts`; PR #108) |
-| R1-M1 | 1 (spec), 3 | Spec fixed (YGG1 1.3 §14.2, §15.1, PR #108); web app open |
+| R1-M1 | 1 (spec), 3 | Fixed (YGG1 1.3 §14.2, §15.1, PR #108; the web app's reset, dialog and docs, PR #110) |
 | R1-M2 | 1 | Fixed (YGG1 1.3 §14.1, both replayers, the web app; PR #108) |
 | R1-M3 | 1 | Fixed (YGG1 1.3 §2.3, §6.2, §6.3, PR #108; adopted in the web app, the API, the runner and the export worker, PR #109) |
 | R1-M4 | 4 | Open |
 | R1-L1 | 4 | Open |
 | R1-L2 | 1 | Fixed (format and readers PR #108; the UI mark PR #109) |
-| R1-L3 | 1 | Documented (YGG1 1.3 §14.3, PR #108); offering a rotation open (batch 3) |
+| R1-L3 | 1, 3 | Documented (YGG1 1.3 §14.3, PR #108); the rotation offered after a confirmed key change (PR #110) |
 | R1-L4 | 5 | Open |
-| R1-L5 | 3 | Open |
+| R1-L5 | 3 | Fixed (seen keys by signed email, from the replayed history; PR #110) |
 | R1-L6 | 6 | Open |
 | R1-L7 | 4 | Open |
 | R1-L8 | 4 | Open |
 | R1-L9 | 4 | Open |
 | R1-L10 | 5 | Open |
-| R1-L11 | 1 (spec), 3 | Spec text (YGG1 1.3 §10.2, PR #108); web app open |
+| R1-L11 | 1 (spec), 3 | Fixed (YGG1 1.3 §10.2, PR #108; drafts by kind, migrated, PR #110) |
 | R1-L12 | 5 | Open |
 | R1-I1 | 5 | Open |
-| R1-I2 | 1 (spec), 3 | Spec text (YGG1 1.3 §10.1, PR #108); web app open |
+| R1-I2 | 1 (spec), 3 | Fixed (YGG1 1.3 §10.1, PR #108; trust-store kinds, migrated, PR #110) |
 | R1-I3 | 6 | Open |
 | R1-I4 | 6 | Open |
 | R1-I5 | 6 | Open |

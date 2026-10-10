@@ -27,7 +27,7 @@ export const draftQuery = (projectId: string) =>
   queryOptions({
     queryKey: [...KEYED, projectId, "draft"],
     queryFn: async (): Promise<Draft | null> => {
-      const stored = await keyWorker().loadDraft(projectId);
+      const stored = await keyWorker().loadDraft("manifest", projectId);
       if (stored === null) return null;
       try {
         const draft = JSON.parse(stored) as StoredDraft;
@@ -53,7 +53,7 @@ export function saveDraft(queryClient: QueryClient, projectId: string, draft: Dr
   };
   const write = (writes.get(projectId) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => keyWorker().saveDraft(projectId, JSON.stringify(stored)));
+    .then(() => keyWorker().saveDraft("manifest", projectId, JSON.stringify(stored)));
   writes.set(projectId, write);
   return write;
 }
@@ -61,6 +61,6 @@ export function saveDraft(queryClient: QueryClient, projectId: string, draft: Dr
 /** Forgets the draft: once its manifest is published. */
 export async function deleteDraft(queryClient: QueryClient, projectId: string): Promise<void> {
   await writes.get(projectId)?.catch(() => undefined);
-  await keyWorker().deleteDraft(projectId);
+  await keyWorker().deleteDraft("manifest", projectId);
   queryClient.setQueryData(draftQuery(projectId).queryKey, null);
 }

@@ -31,7 +31,7 @@ function keysOf(x25519: Uint8Array, ed25519: Uint8Array): string {
 export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState): KeyChange[] {
   const members = new Set(before?.members.keys());
   const invitations = new Map(
-    [...(before?.invitations ?? [])].map(([id, invitation]) => [id, invitation.role]),
+    [...(before?.invitations ?? [])].map(([id, { role, email }]) => [id, { role, email }]),
   );
   const processors = new Set(before?.processors.keys());
   const changes: KeyChange[] = [];
@@ -54,13 +54,13 @@ export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState)
         });
         break;
       case "member-key": {
-        const role = record.invitationId ? invitations.get(record.invitationId) : undefined;
+        const invitation = record.invitationId ? invitations.get(record.invitationId) : undefined;
         members.add(record.userId);
         changes.push({
           ...base,
           kind: record.invitationId ? "admitted" : "key-changed",
           subjectId: record.userId,
-          ...(role ? { role } : {}),
+          ...(invitation ? { role: invitation.role, email: invitation.email } : {}),
           keys: keysOf(record.x25519, record.ed25519),
         });
         break;
@@ -98,7 +98,7 @@ export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState)
         });
         break;
       case "invitation":
-        invitations.set(record.invitationId, record.role);
+        invitations.set(record.invitationId, { role: record.role, email: record.email });
         break;
       case "manifest":
         break;
@@ -129,4 +129,48 @@ export function pendingRotation(history: readonly KeyChange[], state: LogState):
     }
   }
   return pending;
+}
+
+/**
+ * Whether a stored history keeps what review needs since review finding R1-L5: the invitation
+ * email of every admission. One kept before is read again from `seq` 1.
+ */
+export function historyCurrent(history: readonly KeyChange[]): boolean {
+  return history.every((change) => change.kind !== "admitted" || change.email !== undefined);
+}
+
+/**
+ * The keys each person was seen with in `history`, by account and by the email of the signed
+ * invitation they joined through (lower-cased): a key change counts for the email the member was
+ * last admitted under (review finding R1-L5). Removed members' keys count too.
+ */
+export function keysSeenIn(history: readonly KeyChange[]): {
+  byUser: Map<string, string[]>;
+  byEmail: Map<string, string[]>;
+} {
+  const byUser = new Map<string, string[]>();
+  const byEmail = new Map<string, string[]>();
+  const emailOf = new Map<string, string>();
+  const add = (map: Map<string, string[]>, id: string, keys: string) => {
+    const known = map.get(id) ?? [];
+    if (!known.includes(keys)) map.set(id, [...known, keys]);
+  };
+  for (const change of history) {
+    if (!change.subjectId || !change.keys) continue;
+    if (change.kind === "admitted" && change.email !== undefined) {
+      emailOf.set(change.subjectId, emailKey(change.email));
+    }
+    if (change.kind !== "founded" && change.kind !== "admitted" && change.kind !== "key-changed") {
+      continue;
+    }
+    add(byUser, change.subjectId, change.keys);
+    const email = emailOf.get(change.subjectId);
+    if (email !== undefined) add(byEmail, email, change.keys);
+  }
+  return { byUser, byEmail };
+}
+
+/** How seen keys are filed by email: the signed invitation email, lower-cased. */
+export function emailKey(email: string): string {
+  return email.trim().toLowerCase();
 }

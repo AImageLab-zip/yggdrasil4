@@ -15,7 +15,7 @@ import {
   parsePublicKeys,
   sha256,
 } from "./descriptor.ts";
-import { keptDescriptorsId, keptFor } from "./keptDescriptors.ts";
+import { keptFor } from "./keptDescriptors.ts";
 import { proposerName } from "./names.tsx";
 import { initialValues, parameterForm, parameterProblems } from "./parameters.ts";
 import { targetParts } from "./targets.ts";
@@ -266,9 +266,6 @@ describe("job targets and proposal names (WP-65)", () => {
     expect(keptFor(kept, "totalseg", () => true)?.entry).toBe("totalseg");
     expect(keptFor(kept, "threshold", isThreshold)?.entry).toBe("renamed");
     expect(keptFor(kept, "threshold", () => false)).toBeUndefined();
-    expect(keptDescriptorsId("01a11cb0-79c3-7358-892b-756364a9f27b")).toBe(
-      "01a11cb0-79c3-7358-892b-756364a9f247",
-    );
   });
 
   it("names a proposal after the verified descriptor of the registration that signed it", () => {

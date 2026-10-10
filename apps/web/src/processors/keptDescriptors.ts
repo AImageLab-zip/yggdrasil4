@@ -30,17 +30,6 @@ interface Stored {
 /** At most this many files are kept per project; the oldest go first. */
 const MAX_KEPT = 32;
 
-/**
- * The draft-store ID of a project's kept descriptors: a UUIDv7 derived from the project's (the
- * wizard's Basics draft and the export form flip the same byte with other masks).
- */
-export function keptDescriptorsId(projectId: string): string {
-  const hex = projectId.replace(/-/g, "");
-  const last = (Number.parseInt(hex.slice(30), 16) ^ 0x3c).toString(16).padStart(2, "0");
-  const id = `${hex.slice(0, 30)}${last}`;
-  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
-}
-
 export function hexOf(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -60,7 +49,7 @@ function decode(text: string | null): StoredDescriptor[] {
 }
 
 async function load(projectId: string): Promise<StoredDescriptor[]> {
-  return decode(await keyWorker().loadDraft(keptDescriptorsId(projectId)));
+  return decode(await keyWorker().loadDraft("descriptors", projectId));
 }
 
 /** The kept files that still parse and hash to what was stored, newest first. */
@@ -98,7 +87,7 @@ function change(
     .then(async () => {
       const next = edit(await load(projectId)).slice(-MAX_KEPT);
       const stored: Stored = { v: 1, descriptors: next };
-      await keyWorker().saveDraft(keptDescriptorsId(projectId), JSON.stringify(stored));
+      await keyWorker().saveDraft("descriptors", projectId, JSON.stringify(stored));
     })
     .finally(() =>
       queryClient.invalidateQueries({ queryKey: keptDescriptorsQuery(projectId).queryKey }),

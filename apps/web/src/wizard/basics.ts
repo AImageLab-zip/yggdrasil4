@@ -64,18 +64,6 @@ function decode(text: string | null): StoredDraft["fields"] {
   }
 }
 
-/**
- * The draft-store ID of a project's Basics draft: a UUIDv7 derived from the project's (the draft
- * store keys entries by object ID, and the project's own ID keys its manifest draft).
- */
-export function basicsDraftId(projectId: string): string {
-  const hex = projectId.replace(/-/g, "");
-  // The last byte is random bits of a v7 ID: flipping them keeps the version and variant.
-  const last = (Number.parseInt(hex.slice(30), 16) ^ 0xb5).toString(16).padStart(2, "0");
-  const id = `${hex.slice(0, 30)}${last}`;
-  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
-}
-
 export class BasicsAutosave {
   private fields = new Map<BasicsField, FieldState>();
   private readonly listeners = new Set<() => void>();

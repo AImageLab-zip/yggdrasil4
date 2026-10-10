@@ -10,6 +10,7 @@ import {
   recordHash,
   rotateEpoch,
   sealBoundObject,
+  sealSmallObject,
   trustStoreKey,
   uuidv7,
   wrapEpochKeyFor,
@@ -18,7 +19,7 @@ import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { beforeAll, describe, expect, it } from "vitest";
 import { member, ProjectLog, person, rejection, reload, sync } from "./testing.ts";
-import { trustStore } from "./trust.ts";
+import { NO_SEEN_KEYS, projectEntryId, SEEN_KEYS_ENTRY, trustStore } from "./trust.ts";
 
 function keyIdOf(identity: ReturnType<typeof generateIdentity>): string {
   return Array.from(identity.ed25519.publicKey, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -81,7 +82,10 @@ describe("log verification", () => {
       keyIdOf(owner.identity),
     );
     const projectId = uuidv7();
-    const seen = new Map([[owner.userId, ["ab", "cd"]]]);
+    const seen = {
+      byUser: new Map([[owner.userId, ["ab", "cd"]]]),
+      byEmail: new Map([["owner@example.org", ["ab"]]]),
+    };
     await store.saveSeenKeys(seen);
     expect(await store.seenKeys()).toEqual(seen);
 
@@ -92,7 +96,7 @@ describe("log verification", () => {
         const get = open.result
           .transaction("entries")
           .objectStore("entries")
-          .get([owner.userId, owner.userId]);
+          .get([owner.userId, SEEN_KEYS_ENTRY]);
         get.onsuccess = () => resolve(get.result);
         open.result.close();
       };
@@ -104,9 +108,9 @@ describe("log verification", () => {
     // deleted and it starts from first contact.
     const next = generateIdentity();
     const reset = trustStore(await trustStoreKey(next, owner.userId), owner.userId, keyIdOf(next));
-    expect(await reset.seenKeys()).toEqual(new Map());
+    expect(await reset.seenKeys()).toEqual(NO_SEEN_KEYS);
     expect(await reset.project(projectId)).toBeUndefined();
-    expect(await rawEntry(owner.userId, owner.userId)).toBeUndefined();
+    expect(await rawEntry(owner.userId, SEEN_KEYS_ENTRY)).toBeUndefined();
   });
 
   it("alerts on a trust entry that exists but does not open, and keeps blocking (L18)", async () => {
@@ -117,7 +121,7 @@ describe("log verification", () => {
 
     // The entry is damaged (or replaced) in IndexedDB: not a first contact, an alert.
     const userId = bundle.userId;
-    const entry = await rawEntry(userId, log.projectId);
+    const entry = await rawEntry(userId, projectEntryId(log.projectId));
     if (!entry) throw new Error("no entry");
     const enc = Uint8Array.from(entry.enc);
     enc[enc.length - 1] = (enc[enc.length - 1] ?? 0) ^ 1;
@@ -129,7 +133,7 @@ describe("log verification", () => {
     expect((await rejection(again.openWrap(log.projectId, wrapped))).code).toBe("log-alert");
     // Never re-pinned: the entry stays, and so does the alert, after another reload too.
     expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });
-    expect((await rawEntry(userId, log.projectId))?.enc).toEqual(enc);
+    expect((await rawEntry(userId, projectEntryId(log.projectId)))?.enc).toEqual(enc);
 
     // An entry that names no identity (written before WP-50) and does not open alerts too.
     const { keyId: _, ...unnamed } = { ...entry, enc };
@@ -137,12 +141,83 @@ describe("log verification", () => {
     expect(await sync(await reload(bundle), log)).toEqual({ alert: "unreadable" });
   });
 
+  it("keeps a project whose ID is the user's apart from the seen keys (R1-I2)", async () => {
+    const owner = person();
+    const key = await trustStoreKey(owner.identity, owner.userId);
+    const store = trustStore(key, owner.userId, keyIdOf(owner.identity));
+    const seen = { byUser: new Map([[owner.userId, ["ab"]]]), byEmail: new Map() };
+    await store.saveSeenKeys(seen);
+    // The server gave a project the user's own ID: both entries stay what they are.
+    const trust = { state: null, alert: "rollback" as const };
+    await store.saveProject(owner.userId, trust);
+    expect(await store.seenKeys()).toEqual(seen);
+    expect(await store.project(owner.userId)).toEqual(trust);
+    await store.saveSeenKeys({ ...seen, byEmail: new Map([["a@example.org", ["cd"]]]) });
+    expect(await store.project(owner.userId)).toEqual(trust);
+
+    // An entry of the other kind under a kind's storage key is unreadable, never reinterpreted.
+    const project = await rawEntry(owner.userId, projectEntryId(owner.userId));
+    if (!project) throw new Error("no entry");
+    await putRawEntry({ ...project, id: SEEN_KEYS_ENTRY });
+    expect(await store.seenKeys()).toBe("unreadable");
+  });
+
+  it("moves the entries of the earlier layout to their kind (R1-I2)", async () => {
+    const owner = person();
+    const key = await trustStoreKey(owner.identity, owner.userId);
+    const keyId = keyIdOf(owner.identity);
+    const sealed = (objectId: string, json: string) =>
+      sealSmallObject(key, new TextEncoder().encode(json), { type: "trust-store", objectId });
+    const projectId = uuidv7();
+    // Before: seen keys as a bare map under the user's ID, a project under its own ID.
+    await putRawEntry({
+      userId: owner.userId,
+      id: owner.userId,
+      keyId,
+      enc: sealed(owner.userId, JSON.stringify({ $map: [["u", ["ab"]]] })),
+    });
+    await putRawEntry({
+      userId: owner.userId,
+      id: projectId,
+      keyId,
+      enc: sealed(projectId, JSON.stringify({ state: null, alert: "fork" })),
+    });
+    const store = trustStore(key, owner.userId, keyId);
+    expect(await store.seenKeys()).toEqual({
+      byUser: new Map([["u", ["ab"]]]),
+      byEmail: new Map(),
+    });
+    expect(await store.project(projectId)).toEqual({ state: null, alert: "fork" });
+    expect(await rawEntry(owner.userId, owner.userId)).toBeUndefined();
+    expect(await rawEntry(owner.userId, projectId)).toBeUndefined();
+
+    // A project of the earlier layout under the user's own ID stays a project.
+    const other = person();
+    const otherKey = await trustStoreKey(other.identity, other.userId);
+    await putRawEntry({
+      userId: other.userId,
+      id: other.userId,
+      keyId: keyIdOf(other.identity),
+      enc: sealSmallObject(
+        otherKey,
+        new TextEncoder().encode('{"state":null,"alert":"rollback"}'),
+        {
+          type: "trust-store",
+          objectId: other.userId,
+        },
+      ),
+    });
+    const moved = trustStore(otherKey, other.userId, keyIdOf(other.identity));
+    expect(await moved.project(other.userId)).toEqual({ state: null, alert: "rollback" });
+    expect(await moved.seenKeys()).toEqual(NO_SEEN_KEYS);
+  });
+
   it("reports seen keys that do not open as unreadable, not as none (L18)", async () => {
     const owner = person();
     const key = await trustStoreKey(owner.identity, owner.userId);
     const store = trustStore(key, owner.userId, keyIdOf(owner.identity));
-    await store.saveSeenKeys(new Map([[owner.userId, ["ab"]]]));
-    const entry = await rawEntry(owner.userId, owner.userId);
+    await store.saveSeenKeys({ byUser: new Map([[owner.userId, ["ab"]]]), byEmail: new Map() });
+    const entry = await rawEntry(owner.userId, SEEN_KEYS_ENTRY);
     if (!entry) throw new Error("no entry");
     await putRawEntry({ ...entry, enc: entry.enc.slice(0, -1) });
     expect(await store.seenKeys()).toBe("unreadable");

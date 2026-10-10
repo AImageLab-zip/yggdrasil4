@@ -155,6 +155,23 @@ describe("wrap policy", () => {
     expect(state.members.get(candidate.userId)?.x25519).toEqual(fresh.x25519.publicKey);
     const opened = await openWith(log, fresh.x25519.privateKey, { ...admission.wrap, chain: [] });
     expect([...opened.keys()]).toEqual([1]);
+
+    // The old keys still open epoch 1: the admin's app offers a rotation (R1-L3), whose wraps
+    // go to the members' keys of the log, the new ones included, never to the old ones.
+    await sync(keys, log);
+    const rotation = await keys.rotateProjectKey(log.projectId);
+    await log.push(rotation.record);
+    expect(await sync(keys, log)).toMatchObject({ alert: null, epoch: 2 });
+    const wrap = rotation.wraps.find((w) => w.recipientId === candidate.userId);
+    if (!wrap) throw new Error("no wrap for the member");
+    const second = await openWith(log, fresh.x25519.privateKey, {
+      epoch: 2,
+      key: wrap.key,
+      chain: [],
+    });
+    expect([...second.keys()]).toEqual([2]);
+    const { members } = await replayLog(log.projectId, log.entries);
+    expect(rotation.wraps.map((w) => w.recipientId).sort()).toEqual([...members.keys()].sort());
   });
 
   it("asks for keys it has seen before, for the same account or another", async () => {
@@ -179,6 +196,98 @@ describe("wrap policy", () => {
     expect(await keys.reviewKey(other.projectId, copied)).toMatchObject({
       kind: "confirm",
       reason: "keys-of-another",
+    });
+  });
+
+  it("knows a person by the signed invitation email, under any account ID (R1-L5)", async () => {
+    const { keys, log } = await adminWorker();
+    const { candidate: bob } = await invitee(log, "Bob@example.org");
+    await sync(keys, log);
+    await log.push((await keys.admitMember(log.projectId, bob, { confirmed: false })).record);
+    await sync(keys, log);
+
+    // A second project invites the same email. The server presents keys of its own, under
+    // Bob's account or under an account it minted for the occasion: both wait for a code.
+    const other = await ProjectLog.create(person());
+    const invitationId = uuidv7();
+    await other.append({
+      type: "invitation",
+      invitationId,
+      email: "bob@example.org",
+      role: "viewer",
+    });
+    await sync(keys, other);
+    const server = generateIdentity();
+    const forged: KeyCandidate = {
+      userId: bob.userId,
+      email: "bob@example.org",
+      invitationId,
+      x25519: server.x25519.publicKey,
+      ed25519: server.ed25519.publicKey,
+    };
+    for (const candidate of [forged, { ...forged, userId: uuidv7() }]) {
+      expect(await keys.reviewKey(other.projectId, candidate)).toMatchObject({
+        kind: "confirm",
+        reason: "known-person",
+      });
+      const refused = keys.admitMember(other.projectId, candidate, { confirmed: false });
+      expect((await rejection(refused)).code).toBe("confirmation-required");
+    }
+    // Bob's own keys under another account ID: keys of another account, a code too.
+    expect(
+      await keys.reviewKey(other.projectId, {
+        ...bob,
+        userId: uuidv7(),
+        invitationId,
+        email: "bob@example.org",
+      }),
+    ).toMatchObject({ kind: "confirm", reason: "keys-of-another" });
+  });
+
+  it("knows a removed member from the history, on a device that synced after (R1-L5)", async () => {
+    const { keys, log, epoch } = await adminWorker();
+    // The creator admits and removes Leah before this worker reads the log again.
+    const leah = person();
+    const first = uuidv7();
+    await log.append({
+      type: "invitation",
+      invitationId: first,
+      email: "leah@example.org",
+      role: "viewer",
+    });
+    await log.append({
+      type: "member-key",
+      userId: leah.userId,
+      invitationId: first,
+      x25519: leah.identity.x25519.publicKey,
+      ed25519: leah.identity.ed25519.publicKey,
+    });
+    await log.append({ type: "removal", subjectId: leah.userId });
+    await log.publishEpoch((await rotateEpoch(log.projectId, epoch)).next);
+    const again = uuidv7();
+    await log.append({
+      type: "invitation",
+      invitationId: again,
+      email: "leah@example.org",
+      role: "viewer",
+    });
+    await sync(keys, log);
+
+    const server = generateIdentity();
+    const forged: KeyCandidate = {
+      userId: uuidv7(),
+      email: "leah@example.org",
+      invitationId: again,
+      x25519: server.x25519.publicKey,
+      ed25519: server.ed25519.publicKey,
+    };
+    expect(await keys.reviewKey(log.projectId, forged)).toMatchObject({
+      kind: "confirm",
+      reason: "known-person",
+    });
+    expect(await keys.reviewKey(log.projectId, { ...forged, userId: leah.userId })).toMatchObject({
+      kind: "confirm",
+      reason: "known-person",
     });
   });
 

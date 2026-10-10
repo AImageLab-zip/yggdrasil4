@@ -1,7 +1,8 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
-import { ready, replayLog, uuidv7 } from "@yggdrasil/crypto";
+import { ready, replayLog, sealSmallObject, uuidv7 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
+import { DRAFT_KINDS, draftStore, legacyKindOf } from "./drafts.ts";
 import { member, ProjectLog, person, rejection, sync, worker } from "./testing.ts";
 
 // Setting a project up from its creator's worker: the genesis record, epoch 1 and the manifest
@@ -64,26 +65,17 @@ describe("project setup", () => {
 });
 
 describe("drafts", () => {
-  it("are stored encrypted, per identity, until deleted", async () => {
+  it("are stored encrypted, per identity and kind, until deleted", async () => {
     const { keys, bundle } = await member();
     const projectId = uuidv7();
-    expect(await keys.loadDraft(projectId)).toBeNull();
+    expect(await keys.loadDraft("manifest", projectId)).toBeNull();
     const text = '{"manifest":"Glioma follow-up"}';
-    await keys.saveDraft(projectId, text);
-    expect(await keys.loadDraft(projectId)).toBe(text);
+    await keys.saveDraft("manifest", projectId, text);
+    expect(await keys.loadDraft("manifest", projectId)).toBe(text);
+    // Another kind of the same project is another draft.
+    expect(await keys.loadDraft("basics", projectId)).toBeNull();
 
-    const raw = await new Promise<unknown>((resolve, reject) => {
-      const open = indexedDB.open("ygg-drafts");
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const get = open.result
-          .transaction("entries")
-          .objectStore("entries")
-          .get([bundle.userId, projectId]);
-        get.onsuccess = () => resolve(get.result);
-        open.result.close();
-      };
-    });
+    const raw = await rawDraft(bundle.userId, `manifest:${projectId}`);
     expect(Object.keys(raw as object).sort()).toEqual(["enc", "id", "userId"]);
     expect(new TextDecoder().decode((raw as { enc: Uint8Array }).enc)).not.toContain("Glioma");
 
@@ -91,13 +83,107 @@ describe("drafts", () => {
     const other = worker();
     await other.startSetup(bundle.userId);
     await other.finishSetup({ trustDevice: false, recovery: true });
-    expect(await other.loadDraft(projectId)).toBeNull();
+    expect(await other.loadDraft("manifest", projectId)).toBeNull();
 
     await keys.lock();
-    expect((await rejection(keys.loadDraft(projectId))).code).toBe("locked");
+    expect((await rejection(keys.loadDraft("manifest", projectId))).code).toBe("locked");
     await keys.unlock(bundle, { kind: "device" });
-    expect(await keys.loadDraft(projectId)).toBe(text);
-    await keys.deleteDraft(projectId);
-    expect(await keys.loadDraft(projectId)).toBeNull();
+    expect(await keys.loadDraft("manifest", projectId)).toBe(text);
+    await keys.deleteDraft("manifest", projectId);
+    expect(await keys.loadDraft("manifest", projectId)).toBeNull();
+  });
+
+  it("keeps kinds apart whatever project IDs the server chooses (R1-L11)", async () => {
+    // The reviewer's case: the operator gives project Y the ID of X with the last byte XORed by
+    // 0x71 ^ 0xb5, so that Y's Basics draft and X's kept upload had one storage ID.
+    const store = draftStore(new Uint8Array(32).fill(7), uuidv7());
+    const x = "01928f3e-7b1a-7c2d-8e4f-a1b2c3d4e5f6";
+    const y = `${x.slice(0, -2)}${(0xf6 ^ 0x71 ^ 0xb5).toString(16).padStart(2, "0")}`;
+    const kept = JSON.stringify({ v: 1, patients: [], mapping: [["MRN-1", "P-1"]], run: { v: 1 } });
+    await store.write("upload", x, kept);
+    expect(await store.read("basics", y)).toBeNull();
+    await store.write("basics", y, JSON.stringify({ format: 1, fields: {} }));
+    await store.remove("basics", y);
+    expect(await store.read("upload", x)).toBe(kept);
+    // Any project ID, the user's own and the other kinds' included: one draft each.
+    for (const kind of DRAFT_KINDS) {
+      for (const id of [x, y])
+        expect(await store.read(kind, id)).toBe(kind === "upload" && id === x ? kept : null);
+    }
+  });
+
+  it("reads only a draft of the kind asked for, whatever the storage key holds", async () => {
+    const userId = uuidv7();
+    const key = new Uint8Array(32).fill(9);
+    const store = draftStore(key, userId);
+    const projectId = uuidv7();
+    await store.write("upload", projectId, "{}");
+    // An entry of another kind put under this kind's storage key does not read as this kind.
+    const raw = (await rawDraft(userId, `upload:${projectId}`)) as { enc: Uint8Array };
+    await putRawDraft({ userId, id: `basics:${projectId}`, enc: raw.enc });
+    expect(await store.read("basics", projectId)).toBeNull();
+    expect(await store.read("upload", projectId)).toBe("{}");
+  });
+
+  it("moves the drafts of the earlier layout to their kind, by what they hold (R1-L11)", async () => {
+    const userId = uuidv7();
+    const key = new Uint8Array(32).fill(11);
+    const projectId = "01928f3e-7b1a-7c2d-8e4f-a1b2c3d4e5f6";
+    const masked = (mask: number) =>
+      `${projectId.slice(0, -2)}${(0xf6 ^ mask).toString(16).padStart(2, "0")}`;
+    const texts = {
+      manifest: JSON.stringify({ format: 1, manifest: "{}" }),
+      basics: JSON.stringify({ format: 1, fields: { title: { value: "t", base: "" } } }),
+      upload: JSON.stringify({ v: 1, patients: [], mapping: [], run: { v: 1 } }),
+      "export-form": JSON.stringify({ v: 1, worker: "", destination: "host" }),
+      descriptors: JSON.stringify({ v: 1, descriptors: [] }),
+    } as const;
+    const legacy = {
+      manifest: projectId,
+      basics: masked(0xb5),
+      upload: masked(0x71),
+      "export-form": masked(0x5e),
+      descriptors: masked(0x3c),
+    };
+    for (const kind of DRAFT_KINDS) {
+      const enc = sealSmallObject(key, new TextEncoder().encode(texts[kind]), {
+        type: "draft-store",
+        objectId: legacy[kind],
+      });
+      await putRawDraft({ userId, id: legacy[kind], enc });
+    }
+    // A draft another identity sealed stays where it is, unread.
+    const foreign = sealSmallObject(new Uint8Array(32), new TextEncoder().encode(texts.upload), {
+      type: "draft-store",
+      objectId: masked(0x01),
+    });
+    await putRawDraft({ userId, id: masked(0x01), enc: foreign });
+
+    const store = draftStore(key, userId);
+    for (const kind of DRAFT_KINDS) expect(await store.read(kind, projectId)).toBe(texts[kind]);
+    for (const kind of DRAFT_KINDS) expect(await rawDraft(userId, legacy[kind])).toBeUndefined();
+    expect(await rawDraft(userId, masked(0x01))).toBeDefined();
+    expect(legacyKindOf("not json")).toBeUndefined();
   });
 });
+
+function draftsDb<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open("ygg-drafts");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = run(open.result.transaction("entries", mode).objectStore("entries"));
+      request.onsuccess = () => resolve(request.result as T);
+      request.onerror = () => reject(request.error);
+      open.result.close();
+    };
+  });
+}
+
+const rawDraft = (userId: string, id: string) =>
+  draftsDb<unknown>("readonly", (s) => s.get([userId, id]));
+const putRawDraft = (entry: { userId: string; id: string; enc: Uint8Array }) =>
+  draftsDb<unknown>("readwrite", (s) => s.put(entry));

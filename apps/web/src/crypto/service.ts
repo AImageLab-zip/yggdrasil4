@@ -102,14 +102,14 @@ import {
   verifyAsset,
 } from "./data.ts";
 import { deleteDeviceKey, generateDeviceKey, getDeviceKey, putDeviceKey } from "./deviceKeys.ts";
-import { type DraftStore, draftStore } from "./drafts.ts";
+import { type DraftKind, type DraftStore, draftStore } from "./drafts.ts";
 import {
   addIndexDelta,
   deleteIndexEntries,
   getIndexParts,
   putIndexSnapshot,
 } from "./indexCache.ts";
-import { keyChanges, pendingRotation } from "./keyChanges.ts";
+import { emailKey, historyCurrent, keyChanges, keysSeenIn, pendingRotation } from "./keyChanges.ts";
 import { labelmapDrafts, type OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 import {
   type Grant,
@@ -144,6 +144,7 @@ export type {
   RowKind,
   SealedAsset,
 } from "./data.ts";
+export type { DraftKind } from "./drafts.ts";
 export type { OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 export type {
   Grant,
@@ -256,7 +257,9 @@ export interface KeyCandidate extends IdentityPublicKeys {
  * Whether this client may wrap the project key to a candidate (specs/ygg1 §14.3):
  * - `auto`: a pending, admin-signed invitation for keys this client has never seen;
  * - `confirm`: a key change, or keys it has seen before (`known-person`: other keys of the
- *   same account; `keys-of-another`: the keys of another account; `trust-unreadable`: this
+ *   same account, or of the same signed invitation email under any account, removed members'
+ *   included (review finding R1-L5); `keys-of-another`: the keys of another account or email;
+ *   `trust-unreadable`: this
  *   browser's record of the keys it has seen does not open); the admin compares
  *   `safetyCode` with the person first;
  * - `bound`: the log already binds these keys to the member; nothing to do;
@@ -358,6 +361,12 @@ export type KeyErrorCode =
   | "no-alert"
   /** A trust reset whose log does not replay from `seq` 1, or names no such admin. */
   | "reset-refused"
+  /**
+   * A trust reset with a history of the pinned root that does not contain the pinned head (a
+   * rollback or a fork of the same genesis): a safety code binds the root only, so no code
+   * clears it (YGG1 1.3 §14.2, review finding R1-M1).
+   */
+  | "reset-rollback"
   /** The project safety code entered for a trust reset is not the one of these keys and root. */
   | "safety-code-mismatch"
   /** A removal waits for its rotation in the verified log: nothing new is sealed (G2-I2). */
@@ -463,7 +472,9 @@ function hex(bytes: Uint8Array): string {
  * or before YGG1 1.3, whose history and state are then read from `seq` 1.
  */
 function cursorOf(trust: ProjectTrust | undefined): number {
-  if (!trust?.state || !trust.history || !current(trust.state)) return 0;
+  if (!trust?.state || !trust.history || !current(trust.state) || !historyCurrent(trust.history)) {
+    return 0;
+  }
   return Math.max(0, trust.state.head.seq - 1);
 }
 
@@ -497,6 +508,17 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
       active: p.active,
     })),
   };
+}
+
+/** The signed invitation email `userId` was last admitted under in `history`, lower-cased. */
+function emailOfMember(history: readonly KeyChange[], userId: string): string | undefined {
+  let email: string | undefined;
+  for (const change of history) {
+    if (change.kind === "admitted" && change.subjectId === userId && change.email !== undefined) {
+      email = emailKey(change.email);
+    }
+  }
+  return email;
 }
 
 function keysHex(keys: IdentityPublicKeys): string {
@@ -591,9 +613,10 @@ async function continueLog(
     if (alert) return alert;
     let history = trust.history;
     let pinned = state;
-    if (!history || !current(state)) {
-      // A state pinned before WP-74 kept no key changes, and one pinned before YGG1 1.3 lacks
-      // what replay now keeps (former members, removal epochs): the records up to the head,
+    if (!history || !current(state) || !historyCurrent(history)) {
+      // A state pinned before WP-74 kept no key changes, one pinned before YGG1 1.3 lacks what
+      // replay now keeps (former members, removal epochs), and a history kept before review
+      // finding R1-L5 lacks the invitation emails of admissions: the records up to the head,
       // which the pinned head's hash commits to through their `previous` links, are read again.
       const prefix = entries.filter((entry) => entry.seq <= seq);
       if (prefix[0]?.seq !== 1) throw keyError("log-stale", "fetch the log from seq 1");
@@ -862,22 +885,32 @@ export function createKeyService() {
     );
   }
 
-  /** Remembers every member key of `state` as seen (§14.3). */
-  async function noteSeenKeys(store: TrustStore, state: LogState): Promise<void> {
+  /**
+   * Remembers every member key of a replayed `history` as seen (§14.3), by account and by the
+   * signed invitation email it was admitted under, removed members' included (review finding
+   * R1-L5).
+   */
+  async function noteSeenKeys(store: TrustStore, history: readonly KeyChange[]): Promise<void> {
     const stored = await store.seenKeys();
     // A damaged entry stays as it is: rewriting it would forget silently what it held (L18).
     if (stored === UNREADABLE) return;
-    const seen = new Map(stored);
+    const found = keysSeenIn(history);
     let changed = false;
-    for (const [userId, member] of state.members) {
-      const keys = keysHex(member);
-      const known = seen.get(userId) ?? [];
-      if (!known.includes(keys)) {
-        seen.set(userId, [...known, keys]);
-        changed = true;
+    const merge = (into: ReadonlyMap<string, readonly string[]>, from: Map<string, string[]>) => {
+      const merged = new Map(into);
+      for (const [id, keys] of from) {
+        const known = merged.get(id) ?? [];
+        const added = keys.filter((k) => !known.includes(k));
+        if (added.length > 0) {
+          merged.set(id, [...known, ...added]);
+          changed = true;
+        }
       }
-    }
-    if (changed) await store.saveSeenKeys(seen);
+      return merged;
+    };
+    const byUser = merge(stored.byUser, found.byUser);
+    const byEmail = merge(stored.byEmail, found.byEmail);
+    if (changed) await store.saveSeenKeys({ byUser, byEmail });
   }
 
   /**
@@ -974,10 +1007,23 @@ export function createKeyService() {
         safetyCode: await safetyCodeWith(state.root, candidate),
       };
     }
-    const ofOthers = [...seen].some(
-      ([userId, known]) => userId !== candidate.userId && known.includes(keys),
-    );
-    const ofPerson = seen.get(candidate.userId) ?? [];
+    // The email the person is known by in this log: the pending invitation's, or the one the
+    // member was admitted under. Accounts are minted by the server; the email is signed.
+    const email =
+      invited && invitation
+        ? emailKey(invitation.email)
+        : emailOfMember(project.trust.history ?? [], candidate.userId);
+    const ofAccount = seen.byUser.get(candidate.userId) ?? [];
+    const ofOthers =
+      [...seen.byUser].some(
+        ([userId, known]) => userId !== candidate.userId && known.includes(keys),
+      ) ||
+      (!ofAccount.includes(keys) &&
+        [...seen.byEmail].some(([other, known]) => other !== email && known.includes(keys)));
+    const ofPerson = [
+      ...ofAccount,
+      ...(email === undefined ? [] : (seen.byEmail.get(email) ?? [])),
+    ];
     if (!member && !ofOthers && ofPerson.length === 0) return { kind: "auto" };
     return {
       kind: "confirm",
@@ -1036,7 +1082,7 @@ export function createKeyService() {
         if (!latest?.alert && latestHead <= result.state.head.seq) {
           await store.saveProject(projectId, next);
         }
-        await noteSeenKeys(store, result.state);
+        await noteSeenKeys(store, result.history);
       }
     }
     keep(projectId, next);
@@ -1063,6 +1109,19 @@ export function createKeyService() {
     if (keys?.role !== "admin") {
       throw keyError("reset-refused", "the log names no such admin");
     }
+    // A code binds the root only (§14.2, §15.1; YGG1 1.3, review finding R1-M1): a history of
+    // the pinned root must contain the pinned head and continue from it, which a rolled-back
+    // or forked history of the same genesis does not, whatever code the admin reads.
+    const pinned = stored.state ? { root: stored.state.root, head: stored.state.head } : stored.pin;
+    if (pinned && sameBytes(pinned.root, state.root)) {
+      const at = entries.find((entry) => entry.seq === pinned.head.seq);
+      if (!at || !sameBytes(await recordHash(at.record), pinned.head.hash)) {
+        throw keyError(
+          "reset-rollback",
+          "the history has the pinned root but not the pinned head: no code clears that",
+        );
+      }
+    }
     // The project safety code over the root just replayed (§14.2, §15.1): the admin's app
     // computes it over the root it pinned, so a forged history, even one listing the real
     // admin's real keys, gives another code and is not pinned (review finding G2-H1).
@@ -1084,7 +1143,7 @@ export function createKeyService() {
       resets: [...(stored.resets ?? []), done],
     };
     await store.saveProject(projectId, next);
-    await noteSeenKeys(store, state);
+    await noteSeenKeys(store, next.history ?? []);
     const project = projects.get(projectId);
     if (project) wipeProject(project);
     projects.delete(projectId);
@@ -1822,18 +1881,18 @@ export function createKeyService() {
       }
     },
 
-    /** The draft stored for `id` by this identity, or null. */
-    async loadDraft(id: string): Promise<string | null> {
-      return (await requireDrafts()).read(id);
+    /** This identity's draft of `kind` for the project, or null (§10.2, `drafts.ts`). */
+    async loadDraft(kind: DraftKind, projectId: string): Promise<string | null> {
+      return (await requireDrafts()).read(kind, projectId);
     },
 
-    /** Stores `text` as the draft for `id`, encrypted under the draft-store key. */
-    async saveDraft(id: string, text: string): Promise<void> {
-      await (await requireDrafts()).write(id, text);
+    /** Stores `text` as the project's draft of `kind`, encrypted under the draft-store key. */
+    async saveDraft(kind: DraftKind, projectId: string, text: string): Promise<void> {
+      await (await requireDrafts()).write(kind, projectId, text);
     },
 
-    async deleteDraft(id: string): Promise<void> {
-      await (await requireDrafts()).remove(id);
+    async deleteDraft(kind: DraftKind, projectId: string): Promise<void> {
+      await (await requireDrafts()).remove(kind, projectId);
     },
 
     /**
@@ -1933,6 +1992,29 @@ export function createKeyService() {
           removal: removal.signed,
           rotation: { record: epoch.signed, chain: chainEntry.key, wraps },
         };
+      } finally {
+        next.privateKey.fill(0);
+      }
+    },
+
+    /**
+     * The next epoch on its own (§12.5), signed on the verified log's head with the chain entry
+     * and a wrap per recipient: what an admin's client offers after a confirmed key change,
+     * since the member's old X25519 key still opens the current epoch's wrap (YGG1 1.3 §14.3,
+     * review finding R1-L3).
+     */
+    async rotateProjectKey(projectId: string): Promise<Rotation> {
+      const project = requireProject(projectId);
+      const key = currentKey(project);
+      const { next, chainEntry } = await rotateEpoch(projectId, key);
+      try {
+        const epoch = await signOnHead(projectId, project.trust.state, {
+          type: "epoch",
+          epoch: next.epoch,
+          publicKey: next.publicKey,
+        });
+        const wraps = await wrapsFor(projectId, epoch.state, next);
+        return { record: epoch.signed, chain: chainEntry.key, wraps };
       } finally {
         next.privateKey.fill(0);
       }

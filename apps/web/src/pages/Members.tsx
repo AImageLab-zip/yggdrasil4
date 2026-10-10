@@ -26,6 +26,7 @@ import {
   Ellipsis,
   History,
   KeyRound,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   UserMinus,
@@ -71,6 +72,7 @@ import {
   ROLES,
   refreshMembers,
   remove,
+  rotateKey,
   updateAccess,
 } from "../projects/members.ts";
 import { RoleName, roleMessages, StatusBadge } from "../projects/ProjectBadges.tsx";
@@ -174,6 +176,10 @@ const messages = defineMessages({
   removed: { id: "members.removed", defaultMessage: "Removed; the project key was rotated" },
   revoked: { id: "members.revoked", defaultMessage: "Invitation revoked" },
   keyShared: { id: "members.keyShared", defaultMessage: "Project key shared" },
+  rotateTitle: { id: "members.rotateTitle", defaultMessage: "Rotate the project key" },
+  rotate: { id: "members.rotate", defaultMessage: "Rotate project key" },
+  notNow: { id: "members.notNow", defaultMessage: "Not now" },
+  keyRotated: { id: "members.keyRotated", defaultMessage: "Project key rotated" },
 });
 
 const flagMessages = defineMessages({
@@ -189,7 +195,7 @@ type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
 const codeTextMessage = defineMessage<{ email: string }>({
   id: "members.codeText",
   defaultMessage:
-    "The code of your keys, {email}'s keys and this project's signed history from its start, as your browser verified it. Read it to {email} by phone or in person, for instance when their browser asks them to compare one before resetting its trust in this project.",
+    "The code of your keys, {email}'s keys and the first record of this project's signed history, as your browser verified it. Read it to {email} by phone or in person, for instance when their browser asks them to compare one before resetting its trust in this project.",
 });
 
 const historyTextMessage = defineMessage<{ email: string }>({
@@ -219,6 +225,12 @@ const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
       "These keys belong to another account your app knows. Share the key only if {email} confirms the code.",
   }),
 };
+
+const rotateOfferMessage = defineMessage<{ email: string }>({
+  id: "members.rotateOffer",
+  defaultMessage:
+    "{email}'s key is shared. Their old keys still open the project's current key, and so everything written under it until it is rotated. If the keys were reset because the old ones may be exposed, such as a lost device or recovery code, rotate it now: every member gets the new key, the old keys do not.",
+});
 
 const compareMessage = defineMessage<{ email: string }>({
   id: "members.compare",
@@ -689,14 +701,57 @@ function ConfirmKeyDialog({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  // A confirmed key change leaves the old keys able to open the current key: offer a rotation
+  // (YGG1 1.3 §14.3, review finding R1-L3).
+  const [shared, setShared] = useState(false);
   const share = useMutation({
     mutationFn: async () => {
       const candidate = candidateOf(member);
       if (!candidate) throw new Error("the member has no keys");
       return admit(queryClient, projectId, candidate, true);
     },
-    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.keyShared), close),
+    onSuccess: async () => {
+      if (review.reason !== "key-change") {
+        return done(queryClient, projectId, intl.formatMessage(messages.keyShared), close);
+      }
+      toasts.add({ title: intl.formatMessage(messages.keyShared), tone: "ok" }, { timeout: 5000 });
+      setShared(true);
+      await refreshMembers(queryClient, projectId);
+    },
   });
+  const rotate = useMutation({
+    mutationFn: () => rotateKey(queryClient, projectId),
+    onSuccess: () => done(queryClient, projectId, intl.formatMessage(messages.keyRotated), close),
+  });
+  if (shared) {
+    return (
+      <MemberDialog
+        title={intl.formatMessage(messages.rotateTitle)}
+        isOpen
+        close={close}
+        guide="rotate-key-dialog"
+      >
+        <p className="text-sm">
+          <FormattedMessage {...rotateOfferMessage} values={{ email: member.email }} />
+        </p>
+        <Failure error={rotate.error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onPress={close}>
+            <FormattedMessage {...messages.notNow} />
+          </Button>
+          <Button
+            variant="primary"
+            onPress={() => rotate.mutate()}
+            isPending={rotate.isPending}
+            data-guide="rotate-key"
+          >
+            <RefreshCw aria-hidden />
+            <FormattedMessage {...messages.rotate} />
+          </Button>
+        </div>
+      </MemberDialog>
+    );
+  }
   return (
     <MemberDialog
       title={intl.formatMessage(messages.confirmTitle)}

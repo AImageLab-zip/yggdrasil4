@@ -27,17 +27,6 @@ interface Stored {
   readonly run: RunSnapshot;
 }
 
-/**
- * The draft-store ID of a project's kept upload: a UUIDv7 derived from the project's (the other
- * per-project drafts flip the same byte with other masks).
- */
-export function keptUploadId(projectId: string): string {
-  const hex = projectId.replace(/-/g, "");
-  const last = (Number.parseInt(hex.slice(30), 16) ^ 0x71).toString(16).padStart(2, "0");
-  const id = `${hex.slice(0, 30)}${last}`;
-  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
-}
-
 /** The kept upload as draft text. */
 export function encodeKept(upload: KeptUpload): string {
   const stored: Stored = {
@@ -75,11 +64,11 @@ export function decodeKept(text: string | null): KeptUpload | undefined {
 }
 
 export async function loadKeptUpload(projectId: string): Promise<KeptUpload | undefined> {
-  return decodeKept(await keyWorker().loadDraft(keptUploadId(projectId)));
+  return decodeKept(await keyWorker().loadDraft("upload", projectId));
 }
 
 export async function forgetKeptUpload(projectId: string): Promise<void> {
-  await keyWorker().deleteDraft(keptUploadId(projectId));
+  await keyWorker().deleteDraft("upload", projectId);
 }
 
 /**
@@ -90,15 +79,15 @@ export async function forgetKeptUpload(projectId: string): Promise<void> {
 export function keptUploadSaver(
   projectId: string,
   current: () => KeptUpload,
-  write: (id: string, text: string) => Promise<void> = (id, text) =>
-    keyWorker().saveDraft(id, text),
+  write: (text: string) => Promise<void> = (text) =>
+    keyWorker().saveDraft("upload", projectId, text),
 ): { save(): Promise<void>; stop(): Promise<void> } {
   let running: Promise<void> | undefined;
   let queued: Promise<void> | undefined;
   let stopped = false;
   const once = async () => {
     if (stopped) return;
-    await write(keptUploadId(projectId), encodeKept(current()));
+    await write(encodeKept(current()));
   };
   const save = (): Promise<void> => {
     if (stopped) return Promise.resolve();

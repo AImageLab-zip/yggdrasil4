@@ -288,7 +288,9 @@ async function expectSecret(page: Page, project: FreshProject): Promise<void> {
   await expect(secret.locator("code")).toHaveText(project.secret);
 }
 
-test("a log alert is reset after comparing the safety code with an admin", async ({ page }) => {
+test("a rewritten history stays blocked whatever the code; the whole history clears it", async ({
+  page,
+}) => {
   const project = await FreshProject.create("reset");
   const member = await Account.create(uniqueEmail("reset-member"));
   await project.admit(member, "viewer");
@@ -321,12 +323,20 @@ test("a log alert is reset after comparing the safety code with an admin", async
     { x25519: member.identity.x25519.publicKey, ed25519: member.identity.ed25519.publicKey },
   );
   const field = dialog.getByRole("textbox", { name: /Safety code/ });
+  const error = dialog.locator('[data-guide="reset-trust-error"]');
+  // The code binds the project's first record only: the same genesis with another head is no
+  // code's to clear (YGG1 1.3 §14.2, review finding R1-M1).
+  await field.fill(code);
+  await dialog.getByRole("button", { name: "Reset trust" }).click();
+  await expect(error).toContainText("No safety code clears that");
+  await expectNoViolations(page);
+
+  // The operator stops rewriting: the whole history holds the pinned head again.
+  await project.restoreHead();
   const wrong = code.replace(/\d$/, (d) => String((Number(d) + 1) % 10));
   await field.fill(wrong);
   await dialog.getByRole("button", { name: "Reset trust" }).click();
-  await expect(dialog.locator('[data-guide="reset-trust-error"]')).toContainText(
-    "The codes differ",
-  );
+  await expect(error).toContainText("The codes differ");
   await field.fill(code);
   await dialog.getByRole("button", { name: "Reset trust" }).click();
   await expect(dialog).toBeHidden();

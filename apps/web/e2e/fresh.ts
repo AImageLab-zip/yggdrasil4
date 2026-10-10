@@ -151,6 +151,8 @@ export class FreshProject {
   /** The key of epoch 1. */
   epoch: EpochKey | undefined;
   private state: LogState | undefined;
+  /** The record `forkHead` replaced, for `restoreHead`. */
+  private replaced: { seq: number; record: string; signature: string } | undefined;
   /** The processor `registerProcessor` registered: its entry, registration ID, keys and token. */
   private processor: RegisteredProcessor | undefined;
 
@@ -1110,6 +1112,7 @@ export class FreshProject {
     );
     const head = entries.at(-1);
     if (!head || head.type !== "invitation") throw new Error("the head is not an invitation");
+    this.replaced = { seq: head.seq, record: head.record, signature: head.signature };
     this.state = await replayLog(
       this.id,
       entries.slice(0, -1).map((e) => ({
@@ -1128,6 +1131,19 @@ export class FreshProject {
         "WHERE project_id = %s AND seq = %s::int",
       [forked.record, forked.signature, this.id, String(head.seq)],
     );
+  }
+
+  /** Puts back the record `forkHead` replaced: the operator stops rewriting the history. */
+  async restoreHead(): Promise<void> {
+    const replaced = this.replaced;
+    if (!replaced) throw new Error("no head was forked");
+    operatorSql(
+      "UPDATE signed_log SET record = decode(%s, 'base64'), signature = decode(%s, 'base64') " +
+        "WHERE project_id = %s AND seq = %s::int",
+      [replaced.record, replaced.signature, this.id, String(replaced.seq)],
+    );
+    this.replaced = undefined;
+    await this.replay();
   }
 
   /** Invites `email` with a signed invitation, as the admin's app does. */

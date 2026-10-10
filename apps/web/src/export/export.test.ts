@@ -5,7 +5,7 @@ import { ProjectIndex } from "../data/projectIndex.ts";
 import { exportTexts } from "../wizard/text.ts";
 import { type ExportRow, newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
 import { checkedParameters, DraftMismatch, InvalidParameters, resumeExport } from "./create.ts";
-import { decodeForm, EMPTY_FORM, formDraftId, parametersOf } from "./form.ts";
+import { decodeForm, EMPTY_FORM, parametersOf } from "./form.ts";
 import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
 import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
@@ -268,10 +268,6 @@ describe("the form", () => {
       decodeForm(JSON.stringify({ v: 1, pending: { ...pending, destination: "elsewhere" } }))
         ?.pending,
     ).toBeNull();
-    const project = "01928c4e-1234-7000-8000-0000000000ab";
-    const id = formDraftId(project);
-    expect(id).not.toBe(project);
-    expect(id.slice(0, 34)).toBe(project.slice(0, 34));
   });
 
   it("resumes nothing on a draft whose worker or destination the server changed (G2-M5)", async () => {

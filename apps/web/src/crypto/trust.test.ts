@@ -10,9 +10,11 @@ import {
   projectSafetyCode,
   ready,
   recordHash,
+  rotateEpoch,
   safetyCode,
   trustStoreKey,
   uuidv7,
+  wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ProjectIndex } from "../data/projectIndex.ts";
@@ -50,16 +52,8 @@ async function codeOf(admin: Person, bundle: StoredBundle, log: ProjectLog): Pro
   );
 }
 
-/** The same project rewritten from seq 2: the genesis, then the member admitted again. */
-async function rewritten(log: ProjectLog, bundle: StoredBundle): Promise<ProjectLog> {
-  const forked = new ProjectLog(log.projectId, log.admin);
-  await forked.push(log.at(1));
-  await forked.admit(bundle, "viewer");
-  return forked;
-}
-
 describe("trust reset", () => {
-  it("re-pins only after a matching safety code; a mismatch keeps the block", async () => {
+  it("re-pins another root only after a matching safety code; a mismatch keeps the block", async () => {
     const { keys, bundle } = await member();
     const admin = person();
     const log = await ProjectLog.create(admin);
@@ -72,35 +66,47 @@ describe("trust reset", () => {
       }),
     ).rejects.toMatchObject({ code: "no-alert" });
 
-    // The server rewrites the pinned head: a fork.
-    const forked = await rewritten(log, bundle);
-    expect(await sync(keys, forked)).toEqual({ alert: "fork" });
+    // The project starts again from a new genesis (say, after the server lost its data, by an
+    // admin who has a new identity since): another root, which only a safety code can check.
+    const founder = person();
+    const refounded = await ProjectLog.create(founder, log.projectId);
+    await refounded.admit(bundle, "viewer");
+    // (Read from the pinned head on, the new history differs there: a fork.)
+    expect(await sync(keys, refounded)).toEqual({ alert: "fork" });
 
     // A wrong code, or an account that is no admin of the log, changes nothing.
-    const code = await codeOf(admin, bundle, log);
+    const code = await codeOf(founder, bundle, refounded);
     const wrong = code.replace(/^\d/, (d) => String((Number(d) + 1) % 10));
     const mismatch = await rejection(
-      keys.resetTrust(log.projectId, forked.entries, { userId: admin.userId, code: wrong }),
+      keys.resetTrust(log.projectId, refounded.entries, { userId: founder.userId, code: wrong }),
     );
     expect(mismatch.code).toBe("safety-code-mismatch");
+    // The code of the old history does not check the new one.
+    const old = await rejection(
+      keys.resetTrust(log.projectId, refounded.entries, {
+        userId: founder.userId,
+        code: await codeOf(founder, bundle, log),
+      }),
+    );
+    expect(old.code).toBe("safety-code-mismatch");
     const notAdmin = await rejection(
-      keys.resetTrust(log.projectId, forked.entries, { userId: bundle.userId, code }),
+      keys.resetTrust(log.projectId, refounded.entries, { userId: bundle.userId, code }),
     );
     expect(notAdmin.code).toBe("reset-refused");
-    expect(await sync(await reload(bundle), forked)).toEqual({ alert: "fork" });
+    expect(await sync(await reload(bundle), refounded)).toEqual({ alert: "fork" });
     expect((await keys.keyHistory(log.projectId)).resets).toEqual([]);
 
     // The matching code (spaces and all) re-pins from seq 1 and is recorded on this device.
-    const status = await keys.resetTrust(log.projectId, forked.entries, {
-      userId: admin.userId,
+    const status = await keys.resetTrust(log.projectId, refounded.entries, {
+      userId: founder.userId,
       email: "admin@example.org",
       code: code.replaceAll(" ", ""),
     });
-    expect(status).toMatchObject({ alert: null, head: 3, admins: [admin.userId] });
+    expect(status).toMatchObject({ alert: null, head: 3, admins: [founder.userId] });
     const { resets } = await keys.keyHistory(log.projectId);
     expect(resets).toEqual([
       expect.objectContaining({
-        adminId: admin.userId,
+        adminId: founder.userId,
         adminEmail: "admin@example.org",
         alert: "fork",
         head: 3,
@@ -108,10 +114,85 @@ describe("trust reset", () => {
     ]);
 
     // The project is usable again, after a reload too: the log continues from the new head.
-    await forked.publishEpoch(createProjectEpoch());
+    await refounded.publishEpoch(createProjectEpoch());
     const again = await reload(bundle);
-    expect(await sync(again, forked)).toMatchObject({ alert: null, head: 4, epoch: 1 });
+    expect(await sync(again, refounded)).toMatchObject({ alert: null, head: 4, epoch: 1 });
     expect((await again.keyHistory(log.projectId)).resets).toHaveLength(1);
+  });
+
+  it("never clears a rollback or a fork of the pinned root with a code (R1-M1)", async () => {
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    const { keys, bundle } = await member();
+    const mallory = await member();
+    await log.admit(bundle, "annotator");
+    await log.admit(mallory.bundle, "annotator");
+    const first = createProjectEpoch();
+    await log.publishEpoch(first);
+    // The genuine history: the admin removes Mallory and rotates to epoch 2.
+    await log.append({ type: "removal", subjectId: mallory.bundle.userId });
+    const { next: second } = await rotateEpoch(log.projectId, first);
+    await log.publishEpoch(second);
+    const pinned = await sync(keys, log);
+    expect(pinned).toMatchObject({ alert: null, epoch: 2 });
+    const full = [...log.entries];
+    const code = await codeOf(admin, bundle, log);
+
+    // The server serves the history before the removal: a rollback, and the admin's code (over
+    // the same genesis) matches. Mallory would be a member again, on epoch 1.
+    const prefix = full.slice(0, -2);
+    expect(
+      await keys.syncLog(log.projectId, await keys.logCursor(log.projectId), prefix.slice(-1)),
+    ).toEqual({ alert: "rollback" });
+    const rollback = await rejection(
+      keys.resetTrust(log.projectId, prefix, { userId: admin.userId, code }),
+    );
+    expect(rollback.code).toBe("reset-rollback");
+    expect(await sync(await reload(bundle), log)).toEqual({ alert: "rollback" });
+    const wrap = {
+      epoch: 1,
+      key: await wrapEpochKeyFor(log.projectId, first, bundle.x25519),
+      chain: [],
+    };
+    expect((await rejection(keys.openWrap(log.projectId, wrap))).code).toBe("log-alert");
+
+    // A fork of the same genesis, every record signed by the admin (say, re-signed after a
+    // conflict the server made up), is refused alike.
+    const forked = new ProjectLog(log.projectId, admin);
+    for (const entry of prefix) await forked.push(entry);
+    await forked.append({ type: "role-change", userId: mallory.bundle.userId, role: "viewer" });
+    const fork = await rejection(
+      keys.resetTrust(log.projectId, forked.entries, { userId: admin.userId, code }),
+    );
+    expect(fork.code).toBe("reset-rollback");
+
+    // The whole history again, which contains the pinned head and continues from it, clears it.
+    await log.append({ type: "role-change", userId: bundle.userId, role: "viewer" });
+    const status = await keys.resetTrust(log.projectId, log.entries, {
+      userId: admin.userId,
+      code,
+    });
+    expect(status).toMatchObject({ alert: null, epoch: 2 });
+    expect((status as { members: readonly string[] }).members).not.toContain(mallory.bundle.userId);
+  });
+
+  it("keeps the pin of a project that went away: a rollback on return is no code's to clear", async () => {
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    const { keys, bundle } = await member();
+    await log.admit(bundle);
+    await log.publishEpoch(createProjectEpoch());
+    await sync(keys, log);
+    expect(await keys.forgetProject(log.projectId)).toBe(true);
+    const prefix = log.entries.slice(0, -1);
+    expect(await keys.syncLog(log.projectId, 0, prefix)).toEqual({ alert: "rollback" });
+    const refused = await rejection(
+      keys.resetTrust(log.projectId, prefix, {
+        userId: admin.userId,
+        code: await codeOf(admin, bundle, log),
+      }),
+    );
+    expect(refused.code).toBe("reset-rollback");
   });
 
   it("refuses a forged history that lists the real admin's real keys (G2-H1)", async () => {
@@ -347,6 +428,36 @@ describe("key-change history", () => {
       access: "per-job",
     });
     expect(await sync(again, log)).toMatchObject({ alert: "invalid" });
+  });
+  it("replays a history kept without invitation emails from seq 1 again (R1-L5)", async () => {
+    const known = await knownMember();
+    const log = await ProjectLog.create(person());
+    const invitationId = uuidv7();
+    await log.append({ type: "invitation", invitationId, email: "k@x.org", role: "viewer" });
+    await log.append({
+      type: "member-key",
+      userId: known.bundle.userId,
+      invitationId,
+      x25519: known.bundle.x25519,
+      ed25519: known.bundle.ed25519,
+    });
+    await sync(known.keys, log);
+    const store = trustStore(
+      await trustStoreKey(known.identity, known.bundle.userId),
+      known.bundle.userId,
+      hex(known.bundle.ed25519),
+    );
+    const stored = await store.project(log.projectId);
+    const admitted = stored?.history?.find((change) => change.kind === "admitted");
+    expect(admitted?.email).toBe("k@x.org");
+    if (!stored?.history) throw new Error("no history");
+    const old = stored.history.map(({ email: _, ...change }) => change);
+    await store.saveProject(log.projectId, { ...stored, history: old });
+    const again = await known.reopen();
+    expect(await again.logCursor(log.projectId)).toBe(0);
+    expect(await sync(again, log)).toMatchObject({ alert: null, head: 3 });
+    const rebuilt = await store.project(log.projectId);
+    expect(rebuilt?.history?.find((change) => change.kind === "admitted")?.email).toBe("k@x.org");
   });
 });
 

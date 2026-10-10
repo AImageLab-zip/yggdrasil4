@@ -116,6 +116,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Docs:** fix YGG1 §14.4, threat-model §4 and limit 3.
 - **Scope:** YGG1 spec change (§15, new vectors in `keys-safety-codes.json`; contracts bump), code (TS `identity.ts`, `service.ts` reset and review, UI), docs.
 - **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §15.1 project safety codes, §14.2 and §14.4; PR #101): `projectSafetyCode` in `packages/crypto/src/identity.ts`. Tests: `packages/crypto/tests/keys.test.ts` › "project code %s" and "a forged history with the same people gives another project code (G2-H1)", vectors `keys-safety-codes.json` (`project[]`). **Adopted in batch 2** (PR #102): `reset()`, the key-change review and the Members page's code (`safetyCodeWith` in `apps/web/src/crypto/service.ts`, over the pinned root, or the replayed root on a reset), and the Projects page's codes for invitees, who read and pin the log through `GET /v1/me/invitations/{project_id}/log`; threat-model §4 and limit 3, architecture §4.5 and §16. Tests: `apps/web/src/crypto/trust.test.ts` › "refuses a forged history that lists the real admin's real keys (G2-H1)" (the attack of this finding: the root-bound code and the old identity code both refused) and "shows a newcomer the code over the root it pinned at first contact (G2-H1)"; `crypto/members.test.ts` › "asks for the safety code when a member's keys change"; `apps/api/tests/test_members.py::test_invite_keys_wrap_active` (the invitation log); `e2e/keys.spec.ts` and `e2e/members.spec.ts` (reset and confirmation with project codes).
+- **Qualified by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-M1): the project safety code holds for the forgery it fixed, but it binds the genesis record only, so the reset built on it re-pinned a rolled-back or same-root forked history after a matching code. Fixed in R1 batch 3 (PR #110): no code clears a history of the pinned root that lacks the pinned head.
 
 ### G2-H2 — Export grants and parameters are not bound to the export, so the server can replay them into a host-destination export
 
@@ -377,7 +378,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 
 | Finding | Batch | Resolution |
 | --- | --- | --- |
-| G2-H1 | 1 (format), 2 | Fixed (YGG1 1.2 §15.1, PR #101; adopted in batch 2, PR #102) |
+| G2-H1 | 1 (format), 2 | Fixed (YGG1 1.2 §15.1, PR #101; adopted in batch 2, PR #102); the reset built on it **qualified** by R1-M1 ([g2-review-1.md](g2-review-1.md)), fixed in PR #110 |
 | G2-H2 | 1 (format), 2 | Fixed (YGG1 1.2 §4.3, §6.1, PR #101; adopted in batch 2, PR #102); **reopened** by R1-H1 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PR #108) |
 | G2-M1 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |

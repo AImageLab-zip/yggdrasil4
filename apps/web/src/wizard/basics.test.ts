@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BasicsAutosave, type BasicsBackend, type BasicsField, basicsDraftId } from "./basics.ts";
+import { BasicsAutosave, type BasicsBackend, type BasicsField } from "./basics.ts";
 
 const TIMING = { localMs: 10, serverMs: 100, retryMs: 1000, maxRetryMs: 4000 };
 
@@ -101,11 +101,5 @@ describe("the Basics step's autosave", () => {
     expect(await store.keepLocal()).toBe(true);
     store.close();
     expect(JSON.parse(fake.local ?? "").fields.notes.value).toBe("typed");
-  });
-
-  it("derives a v7 ID for the draft store from the project's", () => {
-    const id = basicsDraftId("0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77");
-    expect(id).toMatch(/^0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d[0-9a-f]{2}$/);
-    expect(id).not.toBe("0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77");
   });
 });

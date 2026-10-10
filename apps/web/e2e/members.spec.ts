@@ -127,6 +127,13 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await dialog.getByRole("button", { name: "The codes match: share the key" }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("Active");
+  // The old keys still open the current project key: the app offers a rotation (R1-L3).
+  const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
+  await expect(rotate).toContainText("Their old keys still open the project's current key");
+  await expectNoViolations(admin);
+  await rotate.getByRole("button", { name: "Rotate project key" }).click();
+  await expect(rotate).toBeHidden();
+  await expect(admin.getByText("Project key rotated")).toBeVisible();
 
   // The same code stays at hand (Actions → Safety code), to read to the member, for instance
   // when their browser asks for it before resetting its trust in the project.
@@ -147,7 +154,7 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await history.getByRole("button", { name: "Close" }).click();
   await expect(
     admin.locator('[data-guide="key-changes"] [data-guide="key-change"][data-kind="epoch"]'),
-  ).toHaveCount(1);
+  ).toHaveCount(2);
 
   await member.reload();
   await expectSecret(member, project);

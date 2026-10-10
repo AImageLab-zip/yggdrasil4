@@ -22,7 +22,7 @@ import {
   sitesQuery,
 } from "../projects/data.ts";
 import { isTransient } from "../upload/retry.ts";
-import { BasicsAutosave, type BasicsBackend, basicsDraftId, type FieldState } from "./basics.ts";
+import { BasicsAutosave, type BasicsBackend, type FieldState } from "./basics.ts";
 import { editManifest, parseManifest } from "./manifest.ts";
 import { Failure, Notice, Section, type WizardState } from "./parts.tsx";
 
@@ -114,7 +114,6 @@ function basicsBackend(
   queryClient: ReturnType<typeof useQueryClient>,
   projectId: string,
 ): BasicsBackend {
-  const draftId = basicsDraftId(projectId);
   const patch = async (body: Schemas["UpdateProject"]) => {
     const updated = unwrap(
       await api.PATCH("/v1/projects/{project_id}", { ...path(projectId), body }),
@@ -123,9 +122,9 @@ function basicsBackend(
     return updated;
   };
   return {
-    loadLocal: () => keyWorker().loadDraft(draftId),
-    saveLocal: (text) => keyWorker().saveDraft(draftId, text),
-    deleteLocal: () => keyWorker().deleteDraft(draftId),
+    loadLocal: () => keyWorker().loadDraft("basics", projectId),
+    saveLocal: (text) => keyWorker().saveDraft("basics", projectId, text),
+    deleteLocal: () => keyWorker().deleteDraft("basics", projectId),
     async save(field, value) {
       if (field === "title" || field === "summary") {
         return (await patch({ [field]: value }))[field];

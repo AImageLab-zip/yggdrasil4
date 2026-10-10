@@ -1,18 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { decodeKept, encodeKept, keptUploadId, keptUploadSaver } from "./resume.ts";
+import { decodeKept, encodeKept, keptUploadSaver } from "./resume.ts";
 import { UploadRun } from "./run.ts";
 
 const PROJECT = "01890a5d-ac96-774b-bcce-b302099a8057";
 
 describe("kept uploads", () => {
-  it("live under an ID of their own, derived from the project's", () => {
-    const id = keptUploadId(PROJECT);
-    expect(id).not.toBe(PROJECT);
-    expect(id.slice(0, 34)).toBe(PROJECT.slice(0, 34));
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  });
-
   it("read back the site, plan, mapping and run", () => {
     const run = new UploadRun();
     const series = run.id("series:s");
@@ -47,7 +40,7 @@ describe("kept uploads", () => {
     let state = 0;
     const writes: number[] = [];
     let release: () => void = () => {};
-    const write = async (_id: string, text: string) => {
+    const write = async (text: string) => {
       writes.push(JSON.parse(text).patients.length);
       await new Promise<void>((resolve) => {
         release = resolve;

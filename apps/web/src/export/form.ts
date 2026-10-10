@@ -78,17 +78,6 @@ export const EMPTY_FORM: ExportForm = {
   pending: null,
 };
 
-/**
- * The draft-store ID of a project's export form: a UUIDv7 derived from the project's (the store
- * keys entries by object ID; the wizard's Basics draft flips the same byte with another mask).
- */
-export function formDraftId(projectId: string): string {
-  const hex = projectId.replace(/-/g, "");
-  const last = (Number.parseInt(hex.slice(30), 16) ^ 0x5e).toString(16).padStart(2, "0");
-  const id = `${hex.slice(0, 30)}${last}`;
-  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
-}
-
 /** A stored draft, read leniently: unknown or broken fields fall back to the empty form's. */
 export function decodeForm(text: string | null): ExportForm | null {
   if (!text) return null;
@@ -120,7 +109,7 @@ function pendingOf(value: unknown): PendingExport | null {
 }
 
 export async function loadForm(projectId: string): Promise<ExportForm | null> {
-  return decodeForm(await keyWorker().loadDraft(formDraftId(projectId)));
+  return decodeForm(await keyWorker().loadDraft("export-form", projectId));
 }
 
 const DELAY_MS = 250;
@@ -136,7 +125,7 @@ export function useFormAutosave(projectId: string, form: ExportForm, ready: bool
     if (!ready) return;
     const write = () =>
       void keyWorker()
-        .saveDraft(formDraftId(projectId), JSON.stringify(latest.current))
+        .saveDraft("export-form", projectId, JSON.stringify(latest.current))
         .catch(() => undefined);
     const timer = window.setTimeout(write, DELAY_MS);
     window.addEventListener("pagehide", write);
