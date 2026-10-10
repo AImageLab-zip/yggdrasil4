@@ -45,7 +45,7 @@
       "maximum": 30
     },
     "parameters": {
-      "description": "The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.",
+      "description": "The export's parameters: a `bound-export-parameters` small object (specs/ygg1 §4.3) bound to the export's `id` and `destination`, its key granted to the worker with `export-key-grant` (`export-parameters` and `bound-object-key-grant` before YGG1 1.2, which workers refuse since).",
       "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
     },
     "totals": {

@@ -13,9 +13,9 @@ YGG1's vectors live in [`specs/ygg1/vectors/`](../../specs/ygg1/vectors) as JSON
 | `keys-bundle-updates.json` | §11.5 bundle updates signed by the identity (WP-43), and every change the server must refuse | TypeScript, Python |
 | `keys-epochs.json` | §12 epoch secrets, wraps and the chain | TypeScript, Python |
 | `keys-log.json` | §13–§14: 18 records of every type, the replayed state, and 30 rejected histories (signers who are not admins, bad signatures, tampered or trailing bytes, forks, replays, gaps, a changed root, removing the last admin, reused invitations) | TypeScript, Python |
-| `keys-safety-codes.json` | §15 | TypeScript |
-| `small-objects-v2.json` | §4.1 (YGG1 1.1) context-bound small objects of every type, and moved rows, other project, kind, target, task or job, relabelled and rolled-back revisions, versions 1 and 3, bad contexts | TypeScript, Python |
-| `hpke-bound.json` | §6.1 (1.1) bound grants and processor wraps, and another root, no root, unbound purposes, another subject or recipient | TypeScript, Python |
+| `keys-safety-codes.json` | §15, and since 1.2 project safety codes (§15.1) under the log's root and a forged history's root | TypeScript |
+| `small-objects-v2.json` | §4.1 (YGG1 1.1) context-bound small objects of every type, and moved rows, other project, kind, target, task or job, relabelled and rolled-back revisions, versions 1 and 3, bad contexts; since 1.2 job and export parameters (§4.2, §4.3), and another job, export or destination | TypeScript, Python |
+| `hpke-bound.json` | §6.1 (1.1) bound grants and processor wraps, and another root, no root, unbound purposes, another subject or recipient; since 1.2 export grants, and another export, no export, an export on a job grant | TypeScript, Python |
 | `key-modes.json` | §2.3 (1.1) every object kind, writer and key mode | TypeScript, Python |
 | `output-signatures.json` | §6.2 (1.1) signatures of each output type by `keys-log.json`'s processor, and another signer, sealed key, object, revision, epoch, content, type, root or processor | TypeScript, Python |
 | `log-anchors.json` | §14.2 (1.1) first replays against a root or an admin-key anchor, and an operator's forged history of the same project | TypeScript, Python |
@@ -51,7 +51,7 @@ The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device,v11}.
 
 ## Regenerating
 
-The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1), `gen-key-vectors.ts` (part 2) and `gen-v11-vectors.ts` (YGG1 1.1); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
+The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1), `gen-key-vectors.ts` (part 2) and `gen-v11-vectors.ts` (YGG1 1.1 and 1.2); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
 
 ```bash
 pnpm --filter @yggdrasil/crypto gen

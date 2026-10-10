@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 1.1 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` \"version-1\" opens it with the version 1 reader of §4 instead, with the base's type, ID and revision.",
+  "description": "YGG1 1.1 and 1.2 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` \"version-1\" opens it with the version 1 reader of §4 instead, with the base's type, ID and revision.",
   "positive": [
     {
       "name": "patient",
@@ -224,6 +224,41 @@
       "nonce": "31be791573c922fe612d185cc6e0a6efca8029e17c4ef425",
       "plaintext": "7b226c6576656c223a22696e666f222c226d657373616765223a2273746172746564227d",
       "sealed": "0231be791573c922fe612d185cc6e0a6efca8029e17c4ef4258bfb296c769f5ff1fffff1dce4c1e9cc555c4ee7afc6b517d171daa2679428f623245ab823642af9ba8871e8b65f4512785bd5cf"
+    },
+    {
+      "name": "bound-job-parameters",
+      "key": "4d141ec20dca0aadd2a7f668d9f232c3b1c8ec7d1a2b4ed993fb299f2c30c8c1",
+      "type": "bound-job-parameters",
+      "objectId": "0190f8a6-4000-7000-8000-000000000003",
+      "revision": 0,
+      "context": {
+        "type": "bound-job-parameters",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "jobId": "0190f8a6-4000-7000-8000-000000000001"
+      },
+      "contextBytes": "0190f8a53000700080000000000000010190f8a6400070008000000000000001",
+      "aad": "594747310214626f756e642d6a6f622d706172616d65746572730190f8a6400070008000000000000003000000003f5e59527b3b69ce075ceae54f874f1bb5efab9b693d270e6065c61943ad0523",
+      "nonce": "f1c946379d330783a60b96807c3b1dad7193eb09ad424872",
+      "plaintext": "7b227468726573686f6c64223a302e357d",
+      "sealed": "02f1c946379d330783a60b96807c3b1dad7193eb09ad4248727931d95244dfc1557c8974c4089c6af5c5041f8f4a89d538ee0b8c079f458472cf"
+    },
+    {
+      "name": "bound-export-parameters",
+      "key": "d22c077fde4e6f64513f6d4891f97cabdbbb4b39e9e582f300af7107f5217b74",
+      "type": "bound-export-parameters",
+      "objectId": "0190f8a6-5000-7000-8000-000000000002",
+      "revision": 0,
+      "context": {
+        "type": "bound-export-parameters",
+        "projectId": "0190f8a5-3000-7000-8000-000000000001",
+        "exportId": "0190f8a6-5000-7000-8000-000000000001",
+        "destination": "worker"
+      },
+      "contextBytes": "0190f8a53000700080000000000000010190f8a650007000800000000000000106776f726b6572",
+      "aad": "594747310217626f756e642d6578706f72742d706172616d65746572730190f8a6500070008000000000000002000000001383ba0b9320e0c2d10062440025db952941009c3d5e2e7ccdd772309ee351b7",
+      "nonce": "7c794df15c2ddf8d96bf94d58eec7f02c55cff88be73db5d",
+      "plaintext": "7b22666f726d617473223a5b227967672d6e6174697665225d7d",
+      "sealed": "027c794df15c2ddf8d96bf94d58eec7f02c55cff88be73db5de94271ff9b0a1abc902d59d1b75e958b7ea5bb237dacee26c90c0631120ce8ce83860cafb93972bd8e13"
     }
   ],
   "negative": [
@@ -335,6 +370,67 @@
         "jobId": "0190f8a6-ffff-7000-8000-000000000001"
       },
       "error": "authentication-failed"
+    },
+    {
+      "name": "job-parameters-of-another-job",
+      "base": "bound-job-parameters",
+      "mutations": [],
+      "context": {
+        "jobId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "job-parameters-read-as-job-log",
+      "base": "bound-job-parameters",
+      "mutations": [],
+      "context": {
+        "type": "job-log"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "job-parameters-version-1",
+      "base": "bound-job-parameters",
+      "mutations": [],
+      "sealed": "01f1c946379d330783a60b96807c3b1dad7193eb09ad4248727931d95244dfc1557c8974c4089c6af5c5bec8debfee3deef75a93ef38dc5072c1",
+      "error": "malformed"
+    },
+    {
+      "name": "export-parameters-of-another-export",
+      "base": "bound-export-parameters",
+      "mutations": [],
+      "context": {
+        "exportId": "0190f8a6-ffff-7000-8000-000000000001"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-parameters-to-another-destination",
+      "base": "bound-export-parameters",
+      "mutations": [],
+      "context": {
+        "destination": "host"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-parameters-read-as-unbound",
+      "base": "bound-export-parameters",
+      "mutations": [],
+      "context": {
+        "type": "export-parameters"
+      },
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-parameters-bad-destination",
+      "base": "bound-export-parameters",
+      "mutations": [],
+      "context": {
+        "destination": "Host"
+      },
+      "error": "invalid-argument"
     },
     {
       "name": "project-text-of-another-project",

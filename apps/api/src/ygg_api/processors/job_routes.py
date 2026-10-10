@@ -54,7 +54,7 @@ from ygg_api.processors.schema import (
 from ygg_api.projects import epochs
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
 from ygg_api.projects.models import KeyWrap
-from ygg_api.schema import ApiModel
+from ygg_api.schema import UUID7, ApiModel
 
 MAX_TARGETS = 1000
 MAX_ERRORS = 100
@@ -71,6 +71,9 @@ class KeyGrant(ApiModel):
 class JobCreateRequest(ApiModel):
     """`urn:ygg:schema:processor:api:job-create-request:1`."""
 
+    id: UUID7 | None = None
+    """The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.
+    A new UUIDv7 when absent."""
     processor: uuid.UUID
     targets: Annotated[list[JobTarget], Field(min_length=1, max_length=MAX_TARGETS)]
     grants: Annotated[list[KeyGrant], Field(max_length=inputs.MAX_INPUTS)] | None = None
@@ -229,10 +232,12 @@ async def create_job(
             409, "processor-not-keyed", "Share the current epoch key with the processor first."
         )
 
+    if body.id is not None and await db.get(Job, body.id) is not None:
+        raise ProblemError(409, "id-taken", "Another job uses this ID.")
     site, needed = await inputs.collect(db, access, processor.descriptor, body.targets)
     grants = _check_grants(body.grants, needed) if body.grants is not None else {}
     job = Job(
-        id=uuid.uuid7(),
+        id=body.id or uuid.uuid7(),
         project_id=project.id,
         processor_id=processor.id,
         created_by=auth.user.id,

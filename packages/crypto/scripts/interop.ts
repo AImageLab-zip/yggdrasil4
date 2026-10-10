@@ -4,8 +4,10 @@
 
 import { readFileSync } from "node:fs";
 import {
+  BOUND_PURPOSES,
   type BoundContext,
   decryptAsset,
+  EXPORT_PURPOSES,
   encryptAsset,
   generateIdentity,
   type KeyMode,
@@ -35,6 +37,7 @@ interface Input {
     subjectId: string;
     epoch: number;
     root?: string | null;
+    exportId?: string | null;
     sealed: string;
   }[];
   bound: {
@@ -118,6 +121,7 @@ const opened = {
           subjectId: k.subjectId,
           epoch: k.epoch,
           ...(k.root ? { root: fromHex(k.root) } : {}),
+          ...(k.exportId ? { exportId: k.exportId } : {}),
         }),
       ),
     ),
@@ -164,25 +168,32 @@ const small = [0, 5].map((revision) => {
 
 const root = random(32);
 const sealedKeys = await Promise.all(
-  ["object-key", "object-key-grant", "bound-object-key-grant", "bound-epoch-key"].map(
-    async (purpose, i) => {
-      const recipientPrivateKey = randomObjectKey();
-      const key = randomObjectKey();
-      const isBound = purpose.startsWith("bound-");
-      const context = { purpose, subjectId: uuidv7(), epoch: 3 + i };
-      const sealed = await sealKey(publicKeyOf(recipientPrivateKey), key, {
-        ...context,
-        ...(isBound ? { root } : {}),
-      });
-      return {
-        recipientPrivateKey: toHex(recipientPrivateKey),
-        ...context,
-        root: isBound ? toHex(root) : null,
-        key: toHex(key),
-        sealed: toHex(sealed),
-      };
-    },
-  ),
+  [
+    "object-key",
+    "object-key-grant",
+    "bound-object-key-grant",
+    "bound-epoch-key",
+    "export-key-grant",
+  ].map(async (purpose, i) => {
+    const recipientPrivateKey = randomObjectKey();
+    const key = randomObjectKey();
+    const isBound = BOUND_PURPOSES.includes(purpose);
+    const exportId = EXPORT_PURPOSES.includes(purpose) ? uuidv7() : null;
+    const context = { purpose, subjectId: uuidv7(), epoch: 3 + i };
+    const sealed = await sealKey(publicKeyOf(recipientPrivateKey), key, {
+      ...context,
+      ...(isBound ? { root } : {}),
+      ...(exportId ? { exportId } : {}),
+    });
+    return {
+      recipientPrivateKey: toHex(recipientPrivateKey),
+      ...context,
+      root: isBound ? toHex(root) : null,
+      exportId,
+      key: toHex(key),
+      sealed: toHex(sealed),
+    };
+  }),
 );
 
 const projectId = uuidv7();
@@ -197,6 +208,8 @@ const contexts: BoundContext[] = [
   },
   { type: "job-log", projectId, jobId: uuidv7() },
   { type: "audit-reason", projectId },
+  { type: "bound-job-parameters", projectId, jobId: uuidv7() },
+  { type: "bound-export-parameters", projectId, exportId: uuidv7(), destination: "host" },
 ];
 const bound = contexts.map((context, revision) => {
   const key = randomObjectKey();

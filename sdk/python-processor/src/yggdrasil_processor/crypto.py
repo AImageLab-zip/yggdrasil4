@@ -36,6 +36,7 @@ __all__ = [
     "BOUND_PURPOSES",
     "BOUND_TYPES",
     "CHUNK_SIZE",
+    "EXPORT_PURPOSES",
     "HEADER_BYTES",
     "KEY_BYTES",
     "NO_PARAMETERS_HASH",
@@ -122,7 +123,11 @@ SMALL_OVERHEAD = 1 + SMALL_NONCE_BYTES + TAG_BYTES
 
 PUBLIC_KEY_BYTES = 32
 ROOT_BYTES = 32
-BOUND_PURPOSES = frozenset({"bound-object-key-grant", "bound-epoch-key"})
+BOUND_PURPOSES = frozenset({"bound-object-key-grant", "bound-epoch-key", "export-key-grant"})
+"""Purposes whose ``info`` ends with the project's log root (§6.1, YGG1 1.1; the export grant of
+1.2 adds the export ID after it)."""
+EXPORT_PURPOSES = frozenset({"export-key-grant"})
+"""Purposes whose ``info`` ends with the root and an export ID (§6.1, YGG1 1.2)."""
 """Purposes whose ``info`` ends with the project's log root (§6.1, YGG1 1.1)."""
 ENC_BYTES = 32
 SEALED_KEY_BYTES = ENC_BYTES + KEY_BYTES + TAG_BYTES
@@ -582,7 +587,8 @@ def open_small_object(
         raise Ygg1Error("authentication-failed", "small object failed authentication") from None
 
 
-# Context-bound small objects, version 2 (§4.1, YGG1 1.1).
+# Context-bound small objects, version 2 (§4.1, YGG1 1.1; job and export parameters bound to
+# their job and export since YGG1 1.2).
 
 BOUND_OBJECT_VERSION = 2
 BOUND_TYPES = frozenset(
@@ -596,6 +602,8 @@ BOUND_TYPES = frozenset(
         "project-text",
         "export-parameters",
         "export-link",
+        "bound-job-parameters",
+        "bound-export-parameters",
     }
 )
 """The small-object types whose layout is version 2; readers reject version 1 for them."""
@@ -612,14 +620,15 @@ _PROJECT_TEXT = frozenset(
 _ENTITY_KINDS = frozenset({"patient", "study", "series", "asset"})
 _TARGET_KINDS = _ENTITY_KINDS | {"annotation"}
 _TASK_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}")
+_DESTINATION = re.compile(r"[a-z0-9-]{1,32}")
 
 
 @dataclass(frozen=True)
 class BoundContext:
     """What a context-bound small object is bound to, besides its ID and revision (§4.1).
 
-    Build one with :meth:`entity_meta`, :meth:`annotation_payload`, :meth:`job_log` or
-    :meth:`project_text`."""
+    Build one with :meth:`entity_meta`, :meth:`annotation_payload`, :meth:`job_log`,
+    :meth:`job_parameters`, :meth:`export_parameters` or :meth:`project_text`."""
 
     type: str
     project_id: str
@@ -629,6 +638,8 @@ class BoundContext:
     target_id: str | None = None
     task: str | None = None
     job_id: str | None = None
+    export_id: str | None = None
+    destination: str | None = None
 
     @classmethod
     def entity_meta(cls, project_id: str, kind: str, parent_id: str | None) -> BoundContext:
@@ -653,6 +664,19 @@ class BoundContext:
     def job_log(cls, project_id: str, job_id: str) -> BoundContext:
         """A job log line or a job's failure details."""
         return cls("job-log", project_id, job_id=job_id)
+
+    @classmethod
+    def job_parameters(cls, project_id: str, job_id: str) -> BoundContext:
+        """A job's parameters, bound to the job (``bound-job-parameters``, YGG1 1.2)."""
+        return cls("bound-job-parameters", project_id, job_id=job_id)
+
+    @classmethod
+    def export_parameters(cls, project_id: str, export_id: str, destination: str) -> BoundContext:
+        """An export's parameters, bound to the export and its destination, ``host`` or
+        ``worker`` (``bound-export-parameters``, YGG1 1.2)."""
+        return cls(
+            "bound-export-parameters", project_id, export_id=export_id, destination=destination
+        )
 
     @classmethod
     def project_text(cls, object_type: str, project_id: str) -> BoundContext:
@@ -689,10 +713,17 @@ def encode_bound_context(context: BoundContext) -> bytes:
             + _id_bytes(context.target_id)
             + _label_bytes(task)
         )
-    if context.type == "job-log":
+    if context.type in ("job-log", "bound-job-parameters"):
         if context.job_id is None:
-            raise _invalid("a job log names its job")
+            raise _invalid(f"a {context.type} object names its job")
         return project + _id_bytes(context.job_id)
+    if context.type == "bound-export-parameters":
+        if context.export_id is None:
+            raise _invalid("export parameters name their export")
+        destination = context.destination
+        if not isinstance(destination, str) or not _DESTINATION.fullmatch(destination):
+            raise _invalid("bad export destination")
+        return project + _id_bytes(context.export_id) + _label_bytes(destination)
     if context.type in _PROJECT_TEXT:
         return project
     raise _invalid("not a context-bound type")
@@ -787,11 +818,14 @@ def hpke_info(
     subject_id: str,
     epoch: int,
     root: bytes | None = None,
+    export_id: str | None = None,
 ) -> bytes:
     """The HPKE ``info`` binding a sealed key to its context and recipient (§6.1).
 
     ``root`` is the project's log root: required for the bound purposes (YGG1 1.1), which append
-    it, and refused for every other purpose."""
+    it, and refused for every other purpose. ``export_id`` is the export a key is granted for:
+    required for ``export-key-grant`` (YGG1 1.2), which appends it after the root, and refused for
+    every other purpose."""
     if not isinstance(purpose, str) or not _LABEL.fullmatch(purpose):
         raise _invalid("bad purpose")
     if not _is_uint(epoch, MAX_EPOCH) or epoch < 1:
@@ -802,6 +836,12 @@ def hpke_info(
         raise _invalid(f"purpose {purpose} binds no root")
     else:
         bound = b""
+    if purpose in EXPORT_PURPOSES:
+        if export_id is None:
+            raise _invalid(f"purpose {purpose} needs an export")
+        bound += _id_bytes(export_id)
+    elif export_id is not None:
+        raise _invalid(f"purpose {purpose} binds no export")
     return (
         MAGIC
         + bytes([len(purpose)])
@@ -821,11 +861,17 @@ def seal_key(
     subject_id: str,
     epoch: int,
     root: bytes | None = None,
+    export_id: str | None = None,
 ) -> bytes:
     """HPKE-seals a 32-byte key to an X25519 public key, bound to its context: ``enc ‖ ct``."""
     key = _require_bytes(key, KEY_BYTES, "key")
     info = hpke_info(
-        recipient_public_key, purpose=purpose, subject_id=subject_id, epoch=epoch, root=root
+        recipient_public_key,
+        purpose=purpose,
+        subject_id=subject_id,
+        epoch=epoch,
+        root=root,
+        export_id=export_id,
     )
     try:
         recipient = X25519PublicKey.from_public_bytes(bytes(recipient_public_key))
@@ -842,6 +888,7 @@ def open_key(
     subject_id: str,
     epoch: int,
     root: bytes | None = None,
+    export_id: str | None = None,
 ) -> bytes:
     """Opens a key sealed by :func:`seal_key`; the context must match exactly."""
     info = hpke_info(
@@ -850,6 +897,7 @@ def open_key(
         subject_id=subject_id,
         epoch=epoch,
         root=root,
+        export_id=export_id,
     )
     if len(sealed) != SEALED_KEY_BYTES:
         raise _malformed("wrong sealed-key length")
@@ -1531,6 +1579,7 @@ ObjectKind = Literal[
     "project-secret",
     "project-text",
     "export-parameters",
+    "bound-export-parameters",
     "export-link",
 ]
 Writer = Literal["member", "processor"]
@@ -1546,6 +1595,7 @@ _WRITERS: dict[str, frozenset[str]] = {
     "project-secret": frozenset({"member"}),
     "project-text": frozenset({"member"}),
     "export-parameters": frozenset({"member"}),
+    "bound-export-parameters": frozenset({"member"}),
     "export-link": frozenset({"member"}),
 }
 _WRITER_MODE = {"member": "derived", "processor": "sealed"}

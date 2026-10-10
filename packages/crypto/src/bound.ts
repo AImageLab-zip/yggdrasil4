@@ -6,7 +6,8 @@ import { SMALL_NONCE_BYTES, SMALL_OVERHEAD } from "./small.ts";
 import { lib } from "./sodium.ts";
 import { uuidToBytes } from "./uuid.ts";
 
-// Context-bound small objects, version 2 (specs/ygg1 §4.1, YGG1 1.1).
+// Context-bound small objects, version 2 (specs/ygg1 §4.1, YGG1 1.1; job and export parameters
+// bound to their job and export since YGG1 1.2).
 
 export const BOUND_OBJECT_VERSION = 2;
 
@@ -20,7 +21,13 @@ export type ProjectTextType =
   | "project-text"
   | "export-parameters"
   | "export-link";
-export type BoundType = "entity-meta" | "annotation-payload" | "job-log" | ProjectTextType;
+export type BoundType =
+  | "entity-meta"
+  | "annotation-payload"
+  | "job-log"
+  | "bound-job-parameters"
+  | "bound-export-parameters"
+  | ProjectTextType;
 
 /** What a context-bound small object is bound to, besides its ID and revision (§4.1). */
 export type BoundContext =
@@ -39,7 +46,20 @@ export type BoundContext =
       /** The revision's task ref, `<task id>@<manifest version>`. */
       readonly task: string;
     }
-  | { readonly type: "job-log"; readonly projectId: string; readonly jobId: string }
+  | {
+      /** A job's log line or failure details; since 1.2 also its parameters (§4.2). */
+      readonly type: "job-log" | "bound-job-parameters";
+      readonly projectId: string;
+      readonly jobId: string;
+    }
+  | {
+      /** An export's parameters (1.2): bound to the export and its destination. */
+      readonly type: "bound-export-parameters";
+      readonly projectId: string;
+      readonly exportId: string;
+      /** Where the archive goes: `host` or `worker` (specs/export/api-v1.md). */
+      readonly destination: string;
+    }
   | { readonly type: ProjectTextType; readonly projectId: string };
 
 export interface BoundRef {
@@ -59,6 +79,8 @@ export const BOUND_TYPES: readonly BoundType[] = [
   "project-text",
   "export-parameters",
   "export-link",
+  "bound-job-parameters",
+  "bound-export-parameters",
 ];
 const PROJECT_TEXT: readonly string[] = [
   "manifest-text",
@@ -72,6 +94,7 @@ const ENTITY_KINDS: readonly string[] = ["patient", "study", "series", "asset"];
 const TARGET_KINDS: readonly string[] = [...ENTITY_KINDS, "annotation"];
 const TASK_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,9}$/;
 const MAX_U32 = 0xffff_ffff;
+const DESTINATION = /^[a-z0-9-]{1,32}$/;
 
 function label(text: string): Uint8Array {
   return concat(u8(text.length), ascii(text));
@@ -100,7 +123,15 @@ export function encodeBoundContext(context: BoundContext): Uint8Array<ArrayBuffe
       return concat(project, label(context.targetKind), uuidToBytes(context.targetId), label(task));
     }
     case "job-log":
+    case "bound-job-parameters":
       return concat(project, uuidToBytes(context.jobId));
+    case "bound-export-parameters": {
+      const { destination } = context;
+      if (typeof destination !== "string" || !DESTINATION.test(destination)) {
+        throw invalidArgument("bad export destination");
+      }
+      return concat(project, uuidToBytes(context.exportId), label(destination));
+    }
     default:
       if (!PROJECT_TEXT.includes(context.type)) throw invalidArgument("not a context-bound type");
       return project;

@@ -105,6 +105,7 @@ export function verifySignature(
 }
 
 const SAFETY_LABEL = ascii("YGG1 safety-code");
+const PROJECT_SAFETY_LABEL = ascii("YGG1 project-safety-code");
 
 function encodePublic(keys: IdentityPublicKeys): Uint8Array {
   requireLength(keys.x25519, KEY_BYTES, "X25519 public key");
@@ -120,11 +121,7 @@ function compareBytes(a: Uint8Array, b: Uint8Array): number {
   return 0;
 }
 
-/** The 30-digit safety code of two public identities (§15); symmetric in its arguments. */
-export async function safetyCode(a: IdentityPublicKeys, b: IdentityPublicKeys): Promise<string> {
-  const [first, second] = [encodePublic(a), encodePublic(b)].sort(compareBytes);
-  if (!first || !second) throw invalidArgument("two identities are needed");
-  const digest = await sha256(concat(SAFETY_LABEL, first, second));
+function digits(digest: Uint8Array): string {
   const groups: string[] = [];
   for (let i = 0; i < 6; i++) {
     let value = 0;
@@ -132,4 +129,32 @@ export async function safetyCode(a: IdentityPublicKeys, b: IdentityPublicKeys): 
     groups.push(String(value % 100_000).padStart(5, "0"));
   }
   return groups.join(" ");
+}
+
+function orderedPair(a: IdentityPublicKeys, b: IdentityPublicKeys): Uint8Array {
+  const [first, second] = [encodePublic(a), encodePublic(b)].sort(compareBytes);
+  if (!first || !second) throw invalidArgument("two identities are needed");
+  return concat(first, second);
+}
+
+/**
+ * The 30-digit safety code of two public identities (§15); symmetric in its arguments. It says
+ * nothing about a project's history: within a project, use `projectSafetyCode`.
+ */
+export async function safetyCode(a: IdentityPublicKeys, b: IdentityPublicKeys): Promise<string> {
+  return digits(await sha256(concat(SAFETY_LABEL, orderedPair(a, b))));
+}
+
+/**
+ * The project safety code of two members (§15.1, YGG1 1.2): the identities and the project's log
+ * root (§14.1) as each side's client replayed it, so a forged history of the project that lists
+ * the real members' real keys gives another code. Symmetric in the identities.
+ */
+export async function projectSafetyCode(
+  root: Uint8Array,
+  a: IdentityPublicKeys,
+  b: IdentityPublicKeys,
+): Promise<string> {
+  requireLength(root, 32, "log root");
+  return digits(await sha256(concat(PROJECT_SAFETY_LABEL, root, orderedPair(a, b))));
 }

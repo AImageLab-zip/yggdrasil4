@@ -23,17 +23,17 @@ Pinned versions: `pnpm-workspace.yaml` (`catalog:`) with `pnpm-lock.yaml`, and `
 | §2 object keys | `keys.ts`: `deriveObjectKey`, `randomObjectKey` | `derive_object_key`, `random_object_key` |
 | §3 asset container | `asset.ts`: `buildHeader`, `parseAssetHeader`, `sealChunk`, `decryptChunk`, `encryptAsset`, `decryptAsset`, `chunkSpan`, `chunksForRange`, `containerDigest` | `AssetHeader`, `parse_asset_header`, `encrypt_asset`, `decrypt_asset`, `decrypt_chunk`, `AssetDecryptor` (streaming), `decrypt_asset_stream` |
 | §4 small objects (version 1) | `small.ts`: `aadFor`, `sealSmallObject`, `openSmallObject` (refuse the context-bound types since WP-50) | `seal_small_object`, `open_small_object` (same) |
-| §4.1 context-bound small objects (1.1) | `bound.ts`: `BoundContext`, `encodeBoundContext`, `boundAad`, `sealBoundObject`, `openBoundObject` (`minRevision`), `BOUND_TYPES` | `BoundContext`, `encode_bound_context`, `bound_aad`, `seal_bound_object`, `open_bound_object` (`min_revision`), `BOUND_TYPES` |
+| §4.1 context-bound small objects (1.1; 1.2 job and export parameters, §4.2, §4.3) | `bound.ts`: `BoundContext` (`bound-job-parameters` with `jobId`, `bound-export-parameters` with `exportId` and `destination`), `encodeBoundContext`, `boundAad`, `sealBoundObject`, `openBoundObject` (`minRevision`), `BOUND_TYPES` | `BoundContext` (`job_parameters`, `export_parameters`), `encode_bound_context`, `bound_aad`, `seal_bound_object`, `open_bound_object` (`min_revision`), `BOUND_TYPES` |
 | §4.2 job parameters (1.1) | `parameters.ts`: `parametersHash`, `NO_PARAMETERS_HASH` | `parameters_hash`, `NO_PARAMETERS_HASH` |
 | §2.3 key modes, §6.2 output signatures (1.1) | `output.ts`: `checkKeyMode`, `outputMessage`, `signOutput`, `verifyOutputSignature`, `verifyOutput` | `check_key_mode`, `Output`, `output_message`, `sign_output`, `verify_output_signature`, `verify_output` |
-| §6 HPKE | `hpke.ts`: `hpkeInfo`, `keyId`, `sealKey`, `openKey`; bound purposes with `SealContext.root` (1.1, `BOUND_PURPOSES`) | `hpke_info`, `key_id`, `seal_key`, `open_key`, all with `root=` (1.1) |
+| §6 HPKE | `hpke.ts`: `hpkeInfo`, `keyId`, `sealKey`, `openKey`; bound purposes with `SealContext.root` (1.1, `BOUND_PURPOSES`), the export grant with `SealContext.exportId` too (1.2, `EXPORT_PURPOSES`) | `hpke_info`, `key_id`, `seal_key`, `open_key`, all with `root=` (1.1) and `export_id=` (1.2) |
 | §7 object IDs | `uuid.ts`: `uuidv7`, `isUuidv7` | `uuid7` |
 | §10 identity, local stores | `identity.ts`: `generateIdentity`, `trustStoreKey`, `draftStoreKey`, `sign`, `verifySignature` | not used (processors keep no identity bundle) |
 | §11 key bundles | `bundle.ts`: `createKeyBundle`, `wrapSlot`, `slotKey`, `unlockBundle`, `addSlot`, `removeSlot`; `device.ts`; §11.5 bundle updates in `bundleUpdate.ts` (`signBundleUpdate`, `verifyBundleUpdate`) | §11.5 only: `verify_bundle_update` (the server checks bundle changes) |
 | §12 epochs and chain | `epoch.ts`: `createProjectEpoch`, `epochSecret`, `wrapEpochKeyFor`, `wrapEpochKeyForProcessor` (1.1, bound), `sealChainEntry`, `rotateEpoch`, `openEpochChain` (`root`) | `epoch_secret`, `open_epoch_chain` (`root=`) |
 | §13 signed records | `record.ts`: `encodeRecord`, `decodeRecord`, `signRecord`, `recordHash` | `encode_record`, `decode_record`, `record_hash`, `verify_record` |
 | §14 the signed log | `log.ts`: `replayLog` (anchors `root`, `anchorSigner`, 1.1), `adminSet`, `verifyEpochRecord` | `replay_log` (`root=`, `anchor_signer=`), `verify_epoch_record` |
-| §15 safety codes | `identity.ts`: `safetyCode` | not used |
+| §15 safety codes | `identity.ts`: `safetyCode`; `projectSafetyCode` (§15.1, 1.2) | not used |
 
 ## In the browser (`apps/web/src/crypto/`)
 

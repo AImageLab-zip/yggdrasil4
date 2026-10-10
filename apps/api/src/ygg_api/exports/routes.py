@@ -65,6 +65,9 @@ Days = Annotated[int, Field(ge=1, le=30)]
 
 
 class ExportCreateRequest(ApiModel):
+    id: UUID7 | None = None
+    """The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`
+    and `export-key-grant` grants are bound to it. A new UUIDv7 when absent."""
     worker: uuid.UUID
     """The export worker's registration ID."""
     destination: Destination
@@ -294,8 +297,10 @@ async def create_export(
             ["/body/destination"],
         )
     epochs.check_current(project, body.parameters.epoch)
+    if body.id is not None and await db.get(Export, body.id) is not None:
+        raise ProblemError(409, "id-taken", "Another export uses this ID.")
     row = Export(
-        id=uuid.uuid7(),
+        id=body.id or uuid.uuid7(),
         project_id=project.id,
         created_by=auth.user.id,
         worker_id=worker.id,

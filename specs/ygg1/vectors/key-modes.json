@@ -266,6 +266,30 @@
       "error": "rejected"
     },
     {
+      "kind": "bound-export-parameters",
+      "writer": "member",
+      "keyMode": "derived",
+      "error": null
+    },
+    {
+      "kind": "bound-export-parameters",
+      "writer": "member",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
+      "kind": "bound-export-parameters",
+      "writer": "processor",
+      "keyMode": "derived",
+      "error": "rejected"
+    },
+    {
+      "kind": "bound-export-parameters",
+      "writer": "processor",
+      "keyMode": "sealed",
+      "error": "rejected"
+    },
+    {
       "kind": "export-link",
       "writer": "member",
       "keyMode": "derived",

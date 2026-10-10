@@ -22,6 +22,7 @@ export type ObjectKind =
   | "project-secret"
   | "project-text"
   | "export-parameters"
+  | "bound-export-parameters"
   | "export-link";
 export type Writer = "member" | "processor";
 
@@ -37,6 +38,7 @@ const WRITERS: Readonly<Record<ObjectKind, readonly Writer[]>> = {
   "project-secret": ["member"],
   "project-text": ["member"],
   "export-parameters": ["member"],
+  "bound-export-parameters": ["member"],
   "export-link": ["member"],
 };
 const MODE: Readonly<Record<Writer, KeyMode>> = { member: "derived", processor: "sealed" };

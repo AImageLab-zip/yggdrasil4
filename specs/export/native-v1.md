@@ -6,7 +6,7 @@ The Yggdrasil Native Export is what an export worker (`specs/export/api-v1.md`) 
 
 ## 1. Parameters
 
-An export's parameters are the plaintext of its `export-parameters` small object (`specs/export/api-v1.md` §2.5), a `parameters-v1` document:
+An export's parameters are the plaintext of its `bound-export-parameters` small object (`export-parameters` before YGG1 1.2; `specs/export/api-v1.md` §2.5), a `parameters-v1` document:
 
 | Member | Meaning |
 | --- | --- |

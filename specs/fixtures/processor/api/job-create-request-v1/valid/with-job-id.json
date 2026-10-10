@@ -1,0 +1,28 @@
+{
+  "id": "0192f0c4-000d-7a51-9b3e-5c2a1f0e000d",
+  "processor": "0192f0c4-000a-7a51-9b3e-5c2a1f0e000a",
+  "targets": [
+    {
+      "kind": "series",
+      "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004"
+    }
+  ],
+  "grants": [
+    {
+      "object": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004",
+      "epoch": 2,
+      "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+    },
+    {
+      "object": "0192f0c4-0005-7a51-9b3e-5c2a1f0e0005",
+      "epoch": 2,
+      "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk="
+    }
+  ],
+  "parameters": {
+    "id": "0192f0c4-000c-7a51-9b3e-5c2a1f0e000c",
+    "epoch": 2,
+    "key": "aHBrZS1lbmMtYW5kLWNpcGhlcnRleHQtb2YtYS1rZXk=",
+    "ciphertext": "AWpvYi1wYXJhbWV0ZXJzLWNpcGhlcnRleHQ="
+  }
+}

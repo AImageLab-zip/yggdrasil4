@@ -67,6 +67,7 @@ export {
 export { Ygg1Error, type Ygg1ErrorCode } from "./errors.ts";
 export {
   BOUND_PURPOSES,
+  EXPORT_PURPOSES,
   keyId,
   openKey,
   publicKeyOf,
@@ -79,6 +80,7 @@ export {
   type Identity,
   type IdentityPublicKeys,
   type KeyPair,
+  projectSafetyCode,
   safetyCode,
   trustStoreKey,
 } from "./identity.ts";

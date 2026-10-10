@@ -20,10 +20,11 @@ The questions we would most like answered are at the end of [threat-model.md](th
 
 | Document | What it covers |
 | --- | --- |
-| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`) and the additions of contracts release 1.2.0 are summarised below. |
+| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`), the additions of contracts release 1.2.0 and version 1.2 (contracts release 1.3.0) are summarised below. |
 | [threat-model.md](threat-model.md) | Assets, adversaries, trust boundaries, what each protection holds against, the honest limits, and the questions for the reviewers. |
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
+| [g2-pre-review-2026-10.md](g2-pre-review-2026-10.md) | A cryptography review of revision `d1b6d97` before sending: answers to the five questions, 18 findings (2 high, 6 medium, 6 low, 4 informational) with evidence and fixes, and the batch that resolves each. Batch 1 is YGG1 1.2 (below). |
 | [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the work package that fixes or documents it. |
 | [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16, §18 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made), the honest limits as users are told them, and export (§18). |
 | [`docs/spec/yggdrasil-4-platform-specification.md`](../spec/yggdrasil-4-platform-specification.md) §4, §8, §9, §10, §14 | Product behaviour: the plaintext metadata the server keeps (§4), keys and recovery (§8), sign-in (§9), processors (§10), export (§14). |
@@ -51,6 +52,17 @@ The rest of Phase 1b added to YGG1 without changing any layout, AAD or purpose o
 - **Review drafts** (§10.6, WP-52): local small objects of the type `review-draft` under the reviewed annotation's derived key (a reason being typed, a verdict waiting to be sent).
 - **Export** (WP-54b; arch §18): the context-bound types `export-parameters` (an export's parameters, granted to the export worker) and `export-link` (the link token, and a protected link's code, sealed for the project's admins), both member-written with `derived` keys and bound to the project; an export's failure details and archive location are `job-log` objects bound to the export ID, signed by the export worker like a processor's. Export workers register with the processor record of §13.3 unchanged (entry `export`). New entries in `small-objects-v2.json` and `key-modes.json`, checked in both languages.
 - Outside YGG1: the export worker's API and the Yggdrasil Native Export (`specs/export/`), 2D labelmap grids and series of several volumes (`specs/geometry/volume-v1.md` §6, §7), and entity-metadata fields for multi-frame, multi-volume and radiograph orientation (`data/entity-meta-v1`).
+
+### After the G2 pre-review: YGG1 1.2, contracts release 1.3.0
+
+The [cryptography review before G2](g2-pre-review-2026-10.md) found two format-level gaps and one smaller one. YGG1 1.2 closes them without changing any layout, AAD or purpose of 1.1 (`git diff specs-v1.2.0 -- specs/ygg1` shows every line):
+
+- **Project safety codes** (§15.1, G2-H1): `H("YGG1 project-safety-code" ‖ root ‖ A ‖ B)`, so comparing a code within a project also compares the project's log root; a root is checked, and re-pinned after an alert, only with one (§14.2).
+- **Export-bound grants and parameters** (§4.3, §6.1, G2-H2): the purpose `export-key-grant` (`info` ends with the root and the export ID) and the type `bound-export-parameters` (bound to the export ID and its destination); export workers refuse the 1.1 forms.
+- **Job-bound parameters** (§4.2, G2-L3): the type `bound-job-parameters`, bound to the job ID.
+- Jobs and exports get client-chosen IDs (§7). Notes on the parameters-hash key (G2-I1) and on a removal without its rotation (G2-I2).
+
+New vectors in `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json` and `keys-safety-codes.json`. The web app, the SDK runner and the export worker adopt 1.2 in batch 2; until then they still write and read the 1.1 forms. The contracts' changelog lists it under 1.3.0, to be tagged `specs-v1.3.0` by the owner.
 
 ## The revision under review
 

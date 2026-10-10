@@ -42,6 +42,9 @@ const ids = {
   text: "0190f8a6-3000-7000-8000-000000000001",
   job: "0190f8a6-4000-7000-8000-000000000001",
   logLine: "0190f8a6-4000-7000-8000-000000000002",
+  jobParameters: "0190f8a6-4000-7000-8000-000000000003",
+  export: "0190f8a6-5000-7000-8000-000000000001",
+  exportParameters: "0190f8a6-5000-7000-8000-000000000002",
   other: "0190f8a6-ffff-7000-8000-000000000001",
   otherProject: "0190f8a6-ffff-7000-8000-000000000002",
 };
@@ -162,6 +165,31 @@ boundObject(
   '{"level":"info","message":"started"}',
 );
 
+// YGG1 1.2: job and export parameters bound to their job and export (§4.1, §4.2).
+boundObject(
+  "bound-job-parameters",
+  {
+    context: { type: "bound-job-parameters", projectId: project, jobId: ids.job },
+    objectId: ids.jobParameters,
+    revision: 0,
+  },
+  '{"threshold":0.5}',
+);
+boundObject(
+  "bound-export-parameters",
+  {
+    context: {
+      type: "bound-export-parameters",
+      projectId: project,
+      exportId: ids.export,
+      destination: "worker",
+    },
+    objectId: ids.exportParameters,
+    revision: 0,
+  },
+  '{"formats":["ygg-native"]}',
+);
+
 const study = boundSealed.get("study") ?? new Uint8Array();
 const v1Study = sealSmallObjectWithNonce(
   deriveObjectKey(epochSecret, ids.study),
@@ -169,10 +197,16 @@ const v1Study = sealSmallObjectWithNonce(
   { type: "entity-meta", objectId: ids.study, revision: 3 },
   seeded("bound nonce study", 24),
 );
+const v1JobParameters = sealSmallObjectWithNonce(
+  deriveObjectKey(epochSecret, ids.jobParameters),
+  new TextEncoder().encode('{"threshold":0.5}'),
+  { type: "job-parameters", objectId: ids.jobParameters },
+  seeded("bound nonce bound-job-parameters", 24),
+);
 const otherKey = toHex(seeded("v1.1 other key", 32));
 write("small-objects-v2.json", {
   description:
-    'YGG1 1.1 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` "version-1" opens it with the version 1 reader of §4 instead, with the base\'s type, ID and revision.',
+    'YGG1 1.1 and 1.2 context-bound small objects (specs/ygg1 §4.1, §9.1). A negative vector opens `sealed` of `base` after `mutations`, with `context` merged over the base context and optional `objectId`, `revision`, `key`, `minRevision` or `sealed` overrides; `reader` "version-1" opens it with the version 1 reader of §4 instead, with the base\'s type, ID and revision.',
   positive: bound,
   negative: [
     {
@@ -259,6 +293,55 @@ write("small-objects-v2.json", {
       mutations: [],
       context: { jobId: ids.other },
       error: "authentication-failed",
+    },
+    {
+      name: "job-parameters-of-another-job",
+      base: "bound-job-parameters",
+      mutations: [],
+      context: { jobId: ids.other },
+      error: "authentication-failed",
+    },
+    {
+      name: "job-parameters-read-as-job-log",
+      base: "bound-job-parameters",
+      mutations: [],
+      context: { type: "job-log" },
+      error: "authentication-failed",
+    },
+    {
+      name: "job-parameters-version-1",
+      base: "bound-job-parameters",
+      mutations: [],
+      sealed: toHex(v1JobParameters),
+      error: "malformed",
+    },
+    {
+      name: "export-parameters-of-another-export",
+      base: "bound-export-parameters",
+      mutations: [],
+      context: { exportId: ids.other },
+      error: "authentication-failed",
+    },
+    {
+      name: "export-parameters-to-another-destination",
+      base: "bound-export-parameters",
+      mutations: [],
+      context: { destination: "host" },
+      error: "authentication-failed",
+    },
+    {
+      name: "export-parameters-read-as-unbound",
+      base: "bound-export-parameters",
+      mutations: [],
+      context: { type: "export-parameters" },
+      error: "authentication-failed",
+    },
+    {
+      name: "export-parameters-bad-destination",
+      base: "bound-export-parameters",
+      mutations: [],
+      context: { destination: "Host" },
+      error: "invalid-argument",
     },
     {
       name: "project-text-of-another-project",
@@ -392,6 +475,7 @@ async function grant(name: string, context: SealContext, key: Uint8Array): Promi
     subjectId: context.subjectId,
     epoch: context.epoch,
     root: toHex(context.root ?? new Uint8Array()),
+    ...(context.exportId === undefined ? {} : { exportId: context.exportId }),
     info: toHex(await hpkeInfo(recipientPublic, context)),
     key: toHex(key),
     sealed: toHex(sealed),
@@ -408,9 +492,14 @@ await grant(
   { purpose: "bound-epoch-key", subjectId: project, epoch: 3, root },
   seeded("log epoch 3", 32),
 );
+const exportGrantSealed = await grant(
+  "export-key-grant",
+  { purpose: "export-key-grant", subjectId: ids.asset, epoch: 3, root, exportId: ids.export },
+  deriveObjectKey(epochSecret, ids.asset),
+);
 write("hpke-bound.json", {
   description:
-    "YGG1 1.1 bound grants and processor wraps (specs/ygg1 §6.1, §9.1): `info` ends with the project's log `root` (that of keys-log.json). The recipients are those of hpke.json. Negative vectors open `sealed` of `base` after `mutations`, with overrides; a `root` of null opens without one.",
+    "YGG1 1.1 bound grants and processor wraps, and the export grant of 1.2 (specs/ygg1 §6.1, §9.1): `info` ends with the project's log `root` (that of keys-log.json), and for `export-key-grant` then with `exportId`. The recipients are those of hpke.json. Negative vectors open `sealed` of `base` after `mutations`, with overrides; a `root` or `exportId` of null opens without one.",
   positive: grants,
   negative: [
     {
@@ -479,6 +568,56 @@ write("hpke-bound.json", {
       error: "authentication-failed",
     },
     {
+      name: "export-grant-of-another-export",
+      base: "export-key-grant",
+      mutations: [],
+      exportId: ids.other,
+      error: "authentication-failed",
+    },
+    {
+      name: "export-grant-another-root",
+      base: "export-key-grant",
+      mutations: [],
+      root: toHex(otherRoot),
+      error: "authentication-failed",
+    },
+    {
+      name: "export-grant-opened-as-job-grant",
+      base: "export-key-grant",
+      mutations: [],
+      purpose: "bound-object-key-grant",
+      exportId: null,
+      error: "authentication-failed",
+    },
+    {
+      name: "job-grant-opened-as-export-grant",
+      base: "bound-object-key-grant",
+      mutations: [],
+      purpose: "export-key-grant",
+      exportId: ids.export,
+      error: "authentication-failed",
+    },
+    {
+      name: "export-grant-without-export",
+      base: "export-key-grant",
+      mutations: [],
+      exportId: null,
+      error: "invalid-argument",
+    },
+    {
+      name: "export-on-a-job-grant",
+      base: "bound-object-key-grant",
+      mutations: [],
+      exportId: ids.export,
+      error: "invalid-argument",
+    },
+    {
+      name: "export-grant-flipped-bit",
+      base: "export-key-grant",
+      mutations: [flipBit(exportGrantSealed, 60)],
+      error: "authentication-failed",
+    },
+    {
       name: "flipped-bit",
       base: "bound-object-key-grant",
       mutations: [flipBit(grantSealed, 50)],
@@ -501,6 +640,7 @@ const kinds: ObjectKind[] = [
   "project-secret",
   "project-text",
   "export-parameters",
+  "bound-export-parameters",
   "export-link",
 ];
 const modes: Record<string, unknown>[] = [];

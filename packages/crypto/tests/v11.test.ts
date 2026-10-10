@@ -76,6 +76,7 @@ interface GrantVector {
   subjectId: string;
   epoch: number;
   root: string;
+  exportId?: string;
   info: string;
   key: string;
   sealed: string;
@@ -211,11 +212,15 @@ describe("context-bound small objects (§4.1)", () => {
 describe("bound grants and processor wraps (§6.1)", () => {
   const contextOf = (v: GrantVector, n: Json = {}) => {
     const root = Object.hasOwn(n, "root") ? (n.root as string | null) : v.root;
+    const exportId = Object.hasOwn(n, "exportId")
+      ? (n.exportId as string | null)
+      : (v.exportId ?? null);
     return {
       purpose: (n.purpose as string | undefined) ?? v.purpose,
       subjectId: (n.subjectId as string | undefined) ?? v.subjectId,
       epoch: (n.epoch as number | undefined) ?? v.epoch,
       ...(root === null ? {} : { root: fromHex(root) }),
+      ...(exportId === null ? {} : { exportId }),
     };
   };
 
@@ -243,6 +248,34 @@ describe("bound grants and processor wraps (§6.1)", () => {
       (n.recipientPrivateKey as string | undefined) ?? b.recipientPrivateKey,
     );
     expect(await errorCode(() => openKey(privateKey, sealed, contextOf(b, n)))).toBe(n.error);
+  });
+
+  test("an export grant opens only for its export and root (G2-H2)", async () => {
+    const worker = generateIdentity().x25519;
+    const key = randomObjectKey();
+    const root = crypto.getRandomValues(new Uint8Array(32));
+    const exportId = uuidv7();
+    const context = {
+      purpose: "export-key-grant",
+      subjectId: uuidv7(),
+      epoch: 2,
+      root,
+      exportId,
+    };
+    const sealed = await sealKey(worker.publicKey, key, context);
+    expect(await openKey(worker.privateKey, sealed, context)).toEqual(key);
+    for (const other of [
+      { ...context, exportId: uuidv7() },
+      { ...context, root: crypto.getRandomValues(new Uint8Array(32)) },
+    ]) {
+      expect(await errorCode(() => openKey(worker.privateKey, sealed, other))).toBe(
+        "authentication-failed",
+      );
+    }
+    const { exportId: _, ...withoutExport } = context;
+    expect(await errorCode(() => openKey(worker.privateKey, sealed, withoutExport))).toBe(
+      "invalid-argument",
+    );
   });
 
   test("a processor's wrap opens only under the root it was bound to", async () => {

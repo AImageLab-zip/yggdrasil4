@@ -80,15 +80,28 @@ def test_python_and_typescript_interoperate() -> None:
 
     root = os.urandom(32)
     sealed_keys = []
-    for purpose in ["object-key", "object-key-grant", "bound-object-key-grant", "bound-epoch-key"]:
+    for purpose in [
+        "object-key",
+        "object-key-grant",
+        "bound-object-key-grant",
+        "bound-epoch-key",
+        "export-key-grant",
+    ]:
         private_key, key, subject = (
             crypto.random_object_key(),
             crypto.random_object_key(),
             crypto.uuid7(),
         )
         bound_root = root if purpose in crypto.BOUND_PURPOSES else None
+        export_id = crypto.uuid7() if purpose in crypto.EXPORT_PURPOSES else None
         context: dict[str, Any] = {"purpose": purpose, "subject_id": subject, "epoch": 9}
-        sealed = crypto.seal_key(crypto.public_key_of(private_key), key, **context, root=bound_root)
+        sealed = crypto.seal_key(
+            crypto.public_key_of(private_key),
+            key,
+            **context,
+            root=bound_root,
+            export_id=export_id,
+        )
         sealed_keys.append(
             (
                 key,
@@ -98,6 +111,7 @@ def test_python_and_typescript_interoperate() -> None:
                     "subjectId": subject,
                     "epoch": 9,
                     "root": None if bound_root is None else bound_root.hex(),
+                    "exportId": export_id,
                     "sealed": sealed.hex(),
                 },
             )
@@ -121,6 +135,11 @@ def test_python_and_typescript_interoperate() -> None:
         ),
         (crypto.BoundContext.job_log(project, job := crypto.uuid7()), {"jobId": job}),
         (crypto.BoundContext.project_text("project-secret", project), {}),
+        (crypto.BoundContext.job_parameters(project, job2 := crypto.uuid7()), {"jobId": job2}),
+        (
+            crypto.BoundContext.export_parameters(project, export := crypto.uuid7(), "worker"),
+            {"exportId": export, "destination": "worker"},
+        ),
     ]
     bound = []
     for revision, (bound_context, fields) in enumerate(contexts):
@@ -211,9 +230,10 @@ def test_python_and_typescript_interoperate() -> None:
             subject_id=k["subjectId"],
             epoch=k["epoch"],
             root=None if k["root"] is None else bytes.fromhex(k["root"]),
+            export_id=k["exportId"],
         )
         assert opened.hex() == k["key"]
-    assert len(fresh["sealedKeys"]) == 4
+    assert len(fresh["sealedKeys"]) == 5
     for b in fresh["bound"]:
         raw = b["context"]
         bound_context = crypto.BoundContext(
@@ -225,6 +245,8 @@ def test_python_and_typescript_interoperate() -> None:
             target_id=raw.get("targetId"),
             task=raw.get("task"),
             job_id=raw.get("jobId"),
+            export_id=raw.get("exportId"),
+            destination=raw.get("destination"),
         )
         opened = crypto.open_bound_object(
             bytes.fromhex(b["key"]),
@@ -234,7 +256,7 @@ def test_python_and_typescript_interoperate() -> None:
             revision=b["revision"],
         )
         assert opened.hex() == b["plaintext"]
-    assert len(fresh["bound"]) == 4
+    assert len(fresh["bound"]) == 6
     for o in fresh["outputs"]:
         crypto.verify_output_signature(
             bytes.fromhex(o["publicKey"]),

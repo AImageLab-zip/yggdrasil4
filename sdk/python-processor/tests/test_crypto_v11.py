@@ -40,6 +40,8 @@ _CONTEXT_FIELDS = {
     "targetId": "target_id",
     "task": "task",
     "jobId": "job_id",
+    "exportId": "export_id",
+    "destination": "destination",
 }
 
 
@@ -107,6 +109,7 @@ def _grant_context(v: dict[str, Any], n: dict[str, Any] | None = None) -> dict[s
         "subject_id": n.get("subjectId", v["subjectId"]),
         "epoch": n.get("epoch", v["epoch"]),
         "root": None if root is None else bytes.fromhex(root),
+        "export_id": n["exportId"] if "exportId" in n else v.get("exportId"),
     }
 
 
@@ -140,6 +143,83 @@ def test_bound_grants_round_trip() -> None:
     with pytest.raises(crypto.Ygg1Error) as error:
         crypto.open_key(private_key, sealed, **context, epoch=4, root=forged)
     assert error.value.code == "authentication-failed"
+
+
+def test_export_grant_opens_only_for_its_export() -> None:
+    """G2-H2: an export's grant does not open for another export, nor as a job's grant."""
+    private_key, key, subject, root = (
+        crypto.random_object_key(),
+        crypto.random_object_key(),
+        crypto.uuid7(),
+        os.urandom(32),
+    )
+    export_id = crypto.uuid7()
+    context: dict[str, Any] = {"subject_id": subject, "epoch": 2, "root": root}
+    sealed = crypto.seal_key(
+        crypto.public_key_of(private_key),
+        key,
+        purpose="export-key-grant",
+        export_id=export_id,
+        **context,
+    )
+    opened = crypto.open_key(
+        private_key, sealed, purpose="export-key-grant", export_id=export_id, **context
+    )
+    assert opened == key
+    other = crypto.uuid7()
+    assert (
+        _error(
+            lambda: crypto.open_key(
+                private_key, sealed, purpose="export-key-grant", export_id=other, **context
+            )
+        )
+        == "authentication-failed"
+    )
+    job_grant = "bound-object-key-grant"
+    assert (
+        _error(lambda: crypto.open_key(private_key, sealed, purpose=job_grant, **context))
+        == "authentication-failed"
+    )
+    assert (
+        _error(lambda: crypto.open_key(private_key, sealed, purpose="export-key-grant", **context))
+        == "invalid-argument"
+    )
+
+
+def test_parameters_bound_to_their_job_and_export() -> None:
+    """G2-L3 and G2-H2: parameters do not open under another job, export or destination."""
+    project, job, export = crypto.uuid7(), crypto.uuid7(), crypto.uuid7()
+    key, object_id = crypto.random_object_key(), crypto.uuid7()
+    for context, others in [
+        (
+            crypto.BoundContext.job_parameters(project, job),
+            [crypto.BoundContext.job_parameters(project, crypto.uuid7())],
+        ),
+        (
+            crypto.BoundContext.export_parameters(project, export, "worker"),
+            [
+                crypto.BoundContext.export_parameters(project, export, "host"),
+                crypto.BoundContext.export_parameters(project, crypto.uuid7(), "worker"),
+                crypto.BoundContext.project_text("export-parameters", project),
+            ],
+        ),
+    ]:
+        sealed = crypto.seal_bound_object(key, b"{}", context, object_id=object_id)
+        assert crypto.open_bound_object(key, sealed, context, object_id=object_id) == b"{}"
+        for other in others:
+
+            def run(o: crypto.BoundContext = other, s: bytes = sealed) -> bytes:
+                return crypto.open_bound_object(key, s, o, object_id=object_id)
+
+            assert _error(run) == "authentication-failed"
+    assert (
+        _error(
+            lambda: crypto.seal_small_object(
+                key, b"{}", object_type="bound-job-parameters", object_id=object_id
+            )
+        )
+        == "invalid-argument"
+    )
 
 
 def test_processor_wrap_opens_only_under_its_root() -> None:

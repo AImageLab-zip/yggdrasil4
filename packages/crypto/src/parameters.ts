@@ -12,8 +12,9 @@ function hex(bytes: Uint8Array): string {
 const DOMAIN = ascii("YGG1 parameters-hash");
 
 /**
- * `parametersHash` of a job's parameters: HMAC-SHA256 under the `job-parameters` object key of
- * the domain and the exact plaintext, as lowercase hex. A plain SHA-256 would let the operator,
+ * `parametersHash` of a job's parameters: HMAC-SHA256 under the parameters' object key (of a
+ * `bound-job-parameters` object since YGG1 1.2, `job-parameters` before) of the domain and the
+ * exact plaintext, as lowercase hex. A plain SHA-256 would let the operator,
  * who stores the hash in plaintext, try every likely parameter set.
  */
 export function parametersHash(key: Uint8Array, plaintext: Uint8Array): string {

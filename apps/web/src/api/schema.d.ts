@@ -4068,6 +4068,12 @@ export interface components {
             /** @description One of the destinations the worker's descriptor lists. */
             destination: components["schemas"]["Destination"];
             /**
+             * Id
+             * @description The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`
+             *     and `export-key-grant` grants are bound to it. A new UUIDv7 when absent.
+             */
+            id?: string | null;
+            /**
              * @description The parameters (formats, selected tasks, labels and statuses, licence, card text): an
              *     `export-parameters` small object sealed at the current epoch, its key granted to the
              *     worker.
@@ -4799,6 +4805,12 @@ export interface components {
              * @description One per input object for per-job access; absent for full-project access.
              */
             grants?: components["schemas"]["KeyGrant"][] | null;
+            /**
+             * Id
+             * @description The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.
+             *     A new UUIDv7 when absent.
+             */
+            id?: string | null;
             parameters?: components["schemas"]["GrantedPayload"] | null;
             /**
              * Processor

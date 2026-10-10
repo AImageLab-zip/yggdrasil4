@@ -2898,6 +2898,19 @@
             "$ref": "#/components/schemas/Destination",
             "description": "One of the destinations the worker's descriptor lists."
           },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`\nand `export-key-grant` grants are bound to it. A new UUIDv7 when absent.",
+            "title": "Id"
+          },
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload",
             "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): an\n`export-parameters` small object sealed at the current epoch, its key granted to the\nworker."
@@ -4421,6 +4434,19 @@
             ],
             "description": "One per input object for per-job access; absent for full-project access.",
             "title": "Grants"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job's ID, chosen by the client (YGG1 1.2): its `bound-job-parameters` are bound to it.\nA new UUIDv7 when absent.",
+            "title": "Id"
           },
           "parameters": {
             "anyOf": [

@@ -49,7 +49,7 @@
       }
     },
     "parameters": {
-      "description": "Job parameters granted to the processor, if any (a `job-parameters` small object).",
+      "description": "Job parameters granted to the processor, if any: a `bound-job-parameters` small object bound to the job's `id` (specs/ygg1 §4.2; `job-parameters` before YGG1 1.2, which processors refuse since).",
       "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
     },
     "objects": {

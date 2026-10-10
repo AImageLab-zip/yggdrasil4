@@ -615,6 +615,26 @@ async def test_drafts_parameters_and_limits(bench: Bench) -> None:
     assert (await bench.start(third)).status_code == 200
 
 
+async def test_client_chosen_export_id(bench: Bench) -> None:
+    """YGG1 1.2: the admin's client may choose the export's ID, which its parameters and grants
+    bind."""
+    worker = await bench.register()
+    export_id = str(uuid.uuid7())
+    body = {
+        "id": export_id,
+        "worker": worker.id,
+        "destination": "host",
+        "parameters": bench.parameters(worker, await bench.root()),
+    }
+    created = await bench.admin.post(f"{bench.url}/exports", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["id"] == export_id
+    again = await bench.admin.post(f"{bench.url}/exports", json=body)
+    assert (again.status_code, problem_type(again)) == (409, "id-taken")
+    v4 = await bench.admin.post(f"{bench.url}/exports", json=body | {"id": str(uuid.uuid4())})
+    assert v4.status_code == 422, v4.text
+
+
 async def test_stale_drafts_are_deleted(bench: Bench, settings: Settings) -> None:
     worker = await bench.register()
     old, fresh = await bench.new_draft(worker), await bench.new_draft(worker)

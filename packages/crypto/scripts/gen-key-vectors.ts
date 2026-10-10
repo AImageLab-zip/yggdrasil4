@@ -14,7 +14,12 @@ import {
 } from "../src/bundleUpdate.ts";
 import { type EpochKey, epochSecret, sealChainEntry, wrapEpochKeyFor } from "../src/epoch.ts";
 import { publicKeyOf } from "../src/hpke.ts";
-import { type Identity, identityFromSecret, safetyCode } from "../src/identity.ts";
+import {
+  type Identity,
+  identityFromSecret,
+  projectSafetyCode,
+  safetyCode,
+} from "../src/identity.ts";
 import { deriveObjectKey } from "../src/keys.ts";
 import { type LogState, replayLog } from "../src/log.ts";
 import {
@@ -772,13 +777,36 @@ const pairs: [string, Identity, Identity][] = [
 ];
 write("keys-safety-codes.json", {
   description:
-    "YGG1 safety codes (specs/ygg1 §15, §16). The code is the same in both argument orders.",
+    "YGG1 safety codes (specs/ygg1 §15, §16): `vectors` of two identities, and `project` codes of two identities under a project's log `root` (§15.1, YGG1 1.2). A code is the same in both argument orders.",
   vectors: await Promise.all(
     pairs.map(async ([name, a, b]) => ({
       name,
       a: publicHex(a),
       b: publicHex(b),
       code: await safetyCode(keysOf(a), keysOf(b)),
+    })),
+  ),
+  // Project safety codes (§15.1, YGG1 1.2): the same identities under the root of keys-log.json
+  // and under the root of a forged history of the project, which gives another code.
+  project: await Promise.all(
+    (
+      [
+        ["alice-bob", state.root, people.alice.keys, people.bob.keys],
+        ["bob-alice", state.root, people.bob.keys, people.alice.keys],
+        [
+          "alice-bob-forged-root",
+          seeded("forged project root", 32),
+          people.alice.keys,
+          people.bob.keys,
+        ],
+        ["alice-bob-after-reset", state.root, people.alice.keys, bobNew],
+      ] as const
+    ).map(async ([name, root, a, b]) => ({
+      name,
+      root: toHex(root),
+      a: publicHex(a),
+      b: publicHex(b),
+      code: await projectSafetyCode(root, keysOf(a), keysOf(b)),
     })),
   ),
 });

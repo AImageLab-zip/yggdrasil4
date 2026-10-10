@@ -791,6 +791,21 @@ async def test_concurrent_claims_have_one_winner(bench: Bench) -> None:
     assert len(won) == 1 and won[0]["job"] == job_id
 
 
+async def test_client_chosen_job_id(bench: Bench) -> None:
+    """YGG1 1.2: a client may choose the job's ID, which its `bound-job-parameters` bind."""
+    proc = await bench.register()
+    series, assets = await bench.series_with_assets()
+    job_id = str(uuid.uuid7())
+    created = await bench.create(bench.job(proc, [series], [series, *assets]) | {"id": job_id})
+    assert created.status_code == 201, created.text
+    assert created.json()["id"] == job_id
+    again = await bench.create(bench.job(proc, [series], [series, *assets]) | {"id": job_id})
+    assert (again.status_code, problem_type(again)) == (409, "id-taken")
+    body = bench.job(proc, [series], [series, *assets]) | {"id": str(uuid.uuid4())}
+    response = await bench.admin.post(f"{bench.url}/jobs", json=body)
+    assert response.status_code == 422, response.text
+
+
 async def test_waiting_claim_receives_a_new_job(bench: Bench) -> None:
     proc = await bench.register()
     series, assets = await bench.series_with_assets(1)

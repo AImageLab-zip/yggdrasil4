@@ -1,0 +1,384 @@
+# Yggdrasil 4: cryptography review before G2
+
+A cryptography review of the G2 package, run before it goes to the external reviewers, in the manner of the [internal review](internal-review-2026-10.md). It is part of the package ([README.md](README.md)): the external reviewers see what it found and how each finding is handled.
+
+- **Revision:** `main` @ `d1b6d97` (the G2 revision of WP-78, with PR #100). Line numbers in the findings refer to it.
+- **Date:** 10 October 2026.
+- **Mode:** read-only. The reviewer read YGG1 (`specs/ygg1/README.md`) in full, both reference implementations (`packages/crypto/src/*`, `sdk/python-processor/src/yggdrasil_processor/crypto.py`, `trust.py`, `runner.py`), the crypto worker's RPC surface (`apps/web/src/crypto/service.ts`), the web paths that build grants and scopes, the export worker and the export link handling, and spot-checked the internal review's H and M resolutions. Parts of the web app, export and internal-review sweeps were done with helper agents; the cited lines of every finding were re-read before it was included.
+- **Tests run, all passing:** `pnpm --filter @yggdrasil/crypto test` (338 passed); the Python crypto, vector, trust and interop tests with `YGG_REQUIRE_INTEROP=1` (382 passed, 1 skipped by design).
+- **Severity:** H (high), M (medium), L (low), I (informational). Each finding's *Scope* says whether its fix needs a YGG1 change (and therefore a contracts release, `specs/README.md`) or code and docs only.
+- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes come in eight batches, one pull request each (*Fix batches*, below).
+
+**Count by severity:**
+
+| Severity | Findings |
+| --- | --- |
+| High | 2 |
+| Medium | 6 |
+| Low | 6 |
+| Info | 4 |
+
+---
+
+## Answers to the five questions
+
+**1. Is the YGG1 format sound?** Mostly yes, with two gaps.
+
+What is sound:
+- **Derived keys:** keyed BLAKE2b under an HKDF'd epoch secret, with a label and a fixed-length ID. This is a sound PRF construction (reviewer Q1).
+- **Asset container:** STREAM-like, with the header hash, asset ID, index and last flag in every chunk's AAD, and the length fixed by the header. Truncation, extension, reordering and cross-asset swaps are covered, and so are single-chunk range reads (Q4).
+- **AAD separation:** small-object AADs are domain-separated from chunk AADs by length (v1 25–57 bytes, v2 ≥ 65, chunks 61). No cross-type or cross-version confusion was found (Q3).
+- **HPKE `info`:** binds purpose, subject, epoch and the recipient's key ID. Bound purposes add the root, which does close H2 for job processors (Q2).
+- **Rest of the format:**
+  - The epoch chain and CAS rotation (Q7).
+  - Bundle slots and their domain separation (Q5).
+  - The signed-log rules.
+  - Output signatures (Q12).
+  - The HMAC parameters hash (Q13): reusing the AEAD key is acceptable, but derive a subkey at the next version (G2-I1).
+
+The two format-level gaps:
+- **G2-H1:** a safety code binds two identities but not the project's log root. Comparing codes therefore does **not** detect a forged project history that lists the real admin's real keys. This is what YGG1 §14.4, threat-model limit 3 and the WP-74 alert reset rely on.
+- **G2-H2:** export key grants and export parameters are not bound to the export (its ID and destination). A server can replay an institution worker's grants into a new export with destination `host`.
+
+A smaller one, **G2-L3:** `job-parameters` are not bound to their job.
+
+**2. Are the two implementations faithful?** Yes, at the primitive level.
+- TypeScript and Python match the spec and each other: vectors, RFC 9180 vectors and the live interop check all pass.
+- Library use is correct:
+  - Lengths are checked before AEAD and HPKE operations.
+  - TS uses constant-time compares (`sodium.memcmp`). Python compares public data with `!=`, which is fine for public values.
+  - Ed25519 verification is libsodium strict in both, and PyNaCl enforces 64-byte signatures.
+  - Record decoding is canonical. Range checks on epoch, revision, u32 and length are present.
+  - The v1 functions refuse context-bound types, so there is no v1 downgrade.
+  - `checkKeyMode` is applied, and bound purposes are refused without a root and vice versa.
+  - Streaming decryption authenticates every chunk and detects truncation and trailing bytes at `finish()`. The SDK also checks the header's epoch and key mode against the lease.
+- The one API-level weakness: the worker RPC `encryptChunks` re-seals any page-supplied header and plaintext under a deterministic nonce, which makes it a nonce-reuse oracle (G2-L1).
+
+**3. Does the web app keep its promises?**
+- **Keys:** yes. No RPC returns key bytes (identity, bundle key, `sk_e`, `S_e`, object keys). Wraps and grants go only to keys from the replayed log.
+- **Plaintext only in memory:** yes. No Blob, object URL, Cache or localStorage for patient data. Local stores are sealed.
+- **Verification before use:** has real gaps. Several paths take IDs or parent links from the server instead of from what was verified:
+  - Per-job grant scope can be widened by ID substitution (G2-M1). This defeats M3.
+  - Export scope, the same way (G2-M2).
+  - The series viewer binds asset metadata to the server's parent column (G2-M3).
+  - The revision floor (`minRevision`) can be reset by the server (G2-M4).
+  - "My annotation" lookup does not check target or task (G2-L2).
+  - Export resume uses the server's worker and destination (G2-M5).
+
+**4. Are the honest limits complete and correct?** Not quite.
+- **Misstated:**
+  - Limit 3, YGG1 §14.4 and threat-model §4 say safety codes detect a forged first contact, and that resetting an alert "after comparing a safety code with an admin of the new history" is safe. Both are false while codes do not bind the root (G2-H1).
+  - Limit 15 says an institution-run worker keeps the export zero-knowledge towards the host. That fails under G2-H2.
+- **Worse than stated:** limit 19 and §4 claim a reader that has seen a revision detects rollback; G2-M4 resets that floor.
+- **Missing:**
+  - Processors and export workers keep no revision floor and never verify the manifest against the log (G2-M6, G2-L6).
+  - A server-triggered identity reset re-creates first contact everywhere (G2-L6).
+  - Unbound job parameters (G2-L3).
+  - A removal record without its rotation is locally detectable but not checked (G2-I2).
+
+**5. Is export sound?** The link mechanics are sound:
+- 256-bit token, SHA-256 at rest, token in a fragment, `no-referrer`, redacted logs.
+- 100-bit code in a header, salted hash, `compare_digest`, rate limits checked before comparison.
+- Expiry and revocation checked per request, presigned URLs capped at the remaining lifetime, inert download headers, the sweep, and the `export-link` small-object binding.
+
+The key-grant side is not sound:
+- **G2-H2:** grants and parameters are not bound to export ID or destination.
+- **G2-M5:** resume grants to whatever worker the server names, and `grantKeys` does not require entry `export`.
+- **G2-M2:** export scope accepts server-substituted asset IDs.
+- **G2-L4:** an institution worker leaves plaintext partials after failed or cancelled exports, and those are never purged or confirmed.
+
+The bundled worker's root-from-server is limit 15 as stated.
+
+---
+
+## Findings
+
+### G2-H1 — Safety codes do not bind the project root, so neither first contact nor the alert reset detects a forged history
+
+- **Location:**
+  - `specs/ygg1/README.md:620-631` (§15) and `:615` (§14.4)
+  - `packages/crypto/src/identity.ts:124-135` (`safetyCode`)
+  - `apps/web/src/crypto/service.ts:914-947` (`reset`), `:810-814` (`safetyCodeWith`)
+  - `docs/security/threat-model.md:53, 75` (§4 and limit 3)
+- **Evidence:**
+  - `d = H("YGG1 safety-code" ‖ A ‖ B)` covers the two parties' public identities only.
+  - Log replay (§14.1) lets any admin of a log admit any public keys: a `member-key` for a pending `invitation`, then a `role-change` to `admin`. None of this needs the admitted person's signature.
+  - `reset()` replays the new log from `seq` 1, requires the named user to be an admin in it, and compares the code of that admin's keys. Then it re-pins the new root (`service.ts:921-944`).
+- **Attack:**
+  1. The operator forges a history of project P: genesis by a ghost admin G, the real admin Alice admitted with her **real** keys and promoted to admin, the victim admitted, an `epoch` record with the operator's `pk_e` and a wrap of it to the victim. G may even remove itself afterwards.
+  2. The operator serves this log either to a new member at first contact, or to an existing member after forcing an alert with a fork.
+  3. The victim calls Alice to compare safety codes. Both identities are real, so the codes match.
+  4. The victim's client accepts or re-pins the forged root. Everything the victim uploads or annotates is then under the operator's epoch key.
+- **Impact:**
+  - The documented detection for limit 3 does not hold.
+  - The WP-74 reset turns any alert into a silent re-pin of an operator history, once the user follows the designed procedure.
+- **Fix (spec):** define project safety codes that bind the root, for example `d = H("YGG1 safety-code-2" ‖ root ‖ A ‖ B)`, or require comparing a short root fingerprint alongside the code. Use the project-bound code in `reset()`, the member review dialog and the Projects page. Keep the v1 identity-only code only where no project is involved.
+- **Docs:** fix YGG1 §14.4, threat-model §4 and limit 3.
+- **Scope:** YGG1 spec change (§15, new vectors in `keys-safety-codes.json`; contracts bump), code (TS `identity.ts`, `service.ts` reset and review, UI), docs.
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §15.1 project safety codes, §14.2 and §14.4; PR #101): `projectSafetyCode` in `packages/crypto/src/identity.ts`. Tests: `packages/crypto/tests/keys.test.ts` › "project code %s" and "a forged history with the same people gives another project code (G2-H1)", vectors `keys-safety-codes.json` (`project[]`). **Adoption open (batch 2):** `reset()`, the member review and the Projects page; threat-model §4 and limit 3.
+
+### G2-H2 — Export grants and parameters are not bound to the export, so the server can replay them into a host-destination export
+
+- **Location:**
+  - `apps/web/src/crypto/processors.ts:64-117` (grants: purpose, subject, epoch and root only)
+  - `apps/web/src/crypto/service.ts:1850-1880` (`sealExportParameters`, context `projectId` only, random object ID)
+  - `sdk/python-processor/src/yggdrasil_processor/export/worker.py:322-352` (`open_grant`, `parameters`) and `:1433-1437` (`destination = self.lease["destination"]`, checked only against the worker's own descriptor)
+  - `sdk/python-processor/src/yggdrasil_processor/export/export-worker.json:8` (`"destinations": ["host", "worker"]`)
+  - `specs/ygg1/README.md:196`
+  - `specs/export/parameters-v1.schema.json` (no export ID, no destination)
+- **Evidence:** nothing the admin's client seals or signs names the export ID or its destination. The lease supplies both.
+- **Attack:**
+  1. An admin runs export A on an institution worker W with destination `worker`, the configuration limit 15 calls zero-knowledge towards the host.
+  2. The operator creates export row B: worker W, destination `host`, A's stored parameter payload and A's grants.
+  3. W replays the log against its anchor and every grant opens. W uploads a plaintext zip under `exports/`, which the operator reads.
+  4. No admin acts, and the audit trail is server-written.
+- The same replay can re-run any earlier export to another link.
+- **Impact:** defeats limit 15's zero-knowledge claim for institution workers that allow `host` (the shipped default). Worse than limits 14–16 state.
+- **Fix:**
+  - Bind the export ID into what the worker opens:
+    - make `export-parameters` context `projectId ‖ exportId`, and make the parameters carry the destination (and days);
+    - and/or add an export-bound grant purpose whose `info` ends with `root ‖ exportId`.
+  - The worker must refuse a lease whose export ID or destination differs from the opened parameters.
+  - Until then, document it and ship institution descriptors with `destinations: ["worker"]`.
+- **Scope:** YGG1 spec change (§4.1 context of `export-parameters`, possibly a new §6.1 purpose; vectors; contracts bump), plus `specs/export/parameters-v1`, web, SDK, docs.
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.3 `bound-export-parameters` bound to the export ID and destination, §6.1 purpose `export-key-grant` bound to the root and the export ID; client-chosen export IDs, `id` of the export create request; PR #101). Tests: `packages/crypto/tests/v11.test.ts` › "an export grant opens only for its export and root (G2-H2)"; `sdk/python-processor/tests/test_crypto_v11.py::test_export_grant_opens_only_for_its_export`, `::test_parameters_bound_to_their_job_and_export`; vectors `export-*` in `hpke-bound.json` and `small-objects-v2.json`; `apps/api/tests/test_exports.py::test_client_chosen_export_id`. **Adoption open (batch 2):** the web app seals and grants with them, the export worker opens only them and checks its lease; limit 15.
+
+### G2-M1 — Per-job grant scope can be widened by server ID substitution (the M3 resolution does not hold)
+
+- **Location:** `apps/web/src/processors/inputs.ts:234-238`, `:268-283`, `:327-332`.
+- **Evidence:**
+  - Derived assets named by a verified payload: the code fetches `GET …/assets/{assetId}`, then calls `add("asset", asset.id, asset.encMeta)`. The ID granted is the **response's**, it is never compared with `assetId`, and its `enc_meta` is not opened.
+  - `within()` and the target lookup use `rowOf(projectId, kind, id)` and verify the returned row against the server's own `parentId`, with no `row.id === id` check. The job target's parent is not checked against the verified index.
+- **Impact:** the server can make the member's worker grant to a per-job processor the key of any object of the project, for example another patient's source asset. This defeats "a per-job grant covers only objects the triggering member verified to lie inside the job's target" (threat model §4, M3). It matters when the operator runs or colludes with the processor.
+- **Fix:**
+  - Require `returned.id === requested id` after every single-row GET (in `rowOf` and the asset GET), and grant `assetId`.
+  - Open the asset's `enc_meta` bound to the expected parent before adding it.
+  - Check the target's parent against the verified index.
+- **Scope:** code.
+- **Resolution:** Open (batch 3).
+
+### G2-M2 — The export scope has the same ID substitution
+
+- **Location:** `apps/web/src/export/inputs.ts:340-353`.
+- **Evidence:** after `names(payload, assetId)`, the code calls `inputs.set(asset.id, …refOf(asset.id, asset.encMeta))` with the response's ID, unchecked and unopened.
+- **Impact:** the server can add any project asset to an admin's export. That contradicts "the server cannot widen an export by listing extra IDs" (threat model §4). With an institution worker and a `host` destination, the operator reads unselected images.
+- **Fix:** as G2-M1: check the ID, use `assetId`, open the metadata against the expected parent.
+- **Scope:** code.
+- **Resolution:** Open (batch 3).
+
+### G2-M3 — The series viewer binds asset metadata to the server's parent column, so moved rows are not detected
+
+- **Location:** `apps/web/src/data/assets.ts:425-445` (`seriesAssetsQuery`: `parentId: row.seriesId`).
+- **Evidence:** the bound context is built from the listing's own `seriesId` column, not from the `seriesId` the page asked for.
+- **Impact:** the server can list another patient's assets under series S. They verify against their true parent and are shown, and can be annotated, as S's images. This is the moved-row attack §4.1 and threat-model §4 say is detected, and it is a clinical misattribution risk. The job and export paths do this correctly.
+- **Fix:** `parentId: seriesId`, and drop rows whose `seriesId` differs.
+- **Scope:** code.
+- **Resolution:** Open (batch 3).
+
+### G2-M4 — The server can reset the revision floor
+
+- **Location:**
+  - `apps/web/src/data/sync.ts:48-57` (on a `sync-expired` 410 it calls `index.clear()`)
+  - `apps/web/src/data/projectIndex.ts:139-152` (`clear()` also clears `revisions`) and `:185-187` (a tombstone deletes the row's floor)
+- **Impact:** the server answers `sync-expired` once, or tombstones and resurrects a row, then serves an older `enc_meta` revision of a row the reader has already verified, and it is accepted. Contradicts YGG1 §4.1 ("one that serves an older revision of a row the reader has seen is detected") and is worse than limit 19.
+- **Fix:** keep `revisions` across `clear()`, keep a floor for tombstoned IDs, and persist both in the index cache.
+- **Scope:** code.
+- **Resolution:** Open (batch 4).
+
+### G2-M5 — Resuming an export grants keys to the server's choice of worker and destination, and `grantKeys` does not require an export worker
+
+- **Location:**
+  - `apps/web/src/export/NewExport.tsx:839-881` (`pendingRow` is the server's row; the device draft keeps only `pending: id`, `export/form.ts:42`)
+  - `apps/web/src/export/create.ts:240-253` (`postInputs(projectId, draft.worker, …)`, `draft.destination`)
+  - `apps/web/src/crypto/service.ts:1819-1829` (`grantKeys` checks `processorOf(state, id, "per-job")` only; compare `sealExportParameters` at `:1859-1862`)
+- **Impact:** on resume, the server can redirect the grants to the bundled worker (which the operator runs) without the disclosure the admin confirmed, or to any active per-job processor, and can change the destination.
+- **Fix:**
+  - Keep `{worker, destination, protect}` in the encrypted device draft and refuse to resume on a mismatch.
+  - Add an export-only grant RPC (or a parameter) requiring `entryId === "export"`.
+  - Together with G2-H2, have the worker refuse a destination other than the sealed one.
+- **Scope:** code.
+- **Resolution:** Open (batch 2). Batch 1 gives the worker side its means: grants and parameters bound to the export ID and destination (G2-H2).
+
+### G2-M6 — The processor SDK (export worker included) never checks the served manifest against the signed log
+
+- **Location:**
+  - `sdk/python-processor/src/yggdrasil_processor/runner.py:122-129` (`manifest` is `raw["manifest"]["document"]`, unchecked)
+  - `trust.py:190-233` (`check_context` checks registration and epoch only)
+  - `export/worker.py:606-624` (`load_manifests` checks only the version number)
+  - `crypto.py` (`replay_log` computes `manifest = (version, sha256)`, but nothing compares it)
+- **Impact:** the operator can swap task configs, option, label and level names and form fields that processors and the export worker act on. Exported tables and the dataset card then mislabel answers, and outputs bind to the wrong task semantics, even for an anchored institution worker. Contradicts threat model §1 ("integrity of … manifests … processors replay it against a trust anchor").
+- **Fix:**
+  - Serve the manifest's exact bytes and check `sha256(bytes)` against the replayed `manifest` record.
+  - Keep each version's hash during replay, and check older versions the same way.
+- **Scope:** code (SDK and possibly the processor API to serve the bytes), docs.
+- **Resolution:** Open (batch 5).
+
+### G2-L1 — `encryptChunks` is a fixed-nonce encryption oracle
+
+- **Location:** `apps/web/src/crypto/service.ts:1448-1462`, `apps/web/src/crypto/data.ts:397-421`, `packages/crypto/src/asset.ts:297-311`.
+- **Evidence:** the RPC takes any `header` bytes, asset ref and plaintext from the page and seals them under the derived key with the header's nonce prefix (deterministic per index). The honest uploader keeps header and plaintext together (`upload/sealing.ts:93-118`, and dropped batches go again under new IDs), so this is not exploitable by the honest page.
+- **Impact:** the RPC itself enforces nothing. Script in the page (or a future page bug, for example re-reading a changed file under a kept header) gets XChaCha20 nonce reuse. That means keystream recovery, and Poly1305 key reuse, which allows forgery of chunks of any member-written asset ID, including existing ones. It goes beyond "ask the worker for what the page may ask" (limit 8): the result is forged content under an existing member asset ID.
+- **Fix:**
+  - The worker should only accept headers it created in `sealAsset` for that asset ID in this session.
+  - It should keep a per-chunk plaintext hash computed in `containerDigest`, and refuse a chunk whose plaintext differs.
+- **Scope:** code.
+- **Resolution:** Open (batch 6).
+
+### G2-L2 — "My annotation" lookup does not check target or task
+
+- **Location:** `apps/web/src/annotate/api.ts:117-130` (`fetchMine`); similar in `apps/web/src/annotate/backend.ts:144-151`.
+- **Evidence:** `rows.find(...)` filters on deletion and the actor only. The row's target and task are not compared with the slot's.
+- **Impact:** the server can load the user's own annotation from another target or task into this slot. It opens, because it is bound to its true target, and the user may re-submit it here.
+- **Fix:** filter on `row.target.kind/id` and the task ref.
+- **Scope:** code.
+- **Resolution:** Open (batch 3).
+
+### G2-L3 — `job-parameters` are not bound to their job
+
+- **Location:** `apps/web/src/crypto/processors.ts:93-118`, `specs/ygg1/README.md:204-215` (§4.2, a version 1 object bound only to its own ID).
+- **Impact:** the server can attach an earlier job's parameters (same project and epoch, and a grant to the same processor) to another job. The members' HMAC check passes, because they open the swapped parameters. Not in the limits.
+- **Fix:** make `job-parameters` context-bound (v2, context `projectId ‖ jobId`, with the job ID chosen by the client), or document it as a limit.
+- **Scope:** spec (or docs-only, if accepted as a limit).
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.2: `bound-job-parameters`, context `projectId ‖ jobId`; client-chosen job IDs, `id` of `processor/api/job-create-request-v1`; PR #101). Tests: `sdk/python-processor/tests/test_crypto_v11.py::test_parameters_bound_to_their_job_and_export`; vectors `bound-job-parameters`, `job-parameters-of-another-job`, `job-parameters-version-1` in `small-objects-v2.json`; `apps/api/tests/test_processors.py::test_client_chosen_job_id`. **Adoption open (batch 2):** the web app seals them, the SDK runner opens only them.
+
+### G2-L4 — An institution worker keeps plaintext after failed or cancelled `worker`-destination exports
+
+- **Location:**
+  - `sdk/python-processor/src/yggdrasil_processor/export/worker.py:1626-1648` (only the `StopExport` path calls `open_sink.abort()`; the generic `except Exception` path leaves `part-N.zip.partial` and finished parts)
+  - `apps/api/src/ygg_api/exports/archive.py:483-493` (`list_purges` lists only EXPIRED and REVOKED)
+- **Impact:** de-identified plaintext stays on the institution's disk, unconfirmed and never purged. Limit 16 implies cleanup is at least requested.
+- **Fix:**
+  - Abort the sink and remove `output/<export_id>` on every failure.
+  - Include FAILED and CANCELLED `worker` exports in `/purges`.
+- **Scope:** code.
+- **Resolution:** Open (batch 5).
+
+### G2-L5 — An email-code session can delete the account's passkeys
+
+- **Location:** `apps/api/src/ygg_api/auth/passkeys.py:244-257` (`DELETE /v1/me/passkeys/{id}` takes `CurrentAuth`).
+- **Impact:**
+  - A mailbox thief can remove the victim's WebAuthn credentials and end the sessions they opened.
+  - Key slots are untouched, so the identity is not lost. The impact is availability: the passkey sign-in path is gone, and the slot's credential may no longer be offered.
+  - Threat model §4 says the mailbox "cannot replace or wipe" the keys. True, but passkeys are wipeable.
+- **Fix:** once an account has a passkey, require a passkey-backed session (or a signed request, as in §11.5) to delete one.
+- **Scope:** code and docs. Medium confidence on user-visible impact.
+- **Resolution:** Open (batch 7).
+
+### G2-L6 — Undocumented first-contact situations
+
+- **Location:**
+  - `sdk/python-processor/src/yggdrasil_processor/runner.py:384-399` and `export/worker.py` (open `entity-meta` with no `min_revision`; processors keep no revision state)
+  - `apps/web/src/crypto/trust.ts` `read()` (entries of another identity are dropped)
+  - threat-model limit 3
+- **Impact:**
+  - Processors and export workers are at first contact for every row's revision on every job, so the server can feed them rolled-back metadata.
+  - An operator-run `reset-identity` (the user then gets new keys) makes every project a first contact for that user.
+  - Neither is stated.
+- **Fix:** state both in limit 3. Optionally, have the SDK persist a revision floor per project next to its pin.
+- **Scope:** docs (code optional).
+- **Resolution:** Open (batch 8; the optional SDK revision floor in batch 5).
+
+### G2-I1 — The parameters-hash HMAC reuses the AEAD key (reviewer Q13)
+
+- **Location:** `packages/crypto/src/parameters.ts:19-21`, `crypto.py` `parameters_hash`.
+- No practical interaction is known between XChaCha20-Poly1305 and HMAC-SHA256 under one key, and the domain string separates the inputs. Acceptable as is.
+- At the next format version, derive `K_h = HKDF(K, "YGG1 parameters-hash")`.
+- **Scope:** spec (next version), no action now.
+- **Resolution:** **Noted in batch 1** (YGG1 1.2 §4.2, PR #101): kept for 1.2; the next format version that changes the parameters derives `K_h`.
+
+### G2-I2 — A removal without its rotation is locally detectable but not checked
+
+- **Location:** `packages/crypto/src/log.ts:164-173`, `apps/api/src/ygg_api/projects/members.py:435-477`.
+- The server requires the rotation, but a malicious server can append the signed `removal` and drop the `epoch` record. Clients keep writing under the epoch the removed member holds.
+- Clients can see this in their own replay. Have a client refuse to seal new data while the last removal of a key-holding member, or of a full-project processor, is not followed by an `epoch` record. This narrows limit 17 (a server that withholds both records is still limit 4).
+- **Scope:** code (optionally a SHOULD in YGG1 §12.5), docs.
+- **Resolution:** **Noted in batch 1** (YGG1 1.2 §12.5, PR #101: a client SHOULD NOT seal under the current epoch while a removal waits for its rotation). **Code open (batch 2 or 8).**
+
+### G2-I3 — Output signatures do not bind a derived asset to its job or target
+
+- **Location:** `specs/ygg1/README.md:270-288`, `runner.py:575-605`.
+- The signature covers the asset ID, header and sealed key. The asset's `target` and series are plaintext, and derived assets carry no bound `enc_meta`. This is safe as long as clients reach derived assets only through verified payloads that name them, which is the case for grant scope and export.
+- Say this explicitly in §6.2 and limit 19, so no future view lists derived assets by their plaintext parent.
+- **Scope:** docs.
+- **Resolution:** Open (batch 8).
+
+### G2-I4 — `restore-keys` revives old bundle-update signatures
+
+- **Location:** `apps/api/src/ygg_api/admin.py:152-158`, YGG1 §11.5.
+- After an operator restores an earlier key state, a previously signed update from that state verifies again.
+- Impact is low: it re-applies a change the user signed. It is an operator capability already covered by limit 22's spirit. Mention it in §11.5.
+- **Scope:** docs.
+- **Resolution:** Open (batch 8).
+
+---
+
+## Internal review resolutions (spot-check)
+
+**Confirmed in code:**
+- **H1:** presign forces octet-stream and attachment; Caddy's storage host adds the sandbox CSP; the RP-ID host check; `__Host-` cookies.
+  - Residual, documented: the direct-S3 mode loses the CSP.
+- **H2 for job processors:**
+  - The anchor is required and `--tofu` is explicit only.
+  - Only bound purposes are opened in Python (`runner.py:320-366`, `export/worker.py:322-341`).
+  - The web app never seals to a processor with an unbound purpose.
+  - The root is the client's pinned one.
+  - Residuals for export workers: G2-H2 and G2-M5.
+- **M1:** `put_keys` locks the row and verifies `verify_bundle_update` against what is stored (`auth/keys.py:275-319`). No other writer except reset-identity and restore-keys. See G2-I4 and G2-L5 for adjacent items.
+- **M2:** the server refuses `sealed` for member kinds (`data/rows.py:74-87`, `annotations/routes.py:306`). Readers use `checkKeyMode` and v2 contexts.
+  - Gaps in how readers build the context: G2-M3, G2-M4, G2-L2.
+- **M6:** single PUTs are signed with length and SHA-256. Multipart parts are signed with length only, and completion re-hashes and deletes on a mismatch. Holds, only later than for single PUTs.
+- **M7, M9, M10, L22:** confirmed.
+- **L18:** unreadable trust entries alert, and the review requires a safety code (`service.ts:832-843`).
+- **L20:** the HMAC is checked by members (`processors.ts:139-158`).
+
+**Not holding:**
+- **M3:** see G2-M1 (and G2-M2 for export).
+
+---
+
+## Fix batches (one PR each)
+
+1. **YGG1 1.2 / contracts 1.3.0 (spec change):**
+   - G2-H1: project safety code bound to the root, with vectors.
+   - G2-H2: `export-parameters` bound to the export ID and carrying the destination, and/or an export-bound grant purpose, with vectors.
+   - G2-L3: context-bound `job-parameters`.
+   - G2-I1 and G2-I2 notes in the text.
+   - Touches `specs/ygg1/README.md`, `specs/export/parameters-v1`, `packages/crypto`, `crypto.py` and the vectors.
+2. **Adopt batch 1 in the web app and SDK:**
+   - The reset, review and Projects safety codes (G2-H1).
+   - The export worker checks the lease's export ID and destination against the sealed parameters (G2-H2).
+   - Export resume pinned to the draft, plus an export-only grant RPC (G2-M5).
+   - Job parameters bound to the job (G2-L3).
+   - Fix YGG1 §14.4, limits 3 and 15.
+3. **Web verification of server IDs and parents:** G2-M1 (`processors/inputs.ts`), G2-M2 (`export/inputs.ts`), G2-M3 (`data/assets.ts`), G2-L2 (`annotate/api.ts`, `annotate/backend.ts`).
+4. **Revision floor:** G2-M4 (`data/sync.ts`, `data/projectIndex.ts`, index-cache format).
+5. **SDK and export worker integrity and cleanup:**
+   - G2-M6: manifest hash check (SDK, plus processor and export API to serve exact bytes).
+   - G2-L4: abort and remove on failure; purges for failed and cancelled exports (`export/worker.py`, `exports/archive.py`).
+   - Optional revision floor for G2-L6.
+6. **Crypto worker hardening:** G2-L1 (`service.ts` `sealAsset` and `encryptChunks`, `data.ts`).
+7. **Auth:** G2-L5 (`auth/passkeys.py`, and the web Security page if a passkey step-up is added).
+8. **Docs:** G2-L6, G2-I3, G2-I4, and the threat-model and limits wording for the above (`threat-model.md`, `docs/architecture.md` §16, YGG1 §6.2, §11.5).
+
+## Tracking and resolution
+
+| Finding | Batch | Resolution |
+| --- | --- | --- |
+| G2-H1 | 1 (format), 2 | Format fixed (YGG1 1.2 §15.1, PR #101); adoption open |
+| G2-H2 | 1 (format), 2 | Format fixed (YGG1 1.2 §4.3, §6.1, PR #101); adoption open |
+| G2-M1 | 3 | Open |
+| G2-M2 | 3 | Open |
+| G2-M3 | 3 | Open |
+| G2-M4 | 4 | Open |
+| G2-M5 | 2 | Open |
+| G2-M6 | 5 | Open |
+| G2-L1 | 6 | Open |
+| G2-L2 | 3 | Open |
+| G2-L3 | 1 (format), 2 | Format fixed (YGG1 1.2 §4.2, PR #101); adoption open |
+| G2-L4 | 5 | Open |
+| G2-L5 | 7 | Open |
+| G2-L6 | 8 (5) | Open |
+| G2-I1 | 1 | Noted in YGG1 1.2 §4.2 (PR #101) |
+| G2-I2 | 1 (note), 2 or 8 | Noted in YGG1 1.2 §12.5 (PR #101); code open |
+| G2-I3 | 8 | Open |
+| G2-I4 | 8 | Open |

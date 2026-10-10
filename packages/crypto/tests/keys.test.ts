@@ -24,6 +24,7 @@ import {
   keysDigest,
   type LogRecord,
   openEpochChain,
+  projectSafetyCode,
   publicKeyOf,
   ready,
   recordHash,
@@ -637,9 +638,36 @@ describe("bundle update vectors", () => {
 });
 
 describe("safety codes", () => {
-  const v = load<{ vectors: { name: string; a: Hex2; b: Hex2; code: string }[] }>(
-    "keys-safety-codes.json",
-  );
+  const v = load<{
+    vectors: { name: string; a: Hex2; b: Hex2; code: string }[];
+    project: { name: string; root: string; a: Hex2; b: Hex2; code: string }[];
+  }>("keys-safety-codes.json");
+
+  test.each(v.project)("project code $name", async (s) => {
+    const root = fromHex(s.root);
+    expect(await projectSafetyCode(root, keys(s.a), keys(s.b))).toBe(s.code);
+    expect(await projectSafetyCode(root, keys(s.b), keys(s.a))).toBe(s.code);
+    expect(s.code).toMatch(/^[0-9]{5}( [0-9]{5}){5}$/);
+    // Never the identity-only code of the same two people.
+    expect(await safetyCode(keys(s.a), keys(s.b))).not.toBe(s.code);
+  });
+
+  test("a forged history with the same people gives another project code (G2-H1)", () => {
+    const code = (name: string) => v.project.find((p) => p.name === name)?.code;
+    expect(code("alice-bob-forged-root")).toBeDefined();
+    expect(code("alice-bob-forged-root")).not.toBe(code("alice-bob"));
+  });
+
+  test("a project code needs a 32-byte root", async () => {
+    const [a, b] = [generateIdentity(), generateIdentity()].map((i) => ({
+      x25519: i.x25519.publicKey,
+      ed25519: i.ed25519.publicKey,
+    }));
+    if (!a || !b) throw new Error("two identities");
+    expect(await errorCode(() => projectSafetyCode(new Uint8Array(31), a, b))).toBe(
+      "invalid-argument",
+    );
+  });
 
   test.each(v.vectors)("$name", async (s) => {
     expect(await safetyCode(keys(s.a), keys(s.b))).toBe(s.code);

@@ -682,7 +682,7 @@ export interface ExportLease {
    */
   days: number;
   /**
-   * The export's parameters: an `export-parameters` small object (specs/ygg1 §4.1) granted to the worker.
+   * The export's parameters: a `bound-export-parameters` small object (specs/ygg1 §4.3) bound to the export's `id` and `destination`, its key granted to the worker with `export-key-grant` (`export-parameters` and `bound-object-key-grant` before YGG1 1.2, which workers refuse since).
    */
   parameters: GrantedPayload;
   /**
@@ -1499,7 +1499,7 @@ export interface ExportManifestFile {
     | "labelmap";
 }
 /**
- * Plaintext of an export's `export-parameters` small object (specs/ygg1 §4), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).
+ * Plaintext of an export's `bound-export-parameters` small object (specs/ygg1 §4.3; `export-parameters` before YGG1 1.2), sealed by the admin's client and granted to the export worker (`specs/export/api-v1.md` §2.5). The inputs are what the admin's client selected and granted; these parameters say how to package them and what the selection was, for the export manifest and the dataset card (`specs/export/native-v1.md`).
  */
 export interface ExportParameters {
   /**
@@ -1850,6 +1850,10 @@ export interface HeartbeatResponse {
  */
 export interface JobCreateRequest {
   /**
+   * The job's ID, chosen by the triggering client (since 1.3.0, YGG1 1.2): the job's `bound-job-parameters` are bound to it (specs/ygg1 §4.2). The server assigns a new UUIDv7 when it is absent and answers `id-taken` (409) for an ID in use.
+   */
+  id?: Uuid;
+  /**
    * Server ID of the registered processor.
    */
   processor: Uuid;
@@ -1864,7 +1868,7 @@ export interface JobCreateRequest {
    */
   grants?: KeyGrant[];
   /**
-   * Job parameters: UTF-8 JSON as a YGG1 small object of type `job-parameters`, its key granted to the processor.
+   * Job parameters: UTF-8 JSON as a YGG1 small object of type `bound-job-parameters` (bound to the job's `id`; `job-parameters` before YGG1 1.2), its key granted to the processor.
    */
   parameters?: GrantedPayload;
 }
@@ -1966,7 +1970,7 @@ export interface Lease {
    */
   outputs: OutputTask[];
   /**
-   * Job parameters granted to the processor, if any (a `job-parameters` small object).
+   * Job parameters granted to the processor, if any: a `bound-job-parameters` small object bound to the job's `id` (specs/ygg1 §4.2; `job-parameters` before YGG1 1.2, which processors refuse since).
    */
   parameters?: GrantedPayload;
   /**

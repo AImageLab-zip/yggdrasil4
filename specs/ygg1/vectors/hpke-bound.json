@@ -1,5 +1,5 @@
 {
-  "description": "YGG1 1.1 bound grants and processor wraps (specs/ygg1 §6.1, §9.1): `info` ends with the project's log `root` (that of keys-log.json). The recipients are those of hpke.json. Negative vectors open `sealed` of `base` after `mutations`, with overrides; a `root` of null opens without one.",
+  "description": "YGG1 1.1 bound grants and processor wraps, and the export grant of 1.2 (specs/ygg1 §6.1, §9.1): `info` ends with the project's log `root` (that of keys-log.json), and for `export-key-grant` then with `exportId`. The recipients are those of hpke.json. Negative vectors open `sealed` of `base` after `mutations`, with overrides; a `root` or `exportId` of null opens without one.",
   "positive": [
     {
       "name": "bound-object-key-grant",
@@ -26,6 +26,20 @@
       "info": "594747310f626f756e642d65706f63682d6b65790190f8a5300070008000000000000001000000030f48c30a2f8c5530f54c9560106fde00e0c33e9a02f9cb269a0d0be0844d9b11c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
       "key": "3e75a4999fa2cc0c524c77e770af1e61574e6de88fd51794fc009e5e842de6a1",
       "sealed": "27bc6e85a983a2e70e7c64e5ca362dc77ea8ee2f5b7b1fb6ca108f8f18c9c36b0ca49527f7c79e02778b593cf4190ff4ec4acaf6a2fd4c806cbd6740a2bdd1ee793d7ee7a27bbf43f0d1c4c561ba5cbd"
+    },
+    {
+      "name": "export-key-grant",
+      "recipientPrivateKey": "005afcc50f7dc22e6e4972ffeefa7c9e782e9477cb750c5819ae706e018613d6",
+      "recipientPublicKey": "38934615b9d7876fa69425555224426ac5630037496abb9f866a93de9325842d",
+      "ephemeralIkm": "c9d2b665c3f7bdac62ca6763ddd6941ee6cb47b72b832a4481c97516cf26f902",
+      "purpose": "export-key-grant",
+      "subjectId": "0190f8a6-1000-7000-8000-000000000004",
+      "epoch": 3,
+      "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+      "exportId": "0190f8a6-5000-7000-8000-000000000001",
+      "info": "59474731106578706f72742d6b65792d6772616e740190f8a6100070008000000000000004000000030f48c30a2f8c5530f54c9560106fde00e0c33e9a02f9cb269a0d0be0844d9b11c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a6500070008000000000000001",
+      "key": "6f5dbaa8c190e9a09d8165512bd93b38190f7ca6fa84f86d0054d6f3ff5554b9",
+      "sealed": "8fd644c37178523cbddafaa3edf21efd5160f655db0f61e6f67d172473799e2fd8c82daa43a6f98f9aa3d9b164d3c10e322cf37f5e753d23bb72fd22d2af442e58c10b4bd3ec200bad8838ae48cd32e6"
     }
   ],
   "negative": [
@@ -92,6 +106,63 @@
       "base": "bound-object-key-grant",
       "mutations": [],
       "recipientPrivateKey": "c87929883e69e53afeca872bb671b64a12ae19de3c7b560afe472d9d523864d3",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-grant-of-another-export",
+      "base": "export-key-grant",
+      "mutations": [],
+      "exportId": "0190f8a6-ffff-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-grant-another-root",
+      "base": "export-key-grant",
+      "mutations": [],
+      "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-grant-opened-as-job-grant",
+      "base": "export-key-grant",
+      "mutations": [],
+      "purpose": "bound-object-key-grant",
+      "exportId": null,
+      "error": "authentication-failed"
+    },
+    {
+      "name": "job-grant-opened-as-export-grant",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "purpose": "export-key-grant",
+      "exportId": "0190f8a6-5000-7000-8000-000000000001",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "export-grant-without-export",
+      "base": "export-key-grant",
+      "mutations": [],
+      "exportId": null,
+      "error": "invalid-argument"
+    },
+    {
+      "name": "export-on-a-job-grant",
+      "base": "bound-object-key-grant",
+      "mutations": [],
+      "exportId": "0190f8a6-5000-7000-8000-000000000001",
+      "error": "invalid-argument"
+    },
+    {
+      "name": "export-grant-flipped-bit",
+      "base": "export-key-grant",
+      "mutations": [
+        {
+          "op": "splice",
+          "offset": 60,
+          "deleteCount": 1,
+          "insert": "d3"
+        }
+      ],
       "error": "authentication-failed"
     },
     {
