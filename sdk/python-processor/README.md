@@ -71,7 +71,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 ## A job's data
 
-- **Inputs.** Every object the lease lists is decrypted before the function runs: granted keys (per-job access), or keys derived or opened with the epoch keys (full-project access).
+- **Inputs.** Every object the lease lists is decrypted before the function runs: granted keys (per-job access), or keys derived or opened with the epoch keys (full-project access). The other kind is refused: under full-project access the job statement covers no grants, so an input with a granted key could be the server's (review finding R2-M1), and under per-job access every input is granted.
   - `job.entities` maps IDs to patients, studies and series, with their `entity-meta-v1` metadata.
   - `job.assets` and `series.assets` are the decrypted files. Their names carry the format's suffix (`.nii.gz`, `.dcm`).
   - `job.annotations` are the required annotations, with their decrypted payloads.

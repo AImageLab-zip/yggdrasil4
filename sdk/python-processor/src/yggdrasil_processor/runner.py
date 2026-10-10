@@ -437,10 +437,27 @@ class _Run:
         derived or opened under the epoch key (full-project access), in the key mode its kind
         and writer admit (YGG1 §2.3; for every member-written kind since 1.3, review finding
         R1-M3). A processor's ``sealed`` output is used only once its signature verifies
-        (:meth:`check_written_by`)."""
+        (:meth:`check_written_by`).
+
+        A grant is accepted only under per-job access, whose job statement digests the lease's
+        grants; under full-project access the statement covers none (u8(0)), so a granted input
+        is refused before it is opened, whatever its kind (review finding R2-M1: otherwise the
+        server could hand a full-project processor inputs under keys of its own beneath a
+        member's genuine statement). An ungranted input under per-job access is refused too."""
         epoch = int(access["epoch"])
+        per_job = self.runner.context.verified.registration.access == "per-job"
         if "grant" in access:
+            if not per_job:
+                raise TrustError(
+                    f"{kind} {object_id} comes with a granted key, but this processor has "
+                    "full-project access: its job statement covers no grants (YGG1 §6.3)"
+                )
             return self.open_grant(object_id, _unb64(access["grant"]), epoch)
+        if per_job:
+            raise TrustError(
+                f"{kind} {object_id} comes without a grant, but this processor has per-job "
+                "access: every input it opens is granted for the job (YGG1 §6.3)"
+            )
         epoch_key = self.runner.context.epoch_keys.get(epoch)
         if epoch_key is None:
             raise TrustError(f"no key of epoch {epoch}: this processor holds no project key")

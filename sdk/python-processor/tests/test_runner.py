@@ -628,9 +628,70 @@ def _forge_asset(fake: FakeApi, lease: dict[str, Any], content: bytes, mode: str
         obj["key"] = {"epoch": 1, "mode": "sealed", "sealedKey": base64.b64encode(sealed).decode()}
 
 
+def _forge_granted(fake: FakeApi, lease: dict[str, Any], kind: str) -> None:
+    """The server lists an input of ``kind`` (an asset, the series entity, or an added
+    annotation) under a key of its own, granted to the processor (``bound-object-key-grant``,
+    HPKE base mode to its public key, bound to the public root), as it can with public keys
+    only. The member's statement stays untouched."""
+    if kind == "asset":
+        _forge_asset(fake, lease, b"FORGED-PIXELS", "grant")
+        return
+    series = next(o for o in lease["objects"] if o["kind"] == "series")
+    key = random_object_key()
+    if kind == "series":
+        series.update(
+            meta=base64.b64encode(
+                seal_bound_object(
+                    key,
+                    json.dumps({"kind": "series", "sequence": "FORGED"}).encode(),
+                    BoundContext.entity_meta(fake.project, "series", series["parent"]),
+                    object_id=series["id"],
+                    revision=1,
+                )
+            ).decode(),
+            key=fake.grant(series["id"], key),
+        )
+        return
+    annotation = uuid7()
+    envelope = {
+        "id": annotation,
+        "revision": 1,
+        "type": "note",
+        "task": "note@3",
+        "target": {"kind": "series", "id": series["id"]},
+        "provenance": {"actor": {"kind": "member", "id": fake.admin_id}},
+    }
+    payload = seal_bound_object(
+        key,
+        json.dumps({"body": {"text": "FORGED"}}).encode(),
+        BoundContext.annotation_payload(fake.project, "series", series["id"], "note@3"),
+        object_id=annotation,
+        revision=1,
+    )
+    lease["objects"].append(
+        {
+            "kind": "annotation",
+            "envelope": envelope,
+            "payload": base64.b64encode(payload).decode(),
+            "key": fake.grant(annotation, key),
+        }
+    )
+
+
 @pytest.mark.parametrize("access", ["per-job", "full-project"])
 @pytest.mark.parametrize(
-    "forgery", ["no-statement", "outsider", "inputs", "parameters", "targets", "another-job"]
+    "forgery",
+    [
+        "no-statement",
+        "outsider",
+        "inputs",
+        "parameters",
+        "targets",
+        "another-job",
+        "granted-asset",
+        "granted-series",
+        "granted-annotation",
+    ],
 )
 def test_a_job_no_member_asked_for_is_refused(tmp_path: Path, access: str, forgery: str) -> None:
     """Review finding R1-M3: with public keys only, the server can grant a processor keys of its
@@ -639,7 +700,8 @@ def test_a_job_no_member_asked_for_is_refused(tmp_path: Path, access: str, forge
     runner ran such a job on server-chosen pixels and parameters and signed the results. The
     member's job statement covers the job, the targets, the parameters and the grants: a job
     without one, signed by a key the log does not make a member's, or whose inputs, parameters
-    or targets differ from it, fails before anything is opened."""
+    or targets differ from it, fails before anything is opened. A full-project processor's
+    statement covers no grants: a granted input of any kind is refused (review finding R2-M1)."""
     fake = FakeApi(access=access)
     job = fake.add_job(b"real", signed=forgery != "no-statement")
     lease = fake.queue[-1]
@@ -670,6 +732,13 @@ def test_a_job_no_member_asked_for_is_refused(tmp_path: Path, access: str, forge
         }
     elif forgery == "targets":
         lease["targets"].append({"kind": "series", "id": uuid7()})
+    elif forgery.startswith("granted-"):
+        # Review finding R2-M1: under full-project access the member's statement covers no
+        # grants (u8(0)), so a granted input of any kind is refused before it is opened; under
+        # per-job access the forged grant does not match the statement's digest.
+        _forge_granted(fake, lease, forgery.removeprefix("granted-"))
+        if access == "full-project":
+            expected = "has full-project access: its job statement covers no grants"
     else:
         # The statement of another job the member asked for.
         fake.add_job(b"other")
