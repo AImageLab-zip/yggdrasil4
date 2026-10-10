@@ -89,6 +89,7 @@ interface OutputVector {
   epoch: number;
   sealedKey: string;
   content: string;
+  statementHash: string | null;
   message: string;
   signature: string;
 }
@@ -355,6 +356,10 @@ describe("processor output signatures (§6.2)", () => {
     epoch: (n.epoch as number | undefined) ?? v.epoch,
     sealedKey: fromHex((n.sealedKey as string | undefined) ?? v.sealedKey),
     content: fromHex((n.content as string | undefined) ?? v.content),
+    statementHash: (() => {
+      const hash = "statementHash" in n ? (n.statementHash as string | null) : v.statementHash;
+      return hash === null ? null : fromHex(hash);
+    })(),
   });
 
   test("the signer and root are keys-log.json's", () => {

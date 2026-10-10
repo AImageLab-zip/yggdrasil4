@@ -347,6 +347,19 @@ export interface ConditionNot {
   arg: Condition;
 }
 /**
+ * A statement a member signed with their identity's Ed25519 key (specs/ygg1 §6.3, YGG1 1.3): an export's or a job's exact request, which export workers and processors verify against the signed log before they open any key.
+ */
+export interface SignedStatement {
+  /**
+   * The statement's exact bytes (an export or job statement, specs/ygg1 §6.3).
+   */
+  statement: Base64;
+  /**
+   * The signer's Ed25519 signature over `statement`; the signer's user ID is inside the statement.
+   */
+  signature: Ed25519Signature;
+}
+/**
  * An object written by a processor (key mode `sealed`): a YGG1 small object under a random key, and that key HPKE-sealed to the epoch public key. The object ID comes from the enclosing record. Since YGG1 1.1 the processor signs it (`signature`, specs/ygg1 §6.2); readers reject an unsigned one.
  */
 export interface SealedPayload {
@@ -685,6 +698,10 @@ export interface ExportLease {
    * The export's parameters: a `bound-export-parameters` small object (specs/ygg1 §4.3) bound to the export's `id` and `destination`, its key granted to the worker with `export-key-grant` (`export-parameters` and `bound-object-key-grant` before YGG1 1.2, which workers refuse since).
    */
   parameters: GrantedPayload;
+  /**
+   * The export statement the creating admin signed (since 1.4.0, YGG1 1.3 §6.3): the export's ID, worker, destination, days and the parameters' ID, epoch and SHA-256. A worker MUST verify it against its replayed log (an admin's signature, every field the lease's) before it opens any key, and MUST refuse an export without one; optional in this schema only so that earlier leases stay valid.
+   */
+  statement?: SignedStatement;
   /**
    * Input objects and their ciphertext bytes, fixed when the export started.
    */

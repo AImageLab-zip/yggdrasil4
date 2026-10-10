@@ -23,7 +23,7 @@ import httpx2
 import pytest
 from alembic import command
 from conftest import ClientFactory, NewProject, SignIn
-from signing import Identity, b64
+from signing import Identity, b64, export_statement
 from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import Lab, lab  # noqa: F401
@@ -204,14 +204,21 @@ class Bench:
         days: int | None = None,
         http: httpx2.AsyncClient | None = None,
     ) -> httpx2.Response:
+        root = await self.root()
         body: dict[str, Any] = {
+            "id": str(uuid.uuid7()),
             "worker": worker.id,
             "destination": destination,
-            "parameters": self.parameters(worker, await self.root()),
+            "parameters": self.parameters(worker, root),
         }
         if days is not None:
             body["days"] = days
-        return await (http or self.admin).post(f"{self.url}/exports", json=body)
+        return await (http or self.admin).post(f"{self.url}/exports", json=self.signed(body, root))
+
+    def signed(self, body: dict[str, Any], root: bytes) -> dict[str, Any]:
+        """``body`` with the admin's export statement (YGG1 1.3 §6.3)."""
+        setup = self.ring.setup
+        return {**body, "statement": export_statement(setup.identity, setup.admin_id, root, body)}
 
     async def new_draft(self, worker: Proc, **kwargs: Any) -> str:
         response = await self.draft(worker, **kwargs)
@@ -587,12 +594,14 @@ async def test_inputs_are_checked(bench: Bench, new_project: NewProject, sign_in
 async def test_drafts_parameters_and_limits(bench: Bench) -> None:
     worker = await bench.register()
     # Parameters sealed at another epoch, days out of range.
+    root = await bench.root()
     body = {
+        "id": str(uuid.uuid7()),
         "worker": worker.id,
         "destination": "host",
-        "parameters": bench.parameters(worker, await bench.root(), epoch=2),
+        "parameters": bench.parameters(worker, root, epoch=2),
     }
-    response = await bench.admin.post(f"{bench.url}/exports", json=body)
+    response = await bench.admin.post(f"{bench.url}/exports", json=bench.signed(body, root))
     assert (response.status_code, problem_type(response)) == (409, "stale-epoch")
     for days in (0, 31):
         response = await bench.draft(worker, days=days)
@@ -620,12 +629,16 @@ async def test_client_chosen_export_id(bench: Bench) -> None:
     bind."""
     worker = await bench.register()
     export_id = str(uuid.uuid7())
-    body = {
-        "id": export_id,
-        "worker": worker.id,
-        "destination": "host",
-        "parameters": bench.parameters(worker, await bench.root()),
-    }
+    root = await bench.root()
+    body = bench.signed(
+        {
+            "id": export_id,
+            "worker": worker.id,
+            "destination": "host",
+            "parameters": bench.parameters(worker, root),
+        },
+        root,
+    )
     created = await bench.admin.post(f"{bench.url}/exports", json=body)
     assert created.status_code == 201, created.text
     assert created.json()["id"] == export_id
@@ -633,6 +646,41 @@ async def test_client_chosen_export_id(bench: Bench) -> None:
     assert (again.status_code, problem_type(again)) == (409, "id-taken")
     v4 = await bench.admin.post(f"{bench.url}/exports", json=body | {"id": str(uuid.uuid4())})
     assert v4.status_code == 422, v4.text
+    unsigned = {k: v for k, v in body.items() if k != "statement"} | {"id": str(uuid.uuid7())}
+    missing = await bench.admin.post(f"{bench.url}/exports", json=unsigned)
+    assert missing.status_code == 422, missing.text
+
+
+async def test_the_statement_must_name_the_export(bench: Bench) -> None:
+    """YGG1 1.3 §6.3 (review finding R1-H1): the server stores an export only with the caller's
+    statement, signed as an admin of the log, naming exactly this export. Defence in depth: the
+    export worker verifies it against its own replay."""
+    worker = await bench.register()
+    root = await bench.root()
+    export_id = str(uuid.uuid7())
+    body: dict[str, Any] = {
+        "id": export_id,
+        "worker": worker.id,
+        "destination": "host",
+        "days": 3,
+        "parameters": bench.parameters(worker, root),
+    }
+    signed = bench.signed(body, root)
+    for changed in ({"days": 4}, {"id": str(uuid.uuid7())}, {"destination": "worker"}):
+        response = await bench.admin.post(f"{bench.url}/exports", json=signed | changed)
+        assert (response.status_code, problem_type(response)) == (422, "invalid-statement"), changed
+    stranger = Identity()
+    forged = {
+        **body,
+        "statement": export_statement(stranger, bench.ring.setup.admin_id, root, body),
+    }
+    response = await bench.admin.post(f"{bench.url}/exports", json=forged)
+    assert (response.status_code, problem_type(response)) == (422, "invalid-statement")
+    created = await bench.admin.post(f"{bench.url}/exports", json=signed)
+    assert created.status_code == 201, created.text
+    async with bench.sessionmaker() as db:
+        row = await db.get(Export, uuid.UUID(export_id))
+        assert row is not None and row.statement is not None
 
 
 async def test_stale_drafts_are_deleted(bench: Bench, settings: Settings) -> None:

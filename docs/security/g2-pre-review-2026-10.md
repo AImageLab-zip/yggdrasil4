@@ -7,7 +7,7 @@ A cryptography review of the G2 package, run before it goes to the external revi
 - **Mode:** read-only. The reviewer read YGG1 (`specs/ygg1/README.md`) in full, both reference implementations (`packages/crypto/src/*`, `sdk/python-processor/src/yggdrasil_processor/crypto.py`, `trust.py`, `runner.py`), the crypto worker's RPC surface (`apps/web/src/crypto/service.ts`), the web paths that build grants and scopes, the export worker and the export link handling, and spot-checked the internal review's H and M resolutions. Parts of the web app, export and internal-review sweeps were done with helper agents; the cited lines of every finding were re-read before it was included.
 - **Tests run, all passing:** `pnpm --filter @yggdrasil/crypto test` (338 passed); the Python crypto, vector, trust and interop tests with `YGG_REQUIRE_INTEROP=1` (382 passed, 1 skipped by design).
 - **Severity:** H (high), M (medium), L (low), I (informational). Each finding's *Scope* says whether its fix needs a YGG1 change (and therefore a contracts release, `specs/README.md`) or code and docs only.
-- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes came in eight batches (*Fix batches*, below), merged as PRs #101 to #107 (batches 7 and 8 together). All 19 findings are resolved: 15 fixed, 1 noted for the next format version (G2-I1) and 3 documented as limits (G2-L6, G2-I3, G2-I4).
+- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes came in eight batches (*Fix batches*, below), merged as PRs #101 to #107 (batches 7 and 8 together). All 19 findings were resolved: 15 fixed, 1 noted for the next format version (G2-I1) and 3 documented as limits (G2-L6, G2-I3, G2-I4). The G2 review's first round ([g2-review-1.md](g2-review-1.md)) reopened four of them (G2-H2, G2-L3, G2-L5, G2-I2); their sections and the table say how.
 
 **Count by severity:**
 
@@ -142,6 +142,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Until then, document it and ship institution descriptors with `destinations: ["worker"]`.
 - **Scope:** YGG1 spec change (§4.1 context of `export-parameters`, possibly a new §6.1 purpose; vectors; contracts bump), plus `specs/export/parameters-v1`, web, SDK, docs.
 - **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.3 `bound-export-parameters` bound to the export ID and destination, §6.1 purpose `export-key-grant` bound to the root and the export ID; client-chosen export IDs, `id` of the export create request; PR #101). Tests: `packages/crypto/tests/v11.test.ts` › "an export grant opens only for its export and root (G2-H2)"; `sdk/python-processor/tests/test_crypto_v11.py::test_export_grant_opens_only_for_its_export`, `::test_parameters_bound_to_their_job_and_export`; vectors `export-*` in `hpke-bound.json` and `small-objects-v2.json`; `apps/api/tests/test_exports.py::test_client_chosen_export_id`. **Adopted in batch 2** (PR #102): the web app picks the export ID first and seals and grants only with them (`sealExportParameters`, `grantExportKeys` in `apps/web/src/crypto/service.ts`, `export/create.ts`); the export worker opens only `export-key-grant` for its lease's export ID and `bound-export-parameters` for its lease's export ID and destination (`export/worker.py`); `scripts/export.ts` likewise; limit 15 and §4 of the threat model. Tests: `sdk/python-processor/tests/test_export.py::test_a_replayed_export_fails_unread` (the attack: a `worker` export replayed as `host`, as a new export and as the same one) and `::test_pre_1_2_exports_are_refused`; `apps/api/tests/test_export_worker.py::test_a_destination_changed_by_the_server_fails_unread` (the real stack: the destination changed in the database); `apps/web/src/crypto/processors.test.ts` › "seals export parameters and grants bound to the export, for its worker only".
+- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-H1): the fix does not hold for the destination. Binding is not authentication: anyone can seal a key to the worker's public key, so the server could seal parameters of its own for the real export ID and `host`, and every real grant (bound to the export ID, not the destination) still opened. Replay under a new ID stays refused. Fixed by the export statements of YGG1 1.3 (R1-H1, PR #108).
 
 ### G2-M1 — Per-job grant scope can be widened by server ID substitution (the M3 resolution does not hold)
 
@@ -249,6 +250,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix:** make `job-parameters` context-bound (v2, context `projectId ‖ jobId`, with the job ID chosen by the client), or document it as a limit.
 - **Scope:** spec (or docs-only, if accepted as a limit).
 - **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.2: `bound-job-parameters`, context `projectId ‖ jobId`; client-chosen job IDs, `id` of `processor/api/job-create-request-v1`; PR #101). Tests: `sdk/python-processor/tests/test_crypto_v11.py::test_parameters_bound_to_their_job_and_export`; vectors `bound-job-parameters`, `job-parameters-of-another-job`, `job-parameters-version-1` in `small-objects-v2.json`; `apps/api/tests/test_processors.py::test_client_chosen_job_id`. **Adopted in batch 2** (PR #102): the web app picks the job ID, sends it as the job's `id` and seals `bound-job-parameters` (`sealJobParameters`, `processors/api.ts`); members open them with the job's ID and show a pre-1.2 `job-parameters` object as not bound to the job; the SDK runner opens only `bound-job-parameters` of its lease's job (`runner.py`); `scripts/processor.ts` and the E2E helper likewise. Tests: `sdk/python-processor/tests/test_runner.py::test_parameters_of_another_job_are_refused` (the attack: another job's parameters, and a version 1 object); `apps/web/src/crypto/processors.test.ts` › "binds job parameters to their job: another job's do not open (G2-L3)"; `apps/api/tests/test_processor_sdk.py` (the real stack).
+- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-M3): another job's parameters are refused, but the server can seal new parameters for the real job ID under a key of its own, and `parametersHash` is an unsigned plaintext column. YGG1 1.3 defines the job statements that close it (PR #108); their adoption is R1-M3's open part.
 
 ### G2-L4 — An institution worker keeps plaintext after failed or cancelled `worker`-destination exports
 
@@ -272,6 +274,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix:** once an account has a passkey, require a passkey-backed session (or a signed request, as in §11.5) to delete one.
 - **Scope:** code and docs. Medium confidence on user-visible impact.
 - **Resolution:** **Fixed in batch 7** (PR #107). Deleting a passkey (`DELETE /v1/me/passkeys/{id}`) needs a session opened with a passkey: the one being deleted, or, while any of the account's passkeys holds a `passkey-prf` key slot, one of those (`_removable` in `auth/passkeys.py`); otherwise 403 `passkey-session-required`. A plain passkey session would not do: the mailbox can register a passkey and sign in with it, but only a change signed by the identity adds a slot (YGG1 §11.5), so a mailbox alone deletes only the passkey it added. Accounts whose passkeys unlock nothing keep the mailbox as their strongest factor (threat model §4). The passkey list says which passkeys this session may delete (`removable`); the Passkeys page shows Delete only for those and explains why. Registration still takes any session, so the superadmin bootstrap and recovery (a lost passkey's slot removed on the Security page with the recovery code, then the passkey; or a superadmin's "Remove passkey") work as before. The authorization sweep has a new gate, `PASSKEY_SESSION`. Tests: `apps/api/tests/test_auth_passkeys.py::test_an_email_code_session_cannot_delete_passkeys` (the attack: an email-code session, and a passkey the mailbox registered, refused for the account's passkeys), `::test_without_unlocking_passkeys_any_passkey_session_deletes`, `::test_passkeys_can_be_deleted_only_by_their_owner`; `test_authz_sweep.py` (`me_delete_passkey`); `apps/web/e2e/passkeys.spec.ts` › "delete a passkey".
+- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-L4): a dangling `passkey-prf` slot's credential ID can be registered again from an email-code session, and that passkey then counts as unlocking. Open.
 
 ### G2-L6 — Undocumented first-contact situations
 
@@ -302,6 +305,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - Clients can see this in their own replay. Have a client refuse to seal new data while the last removal of a key-holding member, or of a full-project processor, is not followed by an `epoch` record. This narrows limit 17 (a server that withholds both records is still limit 4).
 - **Scope:** code (optionally a SHOULD in YGG1 §12.5), docs.
 - **Resolution:** **Noted in batch 1** (YGG1 1.2 §12.5, PR #101: a client SHOULD NOT seal under the current epoch while a removal waits for its rotation). **Fixed in batch 2** (PR #102): `pendingRotation` (`apps/web/src/crypto/keyChanges.ts`) over the replayed key changes; `sealSmall`, `sealAsset`, `sealJobParameters` and `sealExportParameters` refuse with `rotation-pending`, which the page explains. Limit 17 and §4 of the threat model say what it narrows. Test: `apps/web/src/crypto/members.test.ts` › "seals nothing new while a removal waits for its rotation (G2-I2)".
+- **Reopened by the G2 review, round 1** ([g2-review-1.md](g2-review-1.md), finding R1-M2): `keyChanges` labelled a removal from the final state, so a server-chosen user ID equal to an invitation or processor ID hid a member's removal from `pendingRotation`. Fixed by YGG1 1.3's one ID namespace per log and per-record labels (R1-M2, PR #108).
 
 ### G2-I3 — Output signatures do not bind a derived asset to its job or target
 
@@ -374,7 +378,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 | Finding | Batch | Resolution |
 | --- | --- | --- |
 | G2-H1 | 1 (format), 2 | Fixed (YGG1 1.2 §15.1, PR #101; adopted in batch 2, PR #102) |
-| G2-H2 | 1 (format), 2 | Fixed (YGG1 1.2 §4.3, §6.1, PR #101; adopted in batch 2, PR #102) |
+| G2-H2 | 1 (format), 2 | Fixed (YGG1 1.2 §4.3, §6.1, PR #101; adopted in batch 2, PR #102); **reopened** by R1-H1 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PR #108) |
 | G2-M1 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M3 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
@@ -384,11 +388,11 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M7 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`) |
 | G2-L1 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`, `upload/sealing.test.ts`) |
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
-| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
+| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102); **reopened** by R1-M3 ([g2-review-1.md](g2-review-1.md)) |
 | G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |
-| G2-L5 | 7 | Fixed (batch 7, PR #107; `apps/api/tests/test_auth_passkeys.py`, `test_authz_sweep.py`, `e2e/passkeys.spec.ts`) |
+| G2-L5 | 7 | Fixed (batch 7, PR #107; `apps/api/tests/test_auth_passkeys.py`, `test_authz_sweep.py`, `e2e/passkeys.spec.ts`); **reopened** by R1-L4 ([g2-review-1.md](g2-review-1.md)) |
 | G2-L6 | 8 (5) | Documented (SDK README, PR #105; limit 3, YGG1 §14.4, PR #107) |
 | G2-I1 | 1 | Noted in YGG1 1.2 §4.2 (PR #101) |
-| G2-I2 | 1 (note), 2 | Noted in YGG1 1.2 §12.5 (PR #101); fixed in batch 2 (PR #102) |
+| G2-I2 | 1 (note), 2 | Noted in YGG1 1.2 §12.5 (PR #101); fixed in batch 2 (PR #102); **reopened** by R1-M2 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PR #108) |
 | G2-I3 | 8 | Documented (YGG1 §6.2, limit 19, PR #107) |
 | G2-I4 | 8 | Documented (YGG1 §11.5, limit 23, PR #107) |

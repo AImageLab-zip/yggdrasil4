@@ -169,9 +169,11 @@ def _summary(state: crypto.LogState) -> dict[str, Any]:
                 "ed25519": p.ed25519.hex(),
                 "access": p.access,
                 "active": p.active,
+                **({} if p.removed_epoch is None else {"removedEpoch": p.removed_epoch}),
             }
             for pid, p in state.processors.items()
         },
+        "formerMembers": dict(state.former_members),
         "epochs": {
             str(e): {"publicKey": x.public_key.hex(), "recordHash": x.record_hash.hex()}
             for e, x in state.epochs.items()

@@ -15,6 +15,7 @@ import {
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
+import { keyChanges, pendingRotation } from "./keyChanges.ts";
 import type { KeyCandidate } from "./service.ts";
 import { member, ProjectLog, person, rejection, sync } from "./testing.ts";
 
@@ -267,6 +268,66 @@ describe("removal", () => {
     await keys.openWrap(log.projectId, { epoch: 2, key: wrap.key, chain: [] });
     const sealed = await keys.sealSmall(log.projectId, object, new Uint8Array(1));
     expect(sealed.epoch).toBe(2);
+  });
+
+  it("admits no account whose ID the log uses for an invitation or a processor (R1-M2)", async () => {
+    const { keys, log } = await adminWorker();
+    const { bundle: other } = await member();
+    // The server mints the invitee's account with the ID of the invitation the admin's client
+    // drew, so that removing the member would later read as revoking the invitation.
+    const invitationId = uuidv7();
+    const email = "leaver@example.org";
+    await log.append({ type: "invitation", invitationId, email, role: "annotator" });
+    await sync(keys, log);
+    const colliding: KeyCandidate = {
+      userId: invitationId,
+      email,
+      invitationId,
+      x25519: other.x25519,
+      ed25519: other.ed25519,
+    };
+    expect((await keys.reviewKey(log.projectId, colliding)).kind).toBe("unknown");
+    const refused = keys.admitMember(log.projectId, colliding, { confirmed: true });
+    expect((await rejection(refused)).code).toBe("record-refused");
+    // Nor under a processor's ID; a log that admits one anyway does not replay.
+    const processorId = uuidv7();
+    await log.append({
+      type: "processor",
+      processorId,
+      entryId: "threshold",
+      descriptorSha256: new Uint8Array(32),
+      x25519: other.x25519,
+      ed25519: other.ed25519,
+      access: "per-job",
+    });
+    await sync(keys, log);
+    const asProcessor = { ...colliding, userId: processorId };
+    expect((await keys.reviewKey(log.projectId, asProcessor)).kind).toBe("unknown");
+    await log.append({ type: "member-key", ...asProcessor, invitationId });
+    expect((await sync(keys, log)).alert).toBe("invalid");
+  });
+
+  it("names each removal by what its subject was before it (R1-M2)", async () => {
+    const { log } = await adminWorker();
+    // A log of a server that minted a user ID equal to an invitation ID, read without replay:
+    // the member is what the removal removes, whatever the invitation map says afterwards.
+    const invitationId = uuidv7();
+    const someone = generateIdentity();
+    const before = log.entries.length;
+    await log.append({ type: "invitation", invitationId, email: "x@example.org", role: "viewer" });
+    await log.append({
+      type: "member-key",
+      userId: invitationId,
+      invitationId,
+      x25519: someone.x25519.publicKey,
+      ed25519: someone.ed25519.publicKey,
+    });
+    await log.append({ type: "removal", subjectId: invitationId });
+    const changes = keyChanges(log.entries);
+    expect(changes.slice(-2).map((c) => c.kind)).toEqual(["admitted", "removed"]);
+    // So the removal still waits for its rotation (G2-I2), which the label used to hide.
+    const state = await replayLog(log.projectId, log.entries.slice(0, before));
+    expect(pendingRotation(changes, state)?.subjectId).toBe(invitationId);
   });
 
   it("needs the current epoch key", async () => {

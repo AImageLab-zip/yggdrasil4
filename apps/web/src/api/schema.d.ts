@@ -4097,16 +4097,24 @@ export interface components {
             destination: components["schemas"]["Destination"];
             /**
              * Id
-             * @description The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`
-             *     and `export-key-grant` grants are bound to it. A new UUIDv7 when absent.
+             * Format: uuid
+             * @description The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`,
+             *     its `export-key-grant` grants and its statement are bound to it.
              */
-            id?: string | null;
+            id: string;
             /**
              * @description The parameters (formats, selected tasks, labels and statuses, licence, card text): a
              *     `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
              *     and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2).
              */
             parameters: components["schemas"]["GrantedPayload"];
+            /**
+             * @description The export statement the admin signed (YGG1 1.3 §6.3; review finding R1-H1): this ID,
+             *     worker, destination, days and parameters. The export worker verifies it against the signed
+             *     log and refuses the export otherwise; the server checks that it is the caller's, an admin's
+             *     of the log, and names this export.
+             */
+            statement: components["schemas"]["SignedStatement"];
             /**
              * Worker
              * Format: uuid
@@ -4354,6 +4362,11 @@ export interface components {
             progress: components["schemas"]["ygg_api__exports__api__Counters"];
             /** @description The project's slug and title (plaintext, spec §4), for the export manifest and card. */
             project: components["schemas"]["LeaseProject"];
+            /**
+             * @description The admin's signed export statement (YGG1 1.3 §6.3), which the worker verifies before it
+             *     opens any key; absent for exports created before 1.3, which workers refuse.
+             */
+            statement?: components["schemas"]["SignedStatement"] | null;
             totals: components["schemas"]["ygg_api__exports__api__Counters"];
         };
         /**
@@ -7000,6 +7013,24 @@ export interface components {
              * @description User ID of the signing admin; equals the record's signer.
              */
             signer: string;
+        };
+        /**
+         * SignedStatement
+         * @description A statement a member signed (`SignedStatement` in specs/common; YGG1 1.3 §6.3): what an
+         *     export or a job is to do, with the signer's Ed25519 signature. Plaintext (spec §4): workers
+         *     and processors verify it against the signed log before they open any key.
+         */
+        SignedStatement: {
+            /**
+             * Signature
+             * @description The signer's Ed25519 signature over `statement`.
+             */
+            signature: string;
+            /**
+             * Statement
+             * @description The statement's exact bytes.
+             */
+            statement: string;
         };
         /** SiteIn */
         SiteIn: {

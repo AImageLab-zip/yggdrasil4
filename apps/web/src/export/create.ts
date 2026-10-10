@@ -6,8 +6,11 @@
  * the draft; then the worker grants each object's key for that export (`export-key-grant`) and
  * the page posts the inputs in batches; then, for the `host` destination, a new link token (and,
  * when the admin protects the link, a code) goes with its sealed copy; then the start. After the
- * start the export no longer needs the browser. The export worker refuses parameters and grants
- * the server replays into another export or destination (review finding G2-H2).
+ * start the export no longer needs the browser. With the parameters goes the export statement the
+ * admin signs (YGG1 1.3): the export's ID, worker, destination, days and parameters. The export
+ * worker refuses parameters and grants the server replays into another export or destination
+ * (review finding G2-H2), and an export whose statement no admin signed as the lease states it,
+ * such as one the server sends to another destination with parameters of its own (R1-H1).
  *
  * An interrupted creation leaves a draft: `resume` posts what the draft lacks (the inputs it holds
  * are read back, so nothing is granted twice), sets the link and starts it, on the worker and
@@ -222,6 +225,7 @@ export async function createExport(
       options.worker,
       exportId,
       options.destination,
+      options.days,
       plaintext,
     );
     return unwrap(
@@ -237,6 +241,10 @@ export async function createExport(
             epoch: sealed.epoch,
             key: toBase64(sealed.key),
             ciphertext: toBase64(sealed.ciphertext),
+          },
+          statement: {
+            statement: toBase64(sealed.statement.statement),
+            signature: toBase64(sealed.statement.signature),
           },
         },
       }),

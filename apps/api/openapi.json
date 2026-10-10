@@ -2899,21 +2899,18 @@
             "description": "One of the destinations the worker's descriptor lists."
           },
           "id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`\nand `export-key-grant` grants are bound to it. A new UUIDv7 when absent.",
-            "title": "Id"
+            "description": "The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`,\nits `export-key-grant` grants and its statement are bound to it.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           },
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload",
             "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): a\n`bound-export-parameters` small object sealed at the current epoch, bound to the export ID\nand the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."
+          },
+          "statement": {
+            "$ref": "#/components/schemas/SignedStatement",
+            "description": "The export statement the admin signed (YGG1 1.3 \u00a76.3; review finding R1-H1): this ID,\nworker, destination, days and parameters. The export worker verifies it against the signed\nlog and refuses the export otherwise; the server checks that it is the caller's, an admin's\nof the log, and names this export."
           },
           "worker": {
             "description": "The export worker's registration ID.",
@@ -2923,9 +2920,11 @@
           }
         },
         "required": [
+          "id",
           "worker",
           "destination",
-          "parameters"
+          "parameters",
+          "statement"
         ],
         "title": "ExportCreateRequest",
         "type": "object"
@@ -3472,6 +3471,17 @@
           "project": {
             "$ref": "#/components/schemas/LeaseProject",
             "description": "The project's slug and title (plaintext, spec \u00a74), for the export manifest and card."
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The admin's signed export statement (YGG1 1.3 \u00a76.3), which the worker verifies before it\nopens any key; absent for exports created before 1.3, which workers refuse."
           },
           "totals": {
             "$ref": "#/components/schemas/ygg_api__exports__api__Counters"
@@ -8733,6 +8743,30 @@
           "signer"
         ],
         "title": "SignedRecord",
+        "type": "object"
+      },
+      "SignedStatement": {
+        "additionalProperties": false,
+        "description": "A statement a member signed (`SignedStatement` in specs/common; YGG1 1.3 \u00a76.3): what an\nexport or a job is to do, with the signer's Ed25519 signature. Plaintext (spec \u00a74): workers\nand processors verify it against the signed log before they open any key.",
+        "properties": {
+          "signature": {
+            "contentEncoding": "base64",
+            "description": "The signer's Ed25519 signature over `statement`.",
+            "title": "Signature",
+            "type": "string"
+          },
+          "statement": {
+            "contentEncoding": "base64",
+            "description": "The statement's exact bytes.",
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "signature"
+        ],
+        "title": "SignedStatement",
         "type": "object"
       },
       "SiteIn": {

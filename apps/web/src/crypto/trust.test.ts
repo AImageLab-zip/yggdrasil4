@@ -302,6 +302,52 @@ describe("key-change history", () => {
     expect(await kinds(again)).toEqual(["founded", "admitted", "epoch"]);
     expect(await again.logCursor(log.projectId)).toBe(3);
   });
+
+  it("replays a state kept before YGG1 1.3 from seq 1 again", async () => {
+    const known = await knownMember();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(known.bundle);
+    const leaving = person();
+    const invitationId = uuidv7();
+    await log.append({ type: "invitation", invitationId, email: "l@x.org", role: "viewer" });
+    await log.append({
+      type: "member-key",
+      userId: leaving.userId,
+      invitationId,
+      x25519: leaving.identity.x25519.publicKey,
+      ed25519: leaving.identity.ed25519.publicKey,
+    });
+    await log.append({ type: "removal", subjectId: leaving.userId });
+    await sync(known.keys, log);
+    const store = trustStore(
+      await trustStoreKey(known.identity, known.bundle.userId),
+      known.bundle.userId,
+      hex(known.bundle.ed25519),
+    );
+    const stored = await store.project(log.projectId);
+    if (!stored?.state) throw new Error("no state");
+    expect(stored.state.formerMembers.has(leaving.userId)).toBe(true);
+    // As kept before 1.3: no former members (nor removal epochs). Their IDs would be free again.
+    const { formerMembers: _, ...old } = stored.state;
+    await store.saveProject(log.projectId, { ...stored, state: old as typeof stored.state });
+    const again = await known.reopen();
+    expect(await again.logCursor(log.projectId)).toBe(0);
+    expect(await sync(again, log)).toMatchObject({ alert: null, head: 6 });
+    const rebuilt = await store.project(log.projectId);
+    expect(rebuilt?.state?.formerMembers.has(leaving.userId)).toBe(true);
+    // The removed member's ID stays reserved: a processor under it is refused.
+    await log.append({
+      type: "processor",
+      processorId: leaving.userId,
+      entryId: "threshold",
+      descriptorSha256: new Uint8Array(32),
+      x25519: leaving.identity.x25519.publicKey,
+      ed25519: leaving.identity.ed25519.publicKey,
+      access: "per-job",
+    });
+    expect(await sync(again, log)).toMatchObject({ alert: "invalid" });
+  });
 });
 
 describe("forgetting a project", () => {

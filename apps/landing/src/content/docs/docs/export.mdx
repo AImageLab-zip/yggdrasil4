@@ -14,10 +14,10 @@ The data is encrypted in members' browsers, and the server cannot read it. An ex
 A project registers the export worker it trusts on its Export page, once. There are two kinds, and the choice decides who can see the data:
 
 - **This server's export worker** is run by the operator of this server and is on by default. **The server's operator can see the data while it is packaged**, and the archive is kept on this server, unencrypted, until it expires. Registering it takes one click.
-- **A worker your institution runs**, on its own machine: only your institution can see the data while it is packaged, and the archive is kept on this server or on the worker's own storage. Setup: install the processor SDK, make keys and register them (the <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a>, "Export worker").
+- **A worker your institution runs**, on its own machine: only your institution can see the data while it is packaged, and the archive is kept on the worker's own storage (or, if your institution registers a descriptor that allows it, on this server). Setup: install the processor SDK, make keys and register them (the <a href={sourceFile("sdk/python-processor/README.md")}>SDK README</a>, "Export worker").
 
 Registering this server's worker shows what it means first: the operator of this server can see the exported data while it is packaged, and the archive is readable on the server (by anyone with the link, the operator and anyone with access to its storage) until it is deleted. The project's audit log records `export.operator-visible` for each export it packages.
-An institution-run worker keeps the host out: the host never holds its keys. If it also writes the archive to its own storage (the `worker` destination), the export never exists in the clear on this server at all.
+An institution-run worker keeps the host out: the host never holds its keys. If it also writes the archive to its own storage (the `worker` destination, the only one the worker the SDK ships offers), the export never exists in the clear on this server at all. Your browser signs each export's destination and choices, and the worker refuses an export no admin signed, so the server cannot send it elsewhere.
 
 Registering signs a record in your browser, as for processors: what is signed (the worker's keys and the SHA-256 of its descriptor) is shown first. When a worker is upgraded to a version with other formats, its descriptor changes and its registration stops working: the Export page says so, and an admin registers it again.
 

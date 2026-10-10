@@ -11,6 +11,7 @@ import {
   openSmallObject,
   randomObjectKey,
   ready,
+  rotateEpoch,
   sealBoundObject,
   sealKey,
   uuidv7,
@@ -369,6 +370,49 @@ describe("annotation payloads", () => {
       },
     };
   }
+
+  it("refuses what a removed processor seals to an epoch after its removal (R1-L2)", async () => {
+    const project = await keyedProject();
+    const { keys, projectId, log } = project;
+    const processor = await processorOf(project);
+    const before = await processorPayload(project, processor);
+    // Removed (a full-project processor's removal rotates), its signing key kept by someone.
+    await log.append({ type: "removal", subjectId: processor.processorId });
+    const { next, chainEntry } = await rotateEpoch(projectId, project.epoch);
+    await log.publishEpoch(next);
+    await sync(keys, log);
+    const key = await wrapEpochKeyFor(projectId, next, project.bundle.x25519);
+    await keys.openWrap(projectId, { epoch: 2, key, chain: [chainEntry] });
+    const later = await processorPayload(project, processor);
+    const context = {
+      type: "annotation-payload",
+      projectId,
+      targetKind: later.target.kind,
+      targetId: later.target.id,
+      task: later.task,
+    } as BoundContext;
+    const out = await processor.seal(
+      next,
+      later.id,
+      encoder.encode(JSON.stringify(PAYLOAD)),
+      context,
+      1,
+    );
+    const after: EncryptedPayload = {
+      ...later,
+      payload: {
+        enc: toBase64(out.ciphertext),
+        epoch: 2,
+        keyMode: "sealed",
+        sealedKey: toBase64(out.sealedKey),
+        signature: toBase64(out.signature),
+      },
+    };
+    expect(await keys.openAnnotations(projectId, [before, after])).toEqual([
+      { id: before.id, revision: 1, payload: PAYLOAD, signer: processor.processorId },
+      { id: after.id, revision: 1, error: "rejected" },
+    ]);
+  });
 
   it("refuses a processor's payload the processor did not sign (M2)", async () => {
     const project = await keyedProject();

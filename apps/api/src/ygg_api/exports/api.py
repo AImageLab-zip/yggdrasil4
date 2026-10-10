@@ -51,7 +51,7 @@ from ygg_api.processors.api import (
 from ygg_api.processors.models import Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import GrantedPayload, SignedJobError, is_none, utc
 from ygg_api.projects.models import Project, ProjectStatus, Site
-from ygg_api.schema import UUID7, ApiModel
+from ygg_api.schema import UUID7, ApiModel, SignedStatement
 from ygg_api.settings import Settings
 from ygg_api.storage import AppStorage
 
@@ -121,6 +121,9 @@ class ExportLease(ApiModel):
     destination: Destination
     days: int
     parameters: GrantedPayload
+    statement: Annotated[SignedStatement | None, Field(exclude_if=is_none)] = None
+    """The admin's signed export statement (YGG1 1.3 §6.3), which the worker verifies before it
+    opens any key; absent for exports created before 1.3, which workers refuse."""
     totals: Counters
     progress: Counters
     parts: Annotated[list[ArchivePart] | None, Field(exclude_if=is_none)] = None
@@ -205,6 +208,11 @@ def _lease_out(
         destination=export.destination,
         days=export.days,
         parameters=GrantedPayload.model_validate(export.parameters),
+        statement=(
+            None
+            if export.statement is None or export.statement_signature is None
+            else SignedStatement(statement=export.statement, signature=export.statement_signature)
+        ),
         totals=Counters(objects=export.objects_total, bytes=export.bytes_total),
         progress=Counters(objects=export.objects_done, bytes=export.bytes_done),
         parts=kept or None,

@@ -1,6 +1,7 @@
-// Writes the deterministic test vectors of YGG1 1.1 to specs/ygg1/vectors (specs/ygg1 §9.1):
-// context-bound small objects, bound grants and wraps, key modes, output signatures and log
-// anchors. Runs after gen-key-vectors.ts, whose signed log the signatures and anchors reuse.
+// Writes the deterministic test vectors of YGG1 1.1 to 1.3 to specs/ygg1/vectors (specs/ygg1
+// §9.1): context-bound small objects, bound grants and wraps, key modes, output signatures, log
+// anchors and (1.3) signed statements. Runs after gen-key-vectors.ts, whose signed log the
+// signatures, statements and anchors reuse.
 // Run through `make gen`; CI fails if the committed vectors drift.
 
 import { readFileSync } from "node:fs";
@@ -27,6 +28,18 @@ import { NO_PARAMETERS_HASH, parametersHash } from "../src/parameters.ts";
 import { type LogRecord, type RecordBody, recordHash, signRecord } from "../src/record.ts";
 import { sealSmallObjectWithNonce } from "../src/small.ts";
 import { ready } from "../src/sodium.ts";
+import {
+  type ExportStatement,
+  encodeExportStatement,
+  encodeJobStatement,
+  grantsDigest,
+  type JobStatement,
+  type StatementGrant,
+  signExportStatement,
+  signJobStatement,
+  statementHash,
+  statementParameters,
+} from "../src/statement.ts";
 import { fromHex, type Mutation, seeded, toHex, write } from "./vector-util.ts";
 
 await ready();
@@ -671,28 +684,496 @@ write("key-modes.json", {
   cases: modes,
 });
 
-// Processor output signatures (§6.2).
+// Signed export and job statements (§6.3, YGG1 1.3).
 
-const epoch3Public = publicKeyOf(seeded("log epoch 3", 32));
-async function sealedKeyFor(objectId: string): Promise<Uint8Array> {
+const alice = identity("alice");
+const signers = {
+  bob: { userId: log.people.bob?.userId ?? "", keys: identity("bob after reset") },
+  bobOldKey: { userId: log.people.bob?.userId ?? "", keys: identity("bob") },
+  alice: { userId: log.people.alice?.userId ?? "", keys: alice },
+  carol: { userId: log.people.carol?.userId ?? "", keys: identity("carol") },
+  dave: { userId: log.people.dave?.userId ?? "", keys: identity("dave") },
+};
+const statementIds = {
+  worker: "0190f8a6-7000-7000-8000-000000000001",
+  processor: "0190f8a6-7000-7000-8000-000000000002",
+  exportParameters: ids.exportParameters,
+  jobParameters: ids.jobParameters,
+  series: ids.series,
+  asset: ids.asset,
+  patient: ids.patient,
+};
+const exportCiphertext = seeded("v1.3 export parameters", 97);
+const jobCiphertext = seeded("v1.3 job parameters", 71);
+const exportParameters = statementParameters({
+  id: statementIds.exportParameters,
+  epoch: 3,
+  ciphertext: exportCiphertext,
+});
+const jobParameters = statementParameters({
+  id: statementIds.jobParameters,
+  epoch: 3,
+  ciphertext: jobCiphertext,
+});
+const statementGrants: StatementGrant[] = [ids.asset, ids.series, ids.study].map((objectId, i) => ({
+  objectId,
+  epoch: 3 - (i % 2),
+  key: seeded(`v1.3 grant ${objectId}`, 80),
+}));
+const jobGrants = grantsDigest(statementGrants);
+const hexParameters = (p: typeof exportParameters) => ({
+  id: p.id,
+  epoch: p.epoch,
+  sha256: toHex(p.sha256),
+});
+type Signer = keyof typeof signers;
+
+const exportFields = (over: Partial<ExportStatement> = {}): ExportStatement => ({
+  root,
+  exportId: ids.export,
+  signer: signers.bob.userId,
+  workerId: statementIds.worker,
+  destination: "worker",
+  days: 7,
+  parameters: exportParameters,
+  ...over,
+});
+function exportVector(name: string, signer: Signer, over: Partial<ExportStatement> = {}) {
+  const fields = exportFields({ signer: signers[signer].userId, ...over });
+  const signed = signExportStatement(signers[signer].keys.ed25519.privateKey, fields);
+  return {
+    name,
+    seed: toHex(signers[signer].keys.ed25519.privateKey),
+    fields: {
+      exportId: fields.exportId,
+      signer: fields.signer,
+      workerId: fields.workerId,
+      destination: fields.destination,
+      days: fields.days,
+      parameters: hexParameters(fields.parameters),
+    },
+    statement: toHex(signed.statement),
+    signature: toHex(signed.signature),
+  };
+}
+const jobTargets = [
+  { kind: "series" as const, id: statementIds.series },
+  { kind: "asset" as const, id: statementIds.asset },
+];
+const jobFields = (over: Partial<JobStatement> = {}): JobStatement => ({
+  root,
+  jobId: ids.job,
+  signer: signers.alice.userId,
+  processorId: statementIds.processor,
+  targets: jobTargets,
+  parameters: jobParameters,
+  grants: jobGrants,
+  ...over,
+});
+function jobVector(name: string, signer: Signer, over: Partial<JobStatement> = {}) {
+  const fields = jobFields({ signer: signers[signer].userId, ...over });
+  const signed = signJobStatement(signers[signer].keys.ed25519.privateKey, fields);
+  return {
+    name,
+    seed: toHex(signers[signer].keys.ed25519.privateKey),
+    fields: {
+      jobId: fields.jobId,
+      signer: fields.signer,
+      processorId: fields.processorId,
+      targets: fields.targets,
+      parameters: fields.parameters ? hexParameters(fields.parameters) : null,
+      grants:
+        fields.grants === null ? null : statementGrants.map((g) => ({ ...g, key: toHex(g.key) })),
+      grantsDigest:
+        fields.grants === null
+          ? null
+          : { count: fields.grants.count, sha256: toHex(fields.grants.sha256) },
+    },
+    statement: toHex(signed.statement),
+    signature: toHex(signed.signature),
+  };
+}
+const exportHost = exportVector("host", "bob", { destination: "host", days: 30 });
+const exportWorker = exportVector("worker", "bob");
+const jobPerJob = jobVector("per-job", "alice");
+const jobFullProject = jobVector("full-project", "bob", {
+  targets: [{ kind: "patient", id: statementIds.patient }],
+  parameters: null,
+  grants: null,
+});
+const withByte = (hex: string, offset: number, value: number) => {
+  const bytes = fromHex(hex);
+  bytes[offset] = value;
+  return toHex(bytes);
+};
+const flipHex = (hex: string, offset: number) =>
+  withByte(hex, offset, (fromHex(hex)[offset] ?? 0) ^ 1);
+const exportHostBytes = fromHex(exportHost.statement);
+const destinationOffset = 11 + 1 + 32 + 48;
+// The per-job statement's two targets as encoded (ID order), then swapped or repeated.
+const jobBytes = fromHex(jobPerJob.statement);
+const targetsAt = 9 + 32 + 48 + 2;
+const firstTarget = jobBytes.slice(targetsAt, targetsAt + 1 + 6 + 16);
+const secondTarget = jobBytes.slice(targetsAt + 23, targetsAt + 23 + 1 + 5 + 16);
+const rest = jobBytes.slice(targetsAt + 23 + 22);
+const head = jobBytes.slice(0, targetsAt);
+const reordered = toHex(new Uint8Array([...head, ...secondTarget, ...firstTarget, ...rest]));
+const repeated = new Uint8Array([...head, ...firstTarget, ...firstTarget, ...rest]);
+const regionKind = (() => {
+  // A third kind, `region`, of the same length as `series` (6 bytes), in place of the first.
+  const bytes = jobBytes.slice();
+  bytes.set(new TextEncoder().encode("region"), targetsAt + 1);
+  return toHex(bytes);
+})();
+const flagAt = targetsAt + 23 + 22;
+const otherGrants = grantsDigest(
+  statementGrants.map((g, i) => (i === 0 ? { ...g, key: seeded("v1.3 operator grant", 80) } : g)),
+);
+write("statements.json", {
+  description:
+    "YGG1 1.3 signed export and job statements (specs/ygg1 §6.3, §9.1). Statements are verified against the state keys-log.json's entries replay to (`root` that state's root; bob, with his keys after the reset, is its only admin; alice is a member; carol was removed; dave never joined). A positive vector's `fields` encode to `statement` (targets and grants in any order; the encoder sorts them) and its signer's `seed` signs it to `signature`; `fields.parameters.sha256` is the SHA-256 of `parametersCiphertext`, and `grantsDigest` that of `grants`. A negative vector verifies `base` with `expected` fields merged over the base's (or `root` replacing the state's root), or with `statement` and/or `signature` replaced, and expects `error`. `invalid` lists fields an encoder MUST refuse (`invalid-argument`).",
+  root: toHex(root),
+  exportParametersCiphertext: toHex(exportCiphertext),
+  jobParametersCiphertext: toHex(jobCiphertext),
+  export: {
+    positive: [exportHost, exportWorker],
+    negative: [
+      {
+        name: "another-export",
+        base: "host",
+        expected: { exportId: ids.other },
+        error: "rejected",
+      },
+      {
+        name: "another-worker",
+        base: "host",
+        expected: { workerId: ids.other },
+        error: "rejected",
+      },
+      {
+        name: "another-destination",
+        base: "worker",
+        expected: { destination: "host" },
+        error: "rejected",
+      },
+      { name: "another-days", base: "host", expected: { days: 7 }, error: "rejected" },
+      {
+        name: "another-parameters",
+        base: "host",
+        expected: { parameters: { ...hexParameters(exportParameters), id: ids.other } },
+        error: "rejected",
+      },
+      {
+        name: "another-parameters-epoch",
+        base: "host",
+        expected: { parameters: { ...hexParameters(exportParameters), epoch: 2 } },
+        error: "rejected",
+      },
+      {
+        name: "another-parameters-object",
+        base: "host",
+        expected: {
+          parameters: { ...hexParameters(exportParameters), sha256: toHex(sha256(jobCiphertext)) },
+        },
+        error: "rejected",
+      },
+      { name: "another-root", base: "host", root: toHex(otherRoot), error: "rejected" },
+      {
+        name: "signer-not-admin",
+        base: "host",
+        ...pick(exportVector("x", "alice", { destination: "host", days: 30 })),
+        error: "rejected",
+      },
+      {
+        name: "signer-removed",
+        base: "host",
+        ...pick(exportVector("x", "carol", { destination: "host", days: 30 })),
+        error: "rejected",
+      },
+      {
+        name: "signer-never-a-member",
+        base: "host",
+        ...pick(exportVector("x", "dave", { destination: "host", days: 30 })),
+        error: "rejected",
+      },
+      {
+        name: "signer-old-key",
+        base: "host",
+        ...pick(exportVector("x", "bobOldKey", { destination: "host", days: 30 })),
+        error: "authentication-failed",
+      },
+      {
+        name: "flipped-signature",
+        base: "host",
+        signature: flipHex(exportHost.signature, 7),
+        error: "authentication-failed",
+      },
+      {
+        name: "destination-changed-after-signing",
+        base: "worker",
+        statement: toHex(encodeExportStatement(exportFields({ destination: "host" }))),
+        expected: { destination: "host" },
+        error: "authentication-failed",
+      },
+      {
+        name: "trailing-byte",
+        base: "host",
+        statement: `${exportHost.statement}00`,
+        error: "malformed",
+      },
+      {
+        name: "short",
+        base: "host",
+        statement: exportHost.statement.slice(0, -2),
+        error: "malformed",
+      },
+      {
+        name: "another-domain",
+        base: "host",
+        statement: flipHex(exportHost.statement, 6),
+        error: "malformed",
+      },
+      {
+        name: "another-version",
+        base: "host",
+        statement: withByte(exportHost.statement, 11, 2),
+        error: "malformed",
+      },
+      { name: "job-statement", base: "host", statement: jobPerJob.statement, error: "malformed" },
+      {
+        name: "zero-days",
+        base: "host",
+        statement: withByte(exportHost.statement, destinationOffset + 1 + 4, 0),
+        error: "malformed",
+      },
+      {
+        name: "bad-destination",
+        base: "host",
+        statement: withByte(exportHost.statement, destinationOffset + 1, 0x48),
+        error: "malformed",
+      },
+      {
+        name: "parameters-epoch-zero",
+        base: "host",
+        statement: toHex(
+          new Uint8Array([
+            ...exportHostBytes.slice(0, exportHostBytes.length - 36),
+            0,
+            0,
+            0,
+            0,
+            ...exportHostBytes.slice(exportHostBytes.length - 32),
+          ]),
+        ),
+        error: "malformed",
+      },
+    ],
+  },
+  job: {
+    positive: [jobPerJob, jobFullProject],
+    negative: [
+      { name: "another-job", base: "per-job", expected: { jobId: ids.other }, error: "rejected" },
+      {
+        name: "another-processor",
+        base: "per-job",
+        expected: { processorId: ids.other },
+        error: "rejected",
+      },
+      {
+        name: "another-target",
+        base: "per-job",
+        expected: { targets: [jobTargets[0], { kind: "asset", id: ids.other }] },
+        error: "rejected",
+      },
+      {
+        name: "another-target-kind",
+        base: "per-job",
+        expected: { targets: [jobTargets[0], { kind: "annotation", id: statementIds.asset }] },
+        error: "rejected",
+      },
+      {
+        name: "a-target-missing",
+        base: "per-job",
+        expected: { targets: [jobTargets[0]] },
+        error: "rejected",
+      },
+      {
+        name: "parameters-missing",
+        base: "per-job",
+        expected: { parameters: null },
+        error: "rejected",
+      },
+      {
+        name: "parameters-added",
+        base: "full-project",
+        expected: { parameters: hexParameters(jobParameters) },
+        error: "rejected",
+      },
+      {
+        name: "another-parameters-object",
+        base: "per-job",
+        expected: {
+          parameters: { ...hexParameters(jobParameters), sha256: toHex(sha256(exportCiphertext)) },
+        },
+        error: "rejected",
+      },
+      {
+        name: "another-grant",
+        base: "per-job",
+        expected: { grantsDigest: { count: otherGrants.count, sha256: toHex(otherGrants.sha256) } },
+        error: "rejected",
+      },
+      {
+        name: "a-grant-missing",
+        base: "per-job",
+        expected: { grantsDigest: { count: 2, sha256: toHex(jobGrants.sha256) } },
+        error: "rejected",
+      },
+      {
+        name: "grants-of-a-full-project-job",
+        base: "full-project",
+        expected: { grantsDigest: { count: jobGrants.count, sha256: toHex(jobGrants.sha256) } },
+        error: "rejected",
+      },
+      {
+        name: "no-grants-for-a-per-job-job",
+        base: "per-job",
+        expected: { grantsDigest: null },
+        error: "rejected",
+      },
+      { name: "another-root", base: "per-job", root: toHex(otherRoot), error: "rejected" },
+      {
+        name: "signer-removed",
+        base: "per-job",
+        ...pick(jobVector("x", "carol")),
+        error: "rejected",
+      },
+      {
+        name: "signer-never-a-member",
+        base: "per-job",
+        ...pick(jobVector("x", "dave")),
+        error: "rejected",
+      },
+      {
+        name: "signer-old-key",
+        base: "per-job",
+        ...pick(jobVector("x", "bobOldKey")),
+        error: "authentication-failed",
+      },
+      {
+        name: "flipped-signature",
+        base: "per-job",
+        signature: flipHex(jobPerJob.signature, 40),
+        error: "authentication-failed",
+      },
+      { name: "targets-out-of-order", base: "per-job", statement: reordered, error: "malformed" },
+      { name: "repeated-target", base: "per-job", statement: toHex(repeated), error: "malformed" },
+      { name: "unknown-target-kind", base: "per-job", statement: regionKind, error: "malformed" },
+      {
+        name: "no-targets",
+        base: "per-job",
+        statement: toHex(new Uint8Array([...jobBytes.slice(0, targetsAt - 2), 0, 0, ...rest])),
+        error: "malformed",
+      },
+      {
+        name: "bad-parameters-flag",
+        base: "per-job",
+        statement: withByte(jobPerJob.statement, flagAt, 2),
+        error: "malformed",
+      },
+      {
+        name: "trailing-byte",
+        base: "per-job",
+        statement: `${jobPerJob.statement}00`,
+        error: "malformed",
+      },
+      {
+        name: "export-statement",
+        base: "per-job",
+        statement: exportHost.statement,
+        error: "malformed",
+      },
+    ],
+  },
+  invalid: {
+    export: [
+      { name: "upper-case-destination", fields: { destination: "Host" } },
+      { name: "empty-destination", fields: { destination: "" } },
+      { name: "zero-days", fields: { days: 0 } },
+      { name: "too-many-days", fields: { days: 256 } },
+      {
+        name: "parameters-epoch-zero",
+        fields: { parameters: { ...hexParameters(exportParameters), epoch: 0 } },
+      },
+      { name: "export-id-not-v7", fields: { exportId: "0190f8a6-1000-4000-8000-000000000001" } },
+    ],
+    job: [
+      { name: "no-targets", fields: { targets: [] } },
+      { name: "repeated-target", fields: { targets: [jobTargets[0], jobTargets[0]] } },
+      {
+        name: "same-id-two-kinds",
+        fields: { targets: [jobTargets[0], { kind: "patient", id: statementIds.series }] },
+      },
+      {
+        name: "unknown-target-kind",
+        fields: { targets: [{ kind: "region", id: statementIds.series }] },
+      },
+      {
+        name: "short-grants-digest",
+        fields: { grantsDigest: { count: 3, sha256: toHex(jobGrants.sha256.subarray(0, 31)) } },
+      },
+    ],
+    grants: [
+      {
+        name: "granted-twice",
+        grants: [statementGrants[0], statementGrants[0]].map((g) => ({
+          ...g,
+          key: toHex(g?.key ?? new Uint8Array()),
+        })),
+      },
+      { name: "short-key", grants: [{ ...statementGrants[0], key: toHex(seeded("short", 79)) }] },
+      {
+        name: "epoch-zero",
+        grants: [
+          {
+            ...statementGrants[0],
+            epoch: 0,
+            key: toHex(statementGrants[0]?.key ?? new Uint8Array()),
+          },
+        ],
+      },
+    ],
+  },
+});
+function pick(vector: { statement: string; signature: string }) {
+  return { statement: vector.statement, signature: vector.signature };
+}
+if (encodeJobStatement(jobFields()).length !== jobBytes.length) throw new Error("job encoding");
+
+// Processor output signatures (§6.2): version 1 (1.1) and version 2 (1.3), sealed to epoch 2, at
+// which keys-log.json removes its processor (§6.2: an output of a later epoch is rejected).
+
+async function sealedKeyFor(objectId: string, epoch = 2): Promise<Uint8Array> {
   return sealKeyWithEphemeral(
-    epoch3Public,
+    publicKeyOf(seeded(`log epoch ${epoch}`, 32)),
     seeded(`v1.1 output key ${objectId}`, 32),
-    { purpose: "object-key", subjectId: objectId, epoch: 3 },
-    seeded(`ephemeral v1.1 output ${objectId}`, 32),
+    { purpose: "object-key", subjectId: objectId, epoch },
+    seeded(`ephemeral v1.1 output ${objectId} ${epoch}`, 32),
   );
 }
+const jobStatementHash = statementHash(fromHex(jobPerJob.statement));
 const outputs: Record<string, unknown>[] = [];
 async function output(
   name: string,
   fields: Omit<Output, "root" | "processorId" | "sealedKey" | "epoch">,
-): Promise<void> {
+  epoch = 2,
+): Promise<Output> {
   const full: Output = {
     ...fields,
     root,
     processorId: log.processor.processorId,
-    epoch: 3,
-    sealedKey: await sealedKeyFor(fields.objectId),
+    epoch,
+    sealedKey: await sealedKeyFor(fields.objectId, epoch),
   };
   outputs.push({
     name,
@@ -702,48 +1183,67 @@ async function output(
     epoch: full.epoch,
     sealedKey: toHex(full.sealedKey),
     content: toHex(full.content),
+    statementHash: full.statementHash ? toHex(full.statementHash) : null,
     message: toHex(outputMessage(full)),
     signature: toHex(signOutput(processorKeys.ed25519.privateKey, full)),
   });
+  return full;
 }
 const outputAsset = "0190f8a6-5000-7000-8000-000000000001";
 const outputAnnotation = "0190f8a6-5000-7000-8000-000000000002";
-await output("asset", {
-  type: "asset",
-  objectId: outputAsset,
-  content: buildHeader("sealed", 3, 70_000, seeded("v1.1 output prefix", 15)),
-});
-await output("annotation-payload", {
-  type: "annotation-payload",
-  objectId: outputAnnotation,
-  revision: 1,
-  content: seeded("v1.1 output payload", 120),
-});
-await output("job-log", {
-  type: "job-log",
-  objectId: "0190f8a6-5000-7000-8000-000000000003",
-  content: seeded("v1.1 output log line", 75),
-});
-const alice = identity("alice");
-const forgedAsset: Output = {
+const assetHeader = buildHeader("sealed", 2, 70_000, seeded("v1.1 output prefix", 15));
+for (const statement of [null, jobStatementHash]) {
+  const suffix = statement ? "-v2" : "";
+  await output(`asset${suffix}`, {
+    type: "asset",
+    objectId: outputAsset,
+    content: assetHeader,
+    statementHash: statement,
+  });
+  await output(`annotation-payload${suffix}`, {
+    type: "annotation-payload",
+    objectId: outputAnnotation,
+    revision: 1,
+    content: seeded("v1.1 output payload", 120),
+    statementHash: statement,
+  });
+  await output(`job-log${suffix}`, {
+    type: "job-log",
+    objectId: "0190f8a6-5000-7000-8000-000000000003",
+    content: seeded("v1.1 output log line", 75),
+    statementHash: statement,
+  });
+}
+// The removed processor's key signs an output sealed to epoch 3, after its removal at epoch 2.
+const afterRemoval: Output = {
   root,
   processorId: log.processor.processorId,
   type: "asset",
   objectId: outputAsset,
   epoch: 3,
+  sealedKey: await sealedKeyFor(outputAsset, 3),
+  content: assetHeader,
+  statementHash: jobStatementHash,
+};
+const forgedAsset: Output = {
+  root,
+  processorId: log.processor.processorId,
+  type: "asset",
+  objectId: outputAsset,
+  epoch: 2,
   sealedKey: await sealedKeyFor(outputAsset),
-  content: buildHeader("sealed", 3, 70_000, seeded("v1.1 output prefix", 15)),
+  content: assetHeader,
 };
 const otherSealedKey = await sealKeyWithEphemeral(
-  epoch3Public,
+  publicKeyOf(seeded("log epoch 2", 32)),
   seeded("v1.1 operator key", 32),
-  { purpose: "object-key", subjectId: outputAsset, epoch: 3 },
+  { purpose: "object-key", subjectId: outputAsset, epoch: 2 },
   seeded("ephemeral v1.1 operator", 32),
 );
 const assetSignature = fromHex(String(outputs[0]?.signature));
 write("output-signatures.json", {
   description:
-    "YGG1 1.1 processor output signatures (specs/ygg1 §6.2, §9.1). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to. A negative vector verifies `base` with overrides (`root` replaces the state's root) and expects `error`.",
+    "YGG1 processor output signatures (specs/ygg1 §6.2, §9.1): version 1 (1.1) and, with a `statementHash`, version 2 (1.3; the hash of statements.json's per-job statement). The signer is keys-log.json's processor, the root that of keys-log.json, and a reader verifies against the state keys-log.json's entries replay to, in which the processor was removed at epoch 2; the positive outputs are sealed to epoch 2. A negative vector verifies `base` with overrides (`root` replaces the state's root; a `statementHash` of null verifies as version 1) and expects `error`.",
   processorId: log.processor.processorId,
   processorSeed: toHex(processorKeys.ed25519.privateKey),
   processorPublicKey: toHex(processorKeys.ed25519.publicKey),
@@ -769,7 +1269,7 @@ write("output-signatures.json", {
       revision: 2,
       error: "authentication-failed",
     },
-    { name: "another-epoch", base: "asset", epoch: 2, error: "authentication-failed" },
+    { name: "another-epoch", base: "asset", epoch: 1, error: "authentication-failed" },
     {
       name: "another-content",
       base: "annotation-payload",
@@ -795,6 +1295,38 @@ write("output-signatures.json", {
       base: "asset",
       sealedKey: toHex(otherSealedKey.subarray(0, 79)),
       error: "invalid-argument",
+    },
+    {
+      name: "version-2-read-as-version-1",
+      base: "asset-v2",
+      statementHash: null,
+      error: "authentication-failed",
+    },
+    {
+      name: "version-1-read-as-version-2",
+      base: "asset",
+      statementHash: toHex(jobStatementHash),
+      error: "authentication-failed",
+    },
+    {
+      name: "another-statement",
+      base: "annotation-payload-v2",
+      statementHash: toHex(statementHash(fromHex(jobFullProject.statement))),
+      error: "authentication-failed",
+    },
+    {
+      name: "short-statement-hash",
+      base: "job-log-v2",
+      statementHash: toHex(jobStatementHash.subarray(0, 31)),
+      error: "invalid-argument",
+    },
+    {
+      name: "after-removal",
+      base: "asset-v2",
+      epoch: 3,
+      sealedKey: toHex(afterRemoval.sealedKey),
+      signature: toHex(signOutput(processorKeys.ed25519.privateKey, afterRemoval)),
+      error: "rejected",
     },
   ],
 });

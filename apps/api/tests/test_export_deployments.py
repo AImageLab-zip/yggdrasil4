@@ -50,7 +50,7 @@ from ygg_api.exports.models import BundledWorker as BundledRow
 from ygg_api.exports.models import Export
 from ygg_api.processors.models import Processor
 from ygg_api.projects.models import Project
-from yggdrasil_processor.export import WorkerSettings
+from yggdrasil_processor.export import DESCRIPTOR, WorkerSettings
 from yggdrasil_processor.export.bundled import BUNDLED_DESCRIPTOR, BundledWorker, StorageEndpoint
 from yggdrasil_processor.keys import ProcessorKeys
 from yggdrasil_processor.trust import TrustError
@@ -453,7 +453,8 @@ async def test_an_institution_run_worker(
     bundled = await bundled_worker(rig, bundled_state)
     await bundled.announce()
 
-    registered = await register(rig, keys, DESCRIPTOR_BYTES)
+    # The descriptor the SDK ships: the `worker` destination only (review finding R1-H1).
+    registered = await register(rig, keys, DESCRIPTOR.read_bytes())
     rig.worker_id, rig.token, rig.keys = registered["id"], registered["token"], keys
     item = await patient_with(rig, "I-1", assets=2)
     root = await rig.root()
@@ -476,7 +477,7 @@ async def test_an_institution_run_worker(
         checked = await worker_process(origin, "check", *common, token=rig.token)
         out, err = await checked.communicate()
         assert checked.returncode == 0, err.decode()
-        assert json.loads(out)["destinations"] == ["host", "worker"]
+        assert json.loads(out)["destinations"] == ["worker"]
         once = await worker_process(
             origin, "run", *common, "--once", "--wait", "5", token=rig.token
         )

@@ -4,10 +4,11 @@ import { authenticationFailed, invalidArgument, rejected } from "./errors.ts";
 import { SEALED_KEY_BYTES } from "./hpke.ts";
 import { SIGNATURE_BYTES, sign, verifySignature } from "./identity.ts";
 import type { KeyMode } from "./keys.ts";
-import type { LogState } from "./log.ts";
+import type { LogState, ProcessorEntry } from "./log.ts";
 import { uuidToBytes } from "./uuid.ts";
 
-// Key modes by writer (specs/ygg1 §2.3) and processor output signatures (§6.2), YGG1 1.1.
+// Key modes by writer (specs/ygg1 §2.3) and processor output signatures (§6.2), YGG1 1.1; the
+// version 2 message of YGG1 1.3 binds the statement the output was written under (§6.3).
 
 /** The kinds of encrypted objects whose key mode a reader checks (§2.3). */
 export type ObjectKind =
@@ -62,7 +63,6 @@ export function checkKeyMode(kind: ObjectKind, writer: Writer, keyMode: KeyMode)
 export type OutputType = "asset" | "annotation-payload" | "job-log";
 const OUTPUT_TYPES: readonly string[] = ["asset", "annotation-payload", "job-log"];
 const OUTPUT_LABEL = ascii("YGG1-OUT");
-const OUTPUT_VERSION = 1;
 
 /** What a processor's output signature covers (§6.2). */
 export interface Output {
@@ -80,12 +80,20 @@ export interface Output {
   readonly sealedKey: Uint8Array;
   /** The container header (37 bytes) for an asset, the sealed small object otherwise. */
   readonly content: Uint8Array;
+  /**
+   * `H(statement)` of the job or export statement the output was written under (§6.3, YGG1 1.3):
+   * the message is then version 2. Absent (or null) for a version 1 output, as processors wrote
+   * them before 1.3.
+   */
+  readonly statementHash?: Uint8Array | null;
 }
 
-/** The signed message of an output (§6.2). */
+/** The signed message of an output (§6.2): version 2 with a statement hash, version 1 without. */
 export function outputMessage(output: Output): Uint8Array<ArrayBuffer> {
   const { root, processorId, type, objectId, revision = 0, epoch, sealedKey, content } = output;
+  const statementHash = output.statementHash ?? null;
   requireLength(root, 32, "log root");
+  if (statementHash !== null) requireLength(statementHash, 32, "statement hash");
   if (!OUTPUT_TYPES.includes(type)) throw invalidArgument("bad output type");
   if (!isUint(revision, 0xffff_ffff)) throw invalidArgument("revision out of range");
   if (!isUint(epoch, 0xffff_ffff) || epoch < 1) throw invalidArgument("epoch out of range");
@@ -93,9 +101,10 @@ export function outputMessage(output: Output): Uint8Array<ArrayBuffer> {
   if (!(content instanceof Uint8Array)) throw invalidArgument("content must be bytes");
   return concat(
     OUTPUT_LABEL,
-    u8(OUTPUT_VERSION),
+    u8(statementHash === null ? 1 : 2),
     root,
     uuidToBytes(processorId),
+    ...(statementHash === null ? [] : [statementHash]),
     u8(type.length),
     ascii(type),
     uuidToBytes(objectId),
@@ -124,8 +133,22 @@ export function verifyOutputSignature(
 }
 
 /**
+ * Refuses an output a removed processor sealed to an epoch after its removal (§6.2, YGG1 1.3;
+ * review finding R1-L2): `rejected`. Its earlier outputs pass.
+ */
+export function checkNotAfterRemoval(processor: ProcessorEntry, epoch: number): void {
+  if (processor.active || processor.removedEpoch === undefined) return;
+  if (epoch > processor.removedEpoch) {
+    throw rejected(
+      `an output of epoch ${epoch} by a processor removed at epoch ${processor.removedEpoch}`,
+    );
+  }
+}
+
+/**
  * Checks an output against a replayed log (§6.2): the root is the log's, the processor is one the
- * log registered (`rejected` otherwise), and the signature verifies under its Ed25519 key.
+ * log registered (`rejected` otherwise) and, if it was removed, the output's epoch is not later
+ * than its removal (`rejected`), and the signature verifies under its Ed25519 key.
  */
 export function verifyOutput(
   state: LogState,
@@ -134,5 +157,6 @@ export function verifyOutput(
 ): void {
   const processor = state.processors.get(output.processorId);
   if (!processor) throw rejected("the log registers no such processor");
+  checkNotAfterRemoval(processor, output.epoch);
   verifyOutputSignature(processor.ed25519, { ...output, root: state.root }, signature);
 }

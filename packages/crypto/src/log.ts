@@ -31,6 +31,11 @@ export interface ProcessorEntry {
   readonly ed25519: Uint8Array;
   readonly access: ProcessorAccess;
   readonly active: boolean;
+  /**
+   * For a removed processor (YGG1 1.3), the current epoch when it was removed (0 before the first
+   * epoch): a reader rejects its outputs of a later epoch (§6.2, review finding R1-L2).
+   */
+  readonly removedEpoch?: number;
 }
 
 export interface EpochEntry {
@@ -46,6 +51,12 @@ export interface LogState {
   readonly root: Uint8Array;
   readonly head: { readonly seq: number; readonly hash: Uint8Array };
   readonly members: ReadonlyMap<string, Member>;
+  /**
+   * Members the log removed (YGG1 1.3): user ID → `seq` of the last removal. Their IDs stay
+   * reserved, like every ID of the log (§14.1, review finding R1-M2). Absent from states kept
+   * before 1.3, which a client replays again from `seq` 1.
+   */
+  readonly formerMembers: ReadonlyMap<string, number>;
   readonly invitations: ReadonlyMap<string, Invitation>;
   readonly processors: ReadonlyMap<string, ProcessorEntry>;
   readonly epochs: ReadonlyMap<number, EpochEntry>;
@@ -90,6 +101,7 @@ export async function replayLog(
   const base = options.state;
   if (base && base.projectId !== projectId) throw rejected("state of another project");
   const members = new Map(base?.members);
+  const formerMembers = new Map(base?.formerMembers);
   const invitations = new Map(base?.invitations);
   const processors = new Map(base?.processors);
   const epochs = new Map(base?.epochs);
@@ -107,6 +119,15 @@ export async function replayLog(
     if (![...members.values()].some((m) => m.role === ADMIN))
       throw rejected("no admin would remain");
   };
+  /** What a log ID already names (§14.1, YGG1 1.3: one namespace for every kind). */
+  const usedAs = (id: string): string | null =>
+    members.has(id) || formerMembers.has(id)
+      ? "a user ID"
+      : invitations.has(id)
+        ? "an invitation ID"
+        : processors.has(id)
+          ? "a processor ID"
+          : null;
 
   for (const { record: bytes, signature } of entries) {
     const r: LogRecord = decodeRecord(bytes);
@@ -135,10 +156,12 @@ export async function replayLog(
         root = hash;
         members.set(r.signer, { role: ADMIN, x25519: r.x25519, ed25519: r.ed25519 });
         break;
-      case "invitation":
-        if (invitations.has(r.invitationId)) throw fail("invitation ID reused");
+      case "invitation": {
+        const used = usedAs(r.invitationId);
+        if (used) throw fail(`invitation ID reused (already ${used})`);
         invitations.set(r.invitationId, { email: r.email, role: r.role, status: "pending" });
         break;
+      }
       case "member-key": {
         const keys = { x25519: r.x25519, ed25519: r.ed25519 };
         const current = members.get(r.userId);
@@ -149,6 +172,9 @@ export async function replayLog(
           const invitation = invitations.get(r.invitationId);
           if (invitation?.status !== "pending") throw fail("no pending invitation");
           if (current) throw fail("already a member");
+          if (invitations.has(r.userId) || processors.has(r.userId)) {
+            throw fail("the user ID is an invitation or processor ID of the log");
+          }
           invitations.set(r.invitationId, { ...invitation, status: "accepted" });
           members.set(r.userId, { role: invitation.role, ...keys });
         }
@@ -164,11 +190,14 @@ export async function replayLog(
       case "removal": {
         const invitation = invitations.get(r.subjectId);
         const processor = processors.get(r.subjectId);
-        if (members.delete(r.subjectId)) keepAnAdmin();
-        else if (invitation?.status === "pending") {
+        if (members.delete(r.subjectId)) {
+          formerMembers.set(r.subjectId, r.seq);
+          keepAnAdmin();
+        } else if (invitation?.status === "pending") {
           invitations.set(r.subjectId, { ...invitation, status: "revoked" });
-        } else if (processor?.active) processors.set(r.subjectId, { ...processor, active: false });
-        else throw fail("nothing to remove");
+        } else if (processor?.active) {
+          processors.set(r.subjectId, { ...processor, active: false, removedEpoch: epoch });
+        } else throw fail("nothing to remove");
         break;
       }
       case "epoch":
@@ -183,7 +212,8 @@ export async function replayLog(
         break;
       }
       case "processor": {
-        if (processors.has(r.processorId)) throw fail("processor ID reused");
+        const used = usedAs(r.processorId);
+        if (used) throw fail(`processor ID reused (already ${used})`);
         const { entryId, descriptorSha256, x25519, ed25519, access } = r;
         processors.set(r.processorId, {
           entryId,
@@ -201,7 +231,18 @@ export async function replayLog(
 
   if (!root) throw rejected("the log has no genesis record");
   if (anchorSigner && !anchored) throw rejected("no record is signed by the anchor key");
-  return { projectId, root, head, members, invitations, processors, epochs, epoch, manifest };
+  return {
+    projectId,
+    root,
+    head,
+    members,
+    formerMembers,
+    invitations,
+    processors,
+    epochs,
+    epoch,
+    manifest,
+  };
 }
 
 /**

@@ -17,7 +17,9 @@ import {
   replayLog,
   sealKey,
   sealSmallObject,
+  statementParameters,
   uuidv7,
+  verifyExportStatement,
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { sealLegacySmallObject } from "@yggdrasil/crypto/testing";
@@ -217,9 +219,29 @@ describe("export workers", () => {
       processorId,
       exportId,
       "worker",
+      9,
       text,
     );
     expect(sealed.epoch).toBe(1);
+    // R1-H1: the admin's statement names this export, worker, destination, days and parameters,
+    // and verifies against the log as an admin's.
+    const statement = verifyExportStatement(state, sealed.statement, {
+      exportId,
+      workerId: processorId,
+      destination: "worker",
+      days: 9,
+      parameters: statementParameters(sealed),
+    });
+    expect(statement.signer).toBe(admin.bundle.userId);
+    expect(() =>
+      verifyExportStatement(state, sealed.statement, {
+        exportId,
+        workerId: processorId,
+        destination: "host",
+        days: 9,
+        parameters: statementParameters(sealed),
+      }),
+    ).toThrow(expect.objectContaining({ code: "rejected" }));
     const grantOf = (subjectId: string, sealedKey: Uint8Array, id = exportId) =>
       openKey(identity.x25519.privateKey, sealedKey, {
         purpose: "export-key-grant",
@@ -281,8 +303,8 @@ describe("export workers", () => {
     // and an export worker receives no job grants or job parameters.
     const processor = await registered(admin, "per-job");
     const refused = [
-      keys.sealExportParameters(log.projectId, processor.processorId, exportId, "host", text),
-      keys.sealExportParameters(log.projectId, uuidv7(), exportId, "host", text),
+      keys.sealExportParameters(log.projectId, processor.processorId, exportId, "host", 7, text),
+      keys.sealExportParameters(log.projectId, uuidv7(), exportId, "host", 7, text),
       keys.grantExportKeys(log.projectId, processor.processorId, exportId, []),
       keys.grantExportKeys(log.projectId, uuidv7(), exportId, []),
       keys.grantKeys(log.projectId, processorId, []),

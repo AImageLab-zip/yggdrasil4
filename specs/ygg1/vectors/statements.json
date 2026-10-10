@@ -1,0 +1,636 @@
+{
+  "description": "YGG1 1.3 signed export and job statements (specs/ygg1 §6.3, §9.1). Statements are verified against the state keys-log.json's entries replay to (`root` that state's root; bob, with his keys after the reset, is its only admin; alice is a member; carol was removed; dave never joined). A positive vector's `fields` encode to `statement` (targets and grants in any order; the encoder sorts them) and its signer's `seed` signs it to `signature`; `fields.parameters.sha256` is the SHA-256 of `parametersCiphertext`, and `grantsDigest` that of `grants`. A negative vector verifies `base` with `expected` fields merged over the base's (or `root` replacing the state's root), or with `statement` and/or `signature` replaced, and expects `error`. `invalid` lists fields an encoder MUST refuse (`invalid-argument`).",
+  "root": "c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff7578642",
+  "exportParametersCiphertext": "250446ab3e38674eb51b03a176b3c1c018bb2275a9c26fbf6916d9dab66e3c4b6d3ad713a07c40c5be0fb7690b77d7d850c9f33564ff6063cff2079a9e22f397991192fabd4f5dcf4ccd56ad656ec2af5be8f3a6fe75d11ea61fbee569cdfaabc0",
+  "jobParametersCiphertext": "b93903ed9b2c7435c809d7decf62186a2ec777bd464b744b5d23abcf73aac2cae8461bc10b63ac450eec93c44f0d0cb62afba9c28f73377e7cac302e32f4250874d97cb81ebdc3",
+  "export": {
+    "positive": [
+      {
+        "name": "host",
+        "seed": "f6d95643407460b36000a6cc5f89208f0c807fd8d4374314535e67780fbb4bcd",
+        "fields": {
+          "exportId": "0190f8a6-5000-7000-8000-000000000001",
+          "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+          "workerId": "0190f8a6-7000-7000-8000-000000000001",
+          "destination": "host",
+          "days": 30,
+          "parameters": {
+            "id": "0190f8a6-5000-7000-8000-000000000002",
+            "epoch": 3,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        },
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "f32a0dc194e9e39b670a3cb5f53e365a882461f60573a4116c140bbaad2f6f86f47fdfe85239d21348d75363a429aa5fad6782ffe0b0e7d8a883d27c9c68950f"
+      },
+      {
+        "name": "worker",
+        "seed": "f6d95643407460b36000a6cc5f89208f0c807fd8d4374314535e67780fbb4bcd",
+        "fields": {
+          "exportId": "0190f8a6-5000-7000-8000-000000000001",
+          "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+          "workerId": "0190f8a6-7000-7000-8000-000000000001",
+          "destination": "worker",
+          "days": 7,
+          "parameters": {
+            "id": "0190f8a6-5000-7000-8000-000000000002",
+            "epoch": 3,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        },
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000106776f726b6572070190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "08bf78d7a0309a7f4ce1b4245f8172e21a8c10dd226900ef23bb56aac7c72ce241dee2833e769ff1acfc14477f572c0a6f7d292881d4ba7647480247c8cf1a0b"
+      }
+    ],
+    "negative": [
+      {
+        "name": "another-export",
+        "base": "host",
+        "expected": {
+          "exportId": "0190f8a6-ffff-7000-8000-000000000001"
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-worker",
+        "base": "host",
+        "expected": {
+          "workerId": "0190f8a6-ffff-7000-8000-000000000001"
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-destination",
+        "base": "worker",
+        "expected": {
+          "destination": "host"
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-days",
+        "base": "host",
+        "expected": {
+          "days": 7
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-parameters",
+        "base": "host",
+        "expected": {
+          "parameters": {
+            "id": "0190f8a6-ffff-7000-8000-000000000001",
+            "epoch": 3,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-parameters-epoch",
+        "base": "host",
+        "expected": {
+          "parameters": {
+            "id": "0190f8a6-5000-7000-8000-000000000002",
+            "epoch": 2,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-parameters-object",
+        "base": "host",
+        "expected": {
+          "parameters": {
+            "id": "0190f8a6-5000-7000-8000-000000000002",
+            "epoch": 3,
+            "sha256": "c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-root",
+        "base": "host",
+        "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-not-admin",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a53000700080000000000a11ce0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "3e36a82c23ad2cb17f09888f9f0d77fc6d13d13da00a89d0cefa253f77f0640e364ebd7de06ef192e444a6e8cf7a6c83b66e1a7cd05942286ad7668ada8f7904",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-removed",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a530007000800000000000ca010190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "895aa9f28b98e249720d76872b2b16e1bf42bbb265532fa616d089b133f3e899055d20c65f6f6e63dd8da15ba3554ac8c7af4e0ee34824b1fdbfbfb883937d00",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-never-a-member",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a530007000800000000000da7e0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "275c952ee3b18b75c20fb9c1cfe8ee8710a03f15deceec8b6d663faacbf1a9e9e5adc799d7b7ca4f1cf8163a67dfa510719f5a34a8f62d9831eda6cddb4c9501",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-old-key",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "signature": "8f5c1295b0f3b5f04c31b312ebe243947760a24c3eb75f213691e732096811420aa1fdbffcde60696175015a1f39f8dee661e9452e9ee57059124bcbf45dd80a",
+        "error": "authentication-failed"
+      },
+      {
+        "name": "flipped-signature",
+        "base": "host",
+        "signature": "f32a0dc194e9e39a670a3cb5f53e365a882461f60573a4116c140bbaad2f6f86f47fdfe85239d21348d75363a429aa5fad6782ffe0b0e7d8a883d27c9c68950f",
+        "error": "authentication-failed"
+      },
+      {
+        "name": "destination-changed-after-signing",
+        "base": "worker",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f7374070190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "expected": {
+          "destination": "host"
+        },
+        "error": "authentication-failed"
+      },
+      {
+        "name": "trailing-byte",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b00",
+        "error": "malformed"
+      },
+      {
+        "name": "short",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de700",
+        "error": "malformed"
+      },
+      {
+        "name": "another-domain",
+        "base": "host",
+        "statement": "594747312d4559504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      },
+      {
+        "name": "another-version",
+        "base": "host",
+        "statement": "594747312d4558504f525402c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      },
+      {
+        "name": "job-statement",
+        "base": "host",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "zero-days",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f7374000190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      },
+      {
+        "name": "bad-destination",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104486f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      },
+      {
+        "name": "parameters-epoch-zero",
+        "base": "host",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000000949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      }
+    ]
+  },
+  "job": {
+    "positive": [
+      {
+        "name": "per-job",
+        "seed": "bf6c657f70647c5150bc8bb4326c43d2ace090607562e0286dbbbaef339c6b5e",
+        "fields": {
+          "jobId": "0190f8a6-4000-7000-8000-000000000001",
+          "signer": "0190f8a5-3000-7000-8000-0000000a11ce",
+          "processorId": "0190f8a6-7000-7000-8000-000000000002",
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            },
+            {
+              "kind": "asset",
+              "id": "0190f8a6-1000-7000-8000-000000000004"
+            }
+          ],
+          "parameters": {
+            "id": "0190f8a6-4000-7000-8000-000000000003",
+            "epoch": 3,
+            "sha256": "c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88"
+          },
+          "grants": [
+            {
+              "objectId": "0190f8a6-1000-7000-8000-000000000004",
+              "epoch": 3,
+              "key": "66298f163ed148ffe3b50a60d580d902ec3622cb3140686b30fb227c6c65e73db375fe218550c5edb69d64e31a09caaf72c031702cdc8ddc8978bdcb08dabd4d10019847775a907b129f29079998c805"
+            },
+            {
+              "objectId": "0190f8a6-1000-7000-8000-000000000003",
+              "epoch": 2,
+              "key": "2350492e0bdacdb1d422f54a93eed3ab6214b026447b6c62cb201d406963af0a74ad2e8a62920d7f0a945a0dd13b37f03d148558af43a69805e0a88bee072fb4d2d4368a21861b73075611b40042fc9a"
+            },
+            {
+              "objectId": "0190f8a6-1000-7000-8000-000000000002",
+              "epoch": 3,
+              "key": "9dc7d705504e18ceb75906b5bc8f6eb9a08097a4c3222d1f071f2cb9161810053e9f2700279ca9425338d093c78a8ea13aa49441861859e43ac1b940b9047508cd650e1d0b1a3b7fb06c6d4e0b275aa6"
+            }
+          ],
+          "grantsDigest": {
+            "count": 3,
+            "sha256": "04090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532"
+          }
+        },
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "signature": "87d02d425584d54afbc8956de5bbd964b5ec3251f7b445c52dfda06639d10de25767e22f175d822aa50939c7a3a2e85c786c33a66f36b04c86d2f00f3c95c40a"
+      },
+      {
+        "name": "full-project",
+        "seed": "f6d95643407460b36000a6cc5f89208f0c807fd8d4374314535e67780fbb4bcd",
+        "fields": {
+          "jobId": "0190f8a6-4000-7000-8000-000000000001",
+          "signer": "0190f8a5-3000-7000-8000-000000000b0b",
+          "processorId": "0190f8a6-7000-7000-8000-000000000002",
+          "targets": [
+            {
+              "kind": "patient",
+              "id": "0190f8a6-1000-7000-8000-000000000001"
+            }
+          ],
+          "parameters": null,
+          "grants": null,
+          "grantsDigest": null
+        },
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000200010770617469656e740190f8a61000700080000000000000010000",
+        "signature": "22106576f4dd61cce71a3dc7b7e1c077118d3b7c210914fe129b9afd564a8417173088944e60e97dfcdf04ce8b53476aa06e1b38db6fcb4aed250133defe990a"
+      }
+    ],
+    "negative": [
+      {
+        "name": "another-job",
+        "base": "per-job",
+        "expected": {
+          "jobId": "0190f8a6-ffff-7000-8000-000000000001"
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-processor",
+        "base": "per-job",
+        "expected": {
+          "processorId": "0190f8a6-ffff-7000-8000-000000000001"
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-target",
+        "base": "per-job",
+        "expected": {
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            },
+            {
+              "kind": "asset",
+              "id": "0190f8a6-ffff-7000-8000-000000000001"
+            }
+          ]
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-target-kind",
+        "base": "per-job",
+        "expected": {
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            },
+            {
+              "kind": "annotation",
+              "id": "0190f8a6-1000-7000-8000-000000000004"
+            }
+          ]
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "a-target-missing",
+        "base": "per-job",
+        "expected": {
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            }
+          ]
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "parameters-missing",
+        "base": "per-job",
+        "expected": {
+          "parameters": null
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "parameters-added",
+        "base": "full-project",
+        "expected": {
+          "parameters": {
+            "id": "0190f8a6-4000-7000-8000-000000000003",
+            "epoch": 3,
+            "sha256": "c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-parameters-object",
+        "base": "per-job",
+        "expected": {
+          "parameters": {
+            "id": "0190f8a6-4000-7000-8000-000000000003",
+            "epoch": 3,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-grant",
+        "base": "per-job",
+        "expected": {
+          "grantsDigest": {
+            "count": 3,
+            "sha256": "41a3d5536ff009e12c25b8f08f2dd0989d5ffae281d4630cbe5724f53218946c"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "a-grant-missing",
+        "base": "per-job",
+        "expected": {
+          "grantsDigest": {
+            "count": 2,
+            "sha256": "04090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "grants-of-a-full-project-job",
+        "base": "full-project",
+        "expected": {
+          "grantsDigest": {
+            "count": 3,
+            "sha256": "04090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532"
+          }
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "no-grants-for-a-per-job-job",
+        "base": "per-job",
+        "expected": {
+          "grantsDigest": null
+        },
+        "error": "rejected"
+      },
+      {
+        "name": "another-root",
+        "base": "per-job",
+        "root": "28d6995a637a35da6f1fb7ee287e1ebabff0c1e3e14e9dcae27ca7c8a4445627",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-removed",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a530007000800000000000ca010190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "signature": "05e44eec5f181593ed1b1d2700405b4af2ba21511f5be9a6870c4f5541e28066af0db999f7e61a9cf7615505b489b4047e70e759bcfa123163ae02c4a7e14204",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-never-a-member",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a530007000800000000000da7e0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "signature": "11a8e5b79f3f136e9dd5adfb3df4e23404ef8ee38e49d4f5baccfbbb0383702c1f94051a520ec863faa72bbcf060931238677a8488008e9c5bbbfd87ed0cdc0b",
+        "error": "rejected"
+      },
+      {
+        "name": "signer-old-key",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a5300070008000000000000b0b0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "signature": "8daaa649366374508b01dae973c3fba394273e19739154b41c49153fe319565366b9d2653e412242e7d17b96153f30f8bebba39f6b3abc4629819f037ffbc303",
+        "error": "authentication-failed"
+      },
+      {
+        "name": "flipped-signature",
+        "base": "per-job",
+        "signature": "87d02d425584d54afbc8956de5bbd964b5ec3251f7b445c52dfda06639d10de25767e22f175d822aa40939c7a3a2e85c786c33a66f36b04c86d2f00f3c95c40a",
+        "error": "authentication-failed"
+      },
+      {
+        "name": "targets-out-of-order",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a670007000800000000000000200020561737365740190f8a6100070008000000000000004067365726965730190f8a6100070008000000000000003010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "repeated-target",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020002067365726965730190f8a6100070008000000000000003067365726965730190f8a6100070008000000000000003010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "unknown-target-kind",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a6700070008000000000000002000206726567696f6e0190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "no-targets",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020000010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "bad-parameters-flag",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004020190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b4532",
+        "error": "malformed"
+      },
+      {
+        "name": "trailing-byte",
+        "base": "per-job",
+        "statement": "594747312d4a4f4201c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a64000700080000000000000010190f8a53000700080000000000a11ce0190f8a67000700080000000000000020002067365726965730190f8a61000700080000000000000030561737365740190f8a6100070008000000000000004010190f8a640007000800000000000000300000003c45f89c90ece57c21c3c279cc45d61b37bcd12712fc786348b0e28757a0ebc88010000000304090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b453200",
+        "error": "malformed"
+      },
+      {
+        "name": "export-statement",
+        "base": "per-job",
+        "statement": "594747312d4558504f525401c39a943901c7de5625e4a652e2e6dfbab7bb48f44970516e7cc462cff75786420190f8a65000700080000000000000010190f8a5300070008000000000000b0b0190f8a670007000800000000000000104686f73741e0190f8a650007000800000000000000200000003949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b",
+        "error": "malformed"
+      }
+    ]
+  },
+  "invalid": {
+    "export": [
+      {
+        "name": "upper-case-destination",
+        "fields": {
+          "destination": "Host"
+        }
+      },
+      {
+        "name": "empty-destination",
+        "fields": {
+          "destination": ""
+        }
+      },
+      {
+        "name": "zero-days",
+        "fields": {
+          "days": 0
+        }
+      },
+      {
+        "name": "too-many-days",
+        "fields": {
+          "days": 256
+        }
+      },
+      {
+        "name": "parameters-epoch-zero",
+        "fields": {
+          "parameters": {
+            "id": "0190f8a6-5000-7000-8000-000000000002",
+            "epoch": 0,
+            "sha256": "949673ef87ecdc6508779cd56ae2a23acdbd5870359fd39916161ecc7de7000b"
+          }
+        }
+      },
+      {
+        "name": "export-id-not-v7",
+        "fields": {
+          "exportId": "0190f8a6-1000-4000-8000-000000000001"
+        }
+      }
+    ],
+    "job": [
+      {
+        "name": "no-targets",
+        "fields": {
+          "targets": []
+        }
+      },
+      {
+        "name": "repeated-target",
+        "fields": {
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            },
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            }
+          ]
+        }
+      },
+      {
+        "name": "same-id-two-kinds",
+        "fields": {
+          "targets": [
+            {
+              "kind": "series",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            },
+            {
+              "kind": "patient",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            }
+          ]
+        }
+      },
+      {
+        "name": "unknown-target-kind",
+        "fields": {
+          "targets": [
+            {
+              "kind": "region",
+              "id": "0190f8a6-1000-7000-8000-000000000003"
+            }
+          ]
+        }
+      },
+      {
+        "name": "short-grants-digest",
+        "fields": {
+          "grantsDigest": {
+            "count": 3,
+            "sha256": "04090d036ca39ad2f794bb33d72a5b92b6dec06c47c3cb2d794476d4b92b45"
+          }
+        }
+      }
+    ],
+    "grants": [
+      {
+        "name": "granted-twice",
+        "grants": [
+          {
+            "objectId": "0190f8a6-1000-7000-8000-000000000004",
+            "epoch": 3,
+            "key": "66298f163ed148ffe3b50a60d580d902ec3622cb3140686b30fb227c6c65e73db375fe218550c5edb69d64e31a09caaf72c031702cdc8ddc8978bdcb08dabd4d10019847775a907b129f29079998c805"
+          },
+          {
+            "objectId": "0190f8a6-1000-7000-8000-000000000004",
+            "epoch": 3,
+            "key": "66298f163ed148ffe3b50a60d580d902ec3622cb3140686b30fb227c6c65e73db375fe218550c5edb69d64e31a09caaf72c031702cdc8ddc8978bdcb08dabd4d10019847775a907b129f29079998c805"
+          }
+        ]
+      },
+      {
+        "name": "short-key",
+        "grants": [
+          {
+            "objectId": "0190f8a6-1000-7000-8000-000000000004",
+            "epoch": 3,
+            "key": "08e37d45c795f52206181ca757724f97c93a921d42a4a85448b836d7855e8862e5cc4334d82d07fada4f9ff0635c98c253f219e22eb080b974ec35627c99fff383041fc2b779ff58497ac4a76af343"
+          }
+        ]
+      },
+      {
+        "name": "epoch-zero",
+        "grants": [
+          {
+            "objectId": "0190f8a6-1000-7000-8000-000000000004",
+            "epoch": 0,
+            "key": "66298f163ed148ffe3b50a60d580d902ec3622cb3140686b30fb227c6c65e73db375fe218550c5edb69d64e31a09caaf72c031702cdc8ddc8978bdcb08dabd4d10019847775a907b129f29079998c805"
+          }
+        ]
+      }
+    ]
+  }
+}

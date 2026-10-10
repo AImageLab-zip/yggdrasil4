@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.2 (G2 review, contracts release 1.3.0), on version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.3 (G2 review round 1, contracts release 1.4.0), on version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -20,6 +20,17 @@ Data written under version 1 stays readable where §2.3 and §4.1 allow it; the 
 - **job-bound parameters** (§4.2, G2-L3): the context-bound type `bound-job-parameters`, bound to the job, so a server cannot attach one job's parameters to another.
 
 Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose (`job-parameters`, `export-parameters`, `bound-object-key-grant` for exports) stay defined so that what was written before can be read; §4.2, §4.3 and §6.1 say who MUST refuse them. The version 1 functions of both reference implementations refuse the context-bound types (`invalid-argument`), and the 1.0 small-object vectors use only version 1 types since 1.1 (§9).
+
+**Version 1.3** answers the first round of the external G2 review (`docs/security/g2-review-1.md`). Binding a request to its export or job (1.2) does not say who made it: anyone can seal a key to a worker's public key. Version 1.3 authenticates intent, again without changing any layout of 1.0 to 1.2:
+
+- **signed export statements** (§6.3, R1-H1): the admin who creates an export signs its ID, worker, destination, days and parameters, and an export worker refuses an export whose statement no admin of its replayed log signed, so a server can neither send a `worker` export to `host` nor choose its parameters;
+- **signed job statements** (§6.3, R1-M3): the member who triggers a job signs its ID, processor, targets, parameters and key grants, and a processor refuses a job without one, so a server can no longer make up a job or its inputs;
+- **output signatures, version 2** (§6.2, R1-M3): the processor's signature binds the hash of the statement it worked under;
+- **one ID namespace per log** (§14.1, R1-M2): replay rejects a user, invitation or processor ID the log already used for another kind, so a `removal` names one thing;
+- **outputs after a removal** (§6.2, §14.1, R1-L2): replay records the epoch at a processor's removal, and readers reject that processor's outputs of a later epoch;
+- notes, text only: what a project safety code checks and what it cannot (§14.2, §15.1, R1-M1), a key change does not rotate the epoch (§14.3, R1-L3), local stores keep kinds apart (§10.1, §10.2, R1-L11, R1-I2), and corrected byte counts (§1, §4, §6.1, §8, §13.1, R1-I7).
+
+What was written before stays readable: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
 Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server. Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
 
@@ -86,6 +97,8 @@ Every object has one writer, which its row records in plaintext (spec §4: the a
 
 A reader MUST reject (`rejected`) an object whose key mode is not the one its kind and writer admit: above all `sealed` for every member-written kind, and any kind a writer of that sort never writes (a processor's `patient`, a member's `job-log`). A reader MUST NOT trust a `sealed` object before its output signature (§6.2) verifies against a processor of the replayed log. Job parameters (`job-parameters`, `bound-job-parameters`) are not in the table: their key is granted to the processor (§6.1) and never stored under an epoch; since 1.1 a member derives it from the epoch secret (§4.2).
 
+A processor is such a reader for its inputs (1.3, review finding R1-M3): it applies the table to every object of a job, so a member-written patient, study, series, source asset or annotation under a `sealed` key is refused, whatever the server says of it. A `sealed` asset or annotation it reads as a processor's output is trusted only once its output signature verifies (§6.2).
+
 ## 3. Asset container
 
 An asset is split into chunks of `C = 65536` plaintext bytes, each sealed with the AEAD. The container is the header followed by the sealed chunks, with nothing in between and nothing after.
@@ -127,6 +140,8 @@ With `T = 16` and header length `h = 37`:
 - the container is exactly `h + L + n·T` bytes;
 - the plaintext range `[a, b)` with `0 ≤ a < b ≤ L` lies in chunks `⌊a / C⌋` to `⌊(b − 1) / C⌋`, and byte `x` of the plaintext is byte `x mod C` of chunk `⌊x / C⌋`.
 
+Offsets of a container near the largest `L` (2⁵³ − 1) exceed 2⁵³, which an implementation computing in IEEE doubles (the TypeScript one) does not represent exactly (note, 1.3; R1-I7). Such an asset (eight pebibytes) is far beyond what any deployment stores; a reader MAY refuse a header whose container length `h + L + n·T` exceeds 2⁵³ − 1 (`malformed`).
+
 A viewer fetches the header (bytes 0–36) once, then only the chunks it needs, with HTTP Range requests. It decrypts each chunk on its own (§3.4). Every released chunk is authentic, belongs to this asset and sits at the stated position; a truncated container is detected because the header fixes `L` and the reader computes `last_i` from it.
 
 ### 3.4 Decryption
@@ -154,7 +169,7 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 
 - `nonce` is 24 random bytes, drawn for every encryption.
 - The leading byte is the small-object version, 1. A reader MUST reject any other value and any input shorter than 41 bytes (1 + 24 + 16). Version 2, for the context-bound types, is §4.1.
-- `type` names what the object holds (table below), 1 to 32 bytes of `[a-z0-9-]`. Since `A` is then 25 to 57 bytes, it never equals a 61-byte chunk AAD.
+- `type` names what the object holds (table below), 1 to 32 bytes of `[a-z0-9-]`. Since `A` is then 4 + 1 + `len(type)` + 16 + 4 = 26 to 57 bytes, it never equals a 61-byte chunk AAD (1.3 corrects the count, which 1.2 gave as 25 to 57; review finding R1-I7).
 - `revision` is the annotation revision for annotation payloads and 0 for every other type.
 
 | `type` | Holds | Object ID |
@@ -220,6 +235,7 @@ A processor job's parameters are a small object whose key `K` is granted to the 
 
 - **Type and context (1.2).** Since version 1.2 they are a context-bound object of type `bound-job-parameters` (§4.1) with context `projectId ‖ jobId`. The triggering member's client chooses the job's ID (a UUIDv7, §7) before it seals the parameters and sends it with the job (`specs/processor/api-v1.md` §2). A server that attaches one job's parameters to another job, of the same processor and epoch, makes them fail authentication for the processor and for every member (review finding G2-L3). Before 1.2 they were a version 1 object of type `job-parameters`, bound to their own ID only.
 - **Readers (1.2).** A processor MUST open a job's parameters as `bound-job-parameters` with the job ID of its lease and MUST refuse the job when they do not open (a version 1 object is `malformed`), so a job queued before 1.2 with parameters is refused and runs again when it is triggered again. A member's client opens `bound-job-parameters` with the job's ID; it MAY open `job-parameters` to show the parameters of a job created before 1.2, and SHOULD then say that they are not bound to the job.
+- **Who asked (1.3).** Binding does not authenticate: the parameters' key reaches the processor through HPKE base mode, which anyone can seal to its public key, so a server can seal parameters of its own for the real job ID under a key of its own (review finding R1-M3). Since 1.3 the triggering member signs a job statement (§6.3) that names the parameters' ID, epoch and the hash of their small object, and a processor MUST verify it before it opens them.
 - **Key (1.1).** A member's client derives `K` like every member-written object key (§2.1), from the epoch secret of the payload's epoch and the payload's ID, rather than drawing it at random, so every member of the project can open a job's parameters. Parameters written before 1.1 under a random key cannot be opened by members.
 - **Parameters hash (1.1).** The plaintext `parametersHash` a processor states with each result (`specs/processor/api-v1.md` §2) is
 
@@ -235,8 +251,9 @@ A processor job's parameters are a small object whose key `K` is granted to the 
 An export's parameters (`specs/export/parameters-v1.schema.json`) are sealed by the admin's client under a key derived from the epoch secret and the payload's ID (§2.1), and that key is granted to the export worker with `export-key-grant` (§6.1).
 
 - **Type and context.** Since version 1.2 they are a context-bound object of type `bound-export-parameters` (§4.1) with context `projectId ‖ exportId ‖ u8(len(destination)) ‖ destination`. The admin's client chooses the export's ID (a UUIDv7, §7) and its destination before it seals them, and sends both with the export (`specs/export/api-v1.md` §3).
-- **What it prevents (G2-H2).** The server names the export, its destination and its parameters in the worker's lease. Bound parameters fail authentication when the server serves them for another export, or for this export with another destination: the operator can no longer turn an export to an institution's own storage (`worker`) into one it reads (`host`), nor re-run an earlier export under a new ID.
-- **Readers.** An export worker MUST open the parameters as `bound-export-parameters` with the export ID and destination of its lease, and MUST refuse the export when they do not open. It MUST refuse `export-parameters` (the 1.1 type, bound to the project only): an export queued before 1.2 fails and is created again. An admin's client that shows an export's parameters opens them with the export's ID and destination.
+- **What binding prevents (G2-H2).** The server names the export, its destination and its parameters in the worker's lease. Bound parameters fail authentication when the server serves the admin's parameters for another export, or for this export with another destination, and an earlier export cannot be re-run under a new ID.
+- **What binding does not prevent (1.3, R1-H1).** The parameters' key reaches the worker through `export-key-grant`, HPKE base mode, which anyone can seal to the worker's public key. A server can therefore seal parameters of its own, for the real export ID and the destination `host`, under a key of its own, grant that key, and requeue the export: the worker opens them and every real grant (bound to the export ID, not to the destination), and uploads the archive to the host. Version 1.2 claimed the destination was protected; it was not. Since 1.3 the admin signs an export statement (§6.3) naming the destination and the exact parameters, and the worker refuses an export whose statement does not verify.
+- **Readers.** An export worker MUST verify the export's statement (§6.3) against its replayed log and the lease, then open the parameters as `bound-export-parameters` with the export ID and destination of its lease, and MUST refuse the export when either fails. It MUST refuse `export-parameters` (the 1.1 type, bound to the project only): an export queued before 1.2 fails and is created again, and so does one created before 1.3, which has no statement. An admin's client that shows an export's parameters opens them with the export's ID and destination.
 - `export-parameters` remains defined so that 1.1 objects can be read.
 
 ## 5. Errors and versioning
@@ -274,7 +291,7 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 - `epoch`: the epoch the sealed key belongs to;
 - `H(pkR)`: SHA-256 of the recipient's raw 32-byte X25519 public key, its **key ID**. The opener computes it from its own key pair.
 
-`info` is 57 to 89 bytes, within the 128-byte limit of `@hpke/core`. New purposes MUST stay within 32 bytes, and a purpose whose `info` grows past the root (`export-key-grant`) within 128 bytes in all.
+`info` is 4 + 1 + `len(purpose)` + 16 + 4 + 32 = 58 to 89 bytes, within the 128-byte limit of `@hpke/core` (1.3 corrects the count, which earlier versions gave as 57 to 89; R1-I7). New purposes MUST stay within 32 bytes, and a purpose whose `info` grows past the root (`export-key-grant`) within 128 bytes in all.
 
 | `purpose` | Plaintext | Recipient | Subject | Epoch |
 | --- | --- | --- | --- | --- |
@@ -302,27 +319,74 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 
 `info` is then 4 + 1 + 16 + 16 + 4 + 32 + 32 + 16 = 121 bytes. An implementation MUST reject `export-key-grant` without a 32-byte root or without an export ID, and an export ID with any other purpose (`invalid-argument`). Since version 1.2 an admin's client grants an export's keys (its inputs' and its parameters') only with `export-key-grant`, for the export ID it chose (§4.3); an export worker opens only that purpose, with the export ID of its lease and the root it replayed, and MUST refuse a grant of `bound-object-key-grant`. A grant made for one export therefore does not open in another export, even of the same worker: the server can neither add an earlier export's objects to a new one (G2-H2) nor feed a job's grants to an export worker. Job grants keep `bound-object-key-grant`.
 
-### 6.2 Processor output signatures (1.1)
+A grant does not bind the destination, and in HPKE base mode anyone can seal one: a grant says which export or job a key is for, never who granted it (R1-H1, R1-M3). The signed statements of §6.3 say that.
 
-A sealed key (§2.2) proves nothing about its writer, so a processor signs every object it writes (derived assets, annotation payloads, job log lines and failure details) with the Ed25519 key of its `processor` record (§13.3):
+### 6.2 Processor output signatures (1.1, 1.3)
+
+A sealed key (§2.2) proves nothing about its writer, so a processor signs every object it writes (derived assets, annotation payloads, job log lines and failure details; an export worker's failure details and archive location) with the Ed25519 key of its `processor` record (§13.3). Since version 1.3 it signs version 2 of the message, which binds the statement of the job or export it works for (§6.3):
 
 ```
-message = "YGG1-OUT" ‖ u8(1) ‖ root ‖ processorId ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision) ‖ u32be(epoch) ‖ sealedKey ‖ H(content)
-σ       = SIG.sign(processor's Ed25519 key, message)
+message₂ = "YGG1-OUT" ‖ u8(2) ‖ root ‖ processorId ‖ statementHash ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision) ‖ u32be(epoch) ‖ sealedKey ‖ H(content)
+message₁ = "YGG1-OUT" ‖ u8(1) ‖ root ‖ processorId ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision) ‖ u32be(epoch) ‖ sealedKey ‖ H(content)
+σ        = SIG.sign(processor's Ed25519 key, message)
 ```
 
 - `root`: the project's log root (§14.1), as the processor replayed it against its anchor (§14.2);
 - `processorId`: the processor's registration ID (the `processorId` of its record);
+- `statementHash` (version 2): `H(statement)`, the SHA-256 of the exact bytes of the job or export statement (§6.3) the processor verified for the job or export the object belongs to;
 - `type`: `asset`, `annotation-payload` or `job-log` (ASCII);
 - `objectId`, `revision` (the annotation revision for `annotation-payload`, 0 otherwise) and `epoch` (the epoch the key is sealed to);
 - `sealedKey`: the 80-byte HPKE-sealed object key (§2.2);
 - `content`: for an asset, its 37-byte container header (§3.1), whose hash every chunk's AAD binds under the sealed key; for a small object, the whole sealed small object.
 
-A reader MUST verify `σ` before it trusts the object: it rebuilds the message from the row (with the root of its own replayed log), looks the processor up in the replayed log (`rejected` if the log never registered it), and verifies `σ` under that processor's `ed25519` key (`authentication-failed`). An object without a signature is not authentic. A removed processor's earlier outputs keep verifying; the reader shows them as written by a removed processor.
+Version 1 is what processors signed from 1.1 to 1.2; since 1.3 a processor signs only version 2. The object's row states the statement hash in plaintext when there is one (spec §4).
+
+A reader MUST verify `σ` before it trusts the object: it rebuilds the message from the row (version 2 with the row's statement hash when the row states one, version 1 otherwise) with the root of its own replayed log, looks the processor up in the replayed log (`rejected` if the log never registered it), and verifies `σ` under that processor's `ed25519` key (`authentication-failed`). An object without a signature is not authentic. A server that removes or changes a row's statement hash breaks the signature, so the hash a version 2 signature verifies with is the one the processor signed. A reader that shows what a job or export was asked to do (its parameters, targets, destination) SHOULD verify the statement whose hash the output binds (§6.3), and compare it with what it shows.
+
+**Removed processors (1.3, R1-L2).** Replay records, for a processor it removes, the epoch current at the removal (`removedEpoch`, §14.1). A reader MUST reject (`rejected`) an output of a removed processor whose `epoch` is greater than its `removedEpoch`: the removal of a full-project processor rotates (§12.5), so whoever keeps the removed processor's signing key, usually the reason it was removed, cannot add outputs that verify under a later epoch. Its earlier outputs keep verifying, and a reader SHOULD show them as written by a removed processor. A per-job processor's removal does not rotate: until the next rotation, an output sealed to the epoch current at the removal still verifies, and only the mark tells it apart.
 
 Because the message binds the sealed key and the content, a server that opens a key the processor sealed to a forged `pk_e` and re-seals it to the real one breaks the signature, and so does one that substitutes its own key, object, revision, epoch or ciphertext. HPKE's authenticated mode (`mode_auth`) would also authenticate the sender, but pyca `cryptography` (50) offers only the base mode, and the processors' Ed25519 keys are already in the signed log.
 
-What the signature does not bind (note, 1.2; review finding G2-I3): a derived asset's job, target and series. They are plaintext columns, and a derived asset carries no context-bound metadata (§4.1), so a server can list a validly signed derived asset under another job, target or series. A reader MUST therefore reach a derived asset only through a verified payload that names it: an `annotation-payload` the processor signed, bound to its target and task (§4.1), whose asset IDs the reader then opens. It MUST NOT treat an asset as a result of a job, or of a target, because the server lists it under that job, target or series.
+What the signature does not bind (note, 1.2; review finding G2-I3): a derived asset's target and series. They are plaintext columns, and a derived asset carries no context-bound metadata (§4.1), so a server can list a validly signed derived asset under another target or series. A reader MUST therefore reach a derived asset only through a verified payload that names it: an `annotation-payload` the processor signed, bound to its target and task (§4.1), whose asset IDs the reader then opens. It MUST NOT treat an asset as a result of a job, or of a target, because the server lists it under that job, target or series. Since 1.3 a version 2 signature binds the statement, and so the job, the object was written for.
+
+### 6.3 Signed statements (1.3)
+
+Grants and bound objects (§4.2, §4.3, §6.1) say which export or job a key or an object belongs to, never who asked for it: anyone can seal a key to a worker's or processor's public key. So the member who creates an export or triggers a job signs a **statement** of what they ask, with their identity's Ed25519 key (§10), and the export worker or processor verifies it against the log it replayed (§14.2) before it opens any key of the export or job. A request the server made up, or changed, is refused (review findings R1-H1, R1-M3).
+
+```
+exportStatement = "YGG1-EXPORT" ‖ u8(1) ‖ root ‖ exportId ‖ signer ‖ workerId ‖ u8(len(destination)) ‖ destination ‖ u8(days)
+                  ‖ parametersId ‖ u32be(parametersEpoch) ‖ H(parameters)
+jobStatement    = "YGG1-JOB" ‖ u8(1) ‖ root ‖ jobId ‖ signer ‖ processorId ‖ u16be(n) ‖ target_1 ‖ … ‖ target_n ‖ jobParameters ‖ jobGrants
+target          = u8(len(kind)) ‖ kind ‖ targetId
+jobParameters   = u8(0)                                                    (no parameters)
+                | u8(1) ‖ parametersId ‖ u32be(parametersEpoch) ‖ H(parameters)
+jobGrants       = u8(0)                                                    (full-project access: no grants)
+                | u8(1) ‖ u32be(m) ‖ H(grant_1 ‖ … ‖ grant_m)
+grant           = objectId ‖ u32be(epoch) ‖ grantedKey
+σ               = SIG.sign(signer's identity Ed25519 key, statement)
+```
+
+- `root`: the project's log root (§14.1), as the signer's client replayed it; it binds the project.
+- `exportId`, `jobId`: the IDs the client chose (§7).
+- `signer`: the signing member's user ID.
+- `workerId`, `processorId`: the registration ID of the export worker or processor (the `processorId` of its record, §13.3).
+- `destination`: where the archive goes, `host` or `worker` (`specs/export/api-v1.md` §3), 1 to 32 bytes of `[a-z0-9-]` as in §4.1.
+- `days`: how long the archive is kept once ready, 1 to 255 (the reference server allows 1 to 30).
+- `parametersId`, `parametersEpoch`, `H(parameters)`: the `id` and `epoch` of the parameters' `GrantedPayload` and the SHA-256 of its exact small object (the `ciphertext` bytes). The parameters' key is not listed: only the right key opens that small object.
+- targets: the job's targets (`common/v1` `Target`), `kind` one of `patient`, `study`, `series`, `asset` and `annotation` in ASCII; 1 to 65535 of them, ordered by `targetId` bytes, ascending, with distinct IDs.
+- grants: for per-job access, every key the job grants besides the parameters' (`processor/api/job-create-request-v1` `grants`): the object ID, the epoch and the 80-byte sealed key, ordered by object ID bytes, ascending, with distinct IDs; `m` is 0 to 2³²−1. A job of a full-project processor grants nothing and writes `u8(0)`.
+
+An encoder MUST reject anything else (`invalid-argument`). A decoder MUST reject as `malformed` a wrong domain string or version, a field out of range, targets out of order or repeated, an unknown target kind, a flag other than 0 or 1, and missing or trailing bytes, so the encoding is canonical. An export statement is 146 + `len(destination)` bytes. The domain strings `"YGG1-EXPORT"` and `"YGG1-JOB"` differ from each other and from `"YGG1-REC"`, `"YGG1-BUNDLE"` and `"YGG1-OUT"` at their sixth byte, so no message signed for one use is one of another (§10).
+
+**Verifying.** An export worker or processor verifies the statement of each export or job it claims, against the log state it replayed against its anchor (§14.2), before it opens any key of the export or job:
+
+1. Decode the statement (`malformed`).
+2. Compare it with the lease, `rejected` on any difference: the root is the replayed root; the export or job ID is the lease's; the worker or processor ID is its own registration's. For an export: the destination, the days, and the parameters' ID, epoch and the SHA-256 of their `ciphertext` are the lease's. For a job: the targets are the lease's (as a set); the parameters are absent exactly when the lease has none, and otherwise match as for an export; a per-job processor computes `m` and the digest from the lease's inputs (each object with a granted key, ordered as above) and compares both; a full-project processor requires `u8(0)`.
+3. Check the signer in the replayed log: for an export, a member whose role is `admin`; for a job, a member of any role (`rejected` otherwise). Verify `σ` under the signer's current `ed25519` key (`authentication-failed`).
+
+A statement whose signer the log has since removed, demoted (an export's) or given new keys no longer verifies: the export or job is created again by someone the log trusts now. The server stores the statement and its signature with the export or job (spec §4) and sends them in the lease (`specs/export/api-v1.md` §3, `specs/processor/api-v1.md` §2). An admin's or member's client that shows an export or a job MAY verify its statement the same way.
+
+What a statement does not cover. An export's inputs (up to millions of objects, granted in batches after the statement is signed) are not listed: a server can still leave objects out of an export, or add objects of its own making under keys of its own, which never reveals an object it was not granted (threat model, limit 19). A job's inputs are covered for per-job access through the grants; with full-project access, the processor reads what the server lists under the targets, whose member-written metadata is bound to its parent (§4.1). A server can withhold or delay any export or job, and requeue one, which runs it again under the same statement.
 
 ## 7. Object IDs
 
@@ -332,7 +396,7 @@ Clients and processors generate the IDs of the objects they encrypt, because the
 
 - One key per object. The derivation input contains the object ID, so two objects never share a derived key; sealed keys are random.
 - Within one object, the chunk nonces are unique by construction (index and flag) and small-object nonces are random 24-byte values, so a nonce never repeats under one key in practice.
-- Small-object AADs and chunk AADs have different lengths, so a small object can never be presented as a chunk or the reverse: version 1 AADs are 25 to 57 bytes, chunk AADs 61, and version 2 AADs 58 + `len(type)` bytes, at least 65 for the context-bound types (81 for `bound-export-parameters`, the longest).
+- Small-object AADs and chunk AADs have different lengths, so a small object can never be presented as a chunk or the reverse: version 1 AADs are 26 to 57 bytes, chunk AADs 61, and version 2 AADs 58 + `len(type)` bytes, at least 65 for the context-bound types (81 for `bound-export-parameters`, the longest). The version 2 formula gives 61 for a 3-byte type, so no context-bound type has, nor MAY have, a name of 3 bytes (note, 1.3; R1-I7).
 - The header hash, asset ID, index and last flag in every chunk AAD give the STREAM guarantees: no reordering, no swapping between assets, no truncation, no extension.
 - The server learns sizes (`L`, small-object lengths), epochs and key modes (spec §4, architecture §16).
 
@@ -348,14 +412,15 @@ Vectors live in [`vectors/`](vectors) as JSON with lowercase hex byte strings. T
 - **`hpke.json`:** `positive[]` with the recipient key pair, `ephemeralIkm` (input to the RFC 9180 `DeriveKeyPair` for the ephemeral key; only senders that accept a fixed ephemeral key can reproduce `sealed`), `purpose`, `subjectId`, `epoch`, the resulting `info`, `key` and `sealed`; `negative[]` with overrides and the expected `error`.
 - **`rfc9180.json`:** the RFC 9180 test vector for this suite in base mode (from the CFRG repository), trimmed to the key pairs, the first encryptions and the exports.
 
-### 9.1 Version 1.1 and 1.2 vectors
+### 9.1 Version 1.1 to 1.3 vectors
 
-Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vectors, whose signed log (`keys-log.json`) the signatures and anchors reuse; both reference implementations check all of them. Version 1.2 adds vectors to `small-objects-v2.json`, `hpke-bound.json` and `key-modes.json`; the 1.1 vectors are unchanged.
+Generated by `packages/crypto/scripts/gen-v11-vectors.ts` after the part 2 vectors, whose signed log (`keys-log.json`) the signatures, statements and anchors reuse; both reference implementations check all of them, and `sdk/python-processor/tests/test_crypto_interop.py` cross-checks fresh objects, version 2 output signatures and statements live. Version 1.2 adds vectors to `small-objects-v2.json`, `hpke-bound.json` and `key-modes.json`. Version 1.3 adds `statements.json` and version 2 outputs to `output-signatures.json`, whose outputs it seals to epoch 2 since the log's processor is removed at epoch 2 (§6.2).
 
 - **`small-objects-v2.json`:** `positive[]` of every context-bound type (each entity kind, an annotation on a series and a region on an annotation, every project-level type, the export types included, a job log line, and since 1.2 `bound-job-parameters` and `bound-export-parameters`) with `key`, `type`, `objectId`, `revision`, the `context` fields, its encoding `contextBytes`, the `aad`, `nonce`, `plaintext` and `sealed`, and optionally the `minRevision` the reader has seen. `negative[]` opens a base with `context` fields merged over the base's, or with overrides of `objectId`, `revision`, `key`, `minRevision` or `sealed` (a version 1 object), or with the version 1 reader (`reader`), and expects `error`: moved rows, another project, kind, target, task or job, a relabelled or rolled-back revision, versions 1 and 3, bad contexts; since 1.2 parameters of another job or export, of another destination, read as `job-log` or `export-parameters`, a version 1 `job-parameters` object, and a bad destination.
 - **`hpke-bound.json`:** `positive[]` of both bound purposes and, since 1.2, `export-key-grant` (with its `exportId`), sealed to `hpke.json`'s processor key, with the `root`, `info`, `key` and `sealed` (fixed ephemeral keys, as in `hpke.json`); `negative[]` opens with another root, no root, an unbound purpose, a root on an unbound purpose, another subject or recipient, or a flipped bit, and since 1.2 with another export, no export, an export on a job grant, and a job grant opened as an export grant or the reverse.
 - **`key-modes.json`:** `cases[]` of every kind, writer and key mode of §2.3 with the expected `error`, `null` when valid.
-- **`output-signatures.json`:** the signer (`keys-log.json`'s processor: `processorId`, `processorSeed`, `processorPublicKey`) and `root`; `positive[]` for each output type with the `message` and `signature`, verified against the state `keys-log.json` replays to; `negative[]` with another signer, sealed key, object, revision, epoch, content, type, root or processor, or a flipped signature bit.
+- **`output-signatures.json`:** the signer (`keys-log.json`'s processor: `processorId`, `processorSeed`, `processorPublicKey`) and `root`; `positive[]` for each output type, version 1 and (1.3, with a `statementHash`) version 2, with the `message` and `signature`, verified against the state `keys-log.json` replays to; `negative[]` with another signer, sealed key, object, revision, epoch, content, type, root or processor, or a flipped signature bit, and since 1.3 a version 2 signature read as version 1 or the reverse, another statement, and an output the removed processor sealed to the epoch after its removal (`rejected`).
+- **`statements.json` (1.3):** export and job statements (§6.3) signed by members of `keys-log.json`, verified against the state it replays to. `positive[]` with the `fields`, the signer's `seed`, the `statement` and `signature`, and for jobs the `grants` and their `grantsDigest`; `negative[]` verifies a base with other expected fields (export, worker, processor, destination, days, parameters, targets, grants), another root, a signer who is not an admin (exports), was removed, never joined or signs with replaced keys, a flipped signature, a statement changed after signing, and malformed bytes (another domain or version, trailing bytes, zero days or epochs, a bad destination, targets out of order, repeated or of an unknown kind, a bad flag); `invalid[]` lists fields an encoder refuses.
 - **`parameters-hash.json`:** the `epochSecret`, `noParameters` (the hash of a job without parameters) and `positive[]` with `parametersId`, the derived `key`, `plaintext`, `parametersHash` and `sha256`, the plain hash of version 1, which a reader MUST NOT accept (§4.2).
 - **`log-anchors.json`:** replays from `seq` 1 of `keys-log.json`'s first `prefix` entries, or of `forgedEntries` (the operator's own history of the same project, which makes the real admin's keys an admin and registers the real processor's keys), against a `root` anchor and/or an `anchorSigner`; `positive[]` expects the replayed root, `negative[]` the `error`.
 
@@ -367,7 +432,7 @@ Every user has an **identity**: an X25519 key pair for receiving keys (HPKE reci
 
 - **Public identity:** the two 32-byte public keys, written `x25519` and `ed25519`.
 - **Identity secret:** `x25519 private key (32) ‖ ed25519 seed (32)`, 64 bytes. The Ed25519 key pair is derived from its seed as RFC 8032 specifies.
-- The Ed25519 key signs log records (§13) and bundle updates (§11.5), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"` and `"YGG1-OUT"`.
+- The Ed25519 key signs log records (§13), bundle updates (§11.5) and, since 1.3, export and job statements (§6.3, `"YGG1-EXPORT"` and `"YGG1-JOB"`), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"` and `"YGG1-JOB"`, and none of them a prefix of another.
 
 A user who loses every way to unlock gets a new identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3).
 
@@ -382,6 +447,8 @@ entry = smallObject(key = TK, plaintext = state, type = "trust-store", objectId,
 
 The plaintext format is the client's own; it never leaves the device. A new identity derives a new `TK`, so its client starts from first contact again.
 
+**Kinds of entries (1.3, R1-I2).** Project IDs are chosen by the server, so a project's ID can equal the user's ID, and an entry of one kind can then be read or overwritten as one of another. A client MUST keep entries of different kinds apart where it stores them (a separate store, or a storage key that names the kind), and MUST check that what it opens is of the kind it asked for; the object ID alone does not separate them.
+
 ### 10.2 Draft-store key
 
 Work in progress that has no epoch key yet, such as the manifest draft of a project being set up, is kept on the device under a second key derived from the identity:
@@ -392,6 +459,8 @@ entry = smallObject(key = DK, plaintext = draft, type = "draft-store", objectId,
 ```
 
 As with §10.1, the plaintext format is the client's own and never leaves the device, and a new identity starts without drafts.
+
+**Kinds of drafts (1.3, R1-L11).** A client that keeps several kinds of drafts (a project's manifest, an upload being resumed, an export form, kept descriptors) MUST keep each kind apart where it stores them, as for the trust store, and MUST NOT tell kinds apart by altering an ID (such as flipping bits of a project ID), since a server-chosen ID can produce the altered ID of another kind. A reader MUST check that a draft it opens is of the kind it asked for.
 
 ### 10.3 Index cache
 
@@ -575,7 +644,7 @@ field  = u16be(len(value)) ‖ value
   | `u32` | `u32be`, 1 to 2³²−1 |
   | `role` | 1 to 32 bytes of `[a-z0-9-]` |
   | `local-id` | a manifest `LocalId` (common/v1): ASCII `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
-  | `email` | 1 to 254 bytes of UTF-8, in the form the server uses for accounts (trimmed, lowercase) |
+  | `email` | 1 to 254 bytes of UTF-8, in the form the server uses for accounts (trimmed, lowercase); decoders check the length and the UTF-8, not the form, which the signing admin's client writes (note, 1.3; R1-I7) |
   | `access` | ASCII `per-job` or `full-project` |
 
 A decoder MUST reject as `malformed` a wrong magic or version, an unknown type, a value outside its kind, a missing or extra field and trailing bytes. The encoding is canonical: decoding a record and encoding the result gives the same bytes. The record is self-describing; no JSON canonicalisation is involved.
@@ -592,7 +661,7 @@ A decoder MUST reject as `malformed` a wrong magic or version, an unknown type, 
 | `invitation` | `invitationId` id, `email` email, `role` role | An admin invites someone by email. |
 | `member-key` | `userId` id, `invitationId` id?, `x25519` key, `ed25519` key | Binds a user's public identity in this project. With an invitation ID it admits the invitee; with an empty one it records a confirmed key change of a member (§14.3). |
 | `role-change` | `userId` id, `role` role | Changes a member's role. A change to or from `admin` promotes or demotes. |
-| `removal` | `subjectId` id | Removes a member, revokes a pending invitation, or removes a processor. |
+| `removal` | `subjectId` id | Removes a member, revokes a pending invitation, or removes a processor; since 1.3 one log never uses one ID for two of them (§14.1). |
 | `epoch` | `epoch` u32, `publicKey` key | Publishes `pk_e` (§12). |
 | `manifest` | `version` u32, `sha256` hash | Publishes a manifest version: the SHA-256 of the exact UTF-8 bytes of the manifest document as the server stores and serves them. |
 | `processor` | `processorId` id, `entryId` local-id, `descriptorSha256` hash, `x25519` key, `ed25519` key, `access` access | Registers a processor: the registration ID (chosen by the admin's client; it becomes the server's processor ID), the manifest entry, the SHA-256 of the exact descriptor bytes, the processor's public keys and its access mode. |
@@ -610,8 +679,9 @@ Replaying the log yields the **log state**:
 - `root`: the hash of the `genesis` record;
 - `head`: the `seq` and hash of the last record;
 - `members`: user ID → role, `x25519`, `ed25519`;
+- `formerMembers` (1.3): the user IDs of members the log removed;
 - `invitations`: invitation ID → email, role, and status `pending`, `accepted` or `revoked`;
-- `processors`: processor ID → entry ID, descriptor hash, keys, access, and whether it is active;
+- `processors`: processor ID → entry ID, descriptor hash, keys, access, and whether it is active; for a removed one (1.3), `removedEpoch`, the current epoch when it was removed (0 before the first epoch);
 - `epochs`: `e` → `pk_e` and the hash of its `epoch` record; the current epoch is the highest;
 - `manifest`: the latest version and hash.
 
@@ -621,23 +691,26 @@ The **admin set** is the members whose role is `admin`. A replayer applies each 
 2. The record at `seq` 1 MUST be a `genesis`, and a `genesis` MUST be at `seq` 1 (`rejected`). The signing key is the `genesis` record's own `ed25519`; for any other record the signer MUST be in the admin set (`rejected`) and the signing key is that admin's current `ed25519`. Verify `σ` (`authentication-failed`).
 3. Apply the record. Any rule it breaks is `rejected`:
    - `genesis`: `root` is the record hash; if a root was pinned, it MUST be equal. The signer becomes a member with role `admin` and the record's keys.
-   - `invitation`: the invitation ID MUST be new. It becomes `pending`.
-   - `member-key` with an invitation ID: the invitation MUST be `pending` and the user MUST NOT be a member. The user becomes a member with the invitation's role and the record's keys; the invitation becomes `accepted`.
+   - `invitation`: the invitation ID MUST be new, as an invitation ID and (1.3) as any other ID of the log: not a member's or former member's user ID, nor a processor ID. It becomes `pending`.
+   - `member-key` with an invitation ID: the invitation MUST be `pending`, the user MUST NOT be a member, and (1.3) the user ID MUST NOT be an invitation ID or a processor ID of the log. The user becomes a member with the invitation's role and the record's keys; the invitation becomes `accepted`. A former member admitted again keeps their user ID.
    - `member-key` without one: the user MUST be a member. Their keys are replaced.
    - `role-change`: the user MUST be a member and the role MUST differ from theirs.
-   - `removal`: the subject MUST be a member (who is removed), a `pending` invitation (which becomes `revoked`) or an active processor (which becomes inactive).
+   - `removal`: the subject MUST be a member (who is removed and becomes a former member), a `pending` invitation (which becomes `revoked`) or an active processor (which becomes inactive, with `removedEpoch` the current epoch).
    - After a `role-change` or `removal`, the admin set MUST NOT be empty.
    - `epoch`: `epoch` MUST be the current epoch plus one (1 for the first).
    - `manifest`: `version` MUST be the latest plus one (1 for the first).
-   - `processor`: the processor ID MUST be new. The processor becomes active.
+   - `processor`: the processor ID MUST be new, as a processor ID and (1.3) as any other ID of the log: not a member's or former member's user ID, nor an invitation ID. The processor becomes active.
 4. The head becomes `(seq, H(r))`.
 
 Replay is all-or-nothing: on any error the replayer keeps the state it had before the batch.
+
+**One ID namespace (1.3, review finding R1-M2).** A `removal` names its subject by ID alone. User IDs are the server's account IDs, while invitation and processor IDs are drawn by admins' clients and are public in the log, so before 1.3 a server could give a new account the ID of an existing invitation or processor: an admin who then removed "the processor" removed that member (and kept wrapping new epoch keys to the processor), one who revoked "the invitation" removed the member and left the invitation pending for the server to complete with keys of its own, and a client listing the removal called it something else. Since 1.3 an ID once used in a log, for a member (removed or not), an invitation (of any status) or a processor (active or not), is never used for another kind, so every removal means one thing. An admin's client SHOULD also refuse, before it signs anything, a candidate whose user ID is an invitation or processor ID of the log, and a client that lists what a record changed MUST read it against the state just before that record.
 
 ### 14.2 Pinning
 
 - **Root.** On first contact a client replays the log from `seq` 1 and pins the root for the project (trust on first use). A later replay from `seq` 1 MUST reproduce the pinned root. A different root is a different project history: the client MUST stop using the project and alert the user, and MUST NOT re-pin silently.
 - **Checking a root (1.2).** A first contact is checked, and a different root is accepted, only by comparing a **project safety code** (§15.1) with an admin the user knows out of band: the user's client computes it over the root it replayed, the admin's client over the root it has pinned for the project. A client MUST NOT re-pin a different root before the user compared a matching project safety code with an admin of the new history, and SHOULD offer the same comparison after a first contact. An identity safety code (§15) does not check a root: a forged history can list the real admin's real keys (G2-H1).
+- **What a code cannot check (1.3, review finding R1-M1).** A project safety code binds the root, that is the genesis record, and none of the records after it. A history that keeps the root but ends before the pinned head (a rollback) or leaves it (a fork of the same root) gives the same code as the real one, so comparing a code says nothing about it. A client MUST NOT clear such an alert by comparing a code: only a log that contains the pinned head (the same `seq` and record hash) and continues from it clears it, as reading the log again does once the server stops withholding or rewriting records. Re-pinning after a code comparison is for a history with another root (and for an entry whose pinned head was lost, with the limits of a first contact); otherwise a rollback would undo removals, rotations and revocations the member had already verified.
 - **Head.** A client keeps its replayed state (encrypted at rest, architecture §4.7) and continues from its head. Records that do not continue from it are a fork, a rewrite or a replay: `rejected`, and the client alerts. Admins' wraps for new epochs therefore only ever go to keys the log names.
 - **Processors** have no safety codes, so since version 1.1 a processor MUST be configured with a **trust anchor** obtained out of band from an admin (the registration dialog shows it): the project's **root**, or the Ed25519 public key of an **admin**. On first contact it replays the log from `seq` 1 and MUST refuse it (`rejected`) unless it matches the anchor:
   - a root anchor: the hash of the `genesis` record equals it;
@@ -650,6 +723,7 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 - **Automatic wraps.** An admin's client MAY sign a `member-key` record and wrap the current epoch key without asking only for a `pending` invitation whose invitee keys it has never seen before, in any project.
 - **Key changes.** Any other new key for a known person (an identity reset, keys a client has seen for someone else) needs an explicit confirmation by an admin who compared safety codes with that person out of band (since 1.2 the project safety code, §15.1). Only then does the client sign a `member-key` record (architecture §15, deviation 2).
 - Clients SHOULD show every key change they replay, naming the admin who signed it.
+- **Key changes do not rotate (note, 1.3; review finding R1-L3).** Only removals rotate the epoch (§12.5). After a `member-key` record replaces a member's keys, the old X25519 key still opens the stored wrap of the current epoch, so whoever holds the old keys (an identity is often reset because they were exposed: a lost trusted device, a leaked recovery code) keeps reading what is written until the next rotation. An admin's client that confirms a key change SHOULD offer to rotate the epoch at once and say why; the format does not require it, since a reset after a lost recovery code exposes nothing. Any admin may append an `epoch` record at any time.
 
 ### 14.4 Limits
 
@@ -682,7 +756,7 @@ d    = H("YGG1 project-safety-code" ‖ root ‖ A ‖ B)
 code = as in §15, from d
 ```
 
-`A` and `B` are ordered as in §15, and `root` is 32 bytes (`invalid-argument` otherwise). A matching code means both see the same two pairs of keys **and** the same project history from its genesis: a forged history of the project has another root, whatever keys it lists, so its code differs (G2-H1). Clients MUST use the project safety code to check a root (§14.2) and SHOULD use it for every comparison made within a project, key changes (§14.3) included. The identity code of §15 remains for comparisons outside any project.
+`A` and `B` are ordered as in §15, and `root` is 32 bytes (`invalid-argument` otherwise). A matching code means both see the same two pairs of keys **and** the same genesis record, so the same project: a forged history of the project has another root, whatever keys it lists, so its code differs (G2-H1). It does not mean that both replayed the same records since: a history of the same root that ends early or branches off gives the same code (1.3, R1-M1), which is why §14.2 never clears such an alert with a code. Clients MUST use the project safety code to check a root (§14.2) and SHOULD use it for every comparison made within a project, key changes (§14.3) included. The identity code of §15 remains for comparisons outside any project.
 
 ## 16. Test vectors (part 2)
 
@@ -690,6 +764,6 @@ Like the part 1 vectors (§9), these are generated by `packages/crypto/scripts/g
 
 - **`keys-bundles.json`:** a user ID, the identity secret and public keys, the bundle key, nonce and `bundle`, and one slot of each kind with its secret (`code`; `prfOutput` and `credentialId`; or the raw `deviceKey`), the derived `slotKey` where there is one, the `nonce` or `iv`, and `wrapped`. `negative[]` unlocks slot `slot` with overrides (`code`, `prfOutput`, `credentialId`, `deviceKey`, `wrapped`, `slotId`, `bundle`, `userId`, `publicKeys`) and expects `error`.
 - **`keys-epochs.json`:** a project ID, three epochs with their key pairs, `secret` and an object key derived from it, a recipient key pair, and the recipient's `wrap` of epoch 3 with its chain. HPKE ephemeral keys are fixed through `ephemeralIkm`, as in `hpke.json`. `negative[]` overrides `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys` (epoch → public key) and expects `error`.
-- **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`.
+- **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1; since 1.3 with `formerMembers` and the removed processor's `removedEpoch`). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`; since 1.3 it includes an invitation, a member and a processor whose ID the log already used for another kind (R1-M2).
 - **`keys-bundle-updates.json`:** a user ID, the signer's identity (`signerSecret` and public keys), the stored keys `previous` and the new keys `next` (each with `x25519`, `ed25519`, `bundle` and `slots[]` of `kind`, `id`, `wrapped` and `credentialId` or `null`, listed in an order other than the canonical one), their `encoding` and `digest`, the `message` and the `signature`. `negative[]` verifies an update with overrides (`signerPublicKey`, `previous`, `next`, `userId`, `signature`) and expects `error`; `invalid[]` lists keys whose encoding MUST fail with `invalid-argument`.
 - **`keys-safety-codes.json`:** pairs of public identities `a`, `b` and their `code`, which is the same in both orders; since 1.2, `project[]` with a log `root` too (that of `keys-log.json`, or another one for a forged history of the same people) and the project safety `code` (§15.1).

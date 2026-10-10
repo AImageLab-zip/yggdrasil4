@@ -21,11 +21,19 @@ function keysOf(x25519: Uint8Array, ed25519: Uint8Array): string {
 }
 
 /**
- * The key changes among `entries`, which replayed to `state`. Invitations and manifests change no
- * key and are left out. A removal names what it removed through `state`: invitation and processor
- * IDs stay in the state once revoked or deactivated, members do not.
+ * The key changes among `entries`, which continue `before` (the state the replay started from;
+ * none when the entries start at `seq` 1) and which `replayLog` accepted. Invitations and
+ * manifests change no key and are left out. Each record is read against the state just before
+ * it (specs/ygg1 §14.1, YGG1 1.3; review finding R1-M2): a removal names a member, an invitation
+ * or a processor according to what its subject was then, never according to the final state,
+ * whose maps a later record may have changed.
  */
-export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): KeyChange[] {
+export function keyChanges(entries: readonly ReplayedEntry[], before?: LogState): KeyChange[] {
+  const members = new Set(before?.members.keys());
+  const invitations = new Map(
+    [...(before?.invitations ?? [])].map(([id, invitation]) => [id, invitation.role]),
+  );
+  const processors = new Set(before?.processors.keys());
   const changes: KeyChange[] = [];
   for (const { record: bytes, loggedAt } of entries) {
     const record = decodeRecord(bytes);
@@ -36,6 +44,7 @@ export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): 
     };
     switch (record.type) {
       case "genesis":
+        members.add(record.signer);
         changes.push({
           ...base,
           kind: "founded",
@@ -45,14 +54,13 @@ export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): 
         });
         break;
       case "member-key": {
-        const invitation = record.invitationId
-          ? state.invitations.get(record.invitationId)
-          : undefined;
+        const role = record.invitationId ? invitations.get(record.invitationId) : undefined;
+        members.add(record.userId);
         changes.push({
           ...base,
           kind: record.invitationId ? "admitted" : "key-changed",
           subjectId: record.userId,
-          ...(invitation ? { role: invitation.role } : {}),
+          ...(role ? { role } : {}),
           keys: keysOf(record.x25519, record.ed25519),
         });
         break;
@@ -66,11 +74,14 @@ export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): 
         });
         break;
       case "removal": {
-        const kind = state.invitations.has(record.subjectId)
-          ? "invitation-revoked"
-          : state.processors.has(record.subjectId)
-            ? "processor-removed"
-            : "removed";
+        // The replay's own order: a member, else a pending invitation, else a processor.
+        const kind = members.delete(record.subjectId)
+          ? "removed"
+          : invitations.has(record.subjectId)
+            ? "invitation-revoked"
+            : processors.has(record.subjectId)
+              ? "processor-removed"
+              : "removed";
         changes.push({ ...base, kind, subjectId: record.subjectId });
         break;
       }
@@ -78,6 +89,7 @@ export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): 
         changes.push({ ...base, kind: "epoch", subjectId: null, epoch: record.epoch });
         break;
       case "processor":
+        processors.add(record.processorId);
         changes.push({
           ...base,
           kind: "processor-registered",
@@ -86,6 +98,8 @@ export function keyChanges(entries: readonly ReplayedEntry[], state: LogState): 
         });
         break;
       case "invitation":
+        invitations.set(record.invitationId, record.role);
+        break;
       case "manifest":
         break;
     }

@@ -98,6 +98,7 @@ export {
 } from "./log.ts";
 export {
   checkKeyMode,
+  checkNotAfterRemoval,
   type ObjectKind,
   type Output,
   type OutputType,
@@ -123,4 +124,25 @@ export {
 } from "./record.ts";
 export { openSmallObject, type SmallObjectContext, sealSmallObject } from "./small.ts";
 export { ready } from "./sodium.ts";
+export {
+  decodeExportStatement,
+  decodeJobStatement,
+  type ExportStatement,
+  encodeExportStatement,
+  encodeJobStatement,
+  type GrantsDigest,
+  grantsDigest,
+  type JobStatement,
+  type SignedStatement,
+  type StatementGrant,
+  type StatementParameters,
+  type StatementTarget,
+  type StatementTargetKind,
+  signExportStatement,
+  signJobStatement,
+  statementHash,
+  statementParameters,
+  verifyExportStatement,
+  verifyJobStatement,
+} from "./statement.ts";
 export { isUuidv7, uuidv7 } from "./uuid.ts";

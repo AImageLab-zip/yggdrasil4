@@ -74,6 +74,20 @@ OutputSignature = Annotated[Base64Bytes, byte_length(64, 64)]
 The server checks only its length: members' clients verify it against the signed log."""
 
 
+MAX_STATEMENT_BYTES = 4096
+
+
+class SignedStatement(ApiModel):
+    """A statement a member signed (`SignedStatement` in specs/common; YGG1 1.3 §6.3): what an
+    export or a job is to do, with the signer's Ed25519 signature. Plaintext (spec §4): workers
+    and processors verify it against the signed log before they open any key."""
+
+    statement: Annotated[Base64Bytes, byte_length(1, MAX_STATEMENT_BYTES)]
+    """The statement's exact bytes."""
+    signature: Annotated[Base64Bytes, byte_length(64, 64)]
+    """The signer's Ed25519 signature over `statement`."""
+
+
 class EncryptedText(ApiModel):
     """Text a member encrypted (`EncryptedText` in specs/common): a YGG1 small object under the
     key derived from the epoch secret and `id`. The server stores it and never opens it."""

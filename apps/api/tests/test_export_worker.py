@@ -32,7 +32,7 @@ import httpx2
 import pytest
 from conftest import ClientFactory
 from fastapi import FastAPI
-from signing import b64
+from signing import b64, export_statement
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_annotations import TASKS, Lab, lab  # noqa: F401
@@ -64,7 +64,11 @@ from yggdrasil_processor.export.api import ExportApi
 from yggdrasil_processor.keys import ProcessorKeys
 
 MIB = 2**20
-DESCRIPTOR_BYTES = DESCRIPTOR.read_bytes()
+DESCRIPTOR_BYTES = (
+    json.dumps({**json.loads(DESCRIPTOR.read_bytes()), "destinations": ["host", "worker"]}) + "\n"
+).encode()
+"""The shipped descriptor allowing `host` too, as an institution may register it (the SDK ships
+`worker` only, review finding R1-H1)."""
 LABELS = [
     {"id": "tumour", "name": "Tumour", "color": "#E5484D"},
     {"id": "edema", "name": "Edema", "color": "#3E63DD"},
@@ -397,15 +401,15 @@ class Rig:
                 )
             ),
         }
-        draft = await self.post(
-            "/exports",
-            {
-                "id": export_id,
-                "worker": self.worker_id,
-                "destination": destination,
-                "parameters": sealed_parameters,
-            },
-        )
+        body: dict[str, Any] = {
+            "id": export_id,
+            "worker": self.worker_id,
+            "destination": destination,
+            "parameters": sealed_parameters,
+        }
+        setup = self.lab.data.ring.setup
+        body["statement"] = export_statement(setup.identity, setup.admin_id, root, body)
+        draft = await self.post("/exports", body)
         assert draft["id"] == export_id
         items = [
             {
@@ -941,10 +945,9 @@ async def test_a_grant_under_another_root_fails_before_any_upload(rig: Rig) -> N
 
 
 async def test_a_destination_changed_by_the_server_fails_unread(rig: Rig) -> None:
-    """Review finding G2-H2: the operator turns an export to the institution's own storage
-    (`worker`) into one it can read (`host`) in the database. The parameters are bound to the
-    destination the admin's client chose (YGG1 1.2), so the worker reads nothing and uploads
-    nothing."""
+    """Review findings G2-H2 and R1-H1: the operator turns an export to the institution's own
+    storage (`worker`) into one it can read (`host`) in the database. The admin's signed
+    statement names `worker` (YGG1 1.3), so the worker reads nothing and uploads nothing."""
     item = await patient_with(rig, "H-1")
     root = await rig.root()
     export_id = await rig.start(
@@ -961,7 +964,7 @@ async def test_a_destination_changed_by_the_server_fails_unread(rig: Rig) -> Non
     detail = await rig.detail(export_id)
     assert detail["status"] == "failed"
     message = rig.opened_note(export_id, detail["error"])["message"]
-    assert f"do not verify for export {export_id} to the host destination" in message
+    assert f"the statement of export {export_id} does not verify" in message
     assert detail["parts"] == []
     assert await rig.keys_under(export_id) == []
 
@@ -1090,6 +1093,8 @@ async def memory_run(
     export_id = await rig.start(items, {"formats": ["ygg-native"]})
     keys = rig.tmp / "worker-keys.json"
     rig.keys.save(keys)
+    descriptor = rig.tmp / "export-worker.json"
+    descriptor.write_bytes(DESCRIPTOR_BYTES)
     async with served(app) as origin:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -1102,6 +1107,8 @@ async def memory_run(
             rig.worker_id,
             "--keys",
             str(keys),
+            "--descriptor",
+            str(descriptor),
             "--root",
             rig.root_bytes.hex(),
             "--chunk-mib",

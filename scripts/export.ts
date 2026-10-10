@@ -38,6 +38,8 @@ import {
   ready,
   sealBoundObject,
   sealKey,
+  signExportStatement,
+  statementParameters,
   uuidv7,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, toBase64 } from "./seed/client.ts";
@@ -281,6 +283,20 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     names: "ids",
     card: { title: "seed-demo export", summary: "Synthetic data exported by scripts/export.ts." },
   };
+  const ciphertext = sealBoundObject(parametersKey, encoder.encode(JSON.stringify(parameters)), {
+    context: { type: "bound-export-parameters", projectId: project.id, exportId, destination },
+    objectId: parametersId,
+  });
+  // The admin's export statement (YGG1 1.3 §6.3): the worker refuses an export without it.
+  const statement = signExportStatement(project.admin.identity.ed25519.privateKey, {
+    root,
+    exportId,
+    signer: project.admin.userId,
+    workerId,
+    destination,
+    days,
+    parameters: statementParameters({ id: parametersId, epoch, ciphertext }),
+  });
   const draft = ok(
     await api.POST("/v1/projects/{project_id}/exports", {
       params: { path },
@@ -301,17 +317,11 @@ async function start(apiUrl: string, values: Values): Promise<void> {
               exportId,
             }),
           ),
-          ciphertext: toBase64(
-            sealBoundObject(parametersKey, encoder.encode(JSON.stringify(parameters)), {
-              context: {
-                type: "bound-export-parameters",
-                projectId: project.id,
-                exportId,
-                destination,
-              },
-              objectId: parametersId,
-            }),
-          ),
+          ciphertext: toBase64(ciphertext),
+        },
+        statement: {
+          statement: toBase64(statement.statement),
+          signature: toBase64(statement.signature),
         },
       },
     }),

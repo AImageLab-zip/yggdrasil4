@@ -54,9 +54,10 @@ from ygg_api.exports.models import (
 from ygg_api.exports.sweep import schedule_purge
 from ygg_api.processors.models import Deployment, Processor, ProcessorKind, ProcessorStatus
 from ygg_api.processors.schema import Epoch, GrantedPayload, JobError, utc
-from ygg_api.projects import epochs
+from ygg_api.projects import epochs, log
 from ygg_api.projects.authz import Permission, ProjectAccess, allowed
-from ygg_api.schema import UUID7, ApiModel, EncryptedText
+from ygg_api.schema import UUID7, ApiModel, EncryptedText, SignedStatement
+from yggdrasil_processor.crypto import Ygg1Error, statement_parameters, verify_export_statement
 
 MAX_INPUTS_PER_REQUEST = 10_000
 MAX_ERRORS = 100
@@ -66,9 +67,9 @@ Days = Annotated[int, Field(ge=1, le=30)]
 
 
 class ExportCreateRequest(ApiModel):
-    id: UUID7 | None = None
-    """The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`
-    and `export-key-grant` grants are bound to it. A new UUIDv7 when absent."""
+    id: UUID7
+    """The export's ID, chosen by the admin's client (YGG1 1.2): its `bound-export-parameters`,
+    its `export-key-grant` grants and its statement are bound to it."""
     worker: uuid.UUID
     """The export worker's registration ID."""
     destination: Destination
@@ -79,6 +80,11 @@ class ExportCreateRequest(ApiModel):
     """The parameters (formats, selected tasks, labels and statuses, licence, card text): a
     `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
     and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."""
+    statement: SignedStatement
+    """The export statement the admin signed (YGG1 1.3 §6.3; review finding R1-H1): this ID,
+    worker, destination, days and parameters. The export worker verifies it against the signed
+    log and refuses the export otherwise; the server checks that it is the caller's, an admin's
+    of the log, and names this export."""
 
 
 class ExportInputIn(ApiModel):
@@ -298,10 +304,11 @@ async def create_export(
             ["/body/destination"],
         )
     epochs.check_current(project, body.parameters.epoch)
-    if body.id is not None and await db.get(Export, body.id) is not None:
+    await _check_statement(db, project.id, auth.user.id, worker.id, body)
+    if await db.get(Export, body.id) is not None:
         raise ProblemError(409, "id-taken", "Another export uses this ID.")
     row = Export(
-        id=body.id or uuid.uuid7(),
+        id=body.id,
         project_id=project.id,
         created_by=auth.user.id,
         worker_id=worker.id,
@@ -310,6 +317,8 @@ async def create_export(
         status=ExportStatus.DRAFT,
         days=body.days,
         parameters=body.parameters.model_dump(mode="json", by_alias=True),
+        statement=body.statement.statement,
+        statement_signature=body.statement.signature,
     )
     db.add(row)
     await db.flush()
@@ -331,6 +340,49 @@ async def create_export(
     await db.commit()
     await db.refresh(row)
     return ExportOut.of(row)
+
+
+async def _check_statement(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    caller: uuid.UUID,
+    worker_id: uuid.UUID,
+    body: ExportCreateRequest,
+) -> None:
+    """The export statement must name this export as the request does, and be signed by the
+    caller as an admin of the replayed log (YGG1 1.3 §6.3). Defence in depth: the export worker
+    verifies it against its own replay, whatever the server says."""
+    state = await log.log_state(db, project_id)
+    if state is None:
+        raise ProblemError(409, "log-missing", "The project has no signed log.")
+    parameters = body.parameters
+    try:
+        statement = verify_export_statement(
+            state,
+            body.statement.statement,
+            body.statement.signature,
+            export_id=str(body.id),
+            worker_id=str(worker_id),
+            destination=body.destination.value,
+            days=body.days,
+            parameters=statement_parameters(
+                str(parameters.id), parameters.epoch, parameters.ciphertext
+            ),
+        )
+    except Ygg1Error as error:
+        raise _problem(
+            422,
+            "invalid-statement",
+            f"The export statement does not verify: {error}",
+            ["/body/statement"],
+        ) from None
+    if statement.signer != str(caller):
+        raise _problem(
+            422,
+            "invalid-statement",
+            "The export statement is not the caller's.",
+            ["/body/statement"],
+        )
 
 
 type Located = tuple[int, int, int | None]

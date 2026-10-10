@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import itertools
 import os
 import re
 import time
@@ -51,8 +52,11 @@ __all__ = [
     "EpochKey",
     "EpochWrap",
     "ErrorCode",
+    "ExportStatement",
     "FieldValue",
+    "GrantsDigest",
     "Invitation",
+    "JobStatement",
     "KeyMode",
     "LogState",
     "Member",
@@ -61,6 +65,9 @@ __all__ = [
     "OutputType",
     "ProcessorEntry",
     "Record",
+    "StatementGrant",
+    "StatementParameters",
+    "StatementTarget",
     "StoredKeys",
     "StoredSlot",
     "Writer",
@@ -68,16 +75,22 @@ __all__ = [
     "bound_aad",
     "bundle_update_message",
     "check_key_mode",
+    "check_not_after_removal",
+    "decode_export_statement",
+    "decode_job_statement",
     "decode_record",
     "decrypt_asset",
     "decrypt_asset_stream",
     "decrypt_chunk",
     "derive_object_key",
     "encode_bound_context",
+    "encode_export_statement",
+    "encode_job_statement",
     "encode_keys",
     "encode_record",
     "encrypt_asset",
     "epoch_secret",
+    "grants_digest",
     "key_id",
     "keys_digest",
     "open_bound_object",
@@ -94,10 +107,16 @@ __all__ = [
     "seal_bound_object",
     "seal_key",
     "seal_small_object",
+    "sign_export_statement",
+    "sign_job_statement",
     "sign_output",
+    "statement_hash",
+    "statement_parameters",
     "uuid7",
     "verify_bundle_update",
     "verify_epoch_record",
+    "verify_export_statement",
+    "verify_job_statement",
     "verify_output",
     "verify_output_signature",
     "verify_record",
@@ -1363,6 +1382,9 @@ class ProcessorEntry:
     ed25519: bytes
     access: str
     active: bool
+    removed_epoch: int | None = None
+    """For a removed processor (YGG1 1.3), the current epoch when it was removed (0 before the
+    first epoch): a reader rejects its outputs of a later epoch (§6.2, review finding R1-L2)."""
 
 
 @dataclass(frozen=True)
@@ -1391,6 +1413,9 @@ class LogState:
     """The latest manifest version and the SHA-256 of its bytes."""
     manifests: Mapping[int, bytes] = field(default_factory=dict)
     """Every manifest version's SHA-256, to check a served manifest's exact bytes against."""
+    former_members: Mapping[str, int] = field(default_factory=dict)
+    """Members the log removed (YGG1 1.3): user ID → ``seq`` of the last removal. Their IDs stay
+    reserved, like every ID of the log (§14.1, review finding R1-M2)."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1423,6 +1448,7 @@ def replay_log(
         anchor_signer = _require_bytes(anchor_signer, PUBLIC_KEY_BYTES, "anchor key")
     anchored = False
     members = dict(state.members) if state else {}
+    former_members = dict(state.former_members) if state else {}
     invitations = dict(state.invitations) if state else {}
     processors = dict(state.processors) if state else {}
     epochs = dict(state.epochs) if state else {}
@@ -1435,6 +1461,16 @@ def replay_log(
     def keep_an_admin() -> None:
         if not any(m.role == _ADMIN for m in members.values()):
             raise _rejected("no admin would remain")
+
+    def used_as(object_id: str) -> str | None:
+        """What a log ID already names (§14.1, YGG1 1.3: one namespace for every kind)."""
+        if object_id in members or object_id in former_members:
+            return "a user ID"
+        if object_id in invitations:
+            return "an invitation ID"
+        if object_id in processors:
+            return "a processor ID"
+        return None
 
     for raw_record, raw_signature in entries:
         data = bytes(raw_record)
@@ -1468,8 +1504,9 @@ def replay_log(
             members[r.signer] = Member(_ADMIN, r.bytes_field("x25519"), r.bytes_field("ed25519"))
         elif r.type == "invitation":
             invitation_id = r.str_field("invitationId")
-            if invitation_id in invitations:
-                raise fail("invitation ID reused")
+            used = used_as(invitation_id)
+            if used is not None:
+                raise fail(f"invitation ID reused (already {used})")
             invitations[invitation_id] = Invitation(
                 r.str_field("email"), r.str_field("role"), "pending"
             )
@@ -1488,6 +1525,8 @@ def replay_log(
                     raise fail("no pending invitation")
                 if current is not None:
                     raise fail("already a member")
+                if user_id in invitations or user_id in processors:
+                    raise fail("the user ID is an invitation or processor ID of the log")
                 invitations[accepted] = Invitation(invitation.email, invitation.role, "accepted")
                 members[user_id] = Member(invitation.role, x25519, ed25519)
         elif r.type == "role-change":
@@ -1502,6 +1541,7 @@ def replay_log(
             pending = invitations.get(subject)
             processor = processors.get(subject)
             if members.pop(subject, None) is not None:
+                former_members[subject] = r.seq
                 keep_an_admin()
             elif pending is not None and pending.status == "pending":
                 invitations[subject] = Invitation(pending.email, pending.role, "revoked")
@@ -1513,6 +1553,7 @@ def replay_log(
                     processor.ed25519,
                     processor.access,
                     active=False,
+                    removed_epoch=epoch,
                 )
             else:
                 raise fail("nothing to remove")
@@ -1529,8 +1570,9 @@ def replay_log(
             manifests[latest + 1] = manifest[1]
         elif r.type == "processor":
             processor_id = r.str_field("processorId")
-            if processor_id in processors:
-                raise fail("processor ID reused")
+            used = used_as(processor_id)
+            if used is not None:
+                raise fail(f"processor ID reused (already {used})")
             processors[processor_id] = ProcessorEntry(
                 r.str_field("entryId"),
                 r.bytes_field("descriptorSha256"),
@@ -1557,6 +1599,7 @@ def replay_log(
         epoch,
         manifest,
         manifests,
+        former_members,
     )
 
 
@@ -1623,12 +1666,12 @@ def check_key_mode(kind: str, writer: str, key_mode: str) -> None:
         raise _rejected(f"a {writer}'s {kind} uses key mode {_WRITER_MODE[writer]}")
 
 
-# Processor output signatures (§6.2, YGG1 1.1).
+# Processor output signatures (§6.2, YGG1 1.1; version 2 of the message binds the statement the
+# output was written under, YGG1 1.3).
 
 OutputType = Literal["asset", "annotation-payload", "job-log"]
 _OUTPUT_TYPES = frozenset({"asset", "annotation-payload", "job-log"})
 _OUTPUT_LABEL = b"YGG1-OUT"
-_OUTPUT_VERSION = 1
 SIGNATURE_BYTES = 64
 
 
@@ -1649,11 +1692,20 @@ class Output:
     """The container header (37 bytes) of an asset, the sealed small object otherwise."""
     revision: int = 0
     """The annotation revision for ``annotation-payload``; 0 otherwise."""
+    statement_hash: bytes | None = None
+    """``H(statement)`` of the job or export statement the output was written under (§6.3, YGG1
+    1.3): the message is then version 2. None for a version 1 output (before 1.3)."""
 
 
 def output_message(root: bytes, output: Output) -> bytes:
-    """The signed message of an output (§6.2), for the project's log ``root``."""
+    """The signed message of an output (§6.2), for the project's log ``root``: version 2 with a
+    statement hash, version 1 without."""
     root = _require_bytes(root, ROOT_BYTES, "log root")
+    statement = (
+        None
+        if output.statement_hash is None
+        else _require_bytes(output.statement_hash, 32, "statement hash")
+    )
     if output.type not in _OUTPUT_TYPES:
         raise _invalid("bad output type")
     if not _is_uint(output.revision, MAX_EPOCH):
@@ -1664,9 +1716,10 @@ def output_message(root: bytes, output: Output) -> bytes:
         raise _invalid("content must be bytes")
     return (
         _OUTPUT_LABEL
-        + bytes([_OUTPUT_VERSION])
+        + bytes([1 if statement is None else 2])
         + root
         + _id_bytes(output.processor_id)
+        + (b"" if statement is None else statement)
         + _label_bytes(output.type)
         + _id_bytes(output.object_id)
         + output.revision.to_bytes(4, "big")
@@ -1693,10 +1746,393 @@ def verify_output_signature(
         raise Ygg1Error("authentication-failed", "bad output signature")
 
 
+def check_not_after_removal(processor: ProcessorEntry, epoch: int) -> None:
+    """Refuses an output a removed processor sealed to an epoch after its removal (§6.2, YGG1
+    1.3; review finding R1-L2): ``rejected``. Its earlier outputs pass."""
+    if processor.active or processor.removed_epoch is None:
+        return
+    if epoch > processor.removed_epoch:
+        raise _rejected(
+            f"an output of epoch {epoch} by a processor removed at epoch {processor.removed_epoch}"
+        )
+
+
 def verify_output(state: LogState, output: Output, signature: BytesLike) -> None:
     """Checks an output against a replayed log (§6.2): the root is the log's, the processor is one
-    the log registered (``rejected`` otherwise), and the signature verifies under its key."""
+    the log registered (``rejected`` otherwise) and, if it was removed, the output's epoch is not
+    later than its removal (``rejected``), and the signature verifies under its key."""
     processor = state.processors.get(str(output.processor_id))
     if processor is None:
         raise _rejected("the log registers no such processor")
+    check_not_after_removal(processor, output.epoch)
     verify_output_signature(processor.ed25519, state.root, output, signature)
+
+
+# Signed export and job statements (§6.3, YGG1 1.3; review findings R1-H1, R1-M3).
+
+_EXPORT_DOMAIN = b"YGG1-EXPORT"
+_JOB_DOMAIN = b"YGG1-JOB"
+_STATEMENT_VERSION = 1
+_TARGET_KINDS = frozenset({"patient", "study", "series", "asset", "annotation"})
+_MAX_TARGETS = 0xFFFF
+
+
+@dataclass(frozen=True)
+class StatementParameters:
+    """A statement's parameters: the ``GrantedPayload``'s ID and epoch, and the SHA-256 of its
+    exact sealed small object (its ``ciphertext`` bytes)."""
+
+    id: str
+    epoch: int
+    sha256: bytes
+
+
+@dataclass(frozen=True)
+class ExportStatement:
+    """What an admin signs when creating an export (§6.3)."""
+
+    root: bytes
+    export_id: str
+    signer: str
+    """The signing admin's user ID."""
+    worker_id: str
+    """The export worker's registration ID."""
+    destination: str
+    days: int
+    parameters: StatementParameters
+
+
+@dataclass(frozen=True)
+class StatementTarget:
+    kind: str
+    id: str
+
+
+@dataclass(frozen=True)
+class GrantsDigest:
+    """The grants of a per-job job as a statement names them: their count and digest."""
+
+    count: int
+    sha256: bytes
+
+
+@dataclass(frozen=True)
+class StatementGrant:
+    """A key a job grants besides its parameters': the object, its key's epoch, the sealed key."""
+
+    object_id: str
+    epoch: int
+    key: bytes
+
+
+@dataclass(frozen=True)
+class JobStatement:
+    """What a member signs when triggering a job (§6.3)."""
+
+    root: bytes
+    job_id: str
+    signer: str
+    """The signing member's user ID."""
+    processor_id: str
+    targets: tuple[StatementTarget, ...]
+    """In ID order, as encoded."""
+    parameters: StatementParameters | None
+    grants: GrantsDigest | None
+    """None for a full-project processor's job, which grants nothing."""
+
+
+def statement_parameters(
+    parameters_id: str, epoch: int, ciphertext: BytesLike
+) -> StatementParameters:
+    """The statement fields of a ``GrantedPayload``: its ID, epoch and its object's SHA-256."""
+    return StatementParameters(str(parameters_id), int(epoch), _sha256(bytes(ciphertext)))
+
+
+def statement_hash(statement: BytesLike) -> bytes:
+    """``H(statement)``, which a version 2 output signature binds (§6.2)."""
+    return _sha256(bytes(statement))
+
+
+def grants_digest(grants: Iterable[StatementGrant]) -> GrantsDigest:
+    """The count and digest of a job's grants in object ID order (§6.3); IDs must be distinct."""
+    encoded = sorted(
+        (
+            _id_bytes(grant.object_id),
+            _check_epoch(grant.epoch),
+            _require_bytes(grant.key, SEALED_KEY_BYTES, "granted key"),
+        )
+        for grant in grants
+    )
+    for before, after in itertools.pairwise(encoded):
+        if before[0] == after[0]:
+            raise _invalid("an object is granted twice")
+    if len(encoded) > MAX_EPOCH:
+        raise _invalid("too many grants")
+    listed = b"".join(oid + epoch.to_bytes(4, "big") + key for oid, epoch, key in encoded)
+    return GrantsDigest(len(encoded), _sha256(listed))
+
+
+def _encode_statement_parameters(parameters: StatementParameters) -> bytes:
+    return (
+        _id_bytes(parameters.id)
+        + _check_epoch(parameters.epoch).to_bytes(4, "big")
+        + _require_bytes(parameters.sha256, 32, "parameters hash")
+    )
+
+
+def encode_export_statement(statement: ExportStatement) -> bytes:
+    """The bytes of an export statement (§6.3)."""
+    root = _require_bytes(statement.root, ROOT_BYTES, "log root")
+    destination = statement.destination
+    if not isinstance(destination, str) or not _DESTINATION.fullmatch(destination):
+        raise _invalid("bad destination")
+    if not _is_uint(statement.days, 0xFF) or statement.days < 1:
+        raise _invalid("days out of range")
+    return (
+        _EXPORT_DOMAIN
+        + bytes([_STATEMENT_VERSION])
+        + root
+        + _id_bytes(statement.export_id)
+        + _id_bytes(statement.signer)
+        + _id_bytes(statement.worker_id)
+        + _label_bytes(destination)
+        + bytes([statement.days])
+        + _encode_statement_parameters(statement.parameters)
+    )
+
+
+def _sorted_targets(targets: Iterable[StatementTarget]) -> list[tuple[bytes, StatementTarget]]:
+    encoded = []
+    for target in targets:
+        if target.kind not in _TARGET_KINDS:
+            raise _invalid("unknown target kind")
+        encoded.append((_id_bytes(target.id), target))
+    if not 1 <= len(encoded) <= _MAX_TARGETS:
+        raise _invalid("1 to 65535 targets")
+    encoded.sort(key=lambda item: item[0])
+    for before, after in itertools.pairwise(encoded):
+        if before[0] == after[0]:
+            raise _invalid("a target is listed twice")
+    return encoded
+
+
+def encode_job_statement(statement: JobStatement) -> bytes:
+    """The bytes of a job statement (§6.3): targets in ID order."""
+    root = _require_bytes(statement.root, ROOT_BYTES, "log root")
+    targets = _sorted_targets(statement.targets)
+    grants = statement.grants
+    if grants is not None:
+        if not _is_uint(grants.count, MAX_EPOCH):
+            raise _invalid("grant count out of range")
+        _require_bytes(grants.sha256, 32, "grants digest")
+    return (
+        _JOB_DOMAIN
+        + bytes([_STATEMENT_VERSION])
+        + root
+        + _id_bytes(statement.job_id)
+        + _id_bytes(statement.signer)
+        + _id_bytes(statement.processor_id)
+        + len(targets).to_bytes(2, "big")
+        + b"".join(_label_bytes(target.kind) + raw for raw, target in targets)
+        + (
+            b"\x00"
+            if statement.parameters is None
+            else b"\x01" + _encode_statement_parameters(statement.parameters)
+        )
+        + (b"\x00" if grants is None else b"\x01" + grants.count.to_bytes(4, "big") + grants.sha256)
+    )
+
+
+class _StatementReader:
+    """Reads a statement's bytes in order; any shortfall or leftover is ``malformed``."""
+
+    def __init__(self, data: BytesLike) -> None:
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise _invalid("a statement is bytes")
+        self.data = bytes(data)
+        self.offset = 0
+
+    def take(self, length: int) -> bytes:
+        if self.offset + length > len(self.data):
+            raise _malformed("the statement is short")
+        out = self.data[self.offset : self.offset + length]
+        self.offset += length
+        return out
+
+    def u8(self) -> int:
+        return self.take(1)[0]
+
+    def u32(self) -> int:
+        return int.from_bytes(self.take(4), "big")
+
+    def id(self) -> str:
+        return _uuid_from_bytes(self.take(16))
+
+    def label(self) -> str:
+        raw = self.take(self.u8())
+        try:
+            text = raw.decode("ascii")
+        except UnicodeDecodeError:
+            raise _malformed("a bad label") from None
+        if not _LABEL.fullmatch(text):
+            raise _malformed("a bad label")
+        return text
+
+    def epoch(self) -> int:
+        epoch = self.u32()
+        if epoch < 1:
+            raise _malformed("epoch 0")
+        return epoch
+
+    def flag(self) -> bool:
+        flag = self.u8()
+        if flag > 1:
+            raise _malformed("a flag other than 0 or 1")
+        return flag == 1
+
+    def parameters(self) -> StatementParameters:
+        return StatementParameters(self.id(), self.epoch(), self.take(32))
+
+    def head(self, domain: bytes) -> None:
+        if self.take(len(domain)) != domain:
+            raise _malformed("another domain")
+        if self.u8() != _STATEMENT_VERSION:
+            raise _malformed("unknown statement version")
+
+    def end(self) -> None:
+        if self.offset != len(self.data):
+            raise _malformed("trailing bytes")
+
+
+def decode_export_statement(data: BytesLike) -> ExportStatement:
+    """Decodes an export statement (§6.3); anything off the canonical encoding is ``malformed``."""
+    r = _StatementReader(data)
+    r.head(_EXPORT_DOMAIN)
+    root = r.take(ROOT_BYTES)
+    export_id, signer, worker_id = r.id(), r.id(), r.id()
+    destination = r.label()
+    days = r.u8()
+    if days < 1:
+        raise _malformed("days out of range")
+    parameters = r.parameters()
+    r.end()
+    return ExportStatement(root, export_id, signer, worker_id, destination, days, parameters)
+
+
+def decode_job_statement(data: BytesLike) -> JobStatement:
+    """Decodes a job statement (§6.3); anything off the canonical encoding is ``malformed``."""
+    r = _StatementReader(data)
+    r.head(_JOB_DOMAIN)
+    root = r.take(ROOT_BYTES)
+    job_id, signer, processor_id = r.id(), r.id(), r.id()
+    count = int.from_bytes(r.take(2), "big")
+    if count < 1:
+        raise _malformed("a job without targets")
+    targets = []
+    last: bytes | None = None
+    for _ in range(count):
+        kind = r.label()
+        if kind not in _TARGET_KINDS:
+            raise _malformed("unknown target kind")
+        raw = r.take(16)
+        if last is not None and last >= raw:
+            raise _malformed("targets out of order or repeated")
+        last = raw
+        targets.append(StatementTarget(kind, _uuid_from_bytes(raw)))
+    parameters = r.parameters() if r.flag() else None
+    grants = GrantsDigest(r.u32(), r.take(32)) if r.flag() else None
+    r.end()
+    return JobStatement(root, job_id, signer, processor_id, tuple(targets), parameters, grants)
+
+
+def sign_export_statement(seed: bytes, statement: ExportStatement) -> tuple[bytes, bytes]:
+    """Encodes and signs an export statement with the admin's identity Ed25519 seed; returns
+    the statement's bytes and the signature."""
+    data = encode_export_statement(statement)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return data, bytes(signing_key.sign(data).signature)
+
+
+def sign_job_statement(seed: bytes, statement: JobStatement) -> tuple[bytes, bytes]:
+    """Encodes and signs a job statement with the member's identity Ed25519 seed; returns the
+    statement's bytes and the signature."""
+    data = encode_job_statement(statement)
+    signing_key = SigningKey(_require_bytes(seed, KEY_BYTES, "Ed25519 seed"))
+    return data, bytes(signing_key.sign(data).signature)
+
+
+def _check_statement_signer(
+    state: LogState, data: bytes, signature: BytesLike, signer: str, *, admin: bool
+) -> None:
+    member = state.members.get(signer)
+    if member is None:
+        raise _rejected("the statement's signer is not a member of the log")
+    if admin and member.role != _ADMIN:
+        raise _rejected("the statement's signer is not an admin")
+    if len(signature) != SIGNATURE_BYTES or not _signature_ok(
+        member.ed25519, data, bytes(signature)
+    ):
+        raise Ygg1Error("authentication-failed", "bad statement signature")
+
+
+def verify_export_statement(
+    state: LogState,
+    statement: BytesLike,
+    signature: BytesLike,
+    *,
+    export_id: str,
+    worker_id: str,
+    destination: str,
+    days: int,
+    parameters: StatementParameters,
+) -> ExportStatement:
+    """Verifies an export statement (§6.3) against a replayed log and what the lease says: the
+    root is the log's and every field the expected one (``rejected`` otherwise), the signer is an
+    admin of the log (``rejected``), and the signature verifies under their current key
+    (``authentication-failed``). Returns the decoded statement."""
+    data = bytes(statement)
+    s = decode_export_statement(data)
+    if s.root != state.root:
+        raise _rejected("a statement of another project history")
+    if (
+        s.export_id != str(export_id)
+        or s.worker_id != str(worker_id)
+        or s.destination != destination
+        or s.days != days
+        or s.parameters != parameters
+    ):
+        raise _rejected("the export statement does not match the export")
+    _check_statement_signer(state, data, signature, s.signer, admin=True)
+    return s
+
+
+def verify_job_statement(
+    state: LogState,
+    statement: BytesLike,
+    signature: BytesLike,
+    *,
+    job_id: str,
+    processor_id: str,
+    targets: Iterable[StatementTarget],
+    parameters: StatementParameters | None,
+    grants: GrantsDigest | None,
+) -> JobStatement:
+    """Verifies a job statement (§6.3) against a replayed log and what the lease says: the root is
+    the log's, the job, processor, targets (as a set), parameters and grants the expected ones
+    (``rejected`` otherwise), the signer a member of the log (``rejected``), and the signature
+    verifies under their current key (``authentication-failed``). Returns the decoded statement."""
+    data = bytes(statement)
+    s = decode_job_statement(data)
+    if s.root != state.root:
+        raise _rejected("a statement of another project history")
+    expected = tuple(target for _, target in _sorted_targets(targets))
+    if (
+        s.job_id != str(job_id)
+        or s.processor_id != str(processor_id)
+        or s.targets != expected
+        or s.parameters != parameters
+        or s.grants != grants
+    ):
+        raise _rejected("the job statement does not match the job")
+    _check_statement_signer(state, data, signature, s.signer, admin=False)
+    return s

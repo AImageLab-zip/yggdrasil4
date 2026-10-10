@@ -22,8 +22,12 @@ import {
   sealBoundObject,
   sealKey,
   sealSmallObject,
+  signExportStatement,
+  signJobStatement,
   signOutput,
   uuidv7,
+  verifyExportStatement,
+  verifyJobStatement,
   verifyOutput,
 } from "../src/index.ts";
 import { fromHex, toHex } from "./vector-util.ts";
@@ -47,6 +51,7 @@ interface Input {
     revision: number;
     sealed: string;
   }[];
+  statements: StatementJson[];
   outputs: {
     processorId: string;
     publicKey: string;
@@ -57,6 +62,7 @@ interface Input {
     epoch: number;
     sealedKey: string;
     content: string;
+    statementHash: string | null;
     signature: string;
   }[];
 }
@@ -69,8 +75,19 @@ interface OutputJson {
   epoch: number;
   sealedKey: string;
   content: string;
+  statementHash: string | null;
+}
+interface StatementJson {
+  kind: "export" | "job";
+  root: string;
+  signer: string;
+  publicKey: string;
+  statement: string;
+  signature: string;
+  fields: Record<string, unknown>;
 }
 const outputOf = (o: OutputJson) => ({
+  statementHash: o.statementHash === null ? null : fromHex(o.statementHash),
   processorId: o.processorId,
   type: o.type,
   objectId: o.objectId,
@@ -80,7 +97,12 @@ const outputOf = (o: OutputJson) => ({
   content: fromHex(o.content),
 });
 /** The part of a replayed log `verifyOutput` reads: its root and one processor's key. */
-function stateFor(root: Uint8Array, processorId: string, ed25519: Uint8Array): LogState {
+function stateFor(
+  root: Uint8Array,
+  processorId: string,
+  ed25519: Uint8Array,
+  signer?: { id: string; member: { role: string; x25519: Uint8Array; ed25519: Uint8Array } },
+): LogState {
   const processor = {
     entryId: "interop",
     descriptorSha256: new Uint8Array(32),
@@ -93,7 +115,8 @@ function stateFor(root: Uint8Array, processorId: string, ed25519: Uint8Array): L
     projectId: uuidv7(),
     root,
     head: { seq: 1, hash: root },
-    members: new Map(),
+    members: new Map(signer ? [[signer.id, signer.member]] : []),
+    formerMembers: new Map(),
     invitations: new Map(),
     processors: new Map([[processorId, processor]]),
     epochs: new Map(),
@@ -105,6 +128,40 @@ function stateFor(root: Uint8Array, processorId: string, ed25519: Uint8Array): L
 await ready();
 const input = JSON.parse(readFileSync(0, "utf8")) as Input;
 const random = (length: number) => crypto.getRandomValues(new Uint8Array(length));
+
+/** The statement's expected fields as the verifier takes them (hex bytes decoded). */
+function parametersOf(raw: unknown) {
+  if (raw === null) return null;
+  const p = raw as { id: string; epoch: number; sha256: string };
+  return { id: p.id, epoch: p.epoch, sha256: fromHex(p.sha256) };
+}
+function verifyStatement(s: StatementJson): string {
+  const state = stateFor(fromHex(s.root), uuidv7(), new Uint8Array(32), {
+    id: s.signer,
+    member: { role: "admin", x25519: new Uint8Array(32), ed25519: fromHex(s.publicKey) },
+  });
+  const signed = { statement: fromHex(s.statement), signature: fromHex(s.signature) };
+  const f = s.fields;
+  if (s.kind === "export") {
+    verifyExportStatement(state, signed, {
+      exportId: f.exportId as string,
+      workerId: f.workerId as string,
+      destination: f.destination as string,
+      days: f.days as number,
+      parameters: parametersOf(f.parameters) as NonNullable<ReturnType<typeof parametersOf>>,
+    });
+  } else {
+    const grants = f.grants as { count: number; sha256: string } | null;
+    verifyJobStatement(state, signed, {
+      jobId: f.jobId as string,
+      processorId: f.processorId as string,
+      targets: f.targets as { kind: "series"; id: string }[],
+      parameters: parametersOf(f.parameters),
+      grants: grants === null ? null : { count: grants.count, sha256: fromHex(grants.sha256) },
+    });
+  }
+  return "verified";
+}
 
 const opened = {
   assets: await Promise.all(
@@ -132,6 +189,7 @@ const opened = {
     verifyOutput(state, outputOf(o), fromHex(o.signature));
     return "verified";
   }),
+  statements: input.statements.map(verifyStatement),
 };
 
 const assets = [];
@@ -234,6 +292,7 @@ const outputs = (["asset", "annotation-payload", "job-log"] as const).map((type,
     epoch: 2 + i,
     sealedKey: random(80),
     content: random(37 + i),
+    statementHash: i % 2 ? random(32) : null,
   };
   return {
     processorId,
@@ -245,10 +304,55 @@ const outputs = (["asset", "annotation-payload", "job-log"] as const).map((type,
     epoch: output.epoch,
     sealedKey: toHex(output.sealedKey),
     content: toHex(output.content),
+    statementHash: output.statementHash ? toHex(output.statementHash) : null,
     signature: toHex(signOutput(processor.privateKey, { ...output, root })),
   };
 });
 
+const member = generateIdentity();
+const memberId = uuidv7();
+const exportFields = {
+  exportId: uuidv7(),
+  workerId: uuidv7(),
+  destination: "worker",
+  days: 9,
+  parameters: { id: uuidv7(), epoch: 4, sha256: random(32) },
+};
+const jobFields = {
+  jobId: uuidv7(),
+  processorId: uuidv7(),
+  targets: [
+    { kind: "series" as const, id: uuidv7() },
+    { kind: "annotation" as const, id: uuidv7() },
+  ],
+  parameters: null,
+  grants: { count: 12, sha256: random(32) },
+};
+const hexed = (fields: Record<string, unknown>) =>
+  JSON.parse(JSON.stringify(fields, (_, x) => (x instanceof Uint8Array ? toHex(x) : x)));
+const exportSigned = signExportStatement(member.ed25519.privateKey, {
+  ...exportFields,
+  root,
+  signer: memberId,
+});
+const jobSigned = signJobStatement(member.ed25519.privateKey, {
+  ...jobFields,
+  root,
+  signer: memberId,
+});
+const statements = [
+  { kind: "export", signed: exportSigned, fields: exportFields },
+  { kind: "job", signed: jobSigned, fields: jobFields },
+].map(({ kind, signed, fields }) => ({
+  kind,
+  root: toHex(root),
+  signer: memberId,
+  publicKey: toHex(member.ed25519.publicKey),
+  statement: toHex(signed.statement),
+  signature: toHex(signed.signature),
+  fields: hexed(fields),
+}));
+
 process.stdout.write(
-  JSON.stringify({ opened, fresh: { assets, small, sealedKeys, bound, outputs } }),
+  JSON.stringify({ opened, fresh: { assets, small, sealedKeys, bound, outputs, statements } }),
 );

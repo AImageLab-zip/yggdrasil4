@@ -114,6 +114,13 @@ class Export(IdMixin, TimestampMixin, Base):
     parameters: Mapped[dict[str, Any]] = mapped_column(JSONB)
     """A `GrantedPayload`: a `bound-export-parameters` small object (YGG1 1.2; `export-parameters`
     before) and its key sealed to the worker; opaque to the server."""
+    statement: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The export statement the creating admin signed (YGG1 1.3 §6.3; plaintext, spec §4): the
+    export's ID, worker, destination, days and the parameters' ID, epoch and hash, which the
+    export worker verifies against the signed log. Null for exports created before 1.3, which
+    workers refuse."""
+    statement_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The admin's Ed25519 signature over `statement`."""
     lease_id: Mapped[uuid.UUID | None]
     """The current (or last) lease; calls with another lease ID are fenced out."""
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -2,7 +2,7 @@
 
 Yggdrasil 4 stores medical images that browsers de-identify and encrypt before upload. The hosted service may hold **real patient data only after an external cryptography review has passed and its findings are fixed** (spec §8, §18). This folder is the package for that review.
 
-Status: **ready to send, not yet sent.** Phase 1b is complete (WP-78 re-read this package against the code of its revision), and so are the fixes of the cryptography review before G2 ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md): every finding fixed or documented, PRs #101 to #107, which re-read this package again). The project owner reviews it, picks the reviewers, tags the revision (below) and sends it. Nothing here has been seen by an external reviewer yet.
+Status: **first round of the G2 review done; fixes in progress.** The external review of revision `cae5472` (round 1, [g2-review-1.md](g2-review-1.md)) found 1 high, 4 medium, 12 low and 7 informational issues, and reopened four of the pre-review's. G2 cannot pass until they are fixed and the design of the export and job statements (YGG1 1.3) is re-reviewed. Batch 1 (YGG1 1.3, contracts release 1.4.0) fixes the blocker, R1-H1; the review's tracking table says what is still open. Before that round: Phase 1b was complete (WP-78 re-read this package against the code of its revision), and so were the fixes of the cryptography review before G2 ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md), PRs #101 to #107).
 
 Before sending, an internal review ([internal-review-2026-10.md](internal-review-2026-10.md)) found 2 high, 10 medium, 23 low and 4 informational issues. The security work packages of Phase 1b (WP-38 to WP-50) fixed each one or recorded it as a documented limit; the review's *Resolution* column names the work package and the test, or the limit. WP-78 checked that every test the column names still exists and passes at the revision that closes Phase 1b, and that the code map's paths and functions are current. The rest of Phase 1b (autosave, export, the Phase 1 follow-ups; [threat-model.md](threat-model.md) §7) changed the code after the review, and is part of what is reviewed.
 
@@ -20,10 +20,11 @@ The questions we would most like answered are at the end of [threat-model.md](th
 
 | Document | What it covers |
 | --- | --- |
-| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`), the additions of contracts release 1.2.0 and version 1.2 (contracts release 1.3.0) are summarised below. |
+| [`specs/ygg1/README.md`](../../specs/ygg1/README.md) | The format, normative: part 1 (data encryption, §1–§9) and part 2 (key management, §10–§16). Frozen at gate G1 as `specs-v1.0.0`; version 1.1 (`specs-v1.1.0`), the additions of contracts release 1.2.0 and version 1.2 (contracts release 1.3.0) and version 1.3 (contracts release 1.4.0) are summarised below. |
 | [threat-model.md](threat-model.md) | Assets, adversaries, trust boundaries, what each protection holds against, the honest limits, and the questions for the reviewers. |
 | [code-map.md](code-map.md) | Where each part of the format and of the key handling lives in the code, in both languages, and which tests cover it. |
 | [test-vectors.md](test-vectors.md) | How to run the test vectors, the RFC 9180 vectors and the live cross-language check, and how to regenerate the vectors. |
+| [g2-review-1.md](g2-review-1.md) | The first round of the G2 review, of revision `cae5472`: the pre-review's resolutions re-checked (four reopened), 24 findings (1 high, 4 medium, 12 low, 7 informational) with evidence and fixes, the resolution of each and the fix batches. |
 | [g2-pre-review-2026-10.md](g2-pre-review-2026-10.md) | A cryptography review of revision `d1b6d97` before sending: answers to the five questions, 19 findings (2 high, 7 medium, 6 low, 4 informational; G2-M7 found during the fixes) with evidence and fixes, and the resolution of each: 15 fixed, 1 noted for the next format version, 3 documented as limits, in eight batches (PRs #101 to #107). Batch 1 is YGG1 1.2 (below). |
 | [internal-review-2026-10.md](internal-review-2026-10.md) | Our own review of revision `a308485` before sending: every finding with its evidence and suggested fix, and the work package that fixes or documents it. |
 | [`docs/architecture.md`](../architecture.md) §4, §5, §15, §16, §18 | The design decisions behind YGG1, the deviations from the specification (deviation 3 changes how data keys are made), the honest limits as users are told them, and export (§18). |
@@ -63,6 +64,17 @@ The [cryptography review before G2](g2-pre-review-2026-10.md) found two format-l
 - Jobs and exports get client-chosen IDs (§7). Notes on the parameters-hash key (G2-I1) and on a removal without its rotation (G2-I2).
 
 New vectors in `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json` and `keys-safety-codes.json`. The web app, the SDK runner, the export worker and the development scripts adopt 1.2 in batch 2: they write and read only the 1.2 forms (members can still read a pre-1.2 job's `job-parameters`, flagged as not bound to the job). Batch 8 adds notes, text only: output signatures do not bind a derived asset's job or target (§6.2, G2-I3), restored keys revive old bundle updates (§11.5, G2-I4), and the first contacts of an identity reset and of processors (§14.4, G2-L6). The contracts' changelog lists it all under 1.3.0, to be tagged `specs-v1.3.0` by the owner. The other batches fix the code (web verification of server IDs, parents and revisions; manifests checked against the log; the crypto worker's upload nonces; worker export cleanup; passkey deletion) and are summarised in [threat-model.md](threat-model.md) §9.
+
+### After the G2 review's first round: YGG1 1.3, contracts release 1.4.0
+
+The [first round](g2-review-1.md) showed that binding a request to its export or job does not say who made it. YGG1 1.3 authenticates intent, without changing any layout, AAD or purpose of 1.2 (`git diff cae5472 -- specs/ygg1` shows every line):
+
+- **Signed statements** (§6.3, R1-H1, R1-M3): the admin who creates an export signs its ID, worker, destination, days and parameters (`"YGG1-EXPORT"`), and the member who triggers a job its ID, processor, targets, parameters and grants (`"YGG1-JOB"`); export workers and processors verify them against their replayed log before they open any key.
+- **Output signatures, version 2** (§6.2, R1-M3): the message binds the statement's hash.
+- **One ID namespace per log** (§14.1, R1-M2), and **outputs after a removal** rejected (§6.2, R1-L2).
+- Text: what a project safety code cannot check (§14.2, §15.1, R1-M1), key changes do not rotate (§14.3, R1-L3), local stores keep kinds apart (§10.1, §10.2), corrected byte counts (R1-I7).
+
+New vectors `statements.json`, version 2 entries in `output-signatures.json` and namespace negatives in `keys-log.json`, checked in both languages and by the live interop check.
 
 ## The revision under review
 

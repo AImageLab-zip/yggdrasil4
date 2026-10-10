@@ -696,6 +696,73 @@ const negatives: {
     extra: [await next(3, "alice", { type: "removal", subjectId: people.dave.id })],
     error: "rejected",
   },
+  // One ID namespace (§14.1, YGG1 1.3; review finding R1-M2): an ID the log used for one kind
+  // never names another.
+  ...(await Promise.all(
+    (
+      [
+        ["invitation-id-of-member", 5, people.bob.id],
+        ["invitation-id-of-former-member", 13, people.carol.id],
+        ["invitation-id-of-processor", 9, processorId],
+      ] as const
+    ).map(async ([name, n, invitationId]) => ({
+      name,
+      prefix: n,
+      extra: [
+        await next(n, "alice", {
+          type: "invitation",
+          invitationId,
+          email: "eve@example.org",
+          role: "admin",
+        }),
+      ],
+      error: "rejected",
+    })),
+  )),
+  ...(await Promise.all(
+    (
+      [
+        ["member-id-of-the-invitation", invitations.dave],
+        ["member-id-of-another-invitation", invitations.carol],
+        ["member-id-of-processor", processorId],
+      ] as const
+    ).map(async ([name, userId]) => ({
+      name,
+      prefix: 11,
+      extra: [
+        await next(11, "alice", {
+          type: "member-key",
+          userId,
+          invitationId: invitations.dave,
+          ...keysOf(people.dave.keys),
+        }),
+      ],
+      error: "rejected",
+    })),
+  )),
+  ...(await Promise.all(
+    (
+      [
+        ["processor-id-of-member", 9, people.bob.id],
+        ["processor-id-of-former-member", 13, people.carol.id],
+        ["processor-id-of-invitation", 9, invitations.carol],
+      ] as const
+    ).map(async ([name, n, id]) => ({
+      name,
+      prefix: n,
+      extra: [
+        await next(n, "alice", {
+          type: "processor",
+          processorId: id,
+          entryId: "other",
+          descriptorSha256: sha256("d"),
+          ...keysOf(processorKeys),
+          access: "per-job",
+        }),
+      ],
+      error: "rejected",
+    })),
+  )),
   {
     name: "processor-id-reused",
     prefix: 9,
@@ -734,6 +801,7 @@ function summary(s: LogState) {
     root: s.root,
     head: s.head,
     members: s.members,
+    formerMembers: s.formerMembers,
     invitations: s.invitations,
     processors: s.processors,
     epochs: s.epochs,

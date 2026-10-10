@@ -18,6 +18,7 @@ import {
   type AssetHeader,
   type BoundContext,
   checkKeyMode,
+  checkNotAfterRemoval,
   chunkSpan,
   containerDigest,
   decryptChunk,
@@ -65,7 +66,10 @@ export type VerifyOutput = (
   which?: (processorId: string, processor: ProcessorEntry) => boolean,
 ) => string;
 
-/** `VerifyOutput` over the processors of a replayed log with root `root` (removed ones too). */
+/**
+ * `VerifyOutput` over the processors of a replayed log with root `root`: removed ones too, for
+ * the outputs they sealed up to the epoch current at their removal (`rejected` after it).
+ */
 export function outputVerifier(
   root: Uint8Array,
   processors: ReadonlyMap<string, ProcessorEntry>,
@@ -79,10 +83,14 @@ export function outputVerifier(
     for (const [processorId, processor] of candidates) {
       try {
         verifyOutputSignature(processor.ed25519, { ...output, root, processorId }, signature);
-        return processorId;
       } catch (error) {
         if (!(error instanceof Ygg1Error)) throw error;
+        continue;
       }
+      // Signed by a processor the log removed, for an epoch after its removal (YGG1 1.3 §6.2;
+      // review finding R1-L2): whoever kept its signing key wrote it.
+      checkNotAfterRemoval(processor, output.epoch);
+      return processorId;
     }
     throw new Ygg1Error("authentication-failed", "no registered processor signed this output");
   };

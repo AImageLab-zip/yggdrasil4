@@ -3,7 +3,11 @@ export, verify and plan it, stream every granted object into numbered zip parts,
 
 **Trust** is the processor runner's (:meth:`Runner.refresh`): the signed log is replayed against
 the project's root, and the worker's own record must name entry ``export``, its keys, ``per-job``
-and the SHA-256 of the descriptor it runs with. Every key is a grant bound to that root.
+and the SHA-256 of the descriptor it runs with. Every key is a grant bound to that root. Before it
+opens any key of an export, the worker verifies the export's statement (YGG1 1.3 §6.3): an admin
+of the replayed log signed this export ID, this worker, the lease's destination and days, and the
+exact parameters, so a server can neither redirect an export nor make up its parameters (review
+finding R1-H1).
 
 **Planning** reads every input page by kind (patients, studies, series, annotations, assets),
 opens every grant and every metadata or payload object, and assigns the objects to archive parts
@@ -57,7 +61,9 @@ from ..crypto import (
     Ygg1Error,
     open_bound_object,
     open_key,
+    statement_parameters,
     uuid7,
+    verify_export_statement,
 )
 from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
@@ -344,6 +350,38 @@ class _Export:
             raise TrustError(
                 f"the key granted for {object_id} does not open for export {self.export_id} "
                 f"under this project's root ({error.code})"
+            ) from None
+
+    def check_statement(self) -> None:
+        """The export statement (YGG1 1.3 §6.3; review finding R1-H1): signed by an admin of the
+        log this worker replayed, for this export, this worker, the lease's destination and days,
+        and the exact parameters the lease carries. Grants and bound parameters say which export
+        a key belongs to, never who asked: without this check, a server could seal parameters of
+        its own for the `host` destination and requeue an institution's `worker` export."""
+        signed = self.lease.get("statement")
+        if not isinstance(signed, dict):
+            raise TrustError(
+                f"export {self.export_id} carries no signed statement (created before YGG1 1.3, "
+                "or not by an admin's client): create it again"
+            )
+        granted = self.lease["parameters"]
+        try:
+            verify_export_statement(
+                self.worker.runner.context.state,
+                _unb64(signed["statement"]),
+                _unb64(signed["signature"]),
+                export_id=self.export_id,
+                worker_id=self.worker.runner.processor_id,
+                destination=str(self.lease["destination"]),
+                days=int(self.lease["days"]),
+                parameters=statement_parameters(
+                    str(granted["id"]), int(granted["epoch"]), _unb64(granted["ciphertext"])
+                ),
+            )
+        except Ygg1Error as error:
+            raise TrustError(
+                f"the statement of export {self.export_id} does not verify: no admin of the "
+                f"signed log asked for it as the lease states it ({error.code}: {error})"
             ) from None
 
     def parameters(self) -> Parameters:
@@ -1446,6 +1484,12 @@ class _Export:
     # --- The whole export ---------------------------------------------------------------------
 
     async def run(self) -> None:
+        try:
+            self.check_statement()
+        except TrustError:
+            # Signed by an admin this worker's replay does not know yet: read the log again.
+            await self.worker.runner.refresh()
+            self.check_statement()
         params = self.parameters()
         destination = self.lease["destination"]
         if destination not in self.worker.destinations:

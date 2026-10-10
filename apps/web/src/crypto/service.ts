@@ -61,13 +61,16 @@ import {
   replayLog,
   rotateEpoch,
   type SignedRecordBytes,
+  type SignedStatement,
   type SlotKind,
   type SlotSecret,
   type StoredKeys,
   sealBoundObject,
   sealUnderDeviceKey,
   signBundleUpdate,
+  signExportStatement,
   signRecord,
+  statementParameters,
   trustStoreKey,
   unlockBundle,
   wrapEpochKeyFor,
@@ -255,7 +258,9 @@ export interface KeyCandidate extends IdentityPublicKeys {
  *   `safetyCode` with the person first;
  * - `bound`: the log already binds these keys to the member; nothing to do;
  * - `unknown`: neither a member nor a pending invitation of the log, or the email differs from
- *   the signed invitation's; nothing can be wrapped.
+ *   the signed invitation's, or (YGG1 1.3; review finding R1-M2) the account's ID is an ID the
+ *   log uses for an invitation or a processor, which the server chose so that a later removal
+ *   would mean something else; nothing can be wrapped.
  */
 export type KeyReview =
   | { readonly kind: "auto" }
@@ -448,12 +453,21 @@ function hex(bytes: Uint8Array): string {
 
 /**
  * Where a page fetches the log from: just before the pinned head; 0 on first contact, after the
- * project went away (only its pin is left) and for a state kept before key changes were (WP-74),
- * whose history is then read from `seq` 1.
+ * project went away (only its pin is left) and for a state kept before key changes were (WP-74)
+ * or before YGG1 1.3, whose history and state are then read from `seq` 1.
  */
 function cursorOf(trust: ProjectTrust | undefined): number {
-  if (!trust?.state || !trust.history) return 0;
+  if (!trust?.state || !trust.history || !current(trust.state)) return 0;
   return Math.max(0, trust.state.head.seq - 1);
+}
+
+/**
+ * Whether a stored state has what replay keeps since YGG1 1.3 (former members for the ID
+ * namespace, removal epochs for outputs, §14.1): a state kept before is replayed again from
+ * `seq` 1.
+ */
+function current(state: LogState): boolean {
+  return state.formerMembers instanceof Map;
 }
 
 function statusOf({ state, alert }: ProjectTrust): LogStatus {
@@ -553,7 +567,7 @@ async function continueLog(
   try {
     if (!trust) {
       const state = await replayLog(projectId, entries);
-      return { state, history: keyChanges(entries, state) };
+      return { state, history: keyChanges(entries) };
     }
     const state = trust.state;
     if (!state) {
@@ -564,28 +578,31 @@ async function continueLog(
       const alert = await checkPin(pin.head, entries);
       if (alert) return alert;
       const replayed = await replayLog(projectId, entries, { root: pin.root });
-      return { state: replayed, history: keyChanges(entries, replayed) };
+      return { state: replayed, history: keyChanges(entries) };
     }
     const { seq, hash } = state.head;
     const alert = await checkPin(state.head, entries);
     if (alert) return alert;
     let history = trust.history;
-    if (!history) {
-      // A state pinned before WP-74 kept no key changes: the records up to the head, which the
-      // pinned head's hash commits to through their `previous` links, are read again.
+    let pinned = state;
+    if (!history || !current(state)) {
+      // A state pinned before WP-74 kept no key changes, and one pinned before YGG1 1.3 lacks
+      // what replay now keeps (former members, removal epochs): the records up to the head,
+      // which the pinned head's hash commits to through their `previous` links, are read again.
       const prefix = entries.filter((entry) => entry.seq <= seq);
       if (prefix[0]?.seq !== 1) throw keyError("log-stale", "fetch the log from seq 1");
       const again = await replayLog(projectId, prefix, { root: state.root });
       if (!sameBytes(again.head.hash, hash)) return "fork";
-      history = keyChanges(prefix, again);
+      history = keyChanges(prefix);
+      pinned = again;
     }
     const next = entries.filter((entry) => entry.seq > seq);
     const first = next[0];
-    if (!first) return { state, history };
+    if (!first) return { state: pinned, history };
     const record = decodeRecord(first.record);
     if (record.seq !== seq + 1 || !sameBytes(record.previous, hash)) return "fork";
-    const continued = await replayLog(projectId, next, { state });
-    return { state: continued, history: [...history, ...keyChanges(next, continued)] };
+    const continued = await replayLog(projectId, next, { state: pinned });
+    return { state: continued, history: [...history, ...keyChanges(next, pinned)] };
   } catch (error) {
     // A first contact pins nothing, so its failures are errors rather than alerts.
     if (error instanceof Ygg1Error && trust) return "invalid";
@@ -935,6 +952,13 @@ export function createKeyService() {
       : undefined;
     const invited = invitation?.status === "pending" && invitation.email === candidate.email;
     if (!member && !invited) return { kind: "unknown" };
+    // One ID namespace per log (§14.1): never admit an account whose ID names something else.
+    if (
+      !member &&
+      (state.invitations.has(candidate.userId) || state.processors.has(candidate.userId))
+    ) {
+      return { kind: "unknown" };
+    }
     const seen = await (await requireTrust()).seenKeys();
     // What this client saw is unknown: nothing is wrapped without a safety code (L18).
     if (seen === UNREADABLE) {
@@ -1050,7 +1074,7 @@ export function createKeyService() {
     const next: ProjectTrust = {
       state,
       alert: null,
-      history: keyChanges(entries, state),
+      history: keyChanges(entries),
       resets: [...(stored.resets ?? []), done],
     };
     await store.saveProject(projectId, next);
@@ -2023,20 +2047,28 @@ export function createKeyService() {
      * `bound-export-parameters` (YGG1 1.2 §4.3): bound to the export this client chose
      * (`exportId`) and its `destination`, under the key derived for a new object ID at the
      * current epoch, that key granted to the export worker the verified log registered (entry
-     * `export`, per-job access) for that export (`export-key-grant`). The worker refuses them
-     * under any other export ID or destination (review finding G2-H2).
+     * `export`, per-job access) for that export (`export-key-grant`). With them, the export
+     * statement this admin signs (YGG1 1.3 §6.3; review finding R1-H1): this export ID, worker,
+     * destination, days and the parameters' exact object. The worker refuses an export whose
+     * statement no admin of its log signed, or that differs from its lease in anything, so the
+     * server can neither redirect the export nor choose its parameters.
      */
     async sealExportParameters(
       projectId: string,
       workerId: string,
       exportId: string,
       destination: string,
+      days: number,
       plaintext: Uint8Array,
-    ): Promise<GrantedParameters> {
+    ): Promise<GrantedParameters & { readonly statement: SignedStatement }> {
+      const { identity, userId } = requireUnlocked();
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = exportWorkerOf(state, workerId);
-      return sealParameters(
+      if (state.members.get(userId)?.role !== "admin") {
+        throw keyError("record-refused", "only an admin of the verified log creates an export");
+      }
+      const sealed = await sealParameters(
         entry.x25519,
         state.root,
         sealingEpoch(project),
@@ -2044,6 +2076,16 @@ export function createKeyService() {
         plaintext,
         (ref) => objectKey(projectId, project, ref),
       );
+      const statement = signExportStatement(identity.ed25519.privateKey, {
+        root: state.root,
+        exportId,
+        signer: userId,
+        workerId,
+        destination,
+        days,
+        parameters: statementParameters(sealed),
+      });
+      return { ...sealed, statement };
     },
 
     /**

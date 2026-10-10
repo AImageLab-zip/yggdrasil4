@@ -48,6 +48,10 @@
       "description": "The export's parameters: a `bound-export-parameters` small object (specs/ygg1 §4.3) bound to the export's `id` and `destination`, its key granted to the worker with `export-key-grant` (`export-parameters` and `bound-object-key-grant` before YGG1 1.2, which workers refuse since).",
       "$ref": "urn:ygg:schema:common:1#/$defs/grantedPayload"
     },
+    "statement": {
+      "description": "The export statement the creating admin signed (since 1.4.0, YGG1 1.3 §6.3): the export's ID, worker, destination, days and the parameters' ID, epoch and SHA-256. A worker MUST verify it against its replayed log (an admin's signature, every field the lease's) before it opens any key, and MUST refuse an export without one; optional in this schema only so that earlier leases stay valid.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/signedStatement"
+    },
     "totals": {
       "description": "Input objects and their ciphertext bytes, fixed when the export started.",
       "$ref": "#/$defs/counters"

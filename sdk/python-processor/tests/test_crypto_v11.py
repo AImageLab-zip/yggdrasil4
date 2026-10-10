@@ -256,6 +256,11 @@ def _output(v: dict[str, Any], n: dict[str, Any] | None = None) -> crypto.Output
         epoch=n.get("epoch", v["epoch"]),
         sealed_key=bytes.fromhex(n.get("sealedKey", v["sealedKey"])),
         content=bytes.fromhex(n.get("content", v["content"])),
+        statement_hash=(
+            None
+            if (statement := n.get("statementHash", v["statementHash"])) is None
+            else bytes.fromhex(statement)
+        ),
     )
 
 

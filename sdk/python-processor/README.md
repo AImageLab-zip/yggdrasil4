@@ -102,8 +102,9 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 Names of encrypted manifest texts (options, labels, fields) come from the admin's client in the parameters; without them the IDs stand in. **Upgrading** to a release whose descriptor lists other formats changes the descriptor's bytes, which the registration signed: register the worker again with the new descriptor (`ygg-export-worker descriptor`), or its trust check refuses the old record. For the hosting server's worker the Export page shows the old registration as stale.
 
 1. **Keys:** `ygg-processor keygen --keys processor-keys.json`, as for a processor.
-2. **Registration:** the admin registers the export worker with the descriptor it ships, byte for byte: `ygg-export-worker descriptor > export-worker.json`.
-3. **Check and run:** `ygg-export-worker check --root <project root> …`, then `ygg-export-worker run …` (`--once` exits after one export; signals as for `ygg-processor run`).
+2. **Registration:** the admin registers the export worker with the descriptor it ships, byte for byte: `ygg-export-worker descriptor > export-worker.json`. Since YGG1 1.3 it lists the `worker` destination only; a worker that should also upload to the host runs with a descriptor of its own (`--descriptor`, `destinations` `["host", "worker"]`) and is registered with that one.
+3. **Statements:** before it opens any key of an export, the worker verifies the export statement its lease carries (YGG1 1.3 §6.3): signed by an admin of the log it replayed, for this export, this worker, the lease's destination and days and the exact parameters. An export without one (created before 1.3) fails; create it again.
+4. **Check and run:** `ygg-export-worker check --root <project root> …`, then `ygg-export-worker run …` (`--once` exits after one export; signals as for `ygg-processor run`).
 
 | Setting | Flag | Environment | Default |
 | --- | --- | --- | --- |

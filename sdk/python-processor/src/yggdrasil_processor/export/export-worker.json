@@ -5,5 +5,5 @@
   "name": "Yggdrasil export worker",
   "description": "Packages exports as the Yggdrasil Native Export: de-identified originals, W3C Web Annotation-shaped annotations, the project manifests and a dataset card, in numbered ZIP64 parts; optionally tables of answers and shapes (CSV, JSON Lines, Parquet) and NIfTI labelmaps restricted to the selected labels.",
   "formats": ["ygg-native", "tables-csv", "tables-jsonl", "tables-parquet", "nifti-labelmaps"],
-  "destinations": ["host", "worker"]
+  "destinations": ["worker"]
 }

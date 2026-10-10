@@ -420,9 +420,11 @@ async def test_registration_is_checked(bench: Bench, sessionmaker: Any) -> None:
     response = await bench.refused(body)
     assert (response.status_code, problem_type(response)) == (422, "record-rejected")
 
+    # A member's user ID as a registration ID: the log itself refuses it since YGG1 1.3 (one ID
+    # namespace per log, review finding R1-M2), before the server's own check (409 `id-taken`).
     body, _, _ = bench.registration("threshold", processor_id=bench.lab.annotator.id)
     response = await bench.refused(body)
-    assert (response.status_code, problem_type(response)) == (409, "id-taken")
+    assert (response.status_code, problem_type(response)) == (422, "record-rejected")
 
     bench.registration()  # signed but never sent: this client's head runs ahead of the log
     stale, _, _ = bench.registration()

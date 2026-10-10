@@ -23,11 +23,18 @@ from typing import Any
 
 import httpx2
 import pytest
-from fake_api import problem
+from fake_api import b64, problem
 from fake_export_api import EXPORT_DESCRIPTOR, FakeExportApi
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
+from yggdrasil_processor.crypto import (
+    BoundContext,
+    random_object_key,
+    seal_bound_object,
+    seal_key,
+    uuid7,
+)
 from yggdrasil_processor.export import ExportWorker, WorkerSettings, ZipStream, native
 from yggdrasil_processor.export.cli import main as cli_main
 from yggdrasil_processor.export.zipstream import ZipError
@@ -66,7 +73,7 @@ def worker(fake: FakeExportApi, tmp_path: Path, **settings: Any) -> ExportWorker
         processor_id=fake.processor_id,
         token=fake.token,
         keys=fake.keys,
-        descriptor=EXPORT_DESCRIPTOR,
+        descriptor=fake.descriptor,
         state_path=tmp_path / "trust.json",
         api=http,
         root=fake.root,
@@ -408,12 +415,79 @@ def test_a_replayed_export_fails_unread(tmp_path: Path, same_id: bool) -> None:
     run_one(fake, tmp_path)
     assert fake.exports[replayed]["status"] == "failed"
     message = fake.note(replayed, fake.exports[replayed]["error"])["message"]
-    if same_id:
-        expected = f"parameters do not verify for export {original} to the host destination"
-    else:
-        expected = f"does not open for export {replayed}"
-    assert expected in message
+    assert f"the statement of export {replayed} does not verify" in message
     assert "parts" not in fake.calls and replayed not in fake.parts
+
+
+@pytest.mark.parametrize("with_statement", ["admins", "none", "forged"])
+def test_forged_parameters_do_not_redirect_an_export(tmp_path: Path, with_statement: str) -> None:
+    """Review finding R1-H1: the operator, with public data only (the project ID, the root and
+    the worker's public key), seals parameters of its own for the real export ID and the `host`
+    destination under a key of its own, grants that key with `export-key-grant`, and requeues
+    an institution's `worker` export to `host`. Every real grant still opens (they are bound to
+    the export, not the destination), so before YGG1 1.3 the worker uploaded the plaintext to the
+    host. The admin's statement names `worker` and the real parameters: kept, it no longer
+    matches; dropped, or signed by a key the log does not make an admin's, the export fails
+    unread."""
+    fake = FakeExportApi()
+    secret = b"PATIENT-SCAN-PLAINTEXT-" * 10
+    export = fake.add_export(fake.series_with("P-1", [secret]), destination="worker")
+    fake.export_queue.remove(export)
+    parameters_id, key = uuid7(), random_object_key()
+    forged = seal_bound_object(
+        key,
+        json.dumps({"formats": ["ygg-native"], "names": "pseudonyms"}).encode(),
+        BoundContext.export_parameters(fake.project, export, "host"),
+        object_id=parameters_id,
+    )
+    grant = seal_key(
+        fake.keys.x25519,
+        key,
+        purpose="export-key-grant",
+        subject_id=parameters_id,
+        epoch=1,
+        root=fake.root,
+        export_id=export,
+    )
+    state = fake.exports[export]
+    statement = {
+        "admins": state["statement"],
+        "none": None,
+        "forged": fake.export_statement(
+            export,
+            "host",
+            7,
+            parameters_id,
+            1,
+            forged,
+            seed=os.urandom(32),
+            signer=fake.admin_id,
+        ),
+    }[with_statement]
+    state.update(
+        status="queued",
+        destination="host",
+        statement=statement,
+        parameters={"id": parameters_id, "epoch": 1, "key": b64(grant), "ciphertext": b64(forged)},
+    )
+    fake.export_queue.append(export)
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "failed"
+    message = fake.note(export, fake.exports[export]["error"])["message"]
+    expected = "carries no signed statement" if with_statement == "none" else "does not verify"
+    assert expected in message
+    assert "parts" not in fake.calls and export not in fake.parts
+
+
+def test_an_export_needs_an_admins_statement(tmp_path: Path) -> None:
+    """A lease that differs from the admin's statement in any field (here the days the archive
+    is kept) is refused (YGG1 1.3 §6.3)."""
+    fake = FakeExportApi()
+    export = fake.add_export(fake.series_with("P-1", [b"scan"]), days=7)
+    fake.exports[export]["days"] = 30
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "failed"
+    assert "does not verify" in fake.note(export, fake.exports[export]["error"])["message"]
 
 
 @pytest.mark.parametrize("legacy", ["parameters", "grants"])

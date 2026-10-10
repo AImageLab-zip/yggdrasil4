@@ -20,22 +20,31 @@ from fake_api import STORAGE, FakeApi, b64, problem
 
 from yggdrasil_processor.crypto import (
     BoundContext,
+    ExportStatement,
     encrypt_asset,
     random_object_key,
     seal_bound_object,
     seal_key,
+    sign_export_statement,
+    statement_parameters,
     uuid7,
 )
 from yggdrasil_processor.export import DESCRIPTOR
 
 EXPORT_DESCRIPTOR = DESCRIPTOR.read_bytes()
+"""The descriptor the SDK ships: the `worker` destination only (review finding R1-H1)."""
+HOST_DESCRIPTOR = (
+    json.dumps({**json.loads(EXPORT_DESCRIPTOR), "destinations": ["host", "worker"]}, indent=2)
+    + "\n"
+).encode()
+"""An institution's descriptor that also allows `host`, as most tests here use it."""
 KINDS = ("patient", "study", "series", "annotation", "asset")
 _EXPORT = re.compile(r"^/exports/([0-9a-f-]{36})(.*)$")
 
 
 @dataclass
 class FakeExportApi(FakeApi):
-    descriptor: bytes = EXPORT_DESCRIPTOR
+    descriptor: bytes = HOST_DESCRIPTOR
     entry_id: str = "export"
     inputs: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     """Each export's input objects, as pages list them."""
@@ -231,11 +240,14 @@ class FakeExportApi(FakeApi):
         parameters_root: bytes | None = None,
         legacy_parameters: bool = False,
         purpose: str = "export-key-grant",
+        signed: bool = True,
+        days: int = 7,
     ) -> str:
-        """Queues an export of ``objects`` as an admin's client creates it (YGG1 1.2): its ID
-        chosen first, the parameters bound to it and to ``destination``, every key granted for
-        it. ``legacy_parameters`` seals 1.1 `export-parameters` instead, ``purpose`` grants with
-        another purpose."""
+        """Queues an export of ``objects`` as an admin's client creates it (YGG1 1.2, 1.3): its
+        ID chosen first, the parameters bound to it and to ``destination``, every key granted
+        for it, and the admin's signed statement of it. ``legacy_parameters`` seals 1.1
+        `export-parameters` instead, ``purpose`` grants with another purpose, and ``signed``
+        False leaves the statement out, as for an export created before 1.3."""
         export, parameters_id, key = uuid7(), uuid7(), random_object_key()
         plaintext = json.dumps(parameters or {"formats": ["ygg-native"]}).encode()
         context = (
@@ -250,6 +262,7 @@ class FakeExportApi(FakeApi):
         self.exports[export] = {
             "status": "queued",
             "destination": destination,
+            "days": days,
             "lease": None,
             "progress": {"objects": 0, "bytes": 0},
             "parameters": {
@@ -258,6 +271,11 @@ class FakeExportApi(FakeApi):
                 "key": grant,
                 "ciphertext": b64(sealed),
             },
+            "statement": (
+                self.export_statement(export, destination, days, parameters_id, 1, sealed)
+                if signed
+                else None
+            ),
             "totals": {
                 "objects": len(clean),
                 "bytes": sum(o["size"] for o in clean if o["kind"] == "asset"),
@@ -268,6 +286,33 @@ class FakeExportApi(FakeApi):
         }
         self.export_queue.append(export)
         return export
+
+    def export_statement(
+        self,
+        export: str,
+        destination: str,
+        days: int,
+        parameters_id: str,
+        epoch: int,
+        ciphertext: bytes,
+        *,
+        seed: bytes | None = None,
+        signer: str | None = None,
+    ) -> dict[str, str]:
+        """The statement the admin signs (YGG1 1.3 §6.3), as the lease carries it."""
+        statement, signature = sign_export_statement(
+            seed or bytes(self.admin),
+            ExportStatement(
+                self.root,
+                export,
+                signer or self.admin_id,
+                self.processor_id,
+                destination,
+                days,
+                statement_parameters(parameters_id, epoch, ciphertext),
+            ),
+        )
+        return {"statement": b64(statement), "signature": b64(signature)}
 
     def replay(self, export: str, *, destination: str | None = None, same_id: bool = False) -> str:
         """What a malicious server can do with a stored export (review finding G2-H2): queue
@@ -300,13 +345,15 @@ class FakeExportApi(FakeApi):
             "heartbeatSeconds": 1,
             "epoch": self.epoch,
             "destination": state["destination"],
-            "days": 7,
+            "days": state["days"],
             "parameters": state["parameters"],
             "totals": state["totals"],
             "progress": state["progress"],
             "limits": dict(self.part_limits),
             "project": {"slug": "fake", "title": "Fake project", "sites": self.sites},
         }
+        if state["statement"] is not None:
+            lease["statement"] = state["statement"]
         stored = self.parts.get(export, {})
         if stored and state["destination"] == "host":
             lease["parts"] = [

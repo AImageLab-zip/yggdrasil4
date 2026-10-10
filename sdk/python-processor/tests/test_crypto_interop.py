@@ -172,6 +172,7 @@ def test_python_and_typescript_interoperate() -> None:
             epoch=1 + i,
             sealed_key=os.urandom(80),
             content=os.urandom(37 + i),
+            statement_hash=os.urandom(32) if i % 2 == 0 else None,
         )
         outputs.append(
             {
@@ -184,7 +185,69 @@ def test_python_and_typescript_interoperate() -> None:
                 "epoch": output.epoch,
                 "sealedKey": output.sealed_key.hex(),
                 "content": output.content.hex(),
+                "statementHash": (
+                    None if output.statement_hash is None else output.statement_hash.hex()
+                ),
                 "signature": crypto.sign_output(processor.ed25519_seed, root, output).hex(),
+            }
+        )
+
+    # Statements (YGG1 1.3 §6.3) a member's identity signs here, which TypeScript verifies.
+    member = ProcessorKeys.generate()  # an Ed25519 seed and key, as an identity has
+    member_id = crypto.uuid7()
+    parameters = crypto.StatementParameters(crypto.uuid7(), 2, os.urandom(32))
+    export_fields = crypto.ExportStatement(
+        root, crypto.uuid7(), member_id, crypto.uuid7(), "host", 30, parameters
+    )
+    job_fields = crypto.JobStatement(
+        root,
+        crypto.uuid7(),
+        member_id,
+        crypto.uuid7(),
+        (crypto.StatementTarget("asset", crypto.uuid7()),),
+        parameters,
+        None,
+    )
+    hex_parameters: dict[str, Any] = {
+        "id": parameters.id,
+        "epoch": 2,
+        "sha256": parameters.sha256.hex(),
+    }
+    statements = []
+    signed_statements: list[tuple[str, tuple[bytes, bytes], dict[str, Any]]] = [
+        (
+            "export",
+            crypto.sign_export_statement(member.ed25519_seed, export_fields),
+            {
+                "exportId": export_fields.export_id,
+                "workerId": export_fields.worker_id,
+                "destination": "host",
+                "days": 30,
+                "parameters": hex_parameters,
+            },
+        ),
+        (
+            "job",
+            crypto.sign_job_statement(member.ed25519_seed, job_fields),
+            {
+                "jobId": job_fields.job_id,
+                "processorId": job_fields.processor_id,
+                "targets": [{"kind": "asset", "id": job_fields.targets[0].id}],
+                "parameters": hex_parameters,
+                "grants": None,
+            },
+        ),
+    ]
+    for kind, (data, signature), fields in signed_statements:
+        statements.append(
+            {
+                "kind": kind,
+                "root": root.hex(),
+                "signer": member_id,
+                "publicKey": member.ed25519.hex(),
+                "statement": data.hex(),
+                "signature": signature.hex(),
+                "fields": fields,
             }
         )
 
@@ -195,6 +258,7 @@ def test_python_and_typescript_interoperate() -> None:
             "sealedKeys": [k for _, k in sealed_keys],
             "bound": [b for _, b in bound],
             "outputs": outputs,
+            "statements": statements,
         }
     )
 
@@ -204,6 +268,7 @@ def test_python_and_typescript_interoperate() -> None:
     assert out["opened"]["sealedKeys"] == [k.hex() for k, _ in sealed_keys]
     assert out["opened"]["bound"] == [p.hex() for p, _ in bound]
     assert out["opened"]["outputs"] == ["verified"] * 3
+    assert out["opened"]["statements"] == ["verified"] * 2
 
     # Python opens what TypeScript sealed.
     fresh = out["fresh"]
@@ -269,7 +334,58 @@ def test_python_and_typescript_interoperate() -> None:
                 epoch=o["epoch"],
                 sealed_key=bytes.fromhex(o["sealedKey"]),
                 content=bytes.fromhex(o["content"]),
+                statement_hash=(
+                    None if o["statementHash"] is None else bytes.fromhex(o["statementHash"])
+                ),
             ),
             bytes.fromhex(o["signature"]),
         )
     assert len(fresh["outputs"]) == 3
+    for st in fresh["statements"]:
+        state = crypto.LogState(
+            crypto.uuid7(),
+            bytes.fromhex(st["root"]),
+            1,
+            bytes(32),
+            members={
+                st["signer"]: crypto.Member("admin", bytes(32), bytes.fromhex(st["publicKey"]))
+            },
+        )
+        f = st["fields"]
+        p = f["parameters"]
+        parameters_of = (
+            None
+            if p is None
+            else crypto.StatementParameters(p["id"], p["epoch"], bytes.fromhex(p["sha256"]))
+        )
+        data, signature = bytes.fromhex(st["statement"]), bytes.fromhex(st["signature"])
+        if st["kind"] == "export":
+            assert parameters_of is not None
+            verified: Any = crypto.verify_export_statement(
+                state,
+                data,
+                signature,
+                export_id=f["exportId"],
+                worker_id=f["workerId"],
+                destination=f["destination"],
+                days=f["days"],
+                parameters=parameters_of,
+            )
+        else:
+            grants = f["grants"]
+            verified = crypto.verify_job_statement(
+                state,
+                data,
+                signature,
+                job_id=f["jobId"],
+                processor_id=f["processorId"],
+                targets=[crypto.StatementTarget(t["kind"], t["id"]) for t in f["targets"]],
+                parameters=parameters_of,
+                grants=(
+                    None
+                    if grants is None
+                    else crypto.GrantsDigest(grants["count"], bytes.fromhex(grants["sha256"]))
+                ),
+            )
+        assert verified.signer == st["signer"]
+    assert len(fresh["statements"]) == 2
