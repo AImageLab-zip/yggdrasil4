@@ -11,6 +11,7 @@ import {
   type ExportRow,
   type ExportWorker,
   newLinkCode,
+  operatorRuns,
   parseSealedLink,
   sealedLinkText,
 } from "./api.ts";
@@ -18,7 +19,6 @@ import { checkedParameters, DraftMismatch, InvalidParameters, resumeExport } fro
 import { decodeForm, EMPTY_FORM, parametersOf } from "./form.ts";
 import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
-import { operatorRuns } from "./NewExport.tsx";
 import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
 
 const SITE_A = "site-a";

@@ -8,6 +8,7 @@ The browser adds the PRF extension itself; the server only records whether the a
 reported PRF support at registration (``clientExtensionResults.prf.enabled``).
 """
 
+import base64
 import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Any
@@ -34,6 +35,7 @@ from webauthn.helpers.structs import (
 from ygg_api.auth import ratelimit
 from ygg_api.auth.models import (
     CeremonyKind,
+    KeyBundleVersion,
     KeySlot,
     Passkey,
     SignInMethod,
@@ -209,7 +211,7 @@ async def register_passkey(
     taken = await db.scalar(
         select(Passkey.id).where(Passkey.credential_id == verified.credential_id)
     )
-    if taken is not None:
+    if taken is not None or await _named_by_a_slot(db, verified.credential_id):
         raise ProblemError(409, "passkey-exists", "This passkey is already registered.")
     row = Passkey(
         id=uuid.uuid7(),
@@ -227,6 +229,30 @@ async def register_passkey(
     db.add(row)
     await db.commit()
     return PasskeyCredential.of(row, removable=await _may_remove(db, auth, row.id))
+
+
+async def _named_by_a_slot(db: AsyncSession, credential_id: bytes) -> bool:
+    """Whether a `passkey-prf` slot names this credential ID: a slot of any account's key
+    bundle, or of the bundles kept for `ygg-admin restore-keys` (review finding R1-L4).
+
+    A slot outlives its passkey (deleted while the keys are locked, or by a superadmin), and
+    `_unlocking_passkeys` matches slots to passkeys by credential ID. A credential registered
+    later under that ID would pass for the one the identity gave the slot to, and so delete the
+    account's other passkeys from a mailbox (G2-L5). Authenticators draw a new credential ID at
+    each registration, so an honest one never meets this refusal.
+    """
+    in_slots = await db.scalar(
+        select(KeySlot.id).where(KeySlot.credential_id == credential_id).limit(1)
+    )
+    if in_slots is not None:
+        return True
+    encoded = base64.b64encode(credential_id).decode("ascii")
+    kept = await db.scalar(
+        select(KeyBundleVersion.id)
+        .where(KeyBundleVersion.slots.contains([{"credentialId": encoded}]))
+        .limit(1)
+    )
+    return kept is not None
 
 
 def _transports(credential: dict[str, Any]) -> list[str]:

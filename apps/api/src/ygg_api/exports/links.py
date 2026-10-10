@@ -48,7 +48,11 @@ client learns nothing; `export.link-code-refused` is audited at most once per ex
 and clock hour. A part link with ``?format=json`` answers ``{url}`` instead of the redirect, so
 the link page can send the header and then navigate to the download.
 
-A presigned GET lives ``export_download_url_ttl_seconds`` and never past the expiry. Each
+A presigned GET lives ``export_download_url_ttl_seconds`` (5 minutes by default, an hour at most)
+and never past the expiry. It is a bearer URL of the storage host: once issued, it downloads
+without the link's code and after the link is revoked or replaced, until it expires or the purge
+deletes the archive (review finding R1-L12), so it lives minutes, not the link's days. A download
+that started keeps going; resuming one later goes through the link again. Each
 redirect counts as a download: its time and the client's coarse network are recorded, and
 `export.download` is audited at most once per export, network and clock hour.
 """

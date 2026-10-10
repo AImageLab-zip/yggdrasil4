@@ -20,8 +20,10 @@ app all use the development bucket), so the reconciliation deletes only what thi
 dead, or what no export of any database can still own: an object or upload under ``exports/`` goes
 if its export is a row of this database that is already purged, or if it is older than the longest
 an export can live (`orphan_age`: the build timeout plus 30 days plus a day, the same age as the
-lifecycle backstop). Anything else that no live export of this database owns is another
-database's, or not yet expired, and stays. A deleted project's exports go with its other objects
+lifecycle backstop). A key's export is matched by its project and export ID together: export IDs
+are the client's, so another database may hold the same ID (review finding R1-L10). Anything
+else that no live export of this database owns is another database's, or not yet expired, and
+stays. A deleted project's exports go with its other objects
 (`instance.purge.purge_project` deletes ``exports/{project id}/`` too).
 
 A `worker`-destination export keeps nothing on the host: its worker deletes its copy and confirms
@@ -50,7 +52,7 @@ from ygg_api.exports.models import (
 from ygg_api.settings import Settings, get_settings
 from ygg_api.storage import EXPORT_MAX_DAYS, EXPORT_PREFIX, Storage
 
-EXPORT_KEY = re.compile(r"^exports/[0-9a-f-]{36}/([0-9a-f-]{36})/")
+EXPORT_KEY = re.compile(r"^exports/([0-9a-f-]{36})/([0-9a-f-]{36})/")
 PURGE_QUEUE = "purge"
 
 logger = logging.getLogger(__name__)
@@ -241,11 +243,14 @@ async def fail_overdue(db: AsyncSession, settings: Settings, now: datetime | Non
     return len(rows)
 
 
-def _export_of(key: str) -> uuid.UUID | None:
+def _export_of(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """The (project ID, export ID) a key's place names. Export IDs are the client's choice, so an
+    export ID alone does not say whose a key is: an export of this database is the owner only
+    under its own project's prefix (review finding R1-L10)."""
     if (match := EXPORT_KEY.match(key)) is None:
         return None
     try:
-        return uuid.UUID(match.group(1))
+        return uuid.UUID(match.group(1)), uuid.UUID(match.group(2))
     except ValueError:
         return None
 
@@ -269,28 +274,28 @@ async def reconcile(
         for upload in await storage.list_multipart_uploads(prefix)
     ]
     owners = {
-        export_id
+        owner
         for key in [*(key for key, _ in objects), *(key for key, _, _ in uploads)]
-        if (export_id := _export_of(key)) is not None
+        if (owner := _export_of(key)) is not None
     }
-    purged: set[uuid.UUID] = set()
+    purged: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    live: set[tuple[uuid.UUID, uuid.UUID]] = set()
     if owners:
-        query = select(Export.id, Export.purged_at).where(Export.id.in_(owners))
-        rows = (await db.execute(query)).all()
-        purged = {export_id for export_id, purged_at in rows if purged_at is not None}
-        live = {export_id for export_id, purged_at in rows if purged_at is None}
-    else:
-        live = set()
+        query = select(Export.project_id, Export.id, Export.purged_at).where(
+            Export.id.in_({export_id for _, export_id in owners})
+        )
+        for project_id, export_id, purged_at in (await db.execute(query)).all():
+            (live if purged_at is None else purged).add((project_id, export_id))
     await db.rollback()
     cutoff = (now or _now()) - orphan_age(settings)
 
     def dead(key: str, since: datetime) -> bool:
         if not key.startswith(EXPORT_PREFIX):
             return False
-        export_id = _export_of(key)
-        if export_id in live:
+        owner = _export_of(key)
+        if owner in live:
             return False
-        return export_id in purged or since < cutoff
+        return owner in purged or since < cutoff
 
     removed = 0
     for key, upload_id, initiated in uploads:

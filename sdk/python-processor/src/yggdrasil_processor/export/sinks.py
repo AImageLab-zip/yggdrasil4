@@ -169,7 +169,12 @@ class HostSink(Sink):
 
 
 class DirectorySink(Sink):
-    """Writes a part into ``path`` (through ``<path>.partial``, renamed once complete)."""
+    """Writes a part into ``path`` (through ``<path>.partial``, renamed once complete).
+
+    The part is plaintext, so whatever the process's umask, the export's folder is 0700 and the
+    part 0600: readable by the worker's user only (review finding R1-I1). The output folder
+    itself is the operator's, and left as it is.
+    """
 
     _FLUSH = 8 << 20
 
@@ -177,8 +182,15 @@ class DirectorySink(Sink):
         super().__init__()
         self.path = path
         self._partial = path.with_name(path.name + ".partial")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._file: Any = self._partial.open("wb")
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.parent.chmod(0o700)
+        fd = os.open(self._partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            self._file: Any = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)
+            raise
         self._buffer = bytearray()
 
     def feed(self, data: bytes) -> None:

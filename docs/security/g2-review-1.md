@@ -7,7 +7,7 @@ The first round (R1) of the G2 cryptography review of the package in [README.md]
 - **Mode:** read-only, with attack scripts and tests run outside the repository. Each finding names its evidence; the reviewer's scripts are not in the repository, and the regression test that replaces each one is named in its *Resolution* line.
 - **Tests run at the revision, all passing:** `pnpm --filter @yggdrasil/crypto test` (366), `uv run pytest sdk/python-processor/tests` (524 passed, 1 skipped by design), the live interop check with `YGG_REQUIRE_INTEROP=1` (2), the web app's unit tests (477 passed, 1 skipped). A differential test of record decoding and log replay between TypeScript and Python (6000 mutated records, 600 random logs) found 0 mismatches.
 - **Severity:** H (high), M (medium), L (low), I (informational). Each finding's *Scope* says whether its fix needs a YGG1 change (and so a contracts release, `specs/README.md`) or code and docs only.
-- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes come in batches, one PR each (*Fix batches*, below).
+- **Resolution:** each finding has a *Resolution* line, and the table at the end sums them up. The fixes came in batches (*Fix batches*, below), PRs #108 to #111 and PR #112; every finding is fixed or documented, and a verification round of the fixes follows.
 
 **Count by severity:**
 
@@ -99,7 +99,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** a bundled registration the operator relabels `external` is shown as "run by your institution… This server never holds its keys".
 - **Fix:** pin bundled-ness on the client (or word the external disclosure so it asserts nothing the client cannot know).
 - **Scope:** code, docs.
-- **Resolution:** **Fixed in batch 4** (PR #111). The web app pins which registration is the operator's from signed data: it ships the SHA-256 of every descriptor the hosting server's worker has run with (`BUNDLED_DESCRIPTORS`, `export/api.ts`; a test fails when the SDK's `export-worker-bundled.json` is not listed) and registers the hosting server's worker only with one of them (`bundledRegistration`, `not-bundled`), so the signed record's `descriptorSha256` says it is the operator's. A verified worker check carries `bundled`, and the export confirmation shows the bundled disclosure, and offers only the host's storage, when the server's label or that hash says so (`operatorRuns`, `export/NewExport.tsx`): the label can only add the warning. The other text no longer asserts what the client cannot know: "Export worker {name}, registered as run by your institution, decrypts this export. Its signed registration is not this server's worker." The server's label and `export.operator-visible` audit event are unchanged. Architecture §18, threat model §3 and limit 15. Tests: `apps/web/src/export/export.test.ts` › "who runs a worker (R1-L1)" (a bundled registration relabelled `external` still shows as the operator's; an institution's descriptor is refused by the bundled dialog); `apps/web/e2e/export.spec.ts` (the new text).
+- **Resolution:** **Fixed in batch 4** (PR #111). The web app pins which registration is the operator's from signed data: it ships the SHA-256 of every descriptor the hosting server's worker has run with (`BUNDLED_DESCRIPTORS`, `export/api.ts`; a test fails when the SDK's `export-worker-bundled.json` is not listed) and registers the hosting server's worker only with one of them (`bundledRegistration`, `not-bundled`), so the signed record's `descriptorSha256` says it is the operator's. A verified worker check carries `bundled`, and the export confirmation shows the bundled disclosure, and offers only the host's storage, when the server's label or that hash says so (`operatorRuns`, `export/NewExport.tsx`): the label can only add the warning. The other text no longer asserts what the client cannot know: "Export worker {name}, registered as run by your institution, decrypts this export. Its signed registration is not this server's worker." The server's label and `export.operator-visible` audit event are unchanged. Since batch 5 (PR #112) the Export page's list of workers labels a registration "This server's worker" by the same rule (`operatorRuns`, now in `export/api.ts`; `DeploymentBadge`, `export/WorkersPanel.tsx`), not by the server's label alone. Architecture §18, threat model §3 and limit 15. Tests: `apps/web/src/export/export.test.ts` › "who runs a worker (R1-L1)" (a bundled registration relabelled `external` still shows as the operator's; an institution's descriptor is refused by the bundled dialog); `apps/web/e2e/export.spec.ts` (the new text).
 
 ### R1-L2 — Outputs signed by a removed processor verify after its removal; §6.2's "removed" mark is missing
 
@@ -123,7 +123,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Attack:** with an email-code session, read a dangling slot's credential ID from `GET /v1/me/keys`, register a software credential with that ID, and delete every other passkey (availability only: it cannot unlock).
 - **Fix:** refuse to register a credential ID any key slot holds, or bind slots to passkey rows.
 - **Scope:** code.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 5** (PR #112). Slots name their passkey by credential ID, so the server refuses to register a credential under any ID a `passkey-prf` slot names, of any account's current bundle or of the bundles kept for `ygg-admin restore-keys` (`_named_by_a_slot`, `apps/api/src/ygg_api/auth/passkeys.py`; 409 `passkey-exists`): a slot that outlived its passkey can never be matched to a credential registered after it. Authenticators draw a new credential ID at each registration, so an honest one never meets the refusal. Dangling slots still arise (a passkey deleted while the keys are locked, or by a superadmin) and stay listed on the Security page until the user removes them; they unlock nothing and now match nothing. Threat model §4 ("Device or mailbox thief"). Tests: `apps/api/tests/test_auth_passkeys.py::test_a_slots_credential_id_cannot_be_registered_again` (the reviewer's repro: the dangling slot's credential ID read from `GET /v1/me/keys` is refused, and so is one named only by a kept bundle).
 
 ### R1-L5 — The "never seen" automatic wrap is keyed on server-minted account IDs and current members only
 
@@ -139,7 +139,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** "Remove this device" does not hold against a colluding operator: the update that added the slot verifies again once the keys are back to that state, without any restore.
 - **Fix:** generalise limits 22 and 23; optionally chain updates or rotate the bundle key.
 - **Scope:** docs (spec optional).
-- **Resolution:** **Open** (a later batch, docs).
+- **Resolution:** **Documented in batch 6** (PR #112). Threat-model limit 22 now covers every removed slot (a replaced recovery code, a removed device, a deleted passkey's slot: the bundle key stays, so a copy of the old slot still opens the identity against the operator), limit 23 every return of the stored keys to an earlier state (a restore, a database rollback, and an ordinary add-then-remove, unaudited), limit 8 says "Remove this device" does not retire a lost device against the operator, and so does architecture §16 ("A trusted device"). YGG1 §11.5's note already says "only while the stored keys never return to an earlier state" without limiting it to restores, so the format text is unchanged. Chaining updates and re-sealing the identity under a new bundle key on removal are not implemented; both are named in the limits.
 
 ### R1-L7 — `sealed` derived assets are granted to jobs and exports without checking their output signature
 
@@ -171,7 +171,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** with client-chosen export IDs, an admin of one database can make its sweep delete another database's archive in a shared bucket.
 - **Fix:** match the project ID and the export ID.
 - **Scope:** code.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 5** (PR #112). `reconcile` (`apps/api/src/ygg_api/exports/sweep.py`) reads the project ID and the export ID from each key (`exports/{project}/{export}/…`) and treats a key as this database's only when an export row has both: a key under another project's prefix with the ID of one of this database's purged exports is another database's, kept until it is older than any export can live. Threat model §4. Tests: `apps/api/tests/test_export_links.py::test_reconciliation_and_the_asset_sweeps` (an object and a multipart upload under another project with a purged export's ID survive the sweep, and go only once aged; the test fails on the old matching).
 
 ### R1-L11 — Draft-store kinds collide through server-chosen project IDs
 
@@ -187,13 +187,13 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** a URL already issued keeps working after revocation until the purge, and a protected link's URL (in the browser's history and downloads) downloads without the code for up to a day.
 - **Fix:** document both; consider a short TTL for protected links.
 - **Scope:** code, docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 5** (PR #112). `YGG_EXPORT_DOWNLOAD_URL_TTL_SECONDS` now defaults to 300 seconds and accepts 60 to 3600 (was 86,400, up to a week), for every link: an issued URL works without the code and after a revocation for minutes, not a day. A download in progress is not cut off (the storage host checks the signature when the request starts), and resuming later goes through the link, which presigns again (`curl -C -`). The remaining window is documented: threat model §4 and limit 14, architecture §18, `exports/links.py`, `settings.py` and `deploy/.env.example`. An instance that set the variable above an hour must lower it (the setting refuses it at start). Tests: `apps/api/tests/test_export_links.py::test_link_downloads_signed_out` (the default).
 
 ### R1-I1 — `worker`-destination archives are written with the default umask
 
 - **Location:** `sdk/python-processor/src/yggdrasil_processor/export/sinks.py:180-181`.
 - **Fix:** create the folder 0700 and the parts 0600.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 5** (PR #112). `DirectorySink` (`sdk/python-processor/src/yggdrasil_processor/export/sinks.py`) creates the export's folder 0700 (and sets it so if it existed) and each part 0600 with `os.open`, whatever the umask; the output folder itself is the operator's. Threat model limit 16. Tests: `sdk/python-processor/tests/test_export.py::test_worker_destination_and_purge` (under umask 022, the folder is 0700 and the part 0600).
 
 ### R1-I2 — The trust store's project and seen-keys entries share an ID space
 
@@ -203,22 +203,22 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 ### R1-I3 — Page script can add a persistent unlock slot from any unlocked session
 
 - **Location:** `apps/web/src/crypto/service.ts:1161-1275`. Limit 8 and question 9 say "on a trusted device"; any unlocked session suffices.
-- **Resolution:** **Open** (a later batch, docs).
+- **Resolution:** **Documented in batch 6** (PR #112): threat-model limit 8 and question 9 say that script in any session whose keys are unlocked can add an unlock slot of its own (a passkey slot over a PRF output it chose, or a new recovery code while keeping the old slot), signed by the identity, which outlives lock and sign-out; the defences stay the CSP and SRI. Requiring a fresh, server-verified WebAuthn assertion for slot additions is not implemented.
 
 ### R1-I4 — The revision floor accepts the same revision again
 
 - **Location:** `packages/crypto/src/bound.ts:329-331`; `crypto.py:798-799`. Two concurrent writes of revision n+1 can both exist; the server can serve the loser.
-- **Resolution:** **Open** (a later batch, docs).
+- **Resolution:** **Documented in batch 6** (PR #112): threat-model limit 19 ("One revision, two contents"). Both objects are authentic members' writes; binding the previous revision's ciphertext into the context is left to a later format version.
 
 ### R1-I5 — Project texts and review reasons are bound only to the project and type
 
 - **Location:** `apps/web/src/projects/data.ts:224-238`; `apps/web/src/annotate/api.ts:221-229`. They can be swapped or rolled back within a type.
-- **Resolution:** **Open** (a later batch, docs).
+- **Resolution:** **Documented in batch 6** (PR #112): threat-model limit 19 ("Project texts and review reasons are bound to their project and type only"): the protocol shown as the notes or the reverse, an earlier text served, a reason attached to another annotation. Binding texts to their field and reasons to the annotation, revision and verdict is left to a later format version.
 
 ### R1-I6 — Asset role and member authorship are server columns
 
 - **Location:** `apps/web/src/data/assets.ts:437`; `apps/web/src/annotate/TaskPanel.tsx:385-403`.
-- **Resolution:** **Open** (a later batch, docs).
+- **Resolution:** **Documented in batch 6** (PR #112): threat-model limit 19 ("An asset's role and an annotation's author are server columns"): a member's mask or a deleted image shown among a series' images, and another member's annotation attributed to the reader (loaded into the reader's slot) or to someone else. Putting the role into the asset's metadata is left to a later format version.
 
 ### R1-I7 — Spec nits
 
@@ -232,8 +232,8 @@ Version 1 AADs are 26 to 57 bytes, not 25 to 57; unbound HPKE `info` is 58 to 89
 2. (merged into batch 1)
 3. Web trust and keys (PR #110): R1-M1 (reset), R1-L3 (offer a rotation), R1-L5, R1-L11, R1-I2.
 4. Web grant scope: R1-M4, R1-L7, R1-L8, R1-L9, R1-L1.
-5. API and export operations: R1-L4, R1-L10, R1-L12, R1-I1.
-6. Docs: threat model §4 and limits 3, 8, 14, 15, 17, 19, 20, 22, 23; R1-L6, R1-I3 to R1-I6.
+5. API and export operations, with batch 6 (PR #112): R1-L4, R1-L10, R1-L12, R1-I1; the export workers list's deployment badge follows the signed descriptor as the export confirmation does (R1-L1).
+6. Docs, with batch 5 (PR #112): threat model §4 and limits 3, 8, 14, 15, 16, 17, 19, 20, 22, 23, question 9; R1-L6, R1-I3 to R1-I6. Limits 15 and 20 were rewritten by batches 1 and 4 and are unchanged here.
 
 ## Tracking and resolution
 
@@ -247,19 +247,19 @@ Version 1 AADs are 26 to 57 bytes, not 25 to 57; unbound HPKE `info` is 58 to 89
 | R1-L1 | 4 | Fixed (bundled-ness pinned from the signed descriptor hash; PR #111) |
 | R1-L2 | 1 | Fixed (format and readers PR #108; the UI mark PR #109) |
 | R1-L3 | 1, 3 | Documented (YGG1 1.3 §14.3, PR #108); the rotation offered after a confirmed key change (PR #110) |
-| R1-L4 | 5 | Open |
+| R1-L4 | 5 | Fixed (a slot's credential ID cannot be registered again; PR #112) |
 | R1-L5 | 3 | Fixed (seen keys by signed email, from the replayed history; PR #110) |
-| R1-L6 | 6 | Open |
+| R1-L6 | 6 | Documented (limits 8, 22, 23, architecture §16; PR #112) |
 | R1-L7 | 4 | Fixed (the crypto worker grants only verified outputs; PR #111) |
 | R1-L8 | 4 | Fixed for `type`; status, modality, role and state documented in limit 19 (PR #111) |
 | R1-L9 | 4 | Fixed per session (worker floor), YGG1 §4.1 and limit 19 text (PR #111) |
-| R1-L10 | 5 | Open |
+| R1-L10 | 5 | Fixed (the sweep matches project and export ID; PR #112) |
 | R1-L11 | 1 (spec), 3 | Fixed (YGG1 1.3 §10.2, PR #108; drafts by kind, migrated, PR #110) |
-| R1-L12 | 5 | Open |
-| R1-I1 | 5 | Open |
+| R1-L12 | 5 | Fixed (download URLs live 5 minutes by default, an hour at most; the window documented in limit 14; PR #112) |
+| R1-I1 | 5 | Fixed (worker archives 0700/0600; PR #112) |
 | R1-I2 | 1 (spec), 3 | Fixed (YGG1 1.3 §10.1, PR #108; trust-store kinds, migrated, PR #110) |
-| R1-I3 | 6 | Open |
-| R1-I4 | 6 | Open |
-| R1-I5 | 6 | Open |
-| R1-I6 | 6 | Open |
+| R1-I3 | 6 | Documented (limit 8, question 9; PR #112) |
+| R1-I4 | 6 | Documented (limit 19; PR #112) |
+| R1-I5 | 6 | Documented (limit 19; PR #112) |
+| R1-I6 | 6 | Documented (limit 19; PR #112) |
 | R1-I7 | 1 | Fixed (YGG1 1.3 text, PR #108) |

@@ -245,11 +245,13 @@ class Settings(BaseSettings):
         "after that. Multipart uploads under `exports/` older than this are aborted.",
     )
     export_download_url_ttl_seconds: int = Field(
-        86400,
+        300,
         ge=60,
-        le=604800,
-        description="Lifetime of the presigned GET a link redirects to (a day by default), "
-        "never past the export's expiry; every request through the link signs a fresh one.",
+        le=3600,
+        description="Lifetime of the presigned GET a link redirects to (5 minutes by default, "
+        "an hour at most), never past the export's expiry; every request through the link signs "
+        "a fresh one. A download keeps going once started; a URL already issued outlives the "
+        "link's revocation and skips its code for this long (review finding R1-L12).",
     )
     export_part_max_bytes: int = Field(
         50 * 2**30,

@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from webauthn_soft import SoftAuthenticator, b64url
 
-from ygg_api.auth.models import Passkey, User, UserStatus
+from ygg_api.auth.models import KeyBundleVersion, Passkey, User, UserStatus
 
 
 def problem_type(response: httpx2.Response) -> str:
@@ -195,6 +195,67 @@ async def test_an_email_code_session_cannot_delete_passkeys(
         assert all(p["removable"] for p in (await by_unlocks.get("/v1/me/passkeys")).json())
         assert (await by_unlocks.delete(f"/v1/me/passkeys/{signs_in_id}")).status_code == 204
     assert [p["id"] for p in (await otp.get("/v1/me/passkeys")).json()] == [unlocks_id]
+
+
+async def test_a_slots_credential_id_cannot_be_registered_again(
+    sign_in: SignIn, make_client: ClientFactory, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """Review finding R1-L4: a slot outlives its passkey (deleted while the keys are locked, or
+    by a superadmin). A mailbox that read the slot's credential ID from `GET /v1/me/keys` must
+    not register a credential under it: it would pass for the passkey that unlocks, and delete
+    the account's other passkeys (G2-L5)."""
+    from test_auth_keys import b64, keys
+
+    otp, body = await sign_in()
+    unlocks = SoftAuthenticator(WEB_ORIGIN)
+    other = SoftAuthenticator(WEB_ORIGIN)
+    for authenticator in (unlocks, other):
+        assert (await register(otp, authenticator)).status_code == 201
+    slot = {
+        "id": str(uuid.uuid7()),
+        "kind": "passkey-prf",
+        "wrapped": b64(os.urandom(72)),
+        "credentialId": b64(unlocks.credential_id),
+    }
+    assert (await otp.put("/v1/me/keys", json=keys(slots=[slot]))).status_code == 200
+    listed = (await otp.get("/v1/me/passkeys")).json()
+    unlocks_id, other_id = _id_of(listed, unlocks), _id_of(listed, other)
+    # Deleted from a session it opened while the keys were locked: its slot stays.
+    async with make_client() as by_unlocks:
+        assert (await passkey_sign_in(by_unlocks, unlocks)).status_code == 200
+        assert (await by_unlocks.delete(f"/v1/me/passkeys/{unlocks_id}")).status_code == 204
+    stored = (await otp.get("/v1/me/keys")).json()
+    dangling = [base64.b64decode(s["credentialId"]) for s in stored["slots"] if s["credentialId"]]
+    assert dangling == [unlocks.credential_id]
+
+    thief = SoftAuthenticator(WEB_ORIGIN)
+    thief.credential_id = dangling[0]
+    refused = await register(otp, thief)
+    assert refused.status_code == 409
+    assert problem_type(refused) == "passkey-exists"
+    async with make_client() as by_thief:
+        assert (await passkey_sign_in(by_thief, thief)).status_code == 400
+    assert [p["id"] for p in (await otp.get("/v1/me/passkeys")).json()] == [other_id]
+
+    # Nor a credential ID named only by keys kept for `ygg-admin restore-keys`.
+    kept = SoftAuthenticator(WEB_ORIGIN)
+    async with sessionmaker() as db:
+        user_id = await db.scalar(select(User.id).where(User.email == body["user"]["email"]))
+        assert user_id is not None
+        db.add(
+            KeyBundleVersion(
+                id=uuid.uuid7(),
+                user_id=user_id,
+                x25519_public=os.urandom(32),
+                ed25519_public=os.urandom(32),
+                key_bundle=os.urandom(120),
+                slots=[{**slot, "credentialId": b64(kept.credential_id)}],
+            )
+        )
+        await db.commit()
+    refused = await register(otp, kept)
+    assert refused.status_code == 409
+    assert problem_type(refused) == "passkey-exists"
 
 
 async def test_without_unlocking_passkeys_any_passkey_session_deletes(

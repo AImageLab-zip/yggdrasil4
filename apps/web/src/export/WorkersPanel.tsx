@@ -25,6 +25,7 @@ import {
   type ExportWorker,
   exportWorkersQuery,
   isDescriptorProblem,
+  operatorRuns,
   type ParsedWorkerDescriptor,
   parseWorkerDescriptor,
   recordPreview,
@@ -576,6 +577,24 @@ function ActionDialog({
   );
 }
 
+/**
+ * Who runs the worker, as the export confirmation says it (`operatorRuns`): the server's label,
+ * or a signed descriptor that is the hosting server's worker's, whatever the label (R1-L1).
+ */
+function DeploymentBadge({ project, worker }: { project: Project; worker: ExportWorker }) {
+  const intl = useIntl();
+  const check = useQuery({
+    ...workerCheckQuery(project.id, worker),
+    enabled: worker.status === "active",
+  });
+  const operator = operatorRuns(worker, check.data);
+  return (
+    <Badge tone={operator ? "warn" : "neutral"} data-guide="export-worker-deployment">
+      {intl.formatMessage(operator ? messages.bundled : messages.external)}
+    </Badge>
+  );
+}
+
 function WorkerCheck({ project, worker }: { project: Project; worker: ExportWorker }) {
   const check = useQuery(workerCheckQuery(project.id, worker));
   if (check.data === undefined || check.data.status === "verified") return null;
@@ -678,14 +697,7 @@ export function WorkersPanel({ project }: { project: Project }) {
                   </span>
                   <span className="font-mono text-xs text-fg-muted">{worker.id}</span>
                 </div>
-                <Badge
-                  tone={worker.deployment === "bundled" ? "warn" : "neutral"}
-                  data-guide="export-worker-deployment"
-                >
-                  {intl.formatMessage(
-                    worker.deployment === "bundled" ? messages.bundled : messages.external,
-                  )}
-                </Badge>
+                <DeploymentBadge project={project} worker={worker} />
                 <Badge tone={active ? "ok" : "neutral"} data-guide="export-worker-status">
                   {intl.formatMessage(active ? messages.active : messages.revoked)}
                 </Badge>

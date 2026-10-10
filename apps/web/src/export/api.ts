@@ -217,6 +217,15 @@ export async function checkWorker(
   };
 }
 
+/**
+ * Whether the hosting server's operator runs `worker`: the server says so, or the descriptor its
+ * signed registration names is the hosting server's worker's (`WorkerCheck.bundled`). Only the
+ * server's label can be faked, and only toward "bundled" does it count (review finding R1-L1).
+ */
+export function operatorRuns(worker: ExportWorker, check: WorkerCheck | undefined): boolean {
+  return worker.deployment === "bundled" || (check?.status === "verified" && check.bundled);
+}
+
 /** A worker's served descriptor checked against its record in the verified log. */
 export const workerCheckQuery = (projectId: string, worker: ExportWorker) =>
   queryOptions({

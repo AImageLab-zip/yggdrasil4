@@ -52,6 +52,7 @@ import {
   type ExportWorker,
   exportsQuery,
   exportWorkersQuery,
+  operatorRuns,
   type WorkerCheck,
   workerCheckQuery,
   workerDescriptorOf,
@@ -640,15 +641,6 @@ function AnnotationChoices({
       </div>
     </div>
   );
-}
-
-/**
- * Whether the hosting server's operator runs `worker`: the server says so, or the descriptor its
- * signed registration names is the hosting server's worker's (`WorkerCheck.bundled`). Only the
- * server's label can be faked, and only toward "bundled" does it count (review finding R1-L1).
- */
-export function operatorRuns(worker: ExportWorker, check: WorkerCheck | undefined): boolean {
-  return worker.deployment === "bundled" || (check?.status === "verified" && check.bundled);
 }
 
 /** What a chosen worker means for the export, in plain words: always before Confirm. */

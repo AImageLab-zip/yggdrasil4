@@ -420,7 +420,8 @@ async def test_link_downloads_signed_out(
 
     # Every redirect counted; the indexes are not downloads.
     assert (await row(bench, export_id)).downloads == 4
-    assert settings.export_download_url_ttl_seconds == 86400
+    # R1-L12: an issued URL outlives a revocation and skips the code, so it lives minutes.
+    assert settings.export_download_url_ttl_seconds == 300
 
 
 async def test_multi_part_link_lists_its_parts(bench: Bench, make_client: ClientFactory) -> None:
@@ -1053,14 +1054,18 @@ async def test_reconciliation_and_the_asset_sweeps(
     # kept until it is older than any export can live.
     elsewhere = f"exports/{uuid.uuid7()}/"
     foreign = f"{elsewhere}{uuid.uuid7()}/{secrets.token_hex(16)}/part-0001.zip"
+    # Another database's export under the purged one's ID (export IDs are the client's): its
+    # project's prefix says it is not this database's (review finding R1-L10).
+    twin = f"{elsewhere}{purged_id}/{secrets.token_hex(16)}/part-0001.zip"
     # Outside exports/: never the export sweep's.
     outside = f"test/{uuid.uuid7()}/notes.txt"
-    for key in (leftover, foreign, outside):
+    for key in (leftover, foreign, twin, outside):
         await asyncio.to_thread(
             storage.client.put_object, Bucket=storage.bucket, Key=key, Body=b"x"
         )
     open_upload = await storage.create_multipart_upload(f"{prefix_of(bench, purged_id)}a/p.zip")
     foreign_upload = await storage.create_multipart_upload(f"{elsewhere}{uuid.uuid7()}/a/p.zip")
+    twin_upload = await storage.create_multipart_upload(f"{elsewhere}{purged_id}/a/p.zip")
     try:
         # The asset sweeps, run as if days had passed, leave exports/ alone.
         later = datetime.now(UTC) + timedelta(days=40)
@@ -1075,9 +1080,9 @@ async def test_reconciliation_and_the_asset_sweeps(
         counts = await run_sweep(bench.sessionmaker, storage, settings)
         assert counts["reconciled"] >= 2
         left = set(await storage.list_keys("exports/"))
-        assert leftover not in left and foreign in left
+        assert leftover not in left and {foreign, twin} <= left
         uploads = {u["UploadId"] for u in await storage.list_multipart_uploads("exports/")}
-        assert open_upload not in uploads and foreign_upload in uploads
+        assert open_upload not in uploads and {foreign_upload, twin_upload} <= uploads
         assert await storage.head(outside) is not None
         # The live export keeps its archive.
         assert len(await keys_of(bench, storage, export_id)) == 1
@@ -1090,7 +1095,7 @@ async def test_reconciliation_and_the_asset_sweeps(
         aged = datetime.now(UTC) + export_sweep.orphan_age(settings) + timedelta(minutes=1)
         async with bench.sessionmaker() as db:
             removed = await export_sweep.reconcile(db, storage, settings, aged, prefix=elsewhere)
-        assert removed == 2
+        assert removed == 4
         assert await storage.list_keys(elsewhere) == []
         assert await storage.list_multipart_uploads(elsewhere) == []
         with pytest.raises(ValueError):

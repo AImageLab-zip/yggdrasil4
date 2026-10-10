@@ -37,9 +37,11 @@ uv run pytest sdk/python-processor/tests/test_crypto_vectors.py \
   sdk/python-processor/tests/test_crypto_rfc9180.py \
   sdk/python-processor/tests/test_crypto_keys.py \
   sdk/python-processor/tests/test_crypto_stream.py \
-  sdk/python-processor/tests/test_crypto_v11.py
+  sdk/python-processor/tests/test_crypto_v11.py \
+  sdk/python-processor/tests/test_crypto_statements.py
 
-# Both at once, live: Python encrypts fresh objects that TypeScript decrypts, and the reverse
+# Both at once, live: Python encrypts fresh objects that TypeScript decrypts, and the reverse,
+# and each signs statements and output signatures (version 2) the other verifies
 # (needs Node; YGG_REQUIRE_INTEROP=1 turns a missing Node into a failure, as in CI).
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py
 
@@ -48,11 +50,11 @@ uv run --isolated --no-project --python 3.10 --with "./sdk/python-processor[volu
   --with pytest pytest sdk/python-processor/tests
 ```
 
-The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device,v11}.test.ts` and `sdk/python-processor/tests/test_crypto_{vectors,rfc9180,keys,stream,interop,v11}.py` (with `ygg1_vectors.py`, the Python vector loader).
+The test files: `packages/crypto/tests/{vectors,rfc9180,keys,stream,device,v11,statements}.test.ts` and `sdk/python-processor/tests/test_crypto_{vectors,rfc9180,keys,stream,interop,v11,statements}.py` (with `ygg1_vectors.py`, the Python vector loader).
 
 ## Regenerating
 
-The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1), `gen-key-vectors.ts` (part 2) and `gen-v11-vectors.ts` (YGG1 1.1 and 1.2); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
+The vectors are generated deterministically from fixed inputs by `packages/crypto/scripts/gen-vectors.ts` (part 1), `gen-key-vectors.ts` (part 2) and `gen-v11-vectors.ts` (YGG1 1.1 to 1.3, `statements.json` included); `rfc9180.json` is copied from the RFC's vectors. Regenerating must reproduce the committed files exactly:
 
 ```bash
 pnpm --filter @yggdrasil/crypto gen

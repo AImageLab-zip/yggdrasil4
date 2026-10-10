@@ -14,6 +14,7 @@ import json
 import os
 import random
 import shutil
+import stat
 import subprocess
 import time
 import zipfile
@@ -541,9 +542,15 @@ def test_worker_destination_and_purge(tmp_path: Path) -> None:
     export = fake.add_export(fake.series_with("P-1", [b"scan"]), destination="worker")
     output = tmp_path / "out"
     output.mkdir()
-    exporter = run_one(fake, tmp_path, output_dir=output)
+    loose = os.umask(0o022)  # review finding R1-I1: whatever the umask, plaintext stays private
+    try:
+        exporter = run_one(fake, tmp_path, output_dir=output)
+    finally:
+        os.umask(loose)
     state = fake.exports[export]
     assert state["status"] == "ready"
+    assert stat.S_IMODE((output / export).stat().st_mode) == 0o700
+    assert stat.S_IMODE((output / export / "part-0001.zip").stat().st_mode) == 0o600
     data = (output / export / "part-0001.zip").read_bytes()
     assert state["completed"] == [
         {"number": 1, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
