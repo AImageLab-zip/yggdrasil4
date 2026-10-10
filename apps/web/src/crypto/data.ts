@@ -136,14 +136,14 @@ export type OpenedRow =
 
 const ENTITY_META = "urn:ygg:schema:data:entity-meta:1";
 
-function fromBase64(text: string): Uint8Array {
+export function fromBase64(text: string): Uint8Array {
   const binary = atob(text);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
-function errorCode(error: unknown): string {
+export function errorCode(error: unknown): string {
   if (error instanceof Ygg1Error) return error.code;
   if (error instanceof Error && "code" in error && typeof error.code === "string")
     return error.code;
@@ -250,18 +250,30 @@ const PAYLOAD = "urn:ygg:schema:annotation:payload:1";
  * `rejected` (§2.3). Processors' payloads (`sealed` keys) are version 2 too and must carry the
  * signature of a processor the log registered for the manifest entry their provenance names
  * (§6.2): a payload the server sealed to the epoch key itself never opens.
+ *
+ * `floors` holds the highest revision opened so far per annotation (review finding R1-L9): a
+ * lower revision is `rejected`, so a server cannot serve a revision older than one this reader
+ * has seen. Each payload that opens raises its annotation's floor.
  */
 export async function openPayloads(
   projectId: string,
   items: readonly EncryptedPayload[],
   keyOf: ObjectKeyOf,
   verify: VerifyOutput,
+  floors: Map<string, number> = new Map(),
 ): Promise<OpenedPayload[]> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const opened: OpenedPayload[] = [];
   for (const { id, revision, target, task, writer, processor, payload } of items) {
     let key: Uint8Array | undefined;
     try {
+      const floor = floors.get(id);
+      if (floor !== undefined && revision < floor) {
+        throw new Ygg1Error(
+          "rejected",
+          `revision ${revision} of annotation ${id} is older than revision ${floor}, already read`,
+        );
+      }
       const { epoch, keyMode, sealedKey } = payload;
       checkKeyMode("annotation", writer, keyMode);
       const sealed = fromBase64(payload.enc);
@@ -303,6 +315,8 @@ export async function openPayloads(
         continue;
       }
       const result = validate(PAYLOAD, document);
+      // Authenticated at this revision: never accept an older one of this annotation again.
+      floors.set(id, Math.max(revision, floors.get(id) ?? 0));
       opened.push(
         result.ok
           ? { id, revision, payload: result.value, ...(signer && { signer }) }
@@ -329,12 +343,17 @@ export async function assetHeader(asset: ObjectKeyRef, bytes: Uint8Array): Promi
 /**
  * Checks a `sealed` asset (a processor's output) before it is read: the signature of a processor
  * the log registered over its sealed key and the container's 37-byte header (§6.2), whose hash
- * every chunk binds. Members' assets (`derived`) need none.
+ * every chunk binds. Members' assets (`derived`) need none. Returns the registration that signed
+ * it (undefined for a member's asset).
  */
-export function verifyAsset(asset: ObjectKeyRef, header: Uint8Array, verify: VerifyOutput): void {
-  if (asset.keyMode !== "sealed") return;
+export function verifyAsset(
+  asset: ObjectKeyRef,
+  header: Uint8Array,
+  verify: VerifyOutput,
+): string | undefined {
+  if (asset.keyMode !== "sealed") return undefined;
   if (!asset.sealedKey) throw new Ygg1Error("malformed", "a sealed asset without its key");
-  verify(
+  return verify(
     {
       type: "asset",
       objectId: asset.id,

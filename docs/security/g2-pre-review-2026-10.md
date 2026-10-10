@@ -158,6 +158,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Check the target's parent against the verified index.
 - **Scope:** code.
 - **Resolution:** **Fixed in batch 3** (PR #103). One verification path for server IDs and parents, `apps/web/src/data/verify.ts`: `fetchRow` refuses a single-row answer for another ID than the one asked (`substituted-row`), and `jobInputs` uses it for the target, for every row `within()` walks up, and for derived assets, which are granted under the ID the verified payload names. A member's derived asset is granted only when its `enc_meta` opens against its series and that series lies inside the target; a processor's (sealed, no metadata) is bound by the signed payload naming it. The target's parent needs no separate index check: the target row, now the one asked for, opens only against the parent its writer sealed. The internal review's M3 resolution now points here. Tests: `apps/web/src/data/verify.test.ts` › "per-job scope (G2-M1)": "refuses a target the server substituted" and "grants a derived asset under the ID the payload names, inside the target only" (substituted mask; another patient's mask named by a payload); all fail on the code before this fix.
+- **Round 1 (R1):** holds; nearby gaps were R1-M4 (the job's level and modality from the server's descriptor copy) and R1-L7 (a processor's asset granted on the signed payload alone, a member's mask relabelled `sealed`), fixed in R1 batch 4 (PR #111, [g2-review-1.md](g2-review-1.md)).
 
 ### G2-M2 — The export scope has the same ID substitution
 
@@ -167,6 +168,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix:** as G2-M1: check the ID, use `assetId`, open the metadata against the expected parent.
 - **Scope:** code.
 - **Resolution:** **Fixed in batch 3** (PR #103), with G2-M1's `fetchRow`: `collectInputs` takes a derived asset under the ID the payload names, never the response's, and a member's only when its series is one of the export's verified series and its `enc_meta` opens against it. Test: `apps/web/src/data/verify.test.ts` › "export scope (G2-M2)" (substituted mask refused, another patient's mask `outside-selection`).
+- **Round 1 (R1):** holds; the nearby gap R1-L7 (a `sealed` asset granted without its own output signature) is fixed in R1 batch 4 (PR #111, [g2-review-1.md](g2-review-1.md)).
 
 ### G2-M3 — The series viewer binds asset metadata to the server's parent column, so moved rows are not detected
 
@@ -186,6 +188,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix:** keep `revisions` across `clear()`, keep a floor for tombstoned IDs, and persist both in the index cache.
 - **Scope:** code.
 - **Resolution:** **Fixed in batch 4** (PR #104). A floor only ever rises (`ProjectIndex.raise`): `clear()` keeps `revisions`, a tombstone keeps its row's floor, and a delta never removes one, so snapshots and deltas in the index cache (format unchanged, snapshot version 2) carry them. The same reset through a 404 is closed too: `forgetProject` replaces the index cache with a snapshot of the floors alone (`floorsOnly`: IDs and numbers, no metadata). Limit 19, threat-model §4, architecture §5 and YGG1 §4.1 now say the floor is per device and never lowered by the server, and when a reader has none. Tests: `apps/web/src/data/sync.test.ts` (an older revision after `sync-expired`, and after a tombstone, is `rejected`), `data/projectIndex.test.ts` › "keeps revision floors across a clear, tombstones and the index cache (G2-M4)", `crypto/trust.test.ts` › "keeps the index's revision floors, and nothing else of it".
+- **Round 1 (R1):** holds as documented; annotations had no floor (R1-L9), fixed per session in R1 batch 4 (PR #111, [g2-review-1.md](g2-review-1.md)).
 
 ### G2-M5 — Resuming an export grants keys to the server's choice of worker and destination, and `grantKeys` does not require an export worker
 

@@ -12,8 +12,12 @@
  * processor's signature checked), labels read from the opened body, and an annotation is taken
  * only when its target is one of the verified objects; the derived assets it references only when
  * its verified payload names them, under the ID asked for (review finding G2-M2, `data/verify.ts`)
- * and, for a member's, with its `enc_meta` opened against a verified series of the export. What
- * fails is left out and reported.
+ * and, for a member's, with its `enc_meta` opened against a verified series of the export; a
+ * processor's (`sealed`) only once its output signature verifies (review finding R1-L7,
+ * `checkOutputs`; the crypto worker grants no other). An annotation's `type` column must be the
+ * type the verified manifest gives its task (R1-L8). What fails is left out and reported. Within
+ * the selection, an annotation's status and an asset's role and state are the server's word
+ * (threat-model limit 19).
  */
 import type { AnnotationPayload } from "@yggdrasil/specs";
 import {
@@ -25,7 +29,9 @@ import {
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
+import { checkOutputs, type HeaderOf } from "../data/assets.ts";
 import { fetchRow, type RowsOf, SubstitutedRow } from "../data/verify.ts";
+import type { TaskTypes } from "../projects/published.ts";
 import type { Resolved } from "./selection.ts";
 
 export type InputKind = Schemas["ExportInputKind"];
@@ -65,7 +71,7 @@ export interface ExportScope {
 }
 
 /** The worker operations the scope needs (the crypto worker, or a test's). */
-export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations">;
+export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations" | "verifyOutputs">;
 
 type Stored = { epoch: number; keyMode: "derived" | "sealed"; sealedKey?: string | null };
 
@@ -141,15 +147,17 @@ export interface Matched {
 /**
  * The annotations of the chosen tasks and statuses whose target lies in the chosen patients,
  * studies and series (by the rows' columns; `collectInputs` checks the targets again against
- * verified objects), opened in the worker and filtered by label. Those that do not open are left
- * out.
+ * verified objects), opened in the worker and filtered by label. Those that do not open, and
+ * those whose `type` column is not the one `types` (the verified manifest's) gives their task,
+ * are left out.
  */
 export async function matchAnnotations(
   projectId: string,
   resolved: Resolved,
   choice: AnnotationChoice,
+  types: TaskTypes,
   listed: (task: string) => Promise<Annotation[]>,
-  worker: ScopeWorker = keyWorker(),
+  worker: Pick<ScopeWorker, "openAnnotations"> = keyWorker(),
 ): Promise<{ matched: Matched[]; leftOut: LeftOut[] }> {
   const patients = new Set(resolved.patients.map((p) => p.id));
   const studies = new Set(resolved.studies.map((s) => s.id));
@@ -162,6 +170,11 @@ export async function matchAnnotations(
       if (taskIdOf(row.task) !== task) return false;
       if (statuses && !statuses.has(row.status)) return false;
       if (!patients.has(row.patientId)) return false;
+      // The payload binds the task ref, not the type column (R1-L8).
+      if (types.get(task) !== row.type) {
+        leftOut.push({ kind: "annotation", id: row.id, reason: "type-mismatch" });
+        return false;
+      }
       const { kind, id } = row.target;
       if (kind === "patient") return patients.has(id);
       if (kind === "study") return studies.has(id);
@@ -206,10 +219,14 @@ export async function collectInputs(
   resolved: Resolved,
   choice: AnnotationChoice,
   options: {
+    /** Task types from the verified manifest (`verifiedTaskTypes`). */
+    readonly types: TaskTypes;
     readonly listed?: (task: string) => Promise<Annotation[]>;
     readonly worker?: ScopeWorker;
+    /** Reads a container's header (the asset loader by default). */
+    readonly headerOf?: HeaderOf;
     readonly progress?: (done: number) => void;
-  } = {},
+  },
 ): Promise<ExportScope> {
   const worker = options.worker ?? keyWorker();
   const listed = options.listed ?? ((task: string) => taskAnnotations(projectId, task));
@@ -324,6 +341,7 @@ export async function collectInputs(
       projectId,
       resolved,
       choice,
+      options.types,
       listed,
       worker,
     );
@@ -358,13 +376,23 @@ export async function collectInputs(
         }
         if (asset.state !== "complete" || asset.deletedAt) continue;
         if (asset.encMeta.keyMode === "derived") {
-          // A member's: opened against its series, which must be one of the export's. A
-          // processor's (sealed, no metadata) is bound by the signed payload naming it.
+          // A member's: opened against its series, which must be one of the export's.
           if (!keptSeriesIds.has(asset.seriesId)) {
             leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
             continue;
           }
           if ((await verified("asset", [asset], () => asset.seriesId)).length === 0) continue;
+        } else {
+          // A processor's (no metadata): named by the verified payload, and its own output
+          // signature over this sealed key and its header must verify (R1-L7). A member's
+          // relabelled `sealed` has no such signature.
+          const reason = (await checkOutputs(projectId, [asset], worker, options.headerOf)).get(
+            assetId,
+          );
+          if (reason) {
+            leftOut.push({ kind: "asset", id: assetId, reason });
+            continue;
+          }
         }
         inputs.set(assetId, { kind: "asset", ref: refOf(assetId, asset.encMeta) });
         bytes += asset.size ?? 0;

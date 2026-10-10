@@ -23,6 +23,7 @@ import { fromBase64, KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { OpenedLogEntry } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { onLatestLog, signed } from "../projects/members.ts";
+import { verifiedTaskTypes } from "../projects/published.ts";
 import {
   checkServedDescriptor,
   type DescriptorCheck,
@@ -52,7 +53,11 @@ const processorPath = (projectId: string, processorId: string) => ({
   path: { project_id: projectId, processor_id: processorId },
 });
 
-/** The registered descriptor (the server validated it against its schema). */
+/**
+ * The server's copy of the registered descriptor, for display only (a name in a list). What a job
+ * reads, its targets, triggers and parameters come from `verifiedDescriptor` (review finding
+ * R1-M4): this copy is not what the admin signed until it is checked.
+ */
 export function descriptorOf(processor: Processor): ProcessorDescriptor {
   return processor.descriptorDocument as unknown as ProcessorDescriptor;
 }
@@ -260,6 +265,9 @@ export const descriptorCheckQuery = (projectId: string, processor: Processor) =>
       processor.id,
       "check",
       processor.descriptorBytes ?? null,
+      // The check compares the served document too: a document served later with the same
+      // bytes is checked again, never taken from an earlier check (review finding R1-M4).
+      processor.descriptorDocument,
     ],
     queryFn: async ({ client }): Promise<DescriptorCheck> => {
       const signedIn = async (fresh: boolean) => {
@@ -492,7 +500,8 @@ export async function jobScope(
   // a server that widened it would otherwise be granted more keys.
   const descriptor = await verifiedDescriptor(queryClient, projectId, processor);
   await queryClient.ensureQueryData(projectKeysQuery(projectId));
-  return jobInputs(projectId, descriptor, targets);
+  const types = await verifiedTaskTypes(queryClient, projectId);
+  return jobInputs(projectId, descriptor, targets, { types });
 }
 
 /**

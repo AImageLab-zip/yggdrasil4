@@ -161,6 +161,7 @@ describe("members' check of the served descriptor (limit 11)", () => {
         members: [],
         pendingInvitations: [],
         processors: [signed],
+        manifestVersion: 0,
       },
       epochs: [1],
     });

@@ -1,13 +1,24 @@
+import { readFileSync } from "node:fs";
 import { validate } from "@yggdrasil/specs";
 import { describe, expect, it } from "vitest";
 import type { Annotation } from "../annotate/api.ts";
 import { ProjectIndex } from "../data/projectIndex.ts";
 import { exportTexts } from "../wizard/text.ts";
-import { type ExportRow, newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
+import {
+  BUNDLED_DESCRIPTORS,
+  bundledRegistration,
+  checkWorker,
+  type ExportRow,
+  type ExportWorker,
+  newLinkCode,
+  parseSealedLink,
+  sealedLinkText,
+} from "./api.ts";
 import { checkedParameters, DraftMismatch, InvalidParameters, resumeExport } from "./create.ts";
 import { decodeForm, EMPTY_FORM, parametersOf } from "./form.ts";
 import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
+import { operatorRuns } from "./NewExport.tsx";
 import { choose, countOf, NO_FILTERS, resolve, selectionTree, unchoose } from "./selection.ts";
 
 const SITE_A = "site-a";
@@ -128,6 +139,7 @@ describe("labels and annotations", () => {
         id,
         status,
         task: "mask@1",
+        type: "ygg.labelmap@1",
         patientId,
         seriesId: target,
         target: { kind: "series", id: target },
@@ -161,6 +173,7 @@ describe("labels and annotations", () => {
       "project",
       resolved,
       { tasks: [{ task: "mask", labels: ["tumour"] }], statuses: ["accepted"] },
+      new Map([["mask", "ygg.labelmap@1"]]),
       async () => rows,
       worker,
     );
@@ -335,5 +348,65 @@ describe("the form", () => {
       token,
       code: "ABCDE-FGHJK-MNPQR-STVWX",
     });
+  });
+});
+
+describe("who runs a worker (R1-L1)", () => {
+  // The SDK's files, from the web app's directory (where the tests run).
+  const sdk = (name: string) =>
+    new Uint8Array(
+      readFileSync(`../../sdk/python-processor/src/yggdrasil_processor/export/${name}`),
+    );
+  const hex = async (bytes: Uint8Array<ArrayBuffer>) =>
+    Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+  const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+  const keys = { x25519: "x", ed25519: "e" };
+
+  it("knows the descriptor the hosting server's worker ships with, and only that one", async () => {
+    const bundled = sdk("export-worker-bundled.json");
+    expect(BUNDLED_DESCRIPTORS.has(await hex(bundled))).toBe(true);
+    expect(BUNDLED_DESCRIPTORS.has(await hex(sdk("export-worker.json")))).toBe(false);
+    // The bundled dialog registers only a known descriptor: the signed hash then says whose it is.
+    const known = await bundledRegistration({
+      descriptorBytes: base64(bundled),
+      publicKeys: keys,
+    } as never);
+    expect(known).toHaveProperty("descriptor");
+    const institution = await bundledRegistration({
+      descriptorBytes: base64(sdk("export-worker.json")),
+      publicKeys: keys,
+    } as never);
+    expect(institution).toEqual({ code: "not-bundled" });
+  });
+
+  it("shows the operator's worker as such whatever the server labels it", async () => {
+    const bytes = sdk("export-worker-bundled.json");
+    const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const served = {
+      access: "per-job",
+      descriptorBytes: base64(bytes),
+      descriptorDocument: JSON.parse(new TextDecoder().decode(bytes)),
+      deployment: "external",
+    } as unknown as ExportWorker;
+    const record = { entryId: "export", access: "per-job", descriptorSha256: sha };
+    const check = await checkWorker(served, record);
+    expect(check).toMatchObject({ status: "verified", bundled: true });
+    // Relabelled `external` by the server: still the operator's.
+    expect(operatorRuns(served, check)).toBe(true);
+    // An institution's descriptor: the label alone may only make it the operator's.
+    const other = sdk("export-worker.json");
+    const institution = {
+      ...served,
+      descriptorBytes: base64(other),
+      descriptorDocument: JSON.parse(new TextDecoder().decode(other)),
+    } as unknown as ExportWorker;
+    const theirs = await checkWorker(institution, {
+      ...record,
+      descriptorSha256: new Uint8Array(await crypto.subtle.digest("SHA-256", other)),
+    });
+    expect(operatorRuns(institution, theirs)).toBe(false);
+    expect(operatorRuns({ ...institution, deployment: "bundled" }, theirs)).toBe(true);
   });
 });

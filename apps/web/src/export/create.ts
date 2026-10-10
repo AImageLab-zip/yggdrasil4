@@ -23,6 +23,7 @@ import { type ExportParameters, validate } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { onLatestLog } from "../projects/members.ts";
+import { verifiedTaskTypes } from "../projects/published.ts";
 import {
   type Destination,
   type ExportRow,
@@ -213,6 +214,7 @@ export async function createExport(
   const scope =
     shown ??
     (await collectInputs(projectId, resolved, choice, {
+      types: await verifiedTaskTypes(queryClient, projectId),
       progress: (done) => progress({ phase: "collect", done, total: 0 }),
     }));
   progress({ phase: "draft", done: 0, total: 1 });
@@ -295,6 +297,7 @@ export async function resumeExport(
   }
   progress({ phase: "collect", done: 0, total: 0 });
   const scope = await collectInputs(projectId, resolved, choice, {
+    types: await verifiedTaskTypes(queryClient, projectId),
     progress: (done) => progress({ phase: "collect", done, total: 0 }),
   });
   const held = await heldInputs(projectId, draft.id);

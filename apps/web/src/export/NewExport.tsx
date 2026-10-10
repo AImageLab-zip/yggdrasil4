@@ -43,6 +43,7 @@ import {
   projectKeysQuery,
   sitesQuery,
 } from "../projects/data.ts";
+import { verifiedTaskTypes } from "../projects/published.ts";
 import { manifestQuery } from "../wizard/setup.ts";
 import { exportTexts } from "../wizard/text.ts";
 import {
@@ -51,6 +52,7 @@ import {
   type ExportWorker,
   exportsQuery,
   exportWorkersQuery,
+  type WorkerCheck,
   workerCheckQuery,
   workerDescriptorOf,
 } from "./api.ts";
@@ -229,7 +231,7 @@ const messages = defineMessages({
 const decryptsExternal = defineMessage<{ name: string }>({
   id: "export.disclosure.external",
   defaultMessage:
-    "Export worker {name}, run by your institution, decrypts this export. This server never holds its keys.",
+    "Export worker {name}, registered as run by your institution, decrypts this export. Its signed registration is not this server's worker.",
 });
 const storedHostProtected = defineMessage<{ date: string }>({
   id: "export.disclosure.hostProtected",
@@ -640,14 +642,26 @@ function AnnotationChoices({
   );
 }
 
+/**
+ * Whether the hosting server's operator runs `worker`: the server says so, or the descriptor its
+ * signed registration names is the hosting server's worker's (`WorkerCheck.bundled`). Only the
+ * server's label can be faked, and only toward "bundled" does it count (review finding R1-L1).
+ */
+export function operatorRuns(worker: ExportWorker, check: WorkerCheck | undefined): boolean {
+  return worker.deployment === "bundled" || (check?.status === "verified" && check.bundled);
+}
+
 /** What a chosen worker means for the export, in plain words: always before Confirm. */
 export function Disclosure({
   worker,
+  check,
   destination,
   days,
   protectLink = false,
 }: {
   worker: ExportWorker;
+  /** The worker's descriptor checked against its signed record (`workerCheckQuery`). */
+  check: WorkerCheck | undefined;
   destination: string;
   days: number;
   /** The link will need a code. */
@@ -655,12 +669,14 @@ export function Disclosure({
 }) {
   const intl = useIntl();
   const date = intl.formatDate(addDays(days), { dateStyle: "long" });
-  const name = workerDescriptorOf(worker).name;
+  const name =
+    check?.status === "verified" ? check.descriptor.name : workerDescriptorOf(worker).name;
+  const bundled = operatorRuns(worker, check);
   return (
     <div
       className="flex gap-2 rounded-control border border-warn bg-subtle p-3 text-sm"
       data-guide="export-disclosure"
-      data-deployment={worker.deployment}
+      data-deployment={bundled ? "bundled" : "external"}
     >
       <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-fg" />
       <div className="flex flex-col gap-1">
@@ -668,7 +684,7 @@ export function Disclosure({
           <FormattedMessage {...messages.disclosure} />
         </p>
         <p data-guide="export-disclosure-decrypts">
-          {worker.deployment === "bundled"
+          {bundled
             ? intl.formatMessage(messages.decryptsBundled)
             : intl.formatMessage(decryptsExternal, { name })}
         </p>
@@ -786,7 +802,9 @@ export function NewExport({
   });
   const descriptor = check.data?.status === "verified" ? check.data.descriptor : undefined;
   const destinations = descriptor
-    ? descriptor.destinations.filter((d) => worker?.deployment !== "bundled" || d === "host")
+    ? descriptor.destinations.filter(
+        (d) => (worker && !operatorRuns(worker, check.data)) || d === "host",
+      )
     : [];
   const destination = destinations.includes(form.destination)
     ? form.destination
@@ -813,12 +831,17 @@ export function NewExport({
   const matched = useQuery({
     queryKey: [...KEYED, project.id, "export", "annotations", choice, [...chosen].sort()],
     queryFn: async () =>
-      matchAnnotations(project.id, resolved, choice, (task) =>
-        queryClient.fetchQuery({
-          queryKey: [...KEYED, project.id, "export", "task", task],
-          queryFn: () => taskAnnotations(project.id, task),
-          staleTime: 30_000,
-        }),
+      matchAnnotations(
+        project.id,
+        resolved,
+        choice,
+        await verifiedTaskTypes(queryClient, project.id),
+        (task) =>
+          queryClient.fetchQuery({
+            queryKey: [...KEYED, project.id, "export", "task", task],
+            queryFn: () => taskAnnotations(project.id, task),
+            staleTime: 30_000,
+          }),
       ),
     enabled: choice.tasks.length > 0 && chosen.size > 0,
     staleTime: 30_000,
@@ -1207,6 +1230,7 @@ export function NewExport({
       {worker && (
         <Disclosure
           worker={worker}
+          check={check.data}
           destination={destination}
           days={form.days}
           protectLink={form.protectLink}

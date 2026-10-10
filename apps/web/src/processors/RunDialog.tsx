@@ -7,9 +7,13 @@
  * Before the member confirms, the dialog shows what the job will receive (`jobScope`): the
  * inputs counted by kind, each verified in the worker to lie inside the target, and how many
  * listed objects did not verify and are left out (WP-49).
+ *
+ * Only processors whose served descriptor checks against the record an admin signed are offered,
+ * and their names, triggers, levels, modalities and parameters come from that verified
+ * descriptor, never from the server's copy (review finding R1-M4).
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Manifest } from "@yggdrasil/specs";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import { Button, Dialog, Modal, Select, SelectItem } from "@yggdrasil/ui";
 import { Cpu, Play } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -19,7 +23,7 @@ import { errorMessage } from "../errors.ts";
 import type { Project } from "../projects/data.ts";
 import { toasts } from "../toasts.ts";
 import type { Located } from "../workspace/worklist.ts";
-import { descriptorOf, jobScope, type Processor, processorsQuery, runJob } from "./api.ts";
+import { descriptorCheckQuery, jobScope, type Processor, processorsQuery, runJob } from "./api.ts";
 import type { JobTarget } from "./inputs.ts";
 import { MissingAnnotation } from "./inputs.ts";
 import { ParametersForm } from "./ParametersForm.tsx";
@@ -119,8 +123,9 @@ function scopeSentence(
     : intl.formatMessage(scopeMessage, { parts: intl.formatList(parts, { type: "conjunction" }) });
 }
 
-export function targetOf(processor: Processor, located: Located): JobTarget | undefined {
-  const { inputs } = descriptorOf(processor);
+/** The target a processor of `descriptor` (the verified one) takes for the open item, if any. */
+export function targetOf(descriptor: ProcessorDescriptor, located: Located): JobTarget | undefined {
+  const { inputs } = descriptor;
   if (inputs.level === "series") {
     const series = located.series;
     return series && inputs.modalities.includes(series.plugin)
@@ -131,19 +136,32 @@ export function targetOf(processor: Processor, located: Located): JobTarget | un
   return entry ? { kind: inputs.level, id: entry.id } : undefined;
 }
 
-/** Processors a member may run by hand: registered, enabled and keyed, supporting manual runs. */
+/** A registered processor with the descriptor its signed record verifies. */
+export interface Runnable {
+  readonly processor: Processor;
+  readonly descriptor: ProcessorDescriptor;
+}
+
+/**
+ * Processors a member may run by hand: registered, enabled and keyed, with a verified descriptor
+ * (`verified`, by registration ID) that supports manual runs.
+ */
 export function manualProcessors(
   processors: readonly Processor[],
   manifest: Manifest | undefined,
-): Processor[] {
+  verified: ReadonlyMap<string, ProcessorDescriptor>,
+): Runnable[] {
   const entries = new Set((manifest?.processors ?? []).map((entry) => entry.id));
-  return processors.filter(
-    (p) =>
-      p.status === "active" &&
-      entries.has(p.processor) &&
-      descriptorOf(p).triggers.includes("manual") &&
-      (p.access === "per-job" || p.holdsKey),
-  );
+  return processors.flatMap((processor) => {
+    const descriptor = verified.get(processor.id);
+    return descriptor &&
+      processor.status === "active" &&
+      entries.has(processor.processor) &&
+      descriptor.triggers.includes("manual") &&
+      (processor.access === "per-job" || processor.holdsKey)
+      ? [{ processor, descriptor }]
+      : [];
+  });
 }
 
 function RunDialog({
@@ -154,22 +172,21 @@ function RunDialog({
 }: {
   project: Project;
   located: Located;
-  processors: readonly Processor[];
+  processors: readonly Runnable[];
   onClose: () => void;
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
-  const [chosen, setChosen] = useState(processors[0]?.id);
-  const processor = processors.find((p) => p.id === chosen);
-  const form = useMemo(
-    () => parameterForm(processor && descriptorOf(processor).parameters),
-    [processor],
-  );
+  const [chosen, setChosen] = useState(processors[0]?.processor.id);
+  const runnable = processors.find((p) => p.processor.id === chosen);
+  const processor = runnable?.processor;
+  const descriptor = runnable?.descriptor;
+  const form = useMemo(() => parameterForm(descriptor?.parameters), [descriptor]);
   const [values, setValues] = useState<Record<string, unknown>>(() => initialValues(form));
   const [jsonValid, setJsonValid] = useState(true);
   const [tried, setTried] = useState(false);
   const problems = parameterProblems(form, values);
-  const target = processor && targetOf(processor, located);
+  const target = descriptor && targetOf(descriptor, located);
   const name =
     target?.kind === "series"
       ? (located.series?.meta.description ?? located.series?.modality ?? "")
@@ -219,16 +236,16 @@ function RunDialog({
             label={intl.formatMessage(messages.processor)}
             value={chosen ?? null}
             onChange={(key) => {
-              const next = processors.find((p) => p.id === key);
-              setChosen(next?.id);
-              setValues(initialValues(parameterForm(next && descriptorOf(next).parameters)));
+              const next = processors.find((p) => p.processor.id === key);
+              setChosen(next?.processor.id);
+              setValues(initialValues(parameterForm(next?.descriptor.parameters)));
               setTried(false);
             }}
             data-guide="run-processor"
           >
             {processors.map((p) => (
-              <SelectItem key={p.id} id={p.id}>
-                {descriptorOf(p).name}
+              <SelectItem key={p.processor.id} id={p.processor.id}>
+                {p.descriptor.name}
               </SelectItem>
             ))}
           </Select>
@@ -329,9 +346,20 @@ export function RunProcessorButton({
   const canRun =
     project.status === "active" && !!project.membership?.permissions.includes("jobs.run");
   const processors = useQuery({ ...processorsQuery(project.id), enabled: canRun });
+  const checks = useQueries({
+    queries: (processors.data ?? []).map((processor) => ({
+      ...descriptorCheckQuery(project.id, processor),
+      enabled: canRun,
+    })),
+  });
+  const verified = new Map<string, ProcessorDescriptor>();
+  (processors.data ?? []).forEach((processor, i) => {
+    const check = checks[i]?.data;
+    if (check?.status === "verified") verified.set(processor.id, check.descriptor);
+  });
   const [open, setOpen] = useState(false);
-  const runnable = manualProcessors(processors.data ?? [], manifest).filter(
-    (p) => targetOf(p, located) !== undefined,
+  const runnable = manualProcessors(processors.data ?? [], manifest, verified).filter(
+    (p) => targetOf(p.descriptor, located) !== undefined,
   );
   if (!canRun || runnable.length === 0) return null;
   return (

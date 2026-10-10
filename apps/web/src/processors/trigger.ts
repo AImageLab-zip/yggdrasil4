@@ -4,12 +4,22 @@
  * processor's input level) for every registered processor whose manifest entry runs on upload,
  * granting it only those inputs' keys. Creating jobs needs `jobs.run`: without it, nothing is
  * created and the page says which processors were left for someone else to run.
+ *
+ * Nobody confirms these jobs, so their targets, triggers and parameters come only from the
+ * descriptor the admin signed (`verifiedDescriptor`), never from the server's copy (review
+ * finding R1-M4): a processor whose descriptor does not check is reported as failed.
  */
 import type { QueryClient } from "@tanstack/react-query";
-import type { Manifest } from "@yggdrasil/specs";
+import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
 import type { Project } from "../projects/data.ts";
 import type { UploadedSeries } from "../upload/run.ts";
-import { descriptorOf, type Processor, processorsQuery, runJob } from "./api.ts";
+import {
+  descriptorOf,
+  type Processor,
+  processorsQuery,
+  runJob,
+  verifiedDescriptor,
+} from "./api.ts";
 import type { JobTarget } from "./inputs.ts";
 import { initialValues, parameterForm } from "./parameters.ts";
 
@@ -38,12 +48,15 @@ export function onUploadProcessors(
   );
 }
 
-/** One target per new series, study or patient the processor reads (its level and modalities). */
+/**
+ * One target per new series, study or patient a processor of `descriptor` (the verified one)
+ * reads, at its level and of its modalities.
+ */
 export function uploadTargets(
-  processor: Processor,
+  descriptor: ProcessorDescriptor,
   uploaded: readonly UploadedSeries[],
 ): JobTarget[] {
-  const { inputs } = descriptorOf(processor);
+  const { inputs } = descriptor;
   const fitting = uploaded.filter((series) => inputs.modalities.includes(series.plugin));
   const ids = fitting.map((series) =>
     inputs.level === "series"
@@ -73,15 +86,24 @@ export async function startUploadJobs(
   }
   const allowed = !!project.membership?.permissions.includes("jobs.run");
   for (const processor of onUploadProcessors(processors, manifest)) {
-    const name = descriptorOf(processor).name;
-    const targets = uploadTargets(processor, uploaded);
+    let descriptor: ProcessorDescriptor;
+    try {
+      descriptor = await verifiedDescriptor(queryClient, project.id, processor);
+    } catch (error) {
+      // Named after the server's copy only to say which one could not run.
+      failed.set(descriptorOf(processor).name, error);
+      continue;
+    }
+    const name = descriptor.name;
+    if (!descriptor.triggers.includes("on-upload")) continue;
+    const targets = uploadTargets(descriptor, uploaded);
     if (targets.length === 0) continue;
     if (!allowed) {
       notAllowed.push(name);
       continue;
     }
-    // The descriptor's defaults: nobody chooses parameters for an automatic run.
-    const parameters = initialValues(parameterForm(descriptorOf(processor).parameters));
+    // The signed descriptor's defaults: nobody chooses parameters for an automatic run.
+    const parameters = initialValues(parameterForm(descriptor.parameters));
     for (const target of targets) {
       try {
         await runJob(queryClient, project.id, processor, [target], parameters);

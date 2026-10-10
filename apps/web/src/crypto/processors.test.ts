@@ -5,6 +5,7 @@ import {
   createProjectEpoch,
   deriveObjectKey,
   type EpochKey,
+  encryptAsset,
   epochSecret,
   generateIdentity,
   grantsDigest,
@@ -18,6 +19,7 @@ import {
   replayLog,
   sealKey,
   sealSmallObject,
+  signOutput,
   statementParameters,
   uuidv7,
   verifyExportStatement,
@@ -85,9 +87,50 @@ describe("registration and grants", () => {
       subjectId: sealedId,
       epoch: 1,
     });
+    const sealedRef = { id: sealedId, epoch: 1, keyMode: "sealed" as const, sealedKey };
+    // A processor's output is granted only once its signature verified (review finding R1-L7):
+    // the sealed key is a column the server could have swapped for one of its own.
+    await expect(keys.grantKeys(log.projectId, processorId, [sealedRef])).rejects.toMatchObject({
+      code: "authentication-failed",
+    });
+    const parts: Uint8Array[] = [];
+    for await (const part of encryptAsset(
+      { key: sealedObjectKey, assetId: sealedId, epoch: 1, keyMode: "sealed", plaintextLength: 3 },
+      [new Uint8Array(3)],
+    ))
+      parts.push(part);
+    const header = (parts[0] ?? new Uint8Array()).slice(0, 37);
+    const output = { root: state.root, processorId, type: "asset" as const, objectId: sealedId };
+    const signature = signOutput(identity.ed25519.privateKey, {
+      ...output,
+      epoch: 1,
+      sealedKey,
+      content: header,
+    });
+    // Another sealed key under the same signature, or no signature: refused, and still not granted.
+    const swapped = await sealKey(epoch.publicKey, randomObjectKey(), {
+      purpose: "object-key",
+      subjectId: sealedId,
+      epoch: 1,
+    });
+    expect(
+      await keys.verifyOutputs(log.projectId, [
+        { asset: { ...sealedRef, sealedKey: swapped, signature }, header },
+        { asset: { ...sealedRef, signature: null }, header },
+      ]),
+    ).toEqual([
+      { id: sealedId, error: "authentication-failed" },
+      { id: sealedId, error: "authentication-failed" },
+    ]);
+    await expect(
+      keys.grantKeys(log.projectId, processorId, [{ ...sealedRef, sealedKey: swapped }]),
+    ).rejects.toMatchObject({ code: "authentication-failed" });
+    expect(
+      await keys.verifyOutputs(log.projectId, [{ asset: { ...sealedRef, signature }, header }]),
+    ).toEqual([{ id: sealedId }]);
     const grants = await keys.grantKeys(log.projectId, processorId, [
       { id: derived, epoch: 1, keyMode: "derived" },
-      { id: sealedId, epoch: 1, keyMode: "sealed", sealedKey },
+      sealedRef,
     ]);
     expect(grants.map((g) => [g.object, g.epoch])).toEqual([
       [derived, 1],

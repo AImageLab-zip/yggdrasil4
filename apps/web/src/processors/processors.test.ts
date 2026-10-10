@@ -191,16 +191,14 @@ describe("on-upload trigger", () => {
       { patientId: "a", studyId: "s1", seriesId: "x2", plugin: "ygg.volume@1" },
       { patientId: "a", studyId: "s2", seriesId: "x3", plugin: "ygg.image2d@1" },
     ];
-    expect(uploadTargets(onUpload, uploaded)).toEqual([
+    const at = (level: string) =>
+      ({ ...threshold, inputs: { ...threshold.inputs, level } }) as ProcessorDescriptor;
+    expect(uploadTargets(threshold, uploaded)).toEqual([
       { kind: "series", id: "x1" },
       { kind: "series", id: "x2" },
     ]);
-    expect(uploadTargets(processor("p4", "threshold", "study"), uploaded)).toEqual([
-      { kind: "study", id: "s1" },
-    ]);
-    expect(uploadTargets(processor("p5", "threshold", "patient"), uploaded)).toEqual([
-      { kind: "patient", id: "a" },
-    ]);
+    expect(uploadTargets(at("study"), uploaded)).toEqual([{ kind: "study", id: "s1" }]);
+    expect(uploadTargets(at("patient"), uploaded)).toEqual([{ kind: "patient", id: "a" }]);
   });
 });
 

@@ -32,6 +32,7 @@ import {
   adminSet,
   type BoundContext,
   type BoundRef,
+  checkNotAfterRemoval,
   createKeyBundle,
   createProjectEpoch,
   decodeRecord,
@@ -90,6 +91,8 @@ import {
   type EncryptedPayload,
   type EncryptedRow,
   encryptChunks,
+  errorCode,
+  fromBase64,
   type ObjectKeyRef,
   type OpenedPayload,
   type OpenedRow,
@@ -218,6 +221,8 @@ export type LogStatus =
       readonly pendingInvitations: readonly string[];
       /** The log's processor registrations, as admins signed them. */
       readonly processors: readonly SignedProcessor[];
+      /** The version of the log's latest `manifest` record; 0 before the first. */
+      readonly manifestVersion: number;
     };
 
 /** A processor registration of the verified log: what an admin signed for it. */
@@ -441,6 +446,22 @@ interface ProjectKeys {
    * and header.
    */
   readonly verifiedAssets: Set<string>;
+  /**
+   * Processors' outputs (`sealed` annotation payloads and assets) whose signature this worker
+   * verified, by `outputKey`, with the registration that signed each and its epoch: the only
+   * `sealed` objects whose keys are granted (review finding R1-L7).
+   */
+  readonly verifiedOutputs: Map<string, { readonly signer: string; readonly epoch: number }>;
+  /**
+   * The highest revision of each annotation whose payload this worker opened (review finding
+   * R1-L9): an older one is `rejected`. Kept while the keys are unlocked, across log syncs.
+   */
+  readonly annotationFloors: Map<string, number>;
+}
+
+/** A `sealed` object as `verifiedOutputs` knows it: its ID, epoch and the exact sealed key. */
+function outputKey(id: string, epoch: number, sealedKey: Uint8Array): string {
+  return `${id}:${epoch}:${hex(sealedKey)}`;
 }
 
 /** A project whose log is verified and raised no alert (`requireProject`). */
@@ -454,6 +475,32 @@ function wipeProject(project: ProjectKeys): void {
   project.keys.clear();
   project.secrets.clear();
   project.verifiedAssets.clear();
+  project.verifiedOutputs.clear();
+  project.annotationFloors.clear();
+}
+
+/**
+ * Refuses to grant a `sealed` object (a processor's output) whose signature this worker has not
+ * verified, for exactly that sealed key (`verifiedOutputs`; review finding R1-L7): the sealed key
+ * is a column the server could replace with a key of its own, or a member's object it could
+ * relabel `sealed`. The signer is checked again against the current log: an output of a
+ * processor removed since, for an epoch after its removal, is refused (§6.2).
+ */
+function checkGrantable(project: VerifiedProject, objects: readonly ObjectKeyRef[]): void {
+  for (const ref of objects) {
+    if (ref.keyMode !== "sealed") continue;
+    const seen =
+      ref.sealedKey && project.verifiedOutputs.get(outputKey(ref.id, ref.epoch, ref.sealedKey));
+    if (!seen) {
+      throw new Ygg1Error(
+        "authentication-failed",
+        `object ${ref.id} is a processor's output whose signature was not verified`,
+      );
+    }
+    const signer = project.trust.state.processors.get(seen.signer);
+    if (!signer) throw new Ygg1Error("rejected", "the output's processor is not in the log");
+    checkNotAfterRemoval(signer, seen.epoch);
+  }
 }
 
 /** Checks processors' outputs against the project's verified log (specs/ygg1 §6.2). */
@@ -507,6 +554,7 @@ function statusOf({ state, alert }: ProjectTrust): LogStatus {
       descriptorSha256: p.descriptorSha256,
       active: p.active,
     })),
+    manifestVersion: state.manifest?.version ?? 0,
   };
 }
 
@@ -1051,6 +1099,8 @@ export function createKeyService() {
       keys: project?.keys ?? new Map(),
       secrets: project?.secrets ?? new Map(),
       verifiedAssets: project?.verifiedAssets ?? new Set(),
+      verifiedOutputs: project?.verifiedOutputs ?? new Map(),
+      annotationFloors: project?.annotationFloors ?? new Map(),
     });
   }
 
@@ -1471,12 +1521,25 @@ export function createKeyService() {
       items: readonly EncryptedPayload[],
     ): Promise<OpenedPayload[]> {
       const project = requireProject(projectId);
-      return openPayloads(
+      const opened = await openPayloads(
         projectId,
         items,
         (ref) => objectKey(projectId, project, ref),
         verifierOf(project),
+        project.annotationFloors,
       );
+      // A processor's payload that opened had its signature verified: its key may be granted.
+      items.forEach((item, i) => {
+        const result = opened[i];
+        const { epoch, sealedKey } = item.payload;
+        if (result && "signer" in result && result.signer && sealedKey) {
+          project.verifiedOutputs.set(outputKey(item.id, epoch, fromBase64(sealedKey)), {
+            signer: result.signer,
+            epoch,
+          });
+        }
+      });
+      return opened;
     },
 
     /**
@@ -1583,6 +1646,37 @@ export function createKeyService() {
     },
 
     /**
+     * Checks processors' assets (`sealed`) before their keys are granted to a job or an export
+     * (review finding R1-L7): each `header` is the container's first 37 bytes, and the signature
+     * of a processor the log registered must cover the sealed key and that header (§6.2), as
+     * before a member reads one. One that fails keeps its error; a member's asset (`derived`)
+     * needs no check.
+     */
+    async verifyOutputs(
+      projectId: string,
+      assets: readonly { readonly asset: ObjectKeyRef; readonly header: Uint8Array }[],
+    ): Promise<({ readonly id: string } | { readonly id: string; readonly error: string })[]> {
+      const project = requireProject(projectId);
+      return Promise.all(
+        assets.map(async ({ asset, header }) => {
+          try {
+            await assetHeader(asset, header);
+            const signer = verifyAsset(asset, header, verifierOf(project));
+            if (signer && asset.sealedKey) {
+              project.verifiedOutputs.set(outputKey(asset.id, asset.epoch, asset.sealedKey), {
+                signer,
+                epoch: asset.epoch,
+              });
+            }
+            return { id: asset.id };
+          } catch (error) {
+            return { id: asset.id, error: errorCode(error) };
+          }
+        }),
+      );
+    },
+
+    /**
      * The plaintext of consecutive chunks of an asset from chunk `first`: `header` is the
      * container's first 37 bytes and `sealed` a Range read from the start of chunk `first`
      * holding whole chunks. Every chunk is authenticated; the result's buffer is transferred.
@@ -1608,8 +1702,14 @@ export function createKeyService() {
           .map((part) => (typeof part === "string" ? part : hex(part ?? new Uint8Array())))
           .join(":");
         if (!project.verifiedAssets.has(seen)) {
-          verifyAsset(asset, header, verifierOf(project));
+          const signer = verifyAsset(asset, header, verifierOf(project));
           project.verifiedAssets.add(seen);
+          if (signer && asset.sealedKey) {
+            project.verifiedOutputs.set(outputKey(asset.id, asset.epoch, asset.sealedKey), {
+              signer,
+              epoch: asset.epoch,
+            });
+          }
         }
       }
       const key = await objectKey(projectId, project, asset);
@@ -2083,6 +2183,7 @@ export function createKeyService() {
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = jobProcessorOf(state, processorId, "per-job");
+      checkGrantable(project, objects);
       return grantKeys(entry.x25519, state.root, objects, (ref) =>
         objectKey(projectId, project, ref),
       );
@@ -2103,6 +2204,7 @@ export function createKeyService() {
       const project = requireProject(projectId);
       const { state } = project.trust;
       const entry = exportWorkerOf(state, workerId);
+      checkGrantable(project, objects);
       return grantKeys(
         entry.x25519,
         state.root,

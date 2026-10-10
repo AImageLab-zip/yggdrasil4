@@ -23,6 +23,11 @@ const messages = defineMessages({
     defaultMessage:
       "This processor's descriptor does not match the one an admin signed, or cannot be checked. It cannot run.",
   },
+  targetRefused: {
+    id: "errors.processorTargetRefused",
+    defaultMessage:
+      "The processor's signed descriptor does not take this item (its level or modality). Nothing was granted.",
+  },
   otpInvalid: {
     id: "errors.otpInvalid",
     defaultMessage:
@@ -192,6 +197,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         "confirmation-required": messages.confirmationRequired,
         "served-mismatch": messages.servedMismatch,
         "descriptor-unverified": messages.descriptorUnverified,
+        "target-refused": messages.targetRefused,
       }[error.code],
     );
   }

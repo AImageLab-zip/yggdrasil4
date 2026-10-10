@@ -152,7 +152,8 @@ export function newEntry(
 /**
  * Why the app refuses a processor step (WP-48): a registration that does not fit the local
  * descriptor file, full-project access not confirmed, a server copy that differs from what was
- * signed, or a processor whose descriptor cannot be checked against its signed record.
+ * signed, a processor whose descriptor cannot be checked against its signed record, or a job
+ * target its signed descriptor does not take (`target-refused`, review finding R1-M4).
  */
 export class ProcessorTrustError extends Error {
   constructor(
@@ -160,7 +161,8 @@ export class ProcessorTrustError extends Error {
       | "registration-refused"
       | "confirmation-required"
       | "served-mismatch"
-      | "descriptor-unverified",
+      | "descriptor-unverified"
+      | "target-refused",
     message: string,
   ) {
     super(message);

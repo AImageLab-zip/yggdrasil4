@@ -91,7 +91,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Attack:** once an honest check of a processor's descriptor is cached, the server serves the same bytes with a document of level `patient`; the on-upload trigger (no confirmation) then grants a per-job processor the whole patient.
 - **Fix:** enforce the level and modalities of `verifiedDescriptor` in `jobInputs`; never decide anything from `descriptorDocument`.
 - **Scope:** code.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 4** (PR #111). Everything a job decides comes from the descriptor the admin signed: `jobInputs` refuses a target of another level than its `inputs.level`, or a series target of a modality it does not list (`ProcessorTrustError` `target-refused`, `processors/inputs.ts`); the on-upload trigger reads each processor's `verifiedDescriptor` and takes its targets, `on-upload` trigger and default parameters from it, reporting a processor that does not check as failed (`processors/trigger.ts`); the run dialog offers only processors whose descriptor checks, with names, levels, modalities and parameters from the verified descriptor (`processors/RunDialog.tsx`); and `descriptorCheckQuery`'s key holds the served document as well as the bytes, so a document served later with the same bytes is checked again rather than taken from the cached verdict (`processors/api.ts`). `descriptorOf` only names a processor in lists. Architecture §4.6 ("Members check the served descriptor"), threat model §4. Tests: `apps/web/src/data/verify.test.ts` › "job targets come from the signed descriptor (R1-M4)" (the reviewer's three probes: a patient target of a series-level descriptor, a series of another modality, the same bytes with a `patient`-level document).
 
 ### R1-L1 — The export disclosure follows the server's `deployment` label
 
@@ -99,7 +99,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** a bundled registration the operator relabels `external` is shown as "run by your institution… This server never holds its keys".
 - **Fix:** pin bundled-ness on the client (or word the external disclosure so it asserts nothing the client cannot know).
 - **Scope:** code, docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 4** (PR #111). The web app pins which registration is the operator's from signed data: it ships the SHA-256 of every descriptor the hosting server's worker has run with (`BUNDLED_DESCRIPTORS`, `export/api.ts`; a test fails when the SDK's `export-worker-bundled.json` is not listed) and registers the hosting server's worker only with one of them (`bundledRegistration`, `not-bundled`), so the signed record's `descriptorSha256` says it is the operator's. A verified worker check carries `bundled`, and the export confirmation shows the bundled disclosure, and offers only the host's storage, when the server's label or that hash says so (`operatorRuns`, `export/NewExport.tsx`): the label can only add the warning. The other text no longer asserts what the client cannot know: "Export worker {name}, registered as run by your institution, decrypts this export. Its signed registration is not this server's worker." The server's label and `export.operator-visible` audit event are unchanged. Architecture §18, threat model §3 and limit 15. Tests: `apps/web/src/export/export.test.ts` › "who runs a worker (R1-L1)" (a bundled registration relabelled `external` still shows as the operator's; an institution's descriptor is refused by the bundled dialog); `apps/web/e2e/export.spec.ts` (the new text).
 
 ### R1-L2 — Outputs signed by a removed processor verify after its removal; §6.2's "removed" mark is missing
 
@@ -147,7 +147,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** the server can replace a derived asset's sealed key and container, or relabel a member's mask `sealed` (which skips its series check); the admin then grants the server's key, and the export or job uses a forged mask under an authentic annotation.
 - **Fix:** verify the §6.2 signature (the 37-byte header) before granting a `sealed` asset; refuse `sealed` when the writer is a member; mirror it in job scope.
 - **Scope:** code, docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 4** (PR #111), in the crypto worker: `grantKeys` and `grantExportKeys` refuse a `sealed` object whose output signature this worker has not verified for exactly that ID, epoch and sealed key (`checkGrantable`, `authentication-failed`), and check again that its signer was not removed before the output's epoch (§6.2). The worker records what it verified when it opens a processor's payload (`openAnnotations`), decrypts a processor's asset, or checks assets' headers with the new `verifyOutputs` (the §6.2 signature over the sealed key and the container's 37-byte header, version 2 when the row states a statement hash). Job and export scope fetch a processor's derived asset's header and check it before granting (`checkOutputs`, `data/assets.ts`; `processors/inputs.ts`, `export/inputs.ts`), so a sealed key the server replaced, or a member's mask relabelled `sealed`, is left out with its error and never granted. Architecture §4.6, §4.7; threat model §4 and limit 19. Tests: `apps/web/src/crypto/processors.test.ts` › "seals input keys and parameters to the registered key of a per-job processor" (refused before verification, with a swapped sealed key or no signature; granted after); `apps/web/src/data/verify.test.ts` › "a member's mask relabelled sealed (R1-L7)" (job and export scope, and `grantExportKeys` directly).
 
 ### R1-L8 — Plaintext status, type, plugin and role columns steer grant scope within a target
 
@@ -155,7 +155,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** within a verified target or selection, the server picks which annotations (drafts, rejected ones, another task's type) and series a processor or export worker receives.
 - **Fix:** check `type` against the task's type in the bound manifest version; document the rest in limit 19.
 - **Scope:** code, docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed for `type`, documented for the rest, in batch 4** (PR #111). Job and export scope take an annotation only when its `type` column is the type the verified latest manifest gives the task its payload is bound to (`verifiedTaskTypes`, `projects/published.ts`, from `manifestQuery`, which checks the text against the log's `manifest` record; left out as `type-mismatch`); a task in use never changes type (manifest rule 6). `LogStatus` gains `manifestVersion`. Status, a series' modality, and an asset's role and state still steer what is granted within a verified target or selection: threat-model limit 19 now says so; binding status to the verdict is left for later. Architecture §4.6. Tests: `apps/web/src/data/verify.test.ts` › "type columns (R1-L8)" (the reviewer's probe: a `notes` draft relabelled as a submitted finding is not granted), `apps/web/src/export/export.test.ts` (matching with the verified types).
 
 ### R1-L9 — Annotation payloads have no revision floor
 
@@ -163,7 +163,7 @@ The pre-review's record ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md)) r
 - **Impact:** after a reader opened revision N, the server can serve revision N−1 and it opens (reviews, the author's own slot, job and export scope).
 - **Fix:** keep a per-annotation floor, or say plainly that annotation revisions have none.
 - **Scope:** code or docs.
-- **Resolution:** **Open** (a later batch).
+- **Resolution:** **Fixed in batch 4** (PR #111), per session: the crypto worker keeps the highest revision of each annotation whose payload it opened and refuses a lower one (`rejected`; `openPayloads` in `crypto/data.ts`, `annotationFloors` in `crypto/service.ts`), which covers reviews, the author's own slot, and job and export scope. The floor lives while the keys are unlocked; it is not kept with the index cache (entity metadata's per-device floor, G2-M4), because annotations are not indexed: after a lock, a reload or on another device the first revision seen is accepted. YGG1 1.3 §4.1 ("What the binding gives") now says the check holds while a reader keeps the revision it saw and what the reference readers keep; threat model §4 and limit 19. Tests: `apps/web/src/data/verify.test.ts` › "annotation revisions (R1-L9)".
 
 ### R1-L10 — The export sweep matches archives by export ID only
 
@@ -243,16 +243,16 @@ Version 1 AADs are 26 to 57 bytes, not 25 to 57; unbound HPKE `info` is 58 to 89
 | R1-M1 | 1 (spec), 3 | Fixed (YGG1 1.3 §14.2, §15.1, PR #108; the web app's reset, dialog and docs, PR #110) |
 | R1-M2 | 1 | Fixed (YGG1 1.3 §14.1, both replayers, the web app; PR #108) |
 | R1-M3 | 1 | Fixed (YGG1 1.3 §2.3, §6.2, §6.3, PR #108; adopted in the web app, the API, the runner and the export worker, PR #109) |
-| R1-M4 | 4 | Open |
-| R1-L1 | 4 | Open |
+| R1-M4 | 4 | Fixed (signed descriptor decides level, modality, trigger targets and parameters; PR #111) |
+| R1-L1 | 4 | Fixed (bundled-ness pinned from the signed descriptor hash; PR #111) |
 | R1-L2 | 1 | Fixed (format and readers PR #108; the UI mark PR #109) |
 | R1-L3 | 1, 3 | Documented (YGG1 1.3 §14.3, PR #108); the rotation offered after a confirmed key change (PR #110) |
 | R1-L4 | 5 | Open |
 | R1-L5 | 3 | Fixed (seen keys by signed email, from the replayed history; PR #110) |
 | R1-L6 | 6 | Open |
-| R1-L7 | 4 | Open |
-| R1-L8 | 4 | Open |
-| R1-L9 | 4 | Open |
+| R1-L7 | 4 | Fixed (the crypto worker grants only verified outputs; PR #111) |
+| R1-L8 | 4 | Fixed for `type`; status, modality, role and state documented in limit 19 (PR #111) |
+| R1-L9 | 4 | Fixed per session (worker floor), YGG1 §4.1 and limit 19 text (PR #111) |
 | R1-L10 | 5 | Open |
 | R1-L11 | 1 (spec), 3 | Fixed (YGG1 1.3 §10.2, PR #108; drafts by kind, migrated, PR #110) |
 | R1-L12 | 5 | Open |

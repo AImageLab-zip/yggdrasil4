@@ -437,7 +437,7 @@ test("export: choose, disclose, start, download signed out, revoke and expire", 
       .getByText("The export worker's storage", { exact: true })
       .click();
     await expect(admin.locator('[data-guide="export-disclosure-decrypts"]')).toHaveText(
-      /^Export worker .+, run by your institution, decrypts this export\. This server never holds its keys\.$/,
+      /^Export worker .+, registered as run by your institution, decrypts this export\. Its signed registration is not this server's worker\.$/,
     );
     await expect(admin.locator('[data-guide="export-disclosure-stored"]')).toHaveText(
       "Stored on the export worker's own storage. This server keeps no copy.",

@@ -175,7 +175,10 @@ describe("job inputs", () => {
     routes.set(`${P}/series/{series_id} ${otherSeries.id}`, otherSeries);
     routes.set(`${P}/studies/{study_id} ${otherStudy.id}`, otherStudy);
 
-    const scope = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], keys);
+    const scope = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], {
+      types: new Map([["finding", "ygg.classification.single@1"]]),
+      worker: keys,
+    });
     const granted = scope.inputs.map((ref) => ref.id).sort();
     expect(granted).toEqual([mine.id, study.id, series.id, image.id, finding.id].sort());
     expect(scope.counts).toEqual({ patient: 1, study: 1, series: 1, asset: 1, annotation: 1 });
@@ -195,7 +198,10 @@ describe("job inputs", () => {
       `${P}/series studyId=${study.id}`,
       page([series, { ...otherSeries, studyId: study.id }]),
     );
-    const again = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], keys);
+    const again = await jobInputs(projectId, DESCRIPTOR, [{ kind: "patient", id: mine.id }], {
+      types: new Map([["finding", "ygg.classification.single@1"]]),
+      worker: keys,
+    });
     expect(again.inputs.map((ref) => ref.id)).not.toContain(otherSeries.id);
     expect(again.leftOut).toContainEqual({
       kind: "series",

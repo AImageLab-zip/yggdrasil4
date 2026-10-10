@@ -18,7 +18,7 @@ import { purgeViewers } from "@yggdrasil/cornerstone";
 import type { AssetMeta } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, onLock } from "../crypto/keys.ts";
-import type { ObjectKeyRef } from "../crypto/service.ts";
+import type { KeyService, ObjectKeyRef } from "../crypto/service.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { underParent } from "./verify.ts";
 
@@ -282,7 +282,8 @@ export class AssetLoader {
     });
   }
 
-  private header(asset: AssetSource): Promise<Uint8Array> {
+  /** The container's 37 header bytes, fetched once per asset. */
+  header(asset: AssetSource): Promise<Uint8Array> {
     let header = this.headers.get(asset.id);
     if (!header) {
       header = this.fetchRange(asset, 0, HEADER_BYTES);
@@ -388,6 +389,38 @@ export class AssetLoader {
       this.cached -= bytes.length;
     }
   }
+}
+
+/** A container's 37 header bytes (`AssetLoader.header`, or a test's). */
+export type HeaderOf = (asset: AssetSource) => Promise<Uint8Array>;
+
+/**
+ * Checks processors' assets (`sealed`) before their keys are granted to a job or an export
+ * (review finding R1-L7): the worker verifies the output signature over each sealed key and the
+ * container's header, as before a member reads one, and only then grants it. Returns why each
+ * asset that did not verify was refused, by ID; members' assets (`derived`) are not checked.
+ */
+export async function checkOutputs(
+  projectId: string,
+  assets: readonly AssetSource[],
+  worker: Pick<KeyService, "verifyOutputs"> = keyWorker(),
+  headerOf: HeaderOf = (asset) => assetLoader(projectId).header(asset),
+): Promise<Map<string, string>> {
+  const refused = new Map<string, string>();
+  const sealed = assets.filter((asset) => asset.encMeta.keyMode === "sealed");
+  const checked: { asset: ObjectKeyRef; header: Uint8Array }[] = [];
+  for (const asset of sealed) {
+    try {
+      checked.push({ asset: keyRef(asset), header: await headerOf(asset) });
+    } catch {
+      refused.set(asset.id, "unreadable");
+    }
+  }
+  if (checked.length === 0) return refused;
+  for (const result of await worker.verifyOutputs(projectId, checked)) {
+    if ("error" in result) refused.set(result.id, result.error);
+  }
+  return refused;
 }
 
 const loaders = new Map<string, AssetLoader>();

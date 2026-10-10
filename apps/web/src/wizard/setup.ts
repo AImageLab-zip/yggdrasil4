@@ -108,33 +108,4 @@ export async function publish(
   ]);
 }
 
-/**
- * A published manifest version, read only once its exact text (`manifest`) is checked against
- * the project's verified log (G2-M7): the server's `sha256` is not trusted, and a text the log
- * does not record, or an older version, is refused (`manifest-mismatch`).
- */
-export const manifestQuery = (projectId: string, version: number) =>
-  queryOptions({
-    queryKey: ["projects", projectId, "manifests", version],
-    queryFn: async ({ client }) => {
-      const row = unwrap(
-        await api.GET("/v1/projects/{project_id}/manifests/{version}", {
-          params: { path: { project_id: projectId, version } },
-        }),
-      );
-      if (typeof row.manifest !== "string") throw new TypeError("a manifest without its text");
-      const worker = keyWorker();
-      await client.ensureQueryData(projectKeysQuery(projectId));
-      let verdict = await worker.checkManifest(projectId, version, row.manifest);
-      if (verdict === "log-behind") {
-        // Published after the log this page verified: read the log again, once.
-        await client.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
-        verdict = await worker.checkManifest(projectId, version, row.manifest);
-      }
-      if (verdict !== "verified") {
-        throw new RpcError("manifest-mismatch", "the log has no manifest of this version");
-      }
-      return row;
-    },
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+export { manifestQuery } from "../projects/published.ts";

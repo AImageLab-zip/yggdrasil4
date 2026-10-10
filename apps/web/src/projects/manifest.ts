@@ -2,9 +2,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Manifest } from "@yggdrasil/specs";
 import { useMemo } from "react";
-import { manifestQuery } from "../wizard/setup.ts";
 import { openedManifestQuery } from "../wizard/text.ts";
 import type { Project } from "./data.ts";
+import { manifestQuery } from "./published.ts";
 
 /** The published manifest with its names decrypted where possible; undefined until loaded. */
 export function usePublishedManifest(

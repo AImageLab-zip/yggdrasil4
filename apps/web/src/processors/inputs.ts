@@ -18,12 +18,21 @@
  * one asked is refused, and a member's derived asset opens against its series, which must lie
  * inside the target. Candidates that fail are left out and reported (`JobScope.leftOut`); the
  * server then refuses the job if it wanted them.
+ *
+ * The descriptor is the one the admin signed (`verifiedDescriptor`), never the server's copy, and
+ * a target must be at its level, a series of its modalities (review finding R1-M4:
+ * `target-refused` otherwise). A processor's derived asset (`sealed`) is granted only once its
+ * output signature verifies (R1-L7, `checkOutputs`; the crypto worker refuses to grant any other).
+ * An annotation's `type` column must be the type the verified manifest gives its task (R1-L8);
+ * its status, a series' modality and an asset's role and state are the server's word within the
+ * target (threat-model limit 19).
  */
 import type { ProcessorDescriptor } from "@yggdrasil/specs";
-import { encryptedPayload } from "../annotate/api.ts";
+import { encryptedPayload, taskIdOf } from "../annotate/api.ts";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
+import { checkOutputs, type HeaderOf } from "../data/assets.ts";
 import {
   fetchRow,
   PARENT_KIND,
@@ -31,6 +40,8 @@ import {
   type RowsOf,
   SubstitutedRow,
 } from "../data/verify.ts";
+import type { TaskTypes } from "../projects/published.ts";
+import { ProcessorTrustError } from "./descriptor.ts";
 
 export type TargetKind = "patient" | "study" | "series";
 
@@ -57,7 +68,16 @@ export interface JobScope {
 }
 
 /** The worker operations the scope needs (the crypto worker, or a test's). */
-export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations">;
+export type ScopeWorker = Pick<KeyService, "openRows" | "openAnnotations" | "verifyOutputs">;
+
+/** What a scope is checked against besides the rows. */
+export interface ScopeOptions {
+  /** Task types from the verified manifest (`verifiedTaskTypes`). */
+  readonly types: TaskTypes;
+  readonly worker?: ScopeWorker;
+  /** Reads a container's header (the asset loader by default). */
+  readonly headerOf?: HeaderOf;
+}
 
 type Stored = { epoch: number; keyMode: "derived" | "sealed"; sealedKey?: string | null };
 
@@ -177,9 +197,17 @@ export async function jobInputs(
   projectId: string,
   descriptor: ProcessorDescriptor,
   targets: readonly JobTarget[],
-  worker: ScopeWorker = keyWorker(),
+  { types, worker = keyWorker(), headerOf }: ScopeOptions,
 ): Promise<JobScope> {
   const modalities = new Set(descriptor.inputs.modalities);
+  for (const job of targets) {
+    if (job.kind !== descriptor.inputs.level) {
+      throw new ProcessorTrustError(
+        "target-refused",
+        `the processor takes ${descriptor.inputs.level} targets, not a ${job.kind}`,
+      );
+    }
+  }
   const required = descriptor.inputs.annotations ?? [];
   const refs = new Map<string, { kind: InputKind; ref: ObjectKeyRef }>();
   const leftOut: LeftOut[] = [];
@@ -228,6 +256,11 @@ export async function jobInputs(
       // `verified` reports a row that does not open.
       if ((await verified("asset", asset.seriesId, [asset])).length === 0) return null;
       if (!(await inside("series", asset.seriesId))) return "outside-target";
+    } else {
+      // A processor's: its output signature over this sealed key and its header (R1-L7).
+      const refused = await checkOutputs(projectId, [asset], worker, headerOf);
+      const reason = refused.get(assetId);
+      if (reason) return reason;
     }
     add("asset", assetId, asset.encMeta);
     return null;
@@ -245,6 +278,15 @@ export async function jobInputs(
     // Opened against its own ID and the parent its column names: a row that opens there was
     // sealed there, so the parent (used below to list the patient's annotations) is verified.
     const { row, parentId } = looked;
+    // A series target of another modality than the signed descriptor's (R1-M4); the modality is
+    // the server's column, as in the listings below.
+    const plugin = (row as { plugin?: string }).plugin;
+    if (job.kind === "series" && (plugin === undefined || !modalities.has(plugin))) {
+      throw new ProcessorTrustError(
+        "target-refused",
+        `the processor does not take series of ${plugin ?? "no"} modality`,
+      );
+    }
     const [target] = await verified(job.kind, parentId, [row]);
     if (!target) continue;
     add(job.kind, target.id, target.encMeta);
@@ -298,11 +340,18 @@ export async function jobInputs(
     const patientId =
       job.kind === "study" ? (parentId ?? job.id) : job.kind === "patient" ? job.id : job.id;
     const listed = await annotationsIn(projectId, job, patientId);
-    const candidates = listed.filter((a) =>
-      required.some(
+    const candidates = listed.filter((a) => {
+      const wanted = required.some(
         (r) => a.type === r.type && (r.status ?? ["accepted"]).includes(a.status as never),
-      ),
-    );
+      );
+      // The type column must be the one the verified manifest gives the task its payload is
+      // bound to (R1-L8): the server cannot pass another task's annotations off as this type.
+      if (wanted && types.get(taskIdOf(a.task)) !== a.type) {
+        leftOut.push({ kind: "annotation", id: a.id, reason: "type-mismatch" });
+        return false;
+      }
+      return wanted;
+    });
     const opened =
       candidates.length > 0
         ? await worker.openAnnotations(projectId, candidates.map(encryptedPayload))

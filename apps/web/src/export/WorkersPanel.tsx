@@ -145,6 +145,11 @@ const messages = defineMessages({
   recordEd25519: { id: "export.register.recordEd25519", defaultMessage: "Signing key (Ed25519)" },
   submit: { id: "export.register.submit", defaultMessage: "Sign and register" },
   notJson: { id: "export.register.notJson", defaultMessage: "Not JSON text." },
+  notBundled: {
+    id: "export.register.notBundled",
+    defaultMessage:
+      "This server announces a descriptor that is not one of the hosting server's export worker. Nothing was signed.",
+  },
   registered: {
     id: "export.register.registered",
     defaultMessage: "Registered. Exports you start with this worker are packaged by this server.",
@@ -177,9 +182,9 @@ function descriptorProblemText(
   intl: ReturnType<typeof useIntl>,
   problem: DescriptorProblem,
 ): string {
-  return problem.code === "not-json"
-    ? intl.formatMessage(messages.notJson)
-    : intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
+  if (problem.code === "not-json") return intl.formatMessage(messages.notJson);
+  if (problem.code === "not-bundled") return intl.formatMessage(messages.notBundled);
+  return intl.formatMessage(invalidMessage, { pointer: problem.pointer, detail: problem.detail });
 }
 
 /** The settings an institution-run worker needs, shown once after registering or a new token. */

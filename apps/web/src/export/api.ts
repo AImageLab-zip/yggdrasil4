@@ -65,10 +65,37 @@ export interface ParsedWorkerDescriptor {
   readonly sha256: Uint8Array<ArrayBuffer>;
 }
 
+/**
+ * SHA-256 (hex) of every descriptor the hosting server's export worker has shipped with
+ * (`sdk/python-processor/src/yggdrasil_processor/export/export-worker-bundled.json`; a test
+ * checks the current file is listed). Review finding R1-L1: the server's `deployment` label is
+ * plaintext, but a registration's descriptor hash is in the admin's signed record, and this app
+ * registers the hosting server's worker only with one of these. So a worker whose signed hash is
+ * listed here is run by the server's operator, whatever the server labels it: the export
+ * confirmation says so, and offers only the host's storage.
+ */
+export const BUNDLED_DESCRIPTORS: ReadonlySet<string> = new Set([
+  // 0.2.0 (WP-54e onwards: tables and NIfTI labelmaps).
+  "5f861167cba4957ac008605a100acac0d599014158e9a71afd38bc0980ea1041",
+  // 0.1.0.
+  "f1a8d9e04b80fd2c958d007ed8a1978cc67974c2420848a1bbbc05258bcd5137",
+]);
+
+function hexOf(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Whether a signed descriptor hash is one of the hosting server's worker (`BUNDLED_DESCRIPTORS`). */
+export function isBundledDescriptor(sha256: Uint8Array): boolean {
+  return BUNDLED_DESCRIPTORS.has(hexOf(sha256));
+}
+
 /** Why a descriptor file was refused. */
 export type DescriptorProblem =
   | { readonly code: "not-json" }
-  | { readonly code: "invalid"; readonly pointer: string; readonly detail: string };
+  | { readonly code: "invalid"; readonly pointer: string; readonly detail: string }
+  /** The hosting server announced a descriptor this app does not know as its worker's. */
+  | { readonly code: "not-bundled" };
 
 export function isDescriptorProblem<T extends object>(
   value: T | DescriptorProblem,
@@ -140,7 +167,15 @@ export async function refreshExports(queryClient: QueryClient, projectId: string
  * served document, the entry is `export` and the access per-job. `unverified` without bytes.
  */
 export type WorkerCheck =
-  | { readonly status: "verified"; readonly descriptor: ExportWorkerDescriptor }
+  | {
+      readonly status: "verified";
+      readonly descriptor: ExportWorkerDescriptor;
+      /**
+       * The signed descriptor is the hosting server's worker's (`isBundledDescriptor`): its
+       * operator decrypts the exports, whatever the server's `deployment` label says (R1-L1).
+       */
+      readonly bundled: boolean;
+    }
   | { readonly status: "unverified" }
   | { readonly status: "mismatch" };
 
@@ -175,7 +210,11 @@ export async function checkWorker(
   if (canonicalJson(parsed.descriptor) !== canonicalJson(served.descriptorDocument)) {
     return { status: "mismatch" };
   }
-  return { status: "verified", descriptor: parsed.descriptor };
+  return {
+    status: "verified",
+    descriptor: parsed.descriptor,
+    bundled: isBundledDescriptor(record.descriptorSha256),
+  };
 }
 
 /** A worker's served descriptor checked against its record in the verified log. */
@@ -247,9 +286,7 @@ export function recordPreview({ descriptor, keys }: WorkerRegistration): WorkerR
   return {
     entryId: EXPORT_ENTRY,
     access: "per-job",
-    descriptorSha256: Array.from(descriptor.sha256, (b) => b.toString(16).padStart(2, "0")).join(
-      "",
-    ),
+    descriptorSha256: hexOf(descriptor.sha256),
     x25519: keys.x25519,
     ed25519: keys.ed25519,
   };
@@ -261,6 +298,9 @@ export async function bundledRegistration(
 ): Promise<WorkerRegistration | DescriptorProblem> {
   const parsed = await parseWorkerDescriptor(fromBase64(bundled.descriptorBytes));
   if (isDescriptorProblem(parsed)) return parsed;
+  // Only a descriptor known as the hosting server's worker's, so that the signed hash tells
+  // every member's app this registration is the operator's (R1-L1).
+  if (!isBundledDescriptor(parsed.sha256)) return { code: "not-bundled" };
   return { descriptor: parsed, keys: bundled.publicKeys };
 }
 
