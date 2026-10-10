@@ -520,6 +520,10 @@ async def test_context_log_and_full_project_wrap(bench: Bench) -> None:
     assert context["processor"]["access"] == "full-project"
     assert context["manifest"]["version"] == VERSION
     assert context["manifest"]["document"]["processors"] == PROCESSORS
+    # The exact text the signed log hashes (review finding G2-M6).
+    text = context["manifest"]["text"]
+    assert state.manifests[VERSION] == hashlib.sha256(text.encode()).digest()
+    assert json.loads(text) == context["manifest"]["document"]
     epoch = verify_epoch_record(state, base64.b64decode(context["epoch"]["signed"]["record"]))
     assert base64.b64decode(context["epoch"]["publicKey"]) == epoch.public_key
     keys = open_epoch_chain(

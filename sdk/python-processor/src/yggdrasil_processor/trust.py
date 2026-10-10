@@ -36,7 +36,15 @@ from .crypto import (
 )
 from .keys import ProcessorKeys
 
-__all__ = ["Pin", "TrustError", "Verified", "check_context", "parse_root", "sync_log"]
+__all__ = [
+    "Pin",
+    "TrustError",
+    "Verified",
+    "check_context",
+    "check_manifest",
+    "parse_root",
+    "sync_log",
+]
 
 log = logging.getLogger("yggdrasil_processor")
 
@@ -185,6 +193,43 @@ class Verified:
     epoch_entry: EpochEntry
     epoch_public_key: bytes
     """The key outputs are sealed to."""
+    manifest_version: int
+    manifest: dict[str, Any]
+    """The current manifest, parsed from the bytes the signed log publishes."""
+
+
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def check_manifest(state: LogState, version: int, served: Any) -> dict[str, Any]:
+    """The manifest ``version`` as the server served it (``{version, text, document}``),
+    checked against the signed log (review finding G2-M6): the SHA-256 of ``text``'s UTF-8 bytes
+    must be the one the admin signed in the ``manifest`` record of that version. Returns the
+    document parsed from those exact bytes; the served ``document`` is not used."""
+    expected = state.manifests.get(version)
+    if expected is None:
+        raise TrustError(f"the signed log publishes no manifest version {version}")
+    if not isinstance(served, dict) or served.get("version") != version:
+        raise TrustError(f"the server answered another manifest than version {version}")
+    text = served.get("text")
+    if not isinstance(text, str):
+        raise TrustError(
+            f"the server did not serve manifest version {version}'s exact text, so it cannot be "
+            "checked against the signed log"
+        )
+    if hashlib.sha256(text.encode("utf-8")).digest() != expected:
+        raise TrustError(
+            f"manifest version {version} is not the one the signed log publishes: its SHA-256 "
+            "differs from the admin's manifest record"
+        )
+    try:
+        document = json.loads(text, parse_constant=_no_constant)
+    except ValueError:
+        raise TrustError(f"manifest version {version} is not JSON") from None
+    if not isinstance(document, dict) or document.get("manifestVersion") != version:
+        raise TrustError(f"manifest version {version} names another version")
+    return document
 
 
 def check_context(
@@ -195,8 +240,9 @@ def check_context(
     descriptor: bytes,
 ) -> Verified:
     """Checks the context against the replayed log: this processor's registration (keys, entry,
-    access and the SHA-256 of ``descriptor``, the exact descriptor bytes it runs with) and the
-    current epoch's record and public key."""
+    access and the SHA-256 of ``descriptor``, the exact descriptor bytes it runs with), the
+    current manifest (the log's latest version, its exact text) and the current epoch's record
+    and public key."""
     processor = context["processor"]
     registration = state.processors.get(processor_id)
     if registration is None:
@@ -230,4 +276,16 @@ def check_context(
     public_key = base64.b64decode(epoch["publicKey"])
     if epoch.get("epoch") != state.epoch or entry.public_key != public_key:
         raise TrustError("the context's epoch key is not the current one of the signed log")
-    return Verified(state.project_id, registration, state.epoch, entry, public_key)
+
+    if state.manifest is None:
+        raise TrustError("the signed log publishes no manifest")
+    version = state.manifest[0]
+    served = context.get("manifest")
+    if not isinstance(served, dict) or served.get("version") != version:
+        raise TrustError(
+            f"the context's manifest is not the current version {version} of the signed log"
+        )
+    manifest = check_manifest(state, version, served)
+    return Verified(
+        state.project_id, registration, state.epoch, entry, public_key, version, manifest
+    )

@@ -64,6 +64,8 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
   - The trust state's directory must be writable unless `--root` is given: without an anchor, losing the pin on a restart would trust whatever log comes next. With `--root`, losing it is harmless.
 - **Grants and wraps.** Keys granted for a job (and its parameters) and full-project wraps use the bound purposes of YGG1 1.1 (`bound-object-key-grant`, `bound-epoch-key`): they open only under the root of the log the processor verified. Inputs that only members write (patients, studies, series) must use `derived` keys.
 - **The registration.** The processor's own `processor` record must be active and name these public keys, the context's manifest entry and access, and the SHA-256 of the exact `descriptor.json` bytes the processor runs with.
+- **The manifest.** The context's manifest must be the log's latest version, and the SHA-256 of its exact text the admin's `manifest` record's (review finding G2-M6); the runner acts on the document parsed from that text. The export worker checks every older version it archives the same way.
+- **Revisions.** The runner keeps no revision floor for rows' metadata: every job is a first contact, so a server can serve an earlier signed revision of a row's metadata (review finding G2-L6, threat-model limit 3).
 - **The epoch.** Outputs are sealed only to the current epoch's key, after its record is checked against the log. When the server answers `epoch-mismatch`, the runner reloads and verifies the context, then seals again.
 
 ## A job's data
@@ -87,7 +89,7 @@ Nothing is decrypted or sealed before these checks pass (processor API §2):
 
 ## The export worker
 
-`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), and the `parquet` extra (pyarrow) for Parquet tables. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked.
+`ygg-export-worker` packages a project's exports (spec §14, `specs/export/api-v1.md`): it claims an export, opens the keys an admin granted it, streams every object into numbered ZIP64 parts of the Yggdrasil Native Export (`specs/export/native-v1.md`: originals, metadata, W3C Web Annotation-shaped annotations, the project manifests and a dataset card) and uploads them to the host (`host`) or writes them under `--output-dir` (`worker`). Install with the `export` extra (no further dependencies), and the `parquet` extra (pyarrow) for Parquet tables. Plaintext stays in memory for `host` (chunks of `--chunk-mib`, at most four buffered); `worker` archives are plaintext files on the worker's disk, which it deletes when their exports expire or are revoked; what it wrote of an export that fails or is cancelled it deletes at once, and the server lists such exports among its purges too (for a worker that stopped mid-export).
 
 **Formats** (the admin picks them; the descriptor lists them):
 

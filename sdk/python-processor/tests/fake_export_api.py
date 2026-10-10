@@ -55,14 +55,15 @@ class FakeExportApi(FakeApi):
     )
     sites: list[dict[str, str]] = field(default_factory=list)
     """The project's sites, as leases name them."""
-    manifest_document: dict[str, Any] | None = None
+    current_manifest: dict[str, Any] | None = None
     """The current manifest (version 3), in place of the processor fake's."""
 
-    def context(self) -> dict[str, Any]:
-        context = super().context()
-        if self.manifest_document is not None:
-            context["manifest"] = {"version": 3, "document": self.manifest_document}
-        return context
+    def manifest_document(self, version: int) -> dict[str, Any]:
+        if version == self.manifest_versions and self.current_manifest is not None:
+            return self.current_manifest
+        if version in self.manifests:
+            return self.manifests[version]
+        return super().manifest_document(version)
 
     # --- A project ----------------------------------------------------------------------------
 
@@ -347,7 +348,8 @@ class FakeExportApi(FakeApi):
             listed = [
                 {"export": e, "reason": s["status"]}
                 for e, s in self.exports.items()
-                if s["status"] in ("expired", "revoked") and s["destination"] == "worker"
+                if s["status"] in ("expired", "revoked", "failed", "cancelled")
+                and s["destination"] == "worker"
             ]
             return httpx2.Response(200, json={"exports": listed})
         match = _EXPORT.match(route)
@@ -399,11 +401,9 @@ class FakeExportApi(FakeApi):
             return httpx2.Response(200, json=page)
         if rest.startswith("/manifests/"):
             version = int(rest.rsplit("/", 1)[-1])
-            if version not in self.manifests:
+            if not 1 <= version <= self.manifests_signed:
                 return problem(404, "not-found")
-            return httpx2.Response(
-                200, json={"version": version, "document": self.manifests[version]}
-            )
+            return httpx2.Response(200, json=self.served_manifest(version))
         if rest == ":heartbeat":
             if body.get("status"):
                 state["status"] = body["status"]

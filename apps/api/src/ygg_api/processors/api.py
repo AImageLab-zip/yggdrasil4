@@ -168,6 +168,19 @@ class ManifestVersionDocument(ApiModel):
     version: int
     document: dict[str, Any]
     """The manifest as published."""
+    text: str
+    """The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `manifest`
+    record carries: processors check it (review finding G2-M6)."""
+
+    @classmethod
+    async def load(
+        cls, db: AsyncSession, project_id: uuid.UUID, version: int
+    ) -> ManifestVersionDocument | None:
+        document = await tasks.manifest(db, project_id, version)
+        text = await tasks.manifest_text(db, project_id, version)
+        if document is None or text is None:
+            return None
+        return cls(version=version, document=document, text=text)
 
 
 class EpochInfo(ApiModel):
@@ -367,12 +380,14 @@ async def get_context(caller: ProcessorCaller, db: Session) -> ContextOut:
         raise ProblemError(409, "no-manifest", "The project has no manifest.")
     if project.epoch == 0:
         raise ProblemError(409, "project-not-keyed", "The project has no key epoch yet.")
-    document = await tasks.manifest(db, project.id, project.manifest_version)
+    manifest = await ManifestVersionDocument.load(db, project.id, project.manifest_version)
+    if manifest is None:
+        raise ProblemError(409, "no-manifest", "The project has no manifest.")
     epoch = await db.get_one(KeyEpoch, (project.id, project.epoch))
     wrap = await epochs.wrap_of(db, project.id, processor.id)
     return ContextOut(
         processor=ProcessorOut.of(processor),
-        manifest=ManifestVersionDocument(version=project.manifest_version, document=document),
+        manifest=manifest,
         epoch=EpochInfo(
             epoch=epoch.epoch,
             public_key=epoch.public_key,

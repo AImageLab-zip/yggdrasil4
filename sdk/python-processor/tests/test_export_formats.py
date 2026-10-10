@@ -207,7 +207,7 @@ def voxels(geometry: Geometry) -> bytes:
 
 
 def build(fake: FakeExportApi) -> dict[str, Any]:
-    fake.manifest_document = MANIFEST
+    fake.current_manifest = MANIFEST
     fake.sites = [{"id": SITE_A, "name": "Modena"}, {"id": SITE_B, "name": "Bologna"}]
     objects: list[dict[str, Any]] = []
     series_ids: list[str] = []

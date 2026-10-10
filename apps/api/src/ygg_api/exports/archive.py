@@ -22,8 +22,10 @@ worker's statement, kept for the link's index.
 complete and match; for `worker` the request lists what the worker stored and carries the sealed,
 signed location note.
 
-**Purges** (`worker` destination): the worker lists its expired and revoked exports, deletes its
-copy of each and confirms with ``:purged`` (`export.purge`).
+**Purges** (`worker` destination): the worker lists its ended exports (expired, revoked, and,
+since review finding G2-L4, failed and cancelled ones it ever held a lease of, whose partial
+archive may be on its disk), deletes its copy of each and confirms with ``:purged``
+(`export.purge`).
 """
 
 import hashlib
@@ -46,6 +48,7 @@ from ygg_api.errors import ProblemError
 from ygg_api.exports import notify
 from ygg_api.exports.api import ExportState, WorkerCaller, leased
 from ygg_api.exports.models import (
+    ENDED,
     Destination,
     Export,
     ExportChunk,
@@ -117,7 +120,7 @@ class ExportCompleteRequest(ApiModel):
 
 class ExportPurge(ApiModel):
     export: uuid.UUID
-    reason: Literal["expired", "revoked"]
+    reason: Literal["expired", "revoked", "failed", "cancelled"]
 
 
 class ExportPurges(ApiModel):
@@ -481,32 +484,28 @@ async def complete_export(
 
 @router.get("/purges")
 async def list_purges(caller: WorkerCaller, db: Session) -> ExportPurges:
-    """The worker's `worker`-destination exports that expired or were revoked and whose
-    deletion it has not confirmed yet."""
+    """The worker's `worker`-destination exports that ended (expired, revoked, failed or
+    cancelled) after it held a lease, and whose deletion it has not confirmed yet."""
     rows = await db.execute(
         select(Export.id, Export.status)
         .where(
             Export.worker_id == caller.processor.id,
             Export.destination == Destination.WORKER,
-            Export.status.in_([ExportStatus.EXPIRED, ExportStatus.REVOKED]),
+            Export.status.in_(ENDED),
+            Export.lease_id.is_not(None),
             Export.purged_at.is_(None),
         )
         .order_by(Export.id)
     )
     return ExportPurges(
-        exports=[
-            ExportPurge(
-                export=export_id,
-                reason="expired" if status is ExportStatus.EXPIRED else "revoked",
-            )
-            for export_id, status in rows
-        ]
+        exports=[ExportPurge(export=export_id, reason=status.value) for export_id, status in rows]
     )
 
 
 @router.post("/{export_id}:purged", status_code=204)
 async def confirm_purge(export_id: uuid.UUID, caller: WorkerCaller, db: Session) -> Response:
-    """Confirm that the worker deleted its copy of an expired or revoked export."""
+    """Confirm that the worker deleted its copy of an ended export (expired, revoked, failed or
+    cancelled)."""
     export = await db.scalar(
         select(Export)
         .where(Export.id == export_id, Export.worker_id == caller.processor.id)
@@ -514,13 +513,8 @@ async def confirm_purge(export_id: uuid.UUID, caller: WorkerCaller, db: Session)
     )
     if export is None:
         raise ProblemError(404, "not-found", "No such export.")
-    if export.destination is not Destination.WORKER or export.status not in (
-        ExportStatus.EXPIRED,
-        ExportStatus.REVOKED,
-    ):
-        raise ProblemError(
-            409, "export-status", "Only an expired or revoked worker-stored export is purged."
-        )
+    if export.destination is not Destination.WORKER or export.status not in ENDED:
+        raise ProblemError(409, "export-status", "Only an ended worker-stored export is purged.")
     if export.purged_at is None:
         export.purged_at = datetime.now(UTC)
         await audit.append(

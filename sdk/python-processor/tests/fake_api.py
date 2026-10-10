@@ -127,6 +127,9 @@ class FakeApi:
     """Per route (``uploads``, ``results``, ``heartbeat``…): may answer instead of the fake."""
     jobs_of: dict[str, str] = field(default_factory=dict)
     """The job of each log line and failure details the processor wrote, by object ID."""
+    manifest_versions: int = 3
+    """Manifest versions the log publishes (signed at the first request); the last is current."""
+    manifests_signed: int = 0
 
     def __post_init__(self) -> None:
         self.sign(
@@ -171,6 +174,34 @@ class FakeApi:
         )
         return signed
 
+    def manifest_document(self, version: int) -> dict[str, Any]:
+        """Manifest ``version`` as the admin published it."""
+        tasks = TASKS if version == self.manifest_versions else []
+        return {"manifestVersion": version, "tasks": tasks}
+
+    def manifest_text(self, version: int) -> str:
+        """Its exact text, whose SHA-256 the log's ``manifest`` record carries."""
+        return json.dumps(self.manifest_document(version))
+
+    def publish_manifests(self) -> None:
+        """Signs the ``manifest`` records not signed yet (on the first request, so a test can
+        set the manifest up after constructing the fake)."""
+        while self.manifests_signed < self.manifest_versions:
+            self.manifests_signed += 1
+            version = self.manifests_signed
+            self.sign(
+                "manifest",
+                version=version,
+                sha256=hashlib.sha256(self.manifest_text(version).encode()).digest(),
+            )
+
+    def served_manifest(self, version: int) -> dict[str, Any]:
+        return {
+            "version": version,
+            "document": self.manifest_document(version),
+            "text": self.manifest_text(version),
+        }
+
     @property
     def epoch(self) -> int:
         return len(self.epochs)
@@ -197,7 +228,7 @@ class FakeApi:
                 "status": "active",
                 "created": "2026-01-01T00:00:00Z",
             },
-            "manifest": {"version": 3, "document": {"manifestVersion": 3, "tasks": TASKS}},
+            "manifest": self.served_manifest(self.manifest_versions),
             "epoch": {
                 "epoch": self.epoch,
                 "publicKey": b64(bytes(self.epochs[self.epoch].public_key)),
@@ -457,6 +488,7 @@ class FakeApi:
         if not path.startswith(prefix):
             return problem(403, "forbidden")
         route = path[len(prefix) :]
+        self.publish_manifests()
         body = json.loads(request.content) if request.content else {}
         name = route.rsplit(":", 1)[-1] if ":" in route else route.rsplit("/", 1)[-1]
         if route.endswith("/uploads:complete"):

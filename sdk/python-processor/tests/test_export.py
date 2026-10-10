@@ -268,6 +268,43 @@ def test_host_export(tmp_path: Path) -> None:
     assert "project/manifest-v3.json" in files
 
 
+def test_manifests_are_checked_against_the_log(tmp_path: Path) -> None:
+    """Review finding G2-M6: the archive carries every manifest version its annotations name.
+    Each is checked by the SHA-256 of its exact text against the log's `manifest` record: an
+    older version with other task names is refused before anything is written."""
+    for swapped in (False, True):
+        fake = FakeExportApi()
+        fake.manifests[2] = {"manifestVersion": 2, "tasks": [{"id": "mask", "name": "Old"}]}
+        objects, _ = project(fake)
+        objects[-1] = fake.annotation(
+            "mask@2",
+            objects[-1]["envelope"]["target"],
+            {"body": {"segments": []}},
+        )
+        if swapped:
+
+            def answer(body: dict[str, Any]) -> httpx2.Response:
+                text = json.dumps({"manifestVersion": 2, "tasks": [{"id": "mask", "name": "X"}]})
+                document = json.loads(text)
+                return httpx2.Response(200, json={"version": 2, "document": document, "text": text})
+
+            fake.hooks["manifests"] = answer
+        export = fake.add_export(objects)
+        (tmp_path / str(swapped)).mkdir()
+        run_one(fake, tmp_path / str(swapped))
+        state = fake.exports[export]
+        if not swapped:
+            assert state["status"] == "ready", state
+            (data,) = fake.parts[export].values()
+            files = files_of(data)
+            assert json.loads(files["project/manifest-v2.json"]) == fake.manifests[2]
+            continue
+        assert state["status"] == "failed"
+        message = fake.note(export, state["error"])["message"]
+        assert "manifest version 2 is not the one the signed log publishes" in message
+        assert "parts" not in fake.calls
+
+
 def test_parts_are_cut_by_entries_and_kept_across_leases(tmp_path: Path) -> None:
     """Sixteen entries a part, three parts: part 1 is written last, and a part an earlier lease
     stored is only written again to check it; its upload is never repeated."""
@@ -444,6 +481,75 @@ def test_worker_destination_and_purge(tmp_path: Path) -> None:
     assert asyncio.run(exporter.purge()) == [export]
     assert not (output / export).exists()
     assert fake.exports[export]["status"] == "purged"
+
+
+def worker_export(fake: FakeExportApi, damaged: bool = False) -> str:
+    """A `worker`-destination export over three parts (two assets a part); with ``damaged``, the
+    last asset does not decrypt, after the other parts were written."""
+    fake.part_limits["partMaxEntries"] = 2
+    objects = fake.series_with("P-1", [os.urandom(1000) for _ in range(5)])
+    if damaged:
+        asset = objects[-1]
+        container = bytearray(fake.objects[asset["url"]])
+        container[-5] ^= 1
+        fake.objects[asset["url"]] = bytes(container)
+        asset["sha256"] = hashlib.sha256(container).hexdigest()
+    return fake.add_export(objects, destination="worker")
+
+
+def test_a_failed_worker_export_leaves_no_plaintext(tmp_path: Path) -> None:
+    """Review finding G2-L4: parts written before the failure (plaintext on the institution's
+    disk) are deleted with the part being written, and the failure is reported."""
+    fake = FakeExportApi()
+    export = worker_export(fake, damaged=True)
+    output = tmp_path / "out"
+    seen: list[list[str]] = []
+    fake.hooks["fail"] = lambda body: seen.append(
+        sorted(p.name for p in (output / export).iterdir())
+    )
+    run_one(fake, tmp_path, output_dir=output)
+    assert fake.exports[export]["status"] == "failed"
+    assert seen and "part-0002.zip" in seen[0]  # there was plaintext on disk
+    assert not (output / export).exists()
+
+
+def test_a_cancelled_worker_export_leaves_no_plaintext(tmp_path: Path) -> None:
+    """Review finding G2-L4: cancelled after its first part was written."""
+    fake = FakeExportApi()
+    export = worker_export(fake)
+    output = tmp_path / "out"
+    written: list[list[str]] = []
+
+    def cancel(body: dict[str, Any]) -> httpx2.Response | None:
+        if "progress" in body and "status" not in body and not written:
+            written.append(sorted(p.name for p in (output / export).iterdir()))
+            fake.exports[export]["status"] = "cancelled"
+        return None
+
+    fake.hooks["heartbeat"] = cancel
+    run_one(fake, tmp_path, output_dir=output)
+    assert fake.exports[export]["status"] == "cancelled"
+    assert written == [["part-0002.zip"]]
+    assert not (output / export).exists()
+    assert "fail" not in fake.calls
+
+
+def test_failed_and_cancelled_worker_exports_are_purged(tmp_path: Path) -> None:
+    """What a worker that crashed mid-export left is deleted when the server lists it."""
+    fake = FakeExportApi()
+    output = tmp_path / "out"
+    exporter = worker(fake, tmp_path, output_dir=output)
+    ended = {}
+    for status in ("failed", "cancelled"):
+        export = worker_export(fake)
+        fake.export_queue.remove(export)
+        (output / export).mkdir(parents=True)
+        (output / export / "part-0001.zip.partial").write_bytes(b"plaintext")
+        fake.exports[export]["status"] = status
+        ended[export] = status
+    assert sorted(asyncio.run(exporter.purge())) == sorted(ended)
+    assert list(output.iterdir()) == []
+    assert all(fake.exports[e]["status"] == "purged" for e in ended)
 
 
 def test_worker_destination_needs_an_output_dir(tmp_path: Path) -> None:

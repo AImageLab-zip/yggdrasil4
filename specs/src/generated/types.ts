@@ -952,6 +952,10 @@ export interface ExportCounters {
 export interface ExportManifestVersion {
   version: ManifestVersion;
   document: Manifest;
+  /**
+   * Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.
+   */
+  text?: string;
 }
 /**
  * Project manifest v1: the declarative configuration that generates a project's upload forms, worklists, viewers, task panels and guides (spec §1, §11). Rules that JSON Schema cannot express are listed in specs/README.md.
@@ -1211,14 +1215,14 @@ export interface ExportPartResponse {
   expires: Timestamp;
 }
 /**
- * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that expired or were revoked and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
+ * `GET /v1/processors/{processorId}/exports/purges` (WP-54c): the worker's `worker`-destination exports that ended (expired, revoked and, since 1.3.0, failed or cancelled after it held a lease) and whose deletion it has not confirmed. The worker deletes its copy, then confirms with `POST …/exports/{exportId}:purged` (no body; 204).
  */
 export interface ExportPurges {
   exports: ExportPurge[];
 }
 export interface ExportPurge {
   export: Uuid;
-  reason: "expired" | "revoked";
+  reason: "expired" | "revoked" | "failed" | "cancelled";
 }
 /**
  * `POST /v1/projects/{projectId}/export-workers` (an admin with `data.export` and `processors.manage`). Answered with `urn:ygg:schema:processor:api:registration-response:1`. The signed `processor` record names the registration ID, the entry `export`, the SHA-256 of `descriptorBytes`, both public keys and the access `per-job`.
@@ -1764,6 +1768,10 @@ export interface DescriptorRef {
 export interface ManifestVersionDocument {
   version: ManifestVersion;
   document: Manifest;
+  /**
+   * Since 1.3.0: the manifest's exact JSON text as published. The SHA-256 of its UTF-8 bytes is the one the signed log's `manifest` record of this version carries; processors and export workers check it, refuse a mismatch or a missing text, and use the document parsed from these bytes (review finding G2-M6). `document` is the same manifest, parsed by the server.
+   */
+  text?: string;
 }
 export interface EpochInfo {
   epoch: Epoch;

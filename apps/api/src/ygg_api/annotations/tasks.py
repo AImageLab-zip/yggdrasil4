@@ -69,6 +69,13 @@ async def manifest(db: AsyncSession, project_id: uuid.UUID, version: int) -> Jso
     return document
 
 
+async def manifest_text(db: AsyncSession, project_id: uuid.UUID, version: int) -> str | None:
+    """The exact JSON text of manifest ``version`` as published (its UTF-8 bytes are what the
+    signed log's ``manifest`` record hashes), or None if it was never published."""
+    row = await db.get(ManifestVersion, (project_id, version))
+    return None if row is None else row.document.decode("utf-8")
+
+
 def tasks_of(document: Json | None) -> dict[str, Json]:
     """The tasks of a manifest by ID, in manifest order."""
     if document is None:

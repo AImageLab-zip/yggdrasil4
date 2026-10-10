@@ -1389,6 +1389,8 @@ class LogState:
     """The current epoch; 0 before the first epoch record."""
     manifest: tuple[int, bytes] | None = None
     """The latest manifest version and the SHA-256 of its bytes."""
+    manifests: Mapping[int, bytes] = field(default_factory=dict)
+    """Every manifest version's SHA-256, to check a served manifest's exact bytes against."""
 
     def admins(self) -> dict[str, bytes]:
         """The admin set: user ID → Ed25519 public key."""
@@ -1428,6 +1430,7 @@ def replay_log(
     head_seq, head_hash = (state.head_seq, state.head_hash) if state else (0, bytes(32))
     epoch = state.epoch if state else 0
     manifest = state.manifest if state else None
+    manifests = dict(state.manifests) if state else {}
 
     def keep_an_admin() -> None:
         if not any(m.role == _ADMIN for m in members.values()):
@@ -1523,6 +1526,7 @@ def replay_log(
             if r.int_field("version") != latest + 1:
                 raise fail(f"version {r.int_field('version')} does not follow {latest}")
             manifest = (latest + 1, r.bytes_field("sha256"))
+            manifests[latest + 1] = manifest[1]
         elif r.type == "processor":
             processor_id = r.str_field("processorId")
             if processor_id in processors:
@@ -1552,6 +1556,7 @@ def replay_log(
         epochs,
         epoch,
         manifest,
+        manifests,
     )
 
 

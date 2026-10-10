@@ -211,7 +211,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Serve the manifest's exact bytes and check `sha256(bytes)` against the replayed `manifest` record.
   - Keep each version's hash during replay, and check older versions the same way.
 - **Scope:** code (SDK and possibly the processor API to serve the bytes), docs.
-- **Resolution:** Open (batch 5).
+- **Resolution:** **Fixed in batch 5** (PR #105). The processor context's `manifest` and the export worker's manifest-version route serve the exact `text` (contracts 1.3.0, optional field the reference server always sends). `replay_log` keeps every version's hash (`LogState.manifests`); `check_context` requires the context's version to be the log's latest and `check_manifest` (`trust.py`) the SHA-256 of `text` to be that version's record, refusing a missing text, and returns the document parsed from it (the served `document` is ignored). The runner reads a context older than the log once more (a publication between the reads). The export worker checks every older version it archives the same way (`load_manifests`), syncing the log again for a version newer than its last sync. The web app's members read the manifest from `GET …/manifests/{version}` without this check (not in this finding's scope). Tests: `sdk/python-processor/tests/test_runner.py::test_the_manifest_is_checked_against_the_log` (swapped text, missing text, an older or an unlogged version as current; a swapped `document` with the real text is ignored), `::test_a_manifest_published_between_the_reads`; `tests/test_export.py::test_manifests_are_checked_against_the_log` (a swapped older version fails the export before any upload); `apps/api/tests/test_processors.py` and `test_export_worker.py` (the served text hashes to the record).
 
 ### G2-L1 — `encryptChunks` is a fixed-nonce encryption oracle
 
@@ -251,7 +251,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Abort the sink and remove `output/<export_id>` on every failure.
   - Include FAILED and CANCELLED `worker` exports in `/purges`.
 - **Scope:** code.
-- **Resolution:** Open (batch 5).
+- **Resolution:** **Fixed in batch 5** (PR #105). The worker deletes `output/<export_id>` when an export fails or is cancelled (every path but success, an abandoned lease, which the next lease rewrites from scratch and whose completion may have reached the server, and a lost lease, which another replica sharing the directory may now hold). `GET …/exports/purges` lists `worker` exports that failed or were cancelled after a lease (reasons `failed`, `cancelled`; contracts 1.3.0), and `:purged` confirms any ended export, so a worker that stopped mid-export deletes its partials later. Tests: `sdk/python-processor/tests/test_export.py::test_a_failed_worker_export_leaves_no_plaintext`, `::test_a_cancelled_worker_export_leaves_no_plaintext`, `::test_failed_and_cancelled_worker_exports_are_purged`; `apps/api/tests/test_export_links.py::test_failed_and_cancelled_worker_exports_are_purged`.
 
 ### G2-L5 — An email-code session can delete the account's passkeys
 
@@ -276,7 +276,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Neither is stated.
 - **Fix:** state both in limit 3. Optionally, have the SDK persist a revision floor per project next to its pin.
 - **Scope:** docs (code optional).
-- **Resolution:** Open (batch 8; the optional SDK revision floor in batch 5).
+- **Resolution:** Open (batch 8). **Batch 5** (PR #105) kept the SDK without a revision floor: its only persisted state is the optional trust pin (not kept when an anchored processor's state directory is read-only), a floor would be one entry per row across jobs running at once, and a lost file would undo it silently. The processor SDK README states the limit; batch 8 states it in limit 3.
 
 ### G2-I1 — The parameters-hash HMAC reuses the AEAD key (reviewer Q13)
 
@@ -371,13 +371,13 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M3 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-M4 | 4 | Fixed (batch 4, PR #104; `apps/web/src/data/sync.test.ts`, `projectIndex.test.ts`, `crypto/trust.test.ts`) |
 | G2-M5 | 2 | Fixed (batch 2, PR #102) |
-| G2-M6 | 5 | Open |
+| G2-M6 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_runner.py`, `test_export.py`) |
 | G2-L1 | 6 | Open |
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
-| G2-L4 | 5 | Open |
+| G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |
 | G2-L5 | 7 | Open |
-| G2-L6 | 8 (5) | Open |
+| G2-L6 | 8 (5) | Open (batch 5: no SDK floor, stated in the SDK README; docs in batch 8) |
 | G2-I1 | 1 | Noted in YGG1 1.2 §4.2 (PR #101) |
 | G2-I2 | 1 (note), 2 | Noted in YGG1 1.2 §12.5 (PR #101); fixed in batch 2 (PR #102) |
 | G2-I3 | 8 | Open |

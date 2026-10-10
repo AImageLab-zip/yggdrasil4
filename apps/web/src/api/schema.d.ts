@@ -965,8 +965,8 @@ export interface paths {
         };
         /**
          * List Purges
-         * @description The worker's `worker`-destination exports that expired or were revoked and whose
-         *     deletion it has not confirmed yet.
+         * @description The worker's `worker`-destination exports that ended (expired, revoked, failed or
+         *     cancelled) after it held a lease, and whose deletion it has not confirmed yet.
          */
         get: operations["processor_list_purges"];
         put?: never;
@@ -1157,7 +1157,8 @@ export interface paths {
         put?: never;
         /**
          * Confirm Purge
-         * @description Confirm that the worker deleted its copy of an expired or revoked export.
+         * @description Confirm that the worker deleted its copy of an ended export (expired, revoked, failed or
+         *     cancelled).
          */
         post: operations["processor_confirm_purge"];
         delete?: never;
@@ -4453,7 +4454,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "expired" | "revoked";
+            reason: "expired" | "revoked" | "failed" | "cancelled";
         };
         /**
          * ExportPurges
@@ -5341,6 +5342,12 @@ export interface components {
             document: {
                 [key: string]: unknown;
             };
+            /**
+             * Text
+             * @description The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `manifest`
+             *     record carries: processors check it (review finding G2-M6).
+             */
+            text: string;
             /** Version */
             version: number;
         };

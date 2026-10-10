@@ -25,7 +25,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import tasks
 from ygg_api.auth.sessions import AppSettings
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -374,10 +373,10 @@ async def get_export_manifest(
     """A published manifest version of the export's project (WP-54d): the annotations an
     export holds name their task as `task@version`, and the archive carries those versions."""
     export = await leased(db, caller, export_id, lease, lock=False)
-    document = await tasks.manifest(db, export.project_id, version)
-    if document is None:
+    manifest = await ManifestVersionDocument.load(db, export.project_id, version)
+    if manifest is None:
         raise ProblemError(404, "not-found", "No such manifest version.")
-    return ManifestVersionDocument(version=version, document=document)
+    return manifest
 
 
 @router.post("/{export_id}:heartbeat")

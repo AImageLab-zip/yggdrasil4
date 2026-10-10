@@ -391,6 +391,86 @@ def test_unverifiable_contexts_are_refused(tmp_path: Path) -> None:
         run(runner(swapped, copy, tmp_path, state="swapped.json").refresh())
 
 
+def renamed(fake: FakeApi, version: int) -> dict[str, Any]:
+    """Manifest ``version`` with its tasks' names changed, as an operator could serve it."""
+    document: dict[str, Any] = json.loads(fake.manifest_text(version))
+    for task in document["tasks"]:
+        task["name"] = "Swapped " + task["name"]
+    return document
+
+
+def serving(fake: FakeApi, manifest: Any) -> None:
+    """Has the fake's context serve ``manifest`` (a function of the context's) instead."""
+
+    def answer(body: dict[str, Any]) -> httpx2.Response:
+        context = fake.context()
+        context["manifest"] = manifest(context["manifest"])
+        return httpx2.Response(200, json=context)
+
+    fake.hooks["context"] = answer
+
+
+def test_the_manifest_is_checked_against_the_log(tmp_path: Path) -> None:
+    """Review finding G2-M6: the operator serves other task configs or names than the admin
+    published. The runner checks the SHA-256 of the served text against the log's `manifest`
+    record, and refuses a mismatch before claiming anything."""
+    # The text as published and a swapped parsed document: the text's document is used.
+    fake = FakeApi()
+    serving(fake, lambda served: {**served, "document": renamed(fake, 3)})
+    context = run(runner(fake, copy, tmp_path).refresh())
+    assert context.manifest == json.loads(fake.manifest_text(3))
+    assert context.manifest_version == 3
+
+    cases: list[tuple[str, Any, str]] = [
+        (
+            "text",
+            lambda f: lambda served: {**served, "text": json.dumps(renamed(f, 3))},
+            "not the one the signed log publishes",
+        ),
+        (
+            "missing",
+            lambda f: lambda served: {k: v for k, v in served.items() if k != "text"},
+            "exact text",
+        ),
+        (
+            "older",
+            lambda f: lambda served: f.served_manifest(2),
+            "not the current version 3",
+        ),
+        (
+            "unlogged",
+            lambda f: lambda served: {**served, "version": 4},
+            "not the current version 3",
+        ),
+    ]
+    for name, manifest, message in cases:
+        fake = FakeApi()
+        fake.add_job(b"abc")
+        serving(fake, manifest(fake))
+        with pytest.raises(TrustError, match=message):
+            run(runner(fake, copy, tmp_path, state=f"{name}.json").run(max_jobs=1))
+        assert "claim" not in fake.calls, name
+
+
+def test_a_manifest_published_between_the_reads(tmp_path: Path) -> None:
+    """The context is read before the log: a version published in between is in the log but not
+    in that context, which is read again."""
+    fake = FakeApi()
+    reads = 0
+
+    def answer(body: dict[str, Any]) -> httpx2.Response:
+        nonlocal reads
+        reads += 1
+        context = fake.context()
+        if reads == 1:
+            context["manifest"] = fake.served_manifest(2)
+        return httpx2.Response(200, json=context)
+
+    fake.hooks["context"] = answer
+    context = run(runner(fake, copy, tmp_path).refresh())
+    assert context.manifest_version == 3 and reads == 2
+
+
 def forged(real: FakeApi) -> FakeApi:
     """Review finding H2: the operator's own log for the real project and registration, served at
     the processor's first contact. Its genesis, admin and epoch key are the operator's; the

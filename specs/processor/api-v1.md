@@ -70,7 +70,7 @@ All paths start with `/v1/processors/{processorId}`, where `processorId` is the 
 | `POST /jobs/{jobId}:complete` | `complete-request` | 200 `job` |
 | `POST /jobs/{jobId}:fail` | `fail-request` | 200 `job` |
 
-- **Context.** Returns the registration, the current manifest (version and document), the current epoch with its signed record, and, for full-project access, the epoch key wrap and chain. Reload it when a lease names a newer manifest version or epoch.
+- **Context.** Returns the registration, the current manifest (version, document and, since 1.3.0, its exact `text`), the current epoch with its signed record, and, for full-project access, the epoch key wrap and chain. Reload it when a lease names a newer manifest version or epoch. A processor MUST check the manifest against the replayed log (review finding G2-M6): the version is the log's latest `manifest` record, the SHA-256 of `text`'s UTF-8 bytes is that record's `sha256`, and it acts on the document parsed from `text`, never on `document` alone; a context without `text`, or with another hash, is refused. A context older than the log (a version published between the two reads) is read again.
 - **Claim.** A long poll that waits up to `wait` seconds (default 30, at most 60). Jobs are handed out oldest first, each to exactly one claimant. The lease lists:
   - the targets;
   - the output bindings as task refs;

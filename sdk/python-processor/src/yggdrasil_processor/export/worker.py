@@ -62,7 +62,7 @@ from ..crypto import (
 from ..keys import ProcessorKeys
 from ..labelmap import Geometry, LabelmapError
 from ..runner import Runner
-from ..trust import TrustError
+from ..trust import TrustError, check_manifest
 from . import native, tables
 from .api import ExportApi
 from .labelmaps import restrict
@@ -90,6 +90,9 @@ _PAGE = 1000
 
 class ExportFailure(Exception):
     """The export cannot be packaged: it fails, with this message in its sealed details."""
+
+
+LEASE_LOST = "the lease was lost"
 
 
 class StopExport(Exception):
@@ -269,7 +272,7 @@ class _Export:
 
     def guard(self, error: ApiError) -> None:
         if error.slug == "lease-lost":
-            self.stop("the lease was lost")
+            self.stop(LEASE_LOST)
             raise StopExport(self.reason) from error
 
     def progress(self) -> dict[str, int]:
@@ -290,7 +293,7 @@ class _Export:
                     return
             except ApiError as error:
                 if error.slug == "lease-lost":
-                    self.stop("the lease was lost")
+                    self.stop(LEASE_LOST)
                     return
                 log.warning("export %s: heartbeat failed: %s", self.export_id, error)
             except httpx2.TransportError as error:
@@ -615,10 +618,15 @@ class _Export:
         )
 
     async def load_manifests(self, plan: _Plan) -> None:
+        """The current manifest and every version an exported annotation names, each checked
+        against the signed log by the SHA-256 of its exact text (review finding G2-M6)."""
         context = self.worker.runner.context
         versions = {context.manifest_version}
         for found in plan.task_versions.values():
             versions |= found
+        if max(versions) not in context.state.manifests:
+            # A version published since the last sync: read the log again.
+            context = await self.worker.runner.refresh()
         for version in sorted(versions):
             if version == context.manifest_version:
                 plan.manifests[version] = context.manifest
@@ -628,11 +636,7 @@ class _Export:
             except ApiError as error:
                 self.guard(error)
                 raise
-            if int(answer.get("version", -1)) != version or not isinstance(
-                answer.get("document"), dict
-            ):
-                raise TrustError(f"the server answered another manifest than version {version}")
-            plan.manifests[version] = answer["document"]
+            plan.manifests[version] = check_manifest(context.state, version, answer)
 
     def asset_path(self, plan: _Plan, obj: dict[str, Any], meta: dict[str, Any] | None) -> str:
         asset_id = str(obj["id"])
@@ -1630,8 +1634,10 @@ class ExportWorker:
         log.info("export %s claimed", run.export_id)
         beats = asyncio.ensure_future(run.heartbeats())
         started = time.monotonic()
+        finished = abandoned = False
         try:
             await run.run()
+            finished = True
             log.info("export %s took %.1f s", run.export_id, time.monotonic() - started)
         except StopExport:
             log.warning("export %s stopped: %s", run.export_id, run.reason)
@@ -1640,13 +1646,15 @@ class ExportWorker:
         except (httpx2.TransportError, asyncio.TimeoutError) as error:
             # Storage or the API is out of reach: the lease expires and the export is requeued.
             log.error("export %s abandoned: %s", run.export_id, error)
+            abandoned = True
         except Exception as error:
             if isinstance(error, ApiError) and error.slug == "lease-lost":
-                run.stop("the lease was lost")
+                run.stop(LEASE_LOST)
             if run.stopped.is_set():
                 log.warning("export %s stopped: %s", run.export_id, run.reason)
             elif isinstance(error, ApiError) and error.retryable:
                 log.error("export %s abandoned: %s", run.export_id, error)
+                abandoned = True
             else:
                 log.exception("export %s failed", run.export_id)
                 message = (
@@ -1663,8 +1671,27 @@ class ExportWorker:
             beats.cancel()
             await asyncio.gather(beats, return_exceptions=True)
             self.current = None
+            # Failed or cancelled: what was written of the archive goes now (review finding
+            # G2-L4). Not when abandoned (the export is retried, which starts the `worker`
+            # destination over, and the completion may have reached the server) or when the
+            # lease was lost (another replica sharing the output directory may hold it now):
+            # the server's purges list the export if it ends unfinished.
+            if not (finished or abandoned) and run.reason != LEASE_LOST:
+                await self.discard(run.export_id, run.lease.get("destination"))
 
     # --- Purges (worker destination) ----------------------------------------------------------
+
+    async def discard(self, export_id: str, destination: Any) -> None:
+        """Deletes this worker's local copy of an export that did not become ready (plaintext:
+        part files and the part being written)."""
+        output = self.settings.output_dir
+        if destination != "worker" or output is None:
+            return
+        folder = output / export_id
+        if not folder.exists():
+            return
+        await asyncio.to_thread(shutil.rmtree, folder, True)
+        log.info("export %s: local partial archive deleted", export_id)
 
     async def purge_due(self) -> None:
         if self.settings.output_dir is None or "worker" not in self.destinations:
@@ -1678,7 +1705,8 @@ class ExportWorker:
             log.warning("purging failed: %s", error)
 
     async def purge(self) -> list[str]:
-        """Deletes the local archives of expired and revoked exports and confirms each."""
+        """Deletes the local archives of ended exports (expired, revoked, failed, cancelled) and
+        confirms each."""
         output = self.settings.output_dir
         if output is None:
             return []

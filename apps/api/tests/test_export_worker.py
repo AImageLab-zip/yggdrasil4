@@ -1022,6 +1022,7 @@ async def test_older_manifest_versions_are_archived(rig: Rig) -> None:
         answer = await api.manifest_version(export_id, lease["lease"], VERSION)
         valid("manifest-version", answer)
         assert answer["version"] == VERSION and answer["document"]["manifestVersion"] == VERSION
+        assert json.loads(answer["text"]) == answer["document"]
         with pytest.raises(ApiError) as missing:
             await api.manifest_version(export_id, lease["lease"], 99)
         assert (missing.value.status, missing.value.slug) == (404, "not-found")

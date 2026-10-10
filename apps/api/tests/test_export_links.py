@@ -960,6 +960,50 @@ async def test_worker_destination_and_purge_confirmation(bench: Bench) -> None:
     assert events[-3:] == ["export.ready", "export.revoke", "export.purge"]
 
 
+async def test_failed_and_cancelled_worker_exports_are_purged(bench: Bench) -> None:
+    """Review finding G2-L4: a `worker`-destination export that failed or was cancelled under a
+    lease may have left a partial plaintext archive on the worker's disk, so the worker's purges
+    list it until the worker confirms the deletion. One cancelled before any lease is not."""
+    worker = await bench.register()
+    root = await bench.root()
+
+    async def started() -> str:
+        export_id = await bench.new_draft(worker, destination="worker")
+        items, _ = await bench.selection(worker, root)
+        assert (await bench.add(export_id, items)).status_code == 200
+        assert (await bench.start(export_id)).status_code == 200
+        return export_id
+
+    async def cancel(export_id: str) -> None:
+        response = await bench.admin.post(f"{bench.url}/exports/{export_id}:cancel")
+        assert response.status_code == 200, response.text
+
+    unclaimed = await started()
+    await cancel(unclaimed)
+    failed = await started()
+    lease = await worker.claim_export()
+    assert lease is not None and lease["export"] == failed
+    assert (await worker.fail_export(lease, {"lease": lease["lease"]})).status_code == 200
+    cancelled = await started()
+    lease = await worker.claim_export()
+    assert lease is not None and lease["export"] == cancelled
+    await cancel(cancelled)
+
+    purges = await worker.get("/exports/purges")
+    valid("purges", purges.json())
+    assert purges.json() == {
+        "exports": [
+            {"export": failed, "reason": "failed"},
+            {"export": cancelled, "reason": "cancelled"},
+        ]
+    }
+    for export_id in (failed, cancelled):
+        confirmed = await worker.post(f"/exports/{export_id}:purged")
+        assert confirmed.status_code == 204, confirmed.text
+        assert (await row(bench, export_id)).purged_at is not None
+    assert (await worker.get("/exports/purges")).json() == {"exports": []}
+
+
 async def test_cancel_and_failure_delete_stored_parts(bench: Bench, storage: Storage) -> None:
     worker = await bench.register()
     export_id, _ = await bench.queued(worker)

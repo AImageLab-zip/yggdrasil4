@@ -3713,7 +3713,9 @@
           "reason": {
             "enum": [
               "expired",
-              "revoked"
+              "revoked",
+              "failed",
+              "cancelled"
             ],
             "title": "Reason",
             "type": "string"
@@ -5392,6 +5394,11 @@
             "title": "Document",
             "type": "object"
           },
+          "text": {
+            "description": "The exact JSON text as published, whose UTF-8 bytes' SHA-256 the signed log's `manifest`\nrecord carries: processors check it (review finding G2-M6).",
+            "title": "Text",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -5399,7 +5406,8 @@
         },
         "required": [
           "version",
-          "document"
+          "document",
+          "text"
         ],
         "title": "ManifestVersionDocument",
         "type": "object"
@@ -12851,7 +12859,7 @@
     },
     "/v1/processors/{processor_id}/exports/purges": {
       "get": {
-        "description": "The worker's `worker`-destination exports that expired or were revoked and whose\ndeletion it has not confirmed yet.",
+        "description": "The worker's `worker`-destination exports that ended (expired, revoked, failed or\ncancelled) after it held a lease, and whose deletion it has not confirmed yet.",
         "operationId": "processor_list_purges",
         "parameters": [
           {
@@ -13609,7 +13617,7 @@
     },
     "/v1/processors/{processor_id}/exports/{export_id}:purged": {
       "post": {
-        "description": "Confirm that the worker deleted its copy of an expired or revoked export.",
+        "description": "Confirm that the worker deleted its copy of an ended export (expired, revoked, failed or\ncancelled).",
         "operationId": "processor_confirm_purge",
         "parameters": [
           {

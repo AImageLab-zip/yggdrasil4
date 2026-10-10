@@ -120,12 +120,12 @@ class Context:
 
     @property
     def manifest_version(self) -> int:
-        return int(self.raw["manifest"]["version"])
+        return self.verified.manifest_version
 
     @property
     def manifest(self) -> dict[str, Any]:
-        document: dict[str, Any] = self.raw["manifest"]["document"]
-        return document
+        """The current manifest as the signed log publishes it (checked by its SHA-256)."""
+        return self.verified.manifest
 
     def seal(
         self, object_id: str, plaintext: bytes, context: BoundContext, revision: int = 0
@@ -867,6 +867,15 @@ class Runner:
         entries = await self.api.log()
         pin = Pin.load(self.state_path)
         state, pin = sync_log(project, entries, pin, root=self.root, tofu=self.tofu)
+        served = raw.get("manifest")
+        if (
+            state.manifest is not None
+            and isinstance(served, dict)
+            and isinstance(served.get("version"), int)
+            and served["version"] < state.manifest[0]
+        ):
+            # A version published between the two reads: the log is newer than the context.
+            raw = await self.api.context()
         verified = check_context(raw, state, self.keys, self.processor_id, self.descriptor_bytes)
         if writable:
             pin.save(self.state_path)
