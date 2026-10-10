@@ -1,12 +1,6 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
-import {
-  newAssetHeader,
-  parseAssetHeader,
-  randomObjectKey,
-  ready,
-  uuidv7,
-} from "@yggdrasil/crypto";
+import { randomObjectKey, ready, uuidv7 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { encryptChunks, sealAsset } from "../crypto/data.ts";
 import { containerReader } from "./sealing.ts";
@@ -18,15 +12,16 @@ describe("containerReader", () => {
     const key = randomObjectKey();
     const id = uuidv7();
     const plaintext = new Uint8Array(3 * 65536 + 123).map((_, i) => (i * 13) % 251);
-    const header = await newAssetHeader("derived", 2, plaintext.length);
-    const whole = encryptChunks(key, id, header, 0, plaintext);
+    const { seal } = await sealAsset(key, id, 2, plaintext);
+    const { header } = seal;
+    const whole = await encryptChunks(key, seal, 0, plaintext);
     const container = new Uint8Array([...header.bytes, ...whole]);
     expect(container.length).toBe(header.containerLength);
 
     const sealed: number[] = [];
     const read = containerReader(header, plaintext, async (first, chunks) => {
       sealed.push(first);
-      return encryptChunks(key, id, header, first, chunks);
+      return encryptChunks(key, seal, first, chunks);
     });
     const size = container.length;
     const ranges = [
@@ -56,9 +51,10 @@ describe("containerReader", () => {
     const id = uuidv7();
     const plaintext = new Uint8Array(65536 * 2).fill(7);
     const declared = await sealAsset(key, id, 1, plaintext);
-    const header = await parseAssetHeader(declared.header);
-    const read = containerReader(header, plaintext, async (first, chunks) =>
-      encryptChunks(key, id, header, first, chunks),
+    const { seal } = declared;
+    expect(Buffer.from(seal.header.bytes).equals(Buffer.from(declared.header))).toBe(true);
+    const read = containerReader(seal.header, plaintext, async (first, chunks) =>
+      encryptChunks(key, seal, first, chunks),
     );
     const container = await read(0, declared.size);
     expect(container.length).toBe(declared.size);

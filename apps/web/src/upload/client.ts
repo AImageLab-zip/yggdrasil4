@@ -16,6 +16,8 @@ export interface UploadSource {
   readonly slot: Schemas["AssetIn"];
   /** Container bytes `[start, end)`; the same bytes on every call. */
   read(start: number, end: number): Promise<Uint8Array<ArrayBuffer>>;
+  /** Called once the asset is complete on the server: `read` is not called again. */
+  release?(): void;
 }
 
 export interface UploadOptions {
@@ -252,6 +254,7 @@ export async function uploadAssets(
     for (const source of pending) {
       if (uploads.has(source.slot.id)) continue;
       onProgress?.(source.slot.id, source.slot.size);
+      source.release?.();
       onComplete?.(source.slot.id);
     }
     const refused: UploadSource[] = [];
@@ -263,8 +266,10 @@ export async function uploadAssets(
         const completed = await complete(projectId, id, round >= MAX_ROUNDS, signal);
         // Refused: the server dropped the object, or a new multipart upload lost earlier parts.
         parts.delete(id);
-        if (completed) onComplete?.(id);
-        else refused.push(source);
+        if (completed) {
+          source.release?.();
+          onComplete?.(id);
+        } else refused.push(source);
       }),
     );
     pending = refused;

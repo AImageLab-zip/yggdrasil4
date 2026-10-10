@@ -78,6 +78,7 @@ import { RpcError, transfer } from "@yggdrasil/plugin-api/rpc";
 import { ProjectIndex } from "../data/projectIndex.ts";
 import { annotationDrafts, type OpenedDraft, reviewDrafts } from "./annotationDrafts.ts";
 import {
+  type AssetSeal,
   assetHeader,
   decryptChunks,
   type EncryptedPayload,
@@ -352,7 +353,12 @@ export type KeyErrorCode =
   /** The project safety code entered for a trust reset is not the one of these keys and root. */
   | "safety-code-mismatch"
   /** A removal waits for its rotation in the verified log: nothing new is sealed (G2-I2). */
-  | "rotation-pending";
+  | "rotation-pending"
+  /**
+   * A manifest the server served is not the verified log's latest `manifest` record: another
+   * text, or an older version (G2-M7).
+   */
+  | "manifest-mismatch";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -692,6 +698,15 @@ export function createKeyService() {
   >();
   /** The last sync of each project (`serialized`). */
   const syncing = new Map<string, Promise<unknown>>();
+  /**
+   * Assets `sealAsset` sealed in this session, by the handle it returned: the only containers
+   * `encryptChunks` seals ranges of (G2-L1). Dropped on lock, with the plaintext the page held.
+   */
+  const seals = new Map<
+    number,
+    { readonly projectId: string; readonly epoch: number } & AssetSeal
+  >();
+  let nextSeal = 1;
 
   /**
    * The index cache kept for a project on this device, opened: its snapshot and the deltas on it,
@@ -740,6 +755,7 @@ export function createKeyService() {
     for (const project of projects.values()) wipeProject(project);
     projects.clear();
     syncing.clear();
+    seals.clear();
     trust?.key.fill(0);
     trust = undefined;
     drafts?.key.fill(0);
@@ -1512,45 +1528,61 @@ export function createKeyService() {
 
     /**
      * A new asset of the project under the current epoch (derived key): its container header,
-     * size and SHA-256, for the upload slot. `plaintext` comes back, transferred; the page asks
-     * for ranges of the container with `encryptChunks`.
+     * size and SHA-256, for the upload slot, and `seal`, the handle `encryptChunks` takes.
+     * `plaintext` comes back, transferred. The worker keeps the header it made and a hash of each
+     * chunk's plaintext under that handle, so ranges are sealed again only from the same plaintext
+     * (G2-L1): the page never hands the worker a header to seal under.
      */
     async sealAsset(
       projectId: string,
       assetId: string,
       plaintext: Uint8Array<ArrayBuffer>,
-    ): Promise<SealedAsset & { epoch: number; plaintext: Uint8Array<ArrayBuffer> }> {
+    ): Promise<SealedAsset & { epoch: number; seal: number; plaintext: Uint8Array<ArrayBuffer> }> {
       const project = requireProject(projectId);
       const epoch = sealingEpoch(project);
       const key = await objectKey(projectId, project, { id: assetId, epoch, keyMode: "derived" });
       try {
-        const sealed = await sealAsset(key, assetId, epoch, plaintext);
-        return transfer({ ...sealed, epoch, plaintext }, [plaintext.buffer]);
+        const { seal, ...sealed } = await sealAsset(key, assetId, epoch, plaintext);
+        const handle = nextSeal++;
+        seals.set(handle, { ...seal, projectId, epoch });
+        return transfer({ ...sealed, epoch, seal: handle, plaintext }, [plaintext.buffer]);
       } finally {
         key.fill(0);
       }
     },
 
     /**
-     * Sealed chunks of an asset from chunk `first`, under the header `sealAsset` made: `plaintext`
-     * is exactly their plaintext. The result's buffer is transferred.
+     * Sealed chunks from chunk `first` of the container `sealAsset` made under handle `seal`:
+     * `plaintext` is exactly their plaintext, the same bytes that were sealed (refused otherwise,
+     * `invalid-argument`). The result's buffer is transferred.
      */
     async encryptChunks(
       projectId: string,
-      asset: ObjectKeyRef,
-      header: Uint8Array,
+      seal: number,
       first: number,
       plaintext: Uint8Array,
     ): Promise<Uint8Array<ArrayBuffer>> {
       const project = requireProject(projectId);
-      const parsed = await assetHeader(asset, header);
-      const key = await objectKey(projectId, project, asset);
+      const kept = seals.get(seal);
+      if (!kept || kept.projectId !== projectId) {
+        throw new Ygg1Error("invalid-argument", "no asset was sealed under this handle");
+      }
+      const key = await objectKey(projectId, project, {
+        id: kept.assetId,
+        epoch: kept.epoch,
+        keyMode: "derived",
+      });
       try {
-        const sealed = encryptChunks(key, asset.id, parsed, first, plaintext);
+        const sealed = await encryptChunks(key, kept, first, plaintext);
         return transfer(sealed, [sealed.buffer]);
       } finally {
         key.fill(0);
       }
+    },
+
+    /** Forgets the asset sealed under handle `seal`: its upload is done (`encryptChunks`). */
+    async releaseAsset(seal: number): Promise<void> {
+      seals.delete(seal);
     },
 
     /**
@@ -1766,6 +1798,32 @@ export function createKeyService() {
 
     async deleteDraft(id: string): Promise<void> {
       await (await requireDrafts()).remove(id);
+    },
+
+    /**
+     * Checks a manifest version's exact `text` as the server served it against the verified log
+     * (G2-M7): the log's latest `manifest` record must name `version` and the SHA-256 of the
+     * text's UTF-8 bytes. `log-behind` when the log replayed so far has not reached `version`
+     * (sync it and ask again); `manifest-mismatch` for another text, or a version older than the
+     * log's latest (the page's project row is stale, or the server rolled it back).
+     */
+    async checkManifest(
+      projectId: string,
+      version: number,
+      text: string,
+    ): Promise<"verified" | "log-behind"> {
+      const { manifest } = requireProject(projectId).trust.state;
+      const latest = manifest?.version ?? 0;
+      if (version > latest) return "log-behind";
+      if (!manifest || version < latest) {
+        throw keyError("manifest-mismatch", `version ${version} is not the log's latest manifest`);
+      }
+      const bytes = new TextEncoder().encode(text);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      if (!sameBytes(digest, manifest.sha256)) {
+        throw keyError("manifest-mismatch", "the manifest text is not the one the log records");
+      }
+      return "verified";
     },
 
     /** Signs an invitation, a role change or a manifest version on the verified head. */

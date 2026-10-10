@@ -14,7 +14,7 @@ A cryptography review of the G2 package, run before it goes to the external revi
 | Severity | Findings |
 | --- | --- |
 | High | 2 |
-| Medium | 6 |
+| Medium | 7 (G2-M7 found during the fixes, batch 5) |
 | Low | 6 |
 | Info | 4 |
 
@@ -211,7 +211,16 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Serve the manifest's exact bytes and check `sha256(bytes)` against the replayed `manifest` record.
   - Keep each version's hash during replay, and check older versions the same way.
 - **Scope:** code (SDK and possibly the processor API to serve the bytes), docs.
-- **Resolution:** **Fixed in batch 5** (PR #105). The processor context's `manifest` and the export worker's manifest-version route serve the exact `text` (contracts 1.3.0, optional field the reference server always sends). `replay_log` keeps every version's hash (`LogState.manifests`); `check_context` requires the context's version to be the log's latest and `check_manifest` (`trust.py`) the SHA-256 of `text` to be that version's record, refusing a missing text, and returns the document parsed from it (the served `document` is ignored). The runner reads a context older than the log once more (a publication between the reads). The export worker checks every older version it archives the same way (`load_manifests`), syncing the log again for a version newer than its last sync. The web app's members read the manifest from `GET …/manifests/{version}` without this check (not in this finding's scope). Tests: `sdk/python-processor/tests/test_runner.py::test_the_manifest_is_checked_against_the_log` (swapped text, missing text, an older or an unlogged version as current; a swapped `document` with the real text is ignored), `::test_a_manifest_published_between_the_reads`; `tests/test_export.py::test_manifests_are_checked_against_the_log` (a swapped older version fails the export before any upload); `apps/api/tests/test_processors.py` and `test_export_worker.py` (the served text hashes to the record).
+- **Resolution:** **Fixed in batch 5** (PR #105). The processor context's `manifest` and the export worker's manifest-version route serve the exact `text` (contracts 1.3.0, optional field the reference server always sends). `replay_log` keeps every version's hash (`LogState.manifests`); `check_context` requires the context's version to be the log's latest and `check_manifest` (`trust.py`) the SHA-256 of `text` to be that version's record, refusing a missing text, and returns the document parsed from it (the served `document` is ignored). The runner reads a context older than the log once more (a publication between the reads). The export worker checks every older version it archives the same way (`load_manifests`), syncing the log again for a version newer than its last sync. The web app's members read the manifest from `GET …/manifests/{version}` without this check (not in this finding's scope; G2-M7, fixed in batch 6). Tests: `sdk/python-processor/tests/test_runner.py::test_the_manifest_is_checked_against_the_log` (swapped text, missing text, an older or an unlogged version as current; a swapped `document` with the real text is ignored), `::test_a_manifest_published_between_the_reads`; `tests/test_export.py::test_manifests_are_checked_against_the_log` (a swapped older version fails the export before any upload); `apps/api/tests/test_processors.py` and `test_export_worker.py` (the served text hashes to the record).
+
+### G2-M7 — Members' browsers never check the served manifest against the signed log
+
+- **Found:** in batch 5 (PR #105), while fixing G2-M6.
+- **Location:** `apps/web/src/wizard/setup.ts` (`manifestQuery`: the text of `GET /v1/projects/{id}/manifests/{version}`, unchecked), read by `projects/manifest.ts` (`usePublishedManifest`: annotation tasks, forms, labels), `pages/Upload.tsx`, `pages/ProjectSetup.tsx` and `export/NewExport.tsx`. The version comes from the server's project row; the response's `sha256` is the server's own claim.
+- **Impact:** the same as G2-M6, for members: the operator can serve another manifest text (task configs, option, label and level names, form fields and the other settings it carries) or an older version, and members annotate, upload and export under it. Answers then mean something else than the admin published; the log's `manifest` record, which the browser already replays, was never compared.
+- **Fix:** hash the served text and compare it with the replayed log's `manifest` record; refuse a version older than the log's latest.
+- **Scope:** code.
+- **Resolution:** **Fixed in batch 6** (PR #106). The crypto worker's `checkManifest(projectId, version, text)` (`crypto/service.ts`) requires the verified log's latest `manifest` record to name that version and the SHA-256 of the text's UTF-8 bytes; another text, an older version (a rollback, or a stale project row) or a log without one is `manifest-mismatch`, and a version newer than the replayed log is `log-behind`. `manifestQuery` reads the manifest only through it, syncing the log once on `log-behind`, so every caller works from the verified exact text (the route serves no separate document; names and guidelines are opened from that text). The SHA-256 the server sends is ignored. The dev scripts (`scripts/seed.ts`, `processor.ts`) read manifests as their own admin and are out of scope. Test: `apps/web/src/crypto/data.test.ts` › "served manifests (G2-M7)" (a swapped text, a re-serialised one, an older version with its real text, versions the log has not reached).
 
 ### G2-L1 — `encryptChunks` is a fixed-nonce encryption oracle
 
@@ -222,7 +231,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - The worker should only accept headers it created in `sealAsset` for that asset ID in this session.
   - It should keep a per-chunk plaintext hash computed in `containerDigest`, and refuse a chunk whose plaintext differs.
 - **Scope:** code.
-- **Resolution:** Open (batch 6).
+- **Resolution:** **Fixed in batch 6** (PR #106). The page never names a header any more. The worker's `sealAsset` makes the header (fresh random nonce prefix), keeps it with the SHA-256 of each chunk's plaintext under a per-seal handle it returns, and `encryptChunks(projectId, handle, first, plaintext)` seals only under that header, refusing (`invalid-argument`) an unknown handle, a run past the last chunk or cut short, and any chunk whose plaintext hash differs, before encrypting anything (`crypto/data.ts`, `service.ts`). Re-sealing the same range gives the same bytes, so retried and multipart PUTs keep working; sealing the same asset ID again (a retried mask upload) gets a new header and handle. Handles are dropped on lock and by `releaseAsset` once the upload client has the asset complete (`UploadSource.release`). Tests: `apps/web/src/crypto/data.test.ts` › "seals only the plaintext it sealed, under its own header (G2-L1)" (another plaintext under a kept handle, an unknown handle, a released one), "seals a container whose ranges re-encrypt to the declared bytes", "seals an empty asset and refuses runs that do not end on a chunk"; `upload/sealing.test.ts`.
 
 ### G2-L2 — "My annotation" lookup does not check target or task
 
@@ -356,7 +365,7 @@ The bundled worker's root-from-server is limit 15 as stated.
    - G2-M6: manifest hash check (SDK, plus processor and export API to serve exact bytes).
    - G2-L4: abort and remove on failure; purges for failed and cancelled exports (`export/worker.py`, `exports/archive.py`).
    - Optional revision floor for G2-L6.
-6. **Crypto worker hardening:** G2-L1 (`service.ts` `sealAsset` and `encryptChunks`, `data.ts`).
+6. **Crypto worker hardening:** G2-L1 (`service.ts` `sealAsset` and `encryptChunks`, `data.ts`), and G2-M7 (the web app's manifest check, found in batch 5).
 7. **Auth:** G2-L5 (`auth/passkeys.py`, and the web Security page if a passkey step-up is added).
 8. **Docs:** G2-L6, G2-I3, G2-I4, and the threat-model and limits wording for the above (`threat-model.md`, `docs/architecture.md` §16, YGG1 §6.2, §11.5).
 
@@ -372,7 +381,8 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M4 | 4 | Fixed (batch 4, PR #104; `apps/web/src/data/sync.test.ts`, `projectIndex.test.ts`, `crypto/trust.test.ts`) |
 | G2-M5 | 2 | Fixed (batch 2, PR #102) |
 | G2-M6 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_runner.py`, `test_export.py`) |
-| G2-L1 | 6 | Open |
+| G2-M7 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`) |
+| G2-L1 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`, `upload/sealing.test.ts`) |
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
 | G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
 | G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |

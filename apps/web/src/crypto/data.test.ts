@@ -775,8 +775,8 @@ describe("asset uploads", () => {
 
     const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "derived" };
     const runs = [
-      await keys.encryptChunks(projectId, ref, sealed.header, 0, plaintext.slice(0, CHUNK)),
-      await keys.encryptChunks(projectId, ref, sealed.header, 1, plaintext.slice(CHUNK)),
+      await keys.encryptChunks(projectId, sealed.seal, 0, plaintext.slice(0, CHUNK)),
+      await keys.encryptChunks(projectId, sealed.seal, 1, plaintext.slice(CHUNK)),
     ];
     const container = new Uint8Array(Buffer.concat([sealed.header, ...runs]));
     expect(container.length).toBe(sealed.size);
@@ -784,39 +784,86 @@ describe("asset uploads", () => {
     // What the uploader sends is what readers decrypt.
     const opened = await keys.decryptChunks(projectId, ref, sealed.header, 0, container.slice(37));
     expect(Buffer.from(opened).equals(Buffer.from(plaintext))).toBe(true);
+    // A range sealed again is the same bytes (a retried PUT).
+    const again = await keys.encryptChunks(projectId, sealed.seal, 1, plaintext.slice(CHUNK));
+    expect(Buffer.from(again).equals(Buffer.from(runs[1] as Uint8Array))).toBe(true);
   });
 
   it("seals an empty asset and refuses runs that do not end on a chunk", async () => {
     const project = await keyedProject();
     const { keys, projectId } = project;
-    const id = uuidv7();
-    const empty = await keys.sealAsset(projectId, id, new Uint8Array(0));
+    const empty = await keys.sealAsset(projectId, uuidv7(), new Uint8Array(0));
     expect(empty.size).toBe(37 + 16);
-    const ref: ObjectKeyRef = { id, epoch: 1, keyMode: "derived" };
-    expect(
-      (await keys.encryptChunks(projectId, ref, empty.header, 0, new Uint8Array(0))).length,
-    ).toBe(16);
-    const other = uuidv7();
-    const sealed = await keys.sealAsset(projectId, other, new Uint8Array(CHUNK + 5));
-    const otherRef: ObjectKeyRef = { id: other, epoch: 1, keyMode: "derived" };
+    expect((await keys.encryptChunks(projectId, empty.seal, 0, new Uint8Array(0))).length).toBe(16);
+    const sealed = await keys.sealAsset(projectId, uuidv7(), new Uint8Array(CHUNK + 5));
     const code = async (promise: Promise<unknown>) => (await rejection(promise)).code;
     expect(
-      await code(
-        keys.encryptChunks(projectId, otherRef, sealed.header, 0, new Uint8Array(CHUNK + 1)),
-      ),
+      await code(keys.encryptChunks(projectId, sealed.seal, 0, new Uint8Array(CHUNK + 1))),
     ).toBe("invalid-argument");
-    // The header's epoch must be the row's.
+    expect(await code(keys.encryptChunks(projectId, sealed.seal, 2, new Uint8Array(0)))).toBe(
+      "invalid-argument",
+    );
+  });
+
+  it("seals only the plaintext it sealed, under its own header (G2-L1)", async () => {
+    const project = await keyedProject();
+    const { keys, projectId } = project;
+    const plaintext = new Uint8Array(CHUNK + 100).map((_, i) => i % 251);
+    const id = uuidv7();
+    const sealed = await keys.sealAsset(projectId, id, plaintext.slice());
+    const code = async (promise: Promise<unknown>) => (await rejection(promise)).code;
+    // Another plaintext under the kept nonces: the nonce-reuse oracle the page had.
+    const forged = plaintext.slice(CHUNK);
+    forged[0] = (forged[0] ?? 0) ^ 1;
+    expect(await code(keys.encryptChunks(projectId, sealed.seal, 1, forged))).toBe(
+      "invalid-argument",
+    );
+    const zeros = new Uint8Array(CHUNK);
+    expect(await code(keys.encryptChunks(projectId, sealed.seal, 0, zeros))).toBe(
+      "invalid-argument",
+    );
+    // A handle the worker never gave.
+    expect(await code(keys.encryptChunks(projectId, 987654, 0, zeros))).toBe("invalid-argument");
+    // Sealing the same asset ID again (a retried mask upload) makes a new header: fresh nonces.
+    const resealed = await keys.sealAsset(projectId, id, new Uint8Array(1));
+    expect(resealed.seal).not.toBe(sealed.seal);
     expect(
-      await code(
-        keys.encryptChunks(
-          projectId,
-          { ...otherRef, epoch: 2 },
-          sealed.header,
-          0,
-          new Uint8Array(5),
-        ),
-      ),
-    ).toBe("malformed");
+      Buffer.from(resealed.header.subarray(5)).equals(Buffer.from(sealed.header.subarray(5))),
+    ).toBe(false);
+    // A released handle seals nothing more.
+    await keys.releaseAsset(sealed.seal);
+    expect(
+      await code(keys.encryptChunks(projectId, sealed.seal, 0, plaintext.slice(0, CHUNK))),
+    ).toBe("invalid-argument");
+  });
+});
+
+describe("served manifests (G2-M7)", () => {
+  const digest = async (text: string) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+
+  it("opens only the text the verified log records for its latest version", async () => {
+    const project = await keyedProject();
+    const { keys, projectId, log } = project;
+    const v1 = '{"version":1,"tasks":[]}';
+    const code = async (promise: Promise<unknown>) => (await rejection(promise)).code;
+    // Not in the log yet: the page syncs and asks again.
+    expect(await keys.checkManifest(projectId, 1, v1)).toBe("log-behind");
+    await log.append({ type: "manifest", version: 1, sha256: await digest(v1) });
+    await sync(keys, log);
+    expect(await keys.checkManifest(projectId, 1, v1)).toBe("verified");
+    // A swapped text, or the same document written differently.
+    expect(await code(keys.checkManifest(projectId, 1, '{"version":1,"tasks":[{}]}'))).toBe(
+      "manifest-mismatch",
+    );
+    expect(await code(keys.checkManifest(projectId, 1, `${v1} `))).toBe("manifest-mismatch");
+    const v2 = '{"version":2,"tasks":[]}';
+    await log.append({ type: "manifest", version: 2, sha256: await digest(v2) });
+    await sync(keys, log);
+    expect(await keys.checkManifest(projectId, 2, v2)).toBe("verified");
+    // An older version served as the current one (a rollback), even with its real text.
+    expect(await code(keys.checkManifest(projectId, 1, v1))).toBe("manifest-mismatch");
+    expect(await keys.checkManifest(projectId, 3, v2)).toBe("log-behind");
   });
 });
 

@@ -49,6 +49,11 @@ const messages = defineMessages({
     id: "errors.passkeyCancelled",
     defaultMessage: "The passkey prompt was cancelled or timed out.",
   },
+  manifestMismatch: {
+    id: "errors.manifestMismatch",
+    defaultMessage:
+      "The server's manifest is not the version the project's log records. Reload the page; if this persists, tell the project admin.",
+  },
   keysLocked: {
     id: "errors.keysLocked",
     defaultMessage: "Your keys are locked. Unlock them and try again.",
@@ -190,6 +195,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
     if (error.code === "log-alert") return intl.formatMessage(messages.logAlert);
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
     if (error.code === "rotation-pending") return intl.formatMessage(messages.rotationPending);
+    if (error.code === "manifest-mismatch") return intl.formatMessage(messages.manifestMismatch);
     if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {
       return intl.formatMessage(messages.verification);
     }

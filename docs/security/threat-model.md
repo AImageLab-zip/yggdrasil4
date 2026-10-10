@@ -131,6 +131,8 @@ The cryptography review before G2 (`g2-pre-review-2026-10.md`) is fixed in batch
 - **Project safety codes** (G2-H1): the trust reset, the confirmation of a key change and the invitee's codes on the Projects page use the root-bound code of YGG1 §15.1; invitees read and pin the log through their invitation (§4, limit 3).
 - **Exports bound to their ID and destination** (G2-H2, G2-M5): export grants and parameters, an export-only grant operation, and resume pinned to the draft the browser kept (§4, limit 15).
 - **Job parameters bound to their job** (G2-L3), and no sealing while a removal waits for its rotation (G2-I2, limit 17).
+- **Manifests checked against the log** (G2-M6, G2-M7): processors, the export worker and members' browsers use a manifest version only when the SHA-256 of its exact text is the replayed log's `manifest` record; browsers take only the log's latest version, so the server can neither swap a manifest's task configs, names or fields nor roll back to an older one.
+- **The crypto worker owns each upload's nonces** (G2-L1): it seals a range of an asset's container again only under the header it made for that asset, from the plaintext whose chunk hashes it kept, so script in the page cannot have two plaintexts sealed under one (key, nonce).
 
 ## Questions for the reviewers
 

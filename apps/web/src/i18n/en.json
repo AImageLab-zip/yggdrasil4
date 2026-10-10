@@ -472,6 +472,7 @@
   "errors.keysChanged": "Your keys changed in another tab or device meanwhile. Try again.",
   "errors.keysLocked": "Your keys are locked. Unlock them and try again.",
   "errors.logAlert": "This project's signed history changed in a way this browser does not accept. Its keys stay blocked here.",
+  "errors.manifestMismatch": "The server's manifest is not the version the project's log records. Reload the page; if this persists, tell the project admin.",
   "errors.network": "The server is unreachable. Check the connection.",
   "errors.noEpochKey": "Your app holds no project key for this data yet.",
   "errors.otpInvalid": "Wrong or expired code. Codes last 10 minutes and allow 5 attempts; request a new one if needed.",

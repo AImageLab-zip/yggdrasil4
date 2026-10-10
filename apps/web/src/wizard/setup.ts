@@ -4,6 +4,7 @@
  * signed by the crypto worker on the log it verified.
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { RpcError } from "@yggdrasil/plugin-api/rpc";
 import { api, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
 import { auditQuery, latestEventQuery, projectKeysQuery } from "../projects/data.ts";
@@ -107,15 +108,33 @@ export async function publish(
   ]);
 }
 
-/** The text of a published manifest version. */
+/**
+ * A published manifest version, read only once its exact text (`manifest`) is checked against
+ * the project's verified log (G2-M7): the server's `sha256` is not trusted, and a text the log
+ * does not record, or an older version, is refused (`manifest-mismatch`).
+ */
 export const manifestQuery = (projectId: string, version: number) =>
   queryOptions({
     queryKey: ["projects", projectId, "manifests", version],
-    queryFn: async () =>
-      unwrap(
+    queryFn: async ({ client }) => {
+      const row = unwrap(
         await api.GET("/v1/projects/{project_id}/manifests/{version}", {
           params: { path: { project_id: projectId, version } },
         }),
-      ),
+      );
+      if (typeof row.manifest !== "string") throw new TypeError("a manifest without its text");
+      const worker = keyWorker();
+      await client.ensureQueryData(projectKeysQuery(projectId));
+      let verdict = await worker.checkManifest(projectId, version, row.manifest);
+      if (verdict === "log-behind") {
+        // Published after the log this page verified: read the log again, once.
+        await client.fetchQuery({ ...projectKeysQuery(projectId), staleTime: 0 });
+        verdict = await worker.checkManifest(projectId, version, row.manifest);
+      }
+      if (verdict !== "verified") {
+        throw new RpcError("manifest-mismatch", "the log has no manifest of this version");
+      }
+      return row;
+    },
     staleTime: Number.POSITIVE_INFINITY,
   });

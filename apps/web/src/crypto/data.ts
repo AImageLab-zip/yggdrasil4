@@ -364,7 +364,7 @@ export function decryptChunks(
 
 /** What an upload declares of a new asset before sending it (`POST …/assets`). */
 export interface SealedAsset {
-  /** The container's 37 header bytes, kept for the whole upload (`encryptChunks`). */
+  /** The container's 37 header bytes. */
   readonly header: Uint8Array;
   /** Container bytes. */
   readonly size: number;
@@ -373,46 +373,85 @@ export interface SealedAsset {
 }
 
 /**
+ * What the crypto worker keeps of an asset it sealed, so that it seals ranges of that container
+ * again (`encryptChunks`) and nothing else (G2-L1): the header it made, whose nonce prefix no
+ * other plaintext gets, and the SHA-256 of each chunk's plaintext. A run whose plaintext differs
+ * from what was sealed is refused before anything is encrypted, so the page cannot have two
+ * plaintexts sealed under one (key, nonce).
+ */
+export interface AssetSeal {
+  readonly assetId: string;
+  readonly header: AssetHeader;
+  /** SHA-256 of each chunk's plaintext, 32 bytes per chunk in order. */
+  readonly chunkDigests: Uint8Array;
+}
+
+const DIGEST_BYTES = 32;
+
+async function plaintextDigest(chunk: Uint8Array): Promise<Uint8Array> {
+  // A copy: subtle.digest takes an ArrayBuffer-backed view.
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", chunk.slice()));
+}
+
+/**
  * A new container for the plaintext of asset `assetId` under `epoch`: its header, size and
- * SHA-256. The ciphertext is hashed one chunk at a time and not kept.
+ * SHA-256, and the seal `encryptChunks` takes. The ciphertext is hashed one chunk at a time and
+ * not kept.
  */
 export async function sealAsset(
   key: Uint8Array,
   assetId: string,
   epoch: number,
   plaintext: Uint8Array,
-): Promise<SealedAsset> {
+): Promise<SealedAsset & { readonly seal: AssetSeal }> {
   const header = await newAssetHeader("derived", epoch, plaintext.length);
+  const chunkDigests = new Uint8Array(header.chunkCount * DIGEST_BYTES);
+  for (let index = 0; index < header.chunkCount; index++) {
+    const start = index * header.chunkSize;
+    const span = chunkSpan(header, index);
+    const chunk = plaintext.subarray(start, start + span.end - span.start - TAG_BYTES);
+    chunkDigests.set(await plaintextDigest(chunk), index * DIGEST_BYTES);
+  }
   return {
     header: header.bytes,
     size: header.containerLength,
     sha256: containerDigest(key, assetId, header, plaintext),
+    seal: { assetId, header, chunkDigests },
   };
 }
 
 /**
  * The sealed chunks from `first` whose plaintext `plaintext` holds exactly: the container's
- * bytes from the start of chunk `first`. Sealing under the same header gives the same bytes.
+ * bytes from the start of chunk `first`, under the header of `seal`. Refuses (`invalid-argument`)
+ * a run that is cut short or whose plaintext is not the sealed asset's, before encrypting any of it.
  */
-export function encryptChunks(
+export async function encryptChunks(
   key: Uint8Array,
-  assetId: string,
-  header: AssetHeader,
+  seal: AssetSeal,
   first: number,
   plaintext: Uint8Array,
-): Uint8Array<ArrayBuffer> {
-  const sealed: Uint8Array[] = [];
-  let length = 0;
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { assetId, header, chunkDigests } = seal;
+  if (!Number.isSafeInteger(first) || first < 0 || first >= header.chunkCount) {
+    throw new Ygg1Error("invalid-argument", "no such chunk");
+  }
+  const chunks: Uint8Array[] = [];
   for (let index = first, offset = 0; offset < plaintext.length || index === first; index++) {
+    if (index >= header.chunkCount) throw new Ygg1Error("invalid-argument", "past the last chunk");
     const span = chunkSpan(header, index);
     const end = offset + span.end - span.start - TAG_BYTES;
     if (end > plaintext.length) throw new Ygg1Error("invalid-argument", "a chunk is cut short");
-    const chunk = encryptChunk(key, assetId, header, index, plaintext.subarray(offset, end));
-    sealed.push(chunk);
-    length += chunk.length;
+    const chunk = plaintext.subarray(offset, end);
+    const expected = chunkDigests.subarray(index * DIGEST_BYTES, (index + 1) * DIGEST_BYTES);
+    const digest = await plaintextDigest(chunk);
+    if (!digest.every((byte, i) => byte === expected[i])) {
+      throw new Ygg1Error("invalid-argument", "a chunk differs from the sealed plaintext");
+    }
+    chunks.push(chunk);
     offset = end;
   }
-  const out = new Uint8Array(length);
+  const sealed = chunks.map((chunk, i) => encryptChunk(key, assetId, header, first + i, chunk));
+  const out = new Uint8Array(sealed.reduce((length, chunk) => length + chunk.length, 0));
   let offset = 0;
   for (const chunk of sealed) {
     out.set(chunk, offset);

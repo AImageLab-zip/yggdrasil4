@@ -2,7 +2,7 @@
  * Encrypting what an upload writes, in the crypto worker (architecture §4.2, §4.7): `enc_meta`
  * documents (`entity-meta-v1`) and asset containers. An asset's container is never held whole:
  * the worker hashes it once for the slot, then the upload client asks for ranges, which the
- * worker seals again from the plaintext under the same header.
+ * worker seals again under the header it made and kept, only from the plaintext it sealed.
  */
 import {
   type AssetHeader,
@@ -102,7 +102,6 @@ export async function sealAssetSource(
   const encMeta = await sealMeta(projectId, id, meta, seriesId);
   if (encMeta.epoch !== sealed.epoch) throw staleEpoch();
   const header = await parseAssetHeader(sealed.header);
-  const ref = { id, epoch: sealed.epoch, keyMode: "derived" as const };
   return {
     slot: {
       id,
@@ -112,8 +111,10 @@ export async function sealAssetSource(
       chunkSize: CHUNK_SIZE,
       encMeta,
     },
+    // The worker seals ranges under the header it made, from this plaintext only (G2-L1).
     read: containerReader(header, sealed.plaintext, (first, chunks) =>
-      worker.encryptChunks(projectId, ref, header.bytes, first, chunks),
+      worker.encryptChunks(projectId, sealed.seal, first, chunks),
     ),
+    release: () => void worker.releaseAsset(sealed.seal),
   };
 }
