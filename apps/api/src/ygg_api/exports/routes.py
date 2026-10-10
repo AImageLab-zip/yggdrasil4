@@ -4,7 +4,8 @@ Creation is staged, since a large export carries millions of key grants:
 
 1. ``POST …/exports`` makes a draft: the export worker, the destination (one the worker's
    descriptor lists), the days to keep the archive (1 to 30, default 7) and the parameters, sealed
-   at the current epoch as an `export-parameters` small object granted to the worker.
+   at the current epoch as a `bound-export-parameters` small object (bound to the export ID,
+   which the admin's client chooses, and the destination; YGG1 1.2) granted to the worker.
 2. ``POST …/exports/{id}/inputs`` adds up to 10,000 objects per request, each with its key
    granted to the worker. The server checks that each is a live object of the project of the
    stated kind (complete assets only; annotations at their current revision), that the grant
@@ -75,9 +76,9 @@ class ExportCreateRequest(ApiModel):
     days: Days = DEFAULT_DAYS
     """How long the archive is kept once ready."""
     parameters: GrantedPayload
-    """The parameters (formats, selected tasks, labels and statuses, licence, card text): an
-    `export-parameters` small object sealed at the current epoch, its key granted to the
-    worker."""
+    """The parameters (formats, selected tasks, labels and statuses, licence, card text): a
+    `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
+    and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."""
 
 
 class ExportInputIn(ApiModel):
@@ -89,7 +90,7 @@ class ExportInputIn(ApiModel):
     epoch: Epoch
     """The epoch of the object's key, which the grant binds."""
     grant: epochs.SealedKey
-    """The object key HPKE-sealed to the worker (`bound-object-key-grant`)."""
+    """The object key HPKE-sealed to the worker for this export (`export-key-grant`, YGG1 1.2)."""
 
 
 class ExportInputsRequest(ApiModel):

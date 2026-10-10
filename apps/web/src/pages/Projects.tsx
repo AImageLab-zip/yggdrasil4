@@ -4,11 +4,16 @@ import { Badge, buttonClasses, EmptyState } from "@yggdrasil/ui";
 import { FolderOpen, Hourglass, Settings2 } from "lucide-react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import type { Schemas } from "../api/client.ts";
-import { fromBase64, KEYED, keyWorker } from "../crypto/keys.ts";
+import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { invitationsQuery, type Project, projectsQuery } from "../projects/data.ts";
+import {
+  invitationLogQuery,
+  invitationsQuery,
+  type Project,
+  projectsQuery,
+} from "../projects/data.ts";
 import { ProjectBadges, RoleName } from "../projects/ProjectBadges.tsx";
 
 const messages = defineMessages({
@@ -47,25 +52,38 @@ const messages = defineMessages({
 
 type ProjectAdmin = Schemas["ProjectAdmin"];
 
-/** The safety code of this user's keys and an admin's (specs/ygg1 §15). */
-function SafetyCode({ admin }: { admin: ProjectAdmin }) {
+/**
+ * The project safety code of this user's keys and an admin's (specs/ygg1 §15.1): over the root
+ * of the project's log, which this browser verifies and pins first, and with the admin's keys as
+ * that log names them. A forged history, even one listing the real admin's real keys, gives
+ * another code than the admin's app shows (review finding G2-H1).
+ */
+function SafetyCode({ projectId, admin }: { projectId: string; admin: ProjectAdmin }) {
   const code = useQuery({
-    queryKey: [...KEYED, "safety-code", admin.keys.fingerprint],
-    queryFn: () =>
-      keyWorker().safetyCode({
-        x25519: fromBase64(admin.keys.x25519),
-        ed25519: fromBase64(admin.keys.ed25519),
-      }),
+    queryKey: [...KEYED, projectId, "safety-code", admin.keys.userId, admin.keys.fingerprint],
+    queryFn: async ({ client }) => {
+      // A log alert, or a log that does not name this admin, fails here: no code is shown.
+      await client.ensureQueryData(invitationLogQuery(projectId));
+      return keyWorker().memberSafetyCode(projectId, admin.keys.userId, { admin: true });
+    },
+    retry: false,
   });
+  const intl = useIntl();
   return (
     <li
       className="flex flex-wrap items-baseline gap-x-2 text-xs"
       data-guide="invitation-safety-code"
     >
       <span>{admin.email}</span>
-      <span className="font-mono" translate="no">
-        {code.data ?? "…"}
-      </span>
+      {code.isError ? (
+        <span role="alert" className="text-error-fg">
+          {errorMessage(intl, code.error)}
+        </span>
+      ) : (
+        <span className="font-mono" translate="no">
+          {code.data ?? "…"}
+        </span>
+      )}
     </li>
   );
 }
@@ -129,7 +147,11 @@ function Invitations() {
                 </p>
                 <ul className="flex flex-col gap-0.5">
                   {invitation.admins.map((admin) => (
-                    <SafetyCode key={admin.keys.userId} admin={admin} />
+                    <SafetyCode
+                      key={admin.keys.userId}
+                      projectId={invitation.projectId}
+                      admin={admin}
+                    />
                   ))}
                 </ul>
               </>

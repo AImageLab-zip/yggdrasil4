@@ -103,6 +103,12 @@ const moreTargetsMessage = defineMessage<{ count: number }>({
   defaultMessage: "and {count} more",
 });
 
+const parametersUnbound = defineMessage({
+  id: "processors.jobs.parametersUnbound",
+  defaultMessage:
+    "These parameters predate YGG1 1.2 and are not bound to this job: the server could have taken them from another job.",
+});
+
 const parametersMismatch = defineMessage<{ count: number }>({
   id: "processors.jobs.parametersMismatch",
   defaultMessage:
@@ -207,6 +213,11 @@ function JobDetails({ project, job, userId }: { project: Project; job: Job; user
           ) : (
             <p className="text-sm text-fg-muted">
               <FormattedMessage {...messages.noParameters} />
+            </p>
+          )}
+          {parameters.data && !parameters.data.bound && (
+            <p className="text-sm text-warn-fg" data-guide="job-parameters-unbound">
+              {intl.formatMessage(parametersUnbound)}
             </p>
           )}
           {parameters.data && parameters.data.mismatched > 0 && (

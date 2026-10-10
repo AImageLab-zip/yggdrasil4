@@ -320,8 +320,10 @@ class _Export:
     # --- Opening ------------------------------------------------------------------------------
 
     def open_grant(self, object_id: str, access: dict[str, Any]) -> bytes:
-        """A key the admin's client granted for this export (YGG1 1.1 §6.1), bound to the root
-        of the log this worker replayed against its anchor."""
+        """A key the admin's client granted for this export (YGG1 1.2 §6.1, `export-key-grant`):
+        bound to the root of the log this worker replayed against its anchor and to the export
+        of the lease, so a grant made for another export, or for a job (`bound-object-key-grant`),
+        does not open (review finding G2-H2)."""
         if "grant" not in access:
             raise TrustError(f"{object_id} comes without a grant; exports are per-job")
         epoch = int(access["epoch"])
@@ -329,29 +331,38 @@ class _Export:
             return open_key(
                 self.worker.keys.x25519_private,
                 _unb64(access["grant"]),
-                purpose="bound-object-key-grant",
+                purpose="export-key-grant",
                 subject_id=object_id,
                 epoch=epoch,
                 root=self.worker.runner.context.state.root,
+                export_id=self.export_id,
             )
         except Ygg1Error as error:
             raise TrustError(
-                f"the key granted for {object_id} does not open under this project's root "
-                f"({error.code})"
+                f"the key granted for {object_id} does not open for export {self.export_id} "
+                f"under this project's root ({error.code})"
             ) from None
 
     def parameters(self) -> Parameters:
+        """The admin's choices (YGG1 1.2 §4.3): bound to the export ID and the destination of
+        the lease, so parameters served for another export, or for this one with another
+        destination, do not open (review finding G2-H2); nor does a 1.1 `export-parameters`
+        object, bound to the project only."""
         granted = self.lease["parameters"]
         key = self.open_grant(granted["id"], {"epoch": granted["epoch"], "grant": granted["key"]})
+        destination = str(self.lease["destination"])
         try:
             plaintext = open_bound_object(
                 key,
                 _unb64(granted["ciphertext"]),
-                BoundContext.project_text("export-parameters", self.project),
+                BoundContext.export_parameters(self.project, self.export_id, destination),
                 object_id=granted["id"],
             )
         except Ygg1Error as error:
-            raise TrustError(f"the export's parameters do not verify ({error.code})") from None
+            raise TrustError(
+                f"the export's parameters do not verify for export {self.export_id} to the "
+                f"{destination} destination ({error.code})"
+            ) from None
         try:
             params = Parameters.parse(json.loads(plaintext))
         except (ValueError, native.ParameterError) as error:

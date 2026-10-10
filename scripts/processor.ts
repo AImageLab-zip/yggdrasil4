@@ -27,8 +27,8 @@ import {
   openBoundObject,
   openKey,
   ready,
+  sealBoundObject,
   sealKey,
-  sealSmallObject,
   uuidv7,
   verifyOutput,
   wrapEpochKeyForProcessor,
@@ -302,6 +302,8 @@ async function job(values: Record<string, string | string[] | boolean | undefine
     }
   }
   const epoch = project.log.epoch;
+  // The job's ID, chosen here: its parameters are bound to it (YGG1 1.2 §4.2).
+  const jobId = uuidv7();
   const parametersId = uuidv7();
   const epochKey = keys.get(epoch);
   if (!epochKey) throw new Error(`no key of epoch ${epoch}`);
@@ -311,6 +313,7 @@ async function job(values: Record<string, string | string[] | boolean | undefine
     await api.POST("/v1/projects/{project_id}/jobs", {
       params: { path: { project_id: project.id } },
       body: {
+        id: jobId,
         processor: processorId,
         targets: targets.map((id) => ({ kind: "series" as const, id })),
         ...(registration.access === "per-job" ? { grants } : {}),
@@ -326,8 +329,8 @@ async function job(values: Record<string, string | string[] | boolean | undefine
             }),
           ),
           ciphertext: toBase64(
-            sealSmallObject(parametersKey, parameters, {
-              type: "job-parameters",
+            sealBoundObject(parametersKey, parameters, {
+              context: { type: "bound-job-parameters", projectId: project.id, jobId },
               objectId: parametersId,
             }),
           ),

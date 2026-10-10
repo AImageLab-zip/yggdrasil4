@@ -180,6 +180,8 @@ async function start(apiUrl: string, values: Values): Promise<void> {
   if (!registration?.active) fail(`no active export worker ${workerId} in the signed log`);
   const keys = await project.epochKeys();
   const root = project.log.root;
+  // The export's ID comes first: its parameters and every grant are bound to it (YGG1 1.2).
+  const exportId = uuidv7();
 
   /** The object's key, as an admin's client has it: derived (member-written) or sealed to the
    * epoch (processor-written). */
@@ -206,10 +208,11 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     epoch,
     grant: toBase64(
       await sealKey(registration.x25519, await objectKey(id, epoch, sealed), {
-        purpose: "bound-object-key-grant",
+        purpose: "export-key-grant",
         subjectId: id,
         epoch,
         root,
+        exportId,
       }),
     ),
   });
@@ -268,7 +271,8 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     }
   }
 
-  // The parameters (specs/export/parameters-v1), sealed as `export-parameters` and granted.
+  // The parameters (specs/export/parameters-v1), sealed as `bound-export-parameters` (bound to
+  // the export and its destination) and granted for the export.
   const epoch = project.log.epoch;
   const parametersId = uuidv7();
   const parametersKey = await objectKey(parametersId, epoch);
@@ -281,6 +285,7 @@ async function start(apiUrl: string, values: Values): Promise<void> {
     await api.POST("/v1/projects/{project_id}/exports", {
       params: { path },
       body: {
+        id: exportId,
         worker: workerId,
         destination,
         days,
@@ -289,15 +294,21 @@ async function start(apiUrl: string, values: Values): Promise<void> {
           epoch,
           key: toBase64(
             await sealKey(registration.x25519, parametersKey, {
-              purpose: "bound-object-key-grant",
+              purpose: "export-key-grant",
               subjectId: parametersId,
               epoch,
               root,
+              exportId,
             }),
           ),
           ciphertext: toBase64(
             sealBoundObject(parametersKey, encoder.encode(JSON.stringify(parameters)), {
-              context: { type: "export-parameters", projectId: project.id },
+              context: {
+                type: "bound-export-parameters",
+                projectId: project.id,
+                exportId,
+                destination,
+              },
               objectId: parametersId,
             }),
           ),

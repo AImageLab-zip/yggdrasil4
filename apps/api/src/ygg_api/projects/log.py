@@ -167,9 +167,16 @@ async def list_log(
     limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
 ) -> list[LogEntry]:
     """The signed log in order, for clients to replay and verify (specs/ygg1 §14)."""
+    return await entries(db, access.project.id, after, limit)
+
+
+async def entries(
+    db: AsyncSession, project_id: uuid.UUID, after: int, limit: int
+) -> list[LogEntry]:
+    """Up to ``limit`` records of the project's log after ``after``, in order."""
     rows = await db.scalars(
         select(LogRecord)
-        .where(LogRecord.project_id == access.project.id, LogRecord.seq > after)
+        .where(LogRecord.project_id == project_id, LogRecord.seq > after)
         .order_by(LogRecord.seq)
         .limit(limit)
     )

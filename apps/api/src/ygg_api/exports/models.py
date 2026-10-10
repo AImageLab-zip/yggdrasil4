@@ -112,8 +112,8 @@ class Export(IdMixin, TimestampMixin, Base):
     days: Mapped[int]
     """How long the archive is kept once ready, 1 to 30 days."""
     parameters: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    """A `GrantedPayload`: an `export-parameters` small object and its key sealed to the worker;
-    opaque to the server."""
+    """A `GrantedPayload`: a `bound-export-parameters` small object (YGG1 1.2; `export-parameters`
+    before) and its key sealed to the worker; opaque to the server."""
     lease_id: Mapped[uuid.UUID | None]
     """The current (or last) lease; calls with another lease ID are fenced out."""
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -231,7 +231,7 @@ class ExportInput(Base):
     epoch: Mapped[int]
     """The epoch of the object's key, which the grant binds."""
     grant: Mapped[bytes] = mapped_column(LargeBinary)
-    """The object key HPKE-sealed to the worker (`bound-object-key-grant`)."""
+    """The object key HPKE-sealed to the worker (`export-key-grant` since YGG1 1.2)."""
 
 
 class BundledWorker(Base):

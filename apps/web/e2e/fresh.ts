@@ -40,7 +40,6 @@ import {
   rotateEpoch,
   sealBoundObject,
   sealKey,
-  sealSmallObject,
   signRecord,
   uuidv7,
   wrapEpochKeyFor,
@@ -642,12 +641,15 @@ export class FreshProject {
       }
       grants.push(await grant(asset.id, asset.encMeta.epoch));
     }
+    // The job's ID, chosen here: its parameters are bound to it (YGG1 1.2 §4.2).
+    const jobId = uuidv7();
     const parametersId = uuidv7();
     const parametersKey = await this.objectKey(parametersId);
     const job = ok(
       await api.POST("/v1/projects/{project_id}/jobs", {
         params: this.params,
         body: {
+          id: jobId,
           processor: processor.id,
           targets: [{ kind: "series", id: seriesId }],
           grants,
@@ -663,8 +665,8 @@ export class FreshProject {
               }),
             ),
             ciphertext: toBase64(
-              sealSmallObject(parametersKey, new TextEncoder().encode(JSON.stringify(parameters)), {
-                type: "job-parameters",
+              sealBoundObject(parametersKey, new TextEncoder().encode(JSON.stringify(parameters)), {
+                context: { type: "bound-job-parameters", projectId: this.id, jobId },
                 objectId: parametersId,
               }),
             ),

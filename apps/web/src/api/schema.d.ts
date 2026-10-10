@@ -762,6 +762,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/invitations/{project_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Invitation Log
+         * @description The signed log of a project the caller was invited to and still waits on, as members
+         *     read it (``GET /v1/projects/{id}/log``). The invitee's client replays it and pins its root,
+         *     so that the project safety codes it shows for the admins bind that root (specs/ygg1 §15.1,
+         *     review finding G2-H1). Holds only what the log already shows the invitee once admitted.
+         */
+        get: operations["me_invitation_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/keys": {
         parameters: {
             query?: never;
@@ -4074,9 +4097,9 @@ export interface components {
              */
             id?: string | null;
             /**
-             * @description The parameters (formats, selected tasks, labels and statuses, licence, card text): an
-             *     `export-parameters` small object sealed at the current epoch, its key granted to the
-             *     worker.
+             * @description The parameters (formats, selected tasks, labels and statuses, licence, card text): a
+             *     `bound-export-parameters` small object sealed at the current epoch, bound to the export ID
+             *     and the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2).
              */
             parameters: components["schemas"]["GrantedPayload"];
             /**
@@ -4223,7 +4246,7 @@ export interface components {
             epoch: number;
             /**
              * Grant
-             * @description The object key HPKE-sealed to the worker (`bound-object-key-grant`).
+             * @description The object key HPKE-sealed to the worker for this export (`export-key-grant`, YGG1 1.2).
              */
             grant: string;
             /**
@@ -9122,6 +9145,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingMembership"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_invitation_log: {
+        parameters: {
+            query?: {
+                /** @description Return records after this `seq`. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogEntry"][];
                 };
             };
             /** @description Client error */

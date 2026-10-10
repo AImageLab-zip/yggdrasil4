@@ -37,7 +37,7 @@ const messages = defineMessages({
   resetHow: {
     id: "project.reset.how",
     defaultMessage:
-      "Call or meet the admin; do not rely on a message sent through this site. Ask them to open the project's Members page, choose Safety code in your row's actions and read you the code. Type it below: the reset goes ahead only if it matches the code of your keys and that admin's keys in the history.",
+      "Call or meet the admin; do not rely on a message sent through this site. Ask them to open the project's Members page, choose Safety code in your row's actions and read you the code. Type it below: the reset goes ahead only if it matches the code of your keys, that admin's keys and the project's history from its start.",
   },
   admin: { id: "project.reset.admin", defaultMessage: "Admin" },
   noAdmins: {

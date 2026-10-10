@@ -14,8 +14,8 @@ import {
   openBoundObject,
   openSmallObject,
   parametersHash,
+  sealBoundObject,
   sealKey,
-  sealSmallObject,
   uuidv7,
   Ygg1Error,
 } from "@yggdrasil/crypto";
@@ -60,23 +60,29 @@ export type OpenedLogEntry =
   | { readonly id: string; readonly entry: JobLogEntry }
   | { readonly id: string; readonly error: string };
 
-/** Each object's key sealed to `x25519` for the epoch of the object's key, bound to `root` (§6.1). */
+/**
+ * Each object's key sealed to `x25519` for the epoch of the object's key, bound to `root` (§6.1):
+ * for a job (`bound-object-key-grant`), or, with `exportId`, for that export only
+ * (`export-key-grant`, YGG1 1.2; review finding G2-H2).
+ */
 export async function grantKeys(
   x25519: Uint8Array,
   root: Uint8Array,
   objects: readonly ObjectKeyRef[],
   keyOf: ObjectKeyOf,
+  exportId?: string,
 ): Promise<Grant[]> {
   const grants: Grant[] = [];
   for (const ref of objects) {
     const key = await keyOf(ref);
     try {
-      const sealed = await sealKey(x25519, key, {
-        purpose: "bound-object-key-grant",
-        subjectId: ref.id,
-        epoch: ref.epoch,
-        root,
-      });
+      const sealed = await sealKey(
+        x25519,
+        key,
+        exportId === undefined
+          ? { purpose: "bound-object-key-grant", subjectId: ref.id, epoch: ref.epoch, root }
+          : { purpose: "export-key-grant", subjectId: ref.id, epoch: ref.epoch, root, exportId },
+      );
       grants.push({ object: ref.id, epoch: ref.epoch, key: sealed });
     } finally {
       key.fill(0);
@@ -85,31 +91,54 @@ export async function grantKeys(
   return grants;
 }
 
+/** What a job's or an export's parameters are bound to (YGG1 1.2 §4.2, §4.3). */
+export type ParametersOf =
+  | { readonly projectId: string; readonly jobId: string }
+  | { readonly projectId: string; readonly exportId: string; readonly destination: string };
+
 /**
  * `plaintext` (the parameters' JSON) under its object key, derived from the epoch secret like
  * every member-written object (`keyOf`, YGG1 §4.2), and that key granted to `x25519` for `epoch`.
  * Every member can therefore open the parameters and check a result's `parametersHash`.
+ *
+ * The parameters are bound to what they are for (YGG1 1.2): a job's to its ID
+ * (`bound-job-parameters`, G2-L3), an export's to its ID and destination
+ * (`bound-export-parameters`, granted with `export-key-grant`, G2-H2). Both IDs are chosen by
+ * the client before it seals.
  */
 export async function sealParameters(
   x25519: Uint8Array,
   root: Uint8Array,
   epoch: number,
+  of: ParametersOf,
   plaintext: Uint8Array,
   keyOf: ObjectKeyOf,
 ): Promise<GrantedParameters> {
   const id = uuidv7();
   const key = await keyOf({ id, epoch, keyMode: "derived" });
   try {
+    const forExport = "exportId" in of;
     return {
       id,
       epoch,
-      key: await sealKey(x25519, key, {
-        purpose: "bound-object-key-grant",
-        subjectId: id,
-        epoch,
-        root,
+      key: await sealKey(
+        x25519,
+        key,
+        forExport
+          ? { purpose: "export-key-grant", subjectId: id, epoch, root, exportId: of.exportId }
+          : { purpose: "bound-object-key-grant", subjectId: id, epoch, root },
+      ),
+      ciphertext: sealBoundObject(key, plaintext, {
+        context: forExport
+          ? {
+              type: "bound-export-parameters",
+              projectId: of.projectId,
+              exportId: of.exportId,
+              destination: of.destination,
+            }
+          : { type: "bound-job-parameters", projectId: of.projectId, jobId: of.jobId },
+        objectId: id,
       }),
-      ciphertext: sealSmallObject(key, plaintext, { type: "job-parameters", objectId: id }),
     };
   } finally {
     key.fill(0);
@@ -128,28 +157,62 @@ export interface OpenedParameters {
   /** The parameters' JSON text; empty for a job without parameters. */
   readonly text: string;
   readonly parametersHash: string;
+  /**
+   * Whether the parameters are bound to this job (`bound-job-parameters`, YGG1 1.2). False for
+   * a `job-parameters` object of a job created before 1.2, which the server could have taken
+   * from another job (review finding G2-L3); true for a job without parameters.
+   */
+  readonly bound: boolean;
 }
 
-/**
- * Opens a job's parameters under their derived key and computes their `parametersHash`
- * (HMAC-SHA256 under that key, YGG1 §4.2; review finding L20). `null` is a job without
- * parameters. Parameters sealed under a random key (before WP-50) cannot be opened by members:
- * `authentication-failed`.
- */
-export async function openParameters(
-  parameters: StoredParameters | null,
-  keyOf: ObjectKeyOf,
-): Promise<OpenedParameters> {
-  if (parameters === null) return { text: "", parametersHash: NO_PARAMETERS_HASH };
-  const key = await keyOf({ id: parameters.id, epoch: parameters.epoch, keyMode: "derived" });
+/** The plaintext of a job's parameters: bound to `jobId`, else (before 1.2) a version 1 object. */
+function openJobParameters(
+  key: Uint8Array,
+  projectId: string,
+  jobId: string,
+  parameters: StoredParameters,
+): { plaintext: Uint8Array; bound: boolean } {
   try {
+    const context = { type: "bound-job-parameters" as const, projectId, jobId };
+    const plaintext = openBoundObject(key, parameters.ciphertext, {
+      context,
+      objectId: parameters.id,
+    });
+    return { plaintext, bound: true };
+  } catch (error) {
+    // Parameters of another job fail authentication; only a version 1 object is malformed here.
+    if (!(error instanceof Ygg1Error) || error.code !== "malformed") throw error;
     const plaintext = openSmallObject(key, parameters.ciphertext, {
       type: "job-parameters",
       objectId: parameters.id,
     });
+    return { plaintext, bound: false };
+  }
+}
+
+/**
+ * Opens job `jobId`'s parameters under their derived key and computes their `parametersHash`
+ * (HMAC-SHA256 under that key, YGG1 §4.2; review finding L20). `null` is a job without
+ * parameters. Since YGG1 1.2 they are bound to the job: another job's do not open
+ * (`authentication-failed`); a version 1 `job-parameters` object (a job created before 1.2)
+ * opens with `bound: false`. Parameters sealed under a random key (before WP-50) cannot be
+ * opened by members: `authentication-failed`.
+ */
+export async function openParameters(
+  projectId: string,
+  jobId: string,
+  parameters: StoredParameters | null,
+  keyOf: ObjectKeyOf,
+): Promise<OpenedParameters> {
+  if (parameters === null) {
+    return { text: "", parametersHash: NO_PARAMETERS_HASH, bound: true };
+  }
+  const key = await keyOf({ id: parameters.id, epoch: parameters.epoch, keyMode: "derived" });
+  try {
+    const { plaintext, bound } = openJobParameters(key, projectId, jobId, parameters);
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
-      return { text, parametersHash: parametersHash(key, plaintext) };
+      return { text, parametersHash: parametersHash(key, plaintext), bound };
     } finally {
       plaintext.fill(0);
     }

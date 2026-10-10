@@ -55,6 +55,7 @@ import {
   openSmallObject,
   openUnderDeviceKey,
   type ProcessorAccess,
+  projectSafetyCode,
   type RecordBody,
   recordHash,
   replayLog,
@@ -63,15 +64,12 @@ import {
   type SlotKind,
   type SlotSecret,
   type StoredKeys,
-  safetyCode,
   sealBoundObject,
-  sealKey,
   sealUnderDeviceKey,
   signBundleUpdate,
   signRecord,
   trustStoreKey,
   unlockBundle,
-  uuidv7,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
   Ygg1Error,
@@ -103,7 +101,7 @@ import {
   getIndexParts,
   putIndexSnapshot,
 } from "./indexCache.ts";
-import { keyChanges } from "./keyChanges.ts";
+import { keyChanges, pendingRotation } from "./keyChanges.ts";
 import { labelmapDrafts, type OpenedLabelmapDraft } from "./labelmapDrafts.ts";
 import {
   type Grant,
@@ -350,8 +348,10 @@ export type KeyErrorCode =
   | "no-alert"
   /** A trust reset whose log does not replay from `seq` 1, or names no such admin. */
   | "reset-refused"
-  /** The safety code entered for a trust reset is not the one of these keys. */
-  | "safety-code-mismatch";
+  /** The project safety code entered for a trust reset is not the one of these keys and root. */
+  | "safety-code-mismatch"
+  /** A removal waits for its rotation in the verified log: nothing new is sealed (G2-I2). */
+  | "rotation-pending";
 
 function keyError(code: KeyErrorCode, message: string): RpcError {
   return new RpcError(code, message, "KeyError");
@@ -596,6 +596,27 @@ function processorOf(state: LogState, processorId: string, access?: ProcessorAcc
   return entry;
 }
 
+/** The manifest entry ID of export workers (specs/export/api-v1.md). */
+const EXPORT_ENTRY = "export";
+
+/** An active processor that runs jobs: never an export worker, whose grants are export-bound. */
+function jobProcessorOf(state: LogState, processorId: string, access?: ProcessorAccess) {
+  const entry = processorOf(state, processorId, access);
+  if (entry.entryId === EXPORT_ENTRY) {
+    throw keyError("no-processor", "the registration is an export worker, which runs no jobs");
+  }
+  return entry;
+}
+
+/** An active export worker of the verified log (entry `export`, per-job access). */
+function exportWorkerOf(state: LogState, workerId: string) {
+  const entry = processorOf(state, workerId, "per-job");
+  if (entry.entryId !== EXPORT_ENTRY) {
+    throw keyError("no-processor", "the registration is not an export worker");
+  }
+  return entry;
+}
+
 /** What `loadIndex` returns: the snapshot and the deltas written on top of it, in order. */
 export interface KeptIndex {
   readonly snapshot: Uint8Array<ArrayBuffer>;
@@ -806,11 +827,34 @@ export function createKeyService() {
     }
   }
 
-  /** The safety code of the unlocked identity and `other` (§15). */
-  function safetyCodeWith(other: IdentityPublicKeys): Promise<string> {
+  /**
+   * The project safety code of the unlocked identity and `other` within the project whose log
+   * root is `root` (§15.1, YGG1 1.2): it binds the root this client replayed, so a forged
+   * history of the project that lists the real people's real keys gives another code (review
+   * finding G2-H1).
+   */
+  function safetyCodeWith(root: Uint8Array, other: IdentityPublicKeys): Promise<string> {
     const { identity } = requireUnlocked();
     const own = { x25519: identity.x25519.publicKey, ed25519: identity.ed25519.publicKey };
-    return safetyCode(own, other);
+    return projectSafetyCode(root, own, other);
+  }
+
+  /**
+   * The current epoch of a project this client may seal new data under: refused
+   * (`rotation-pending`) while the replayed log shows a removal of a member or a full-project
+   * processor not followed by its rotation (specs/ygg1 §12.5, review finding G2-I2), since the
+   * removed party still holds that epoch's key.
+   */
+  function sealingEpoch(project: VerifiedProject): number {
+    const { state, history } = project.trust;
+    const pending = history ? pendingRotation(history, state) : null;
+    if (pending) {
+      throw keyError(
+        "rotation-pending",
+        `record ${pending.seq} removed ${pending.subjectId} without the rotation it requires`,
+      );
+    }
+    return state.epoch;
   }
 
   /** The current epoch's key, which an admin needs to wrap or rotate. */
@@ -838,7 +882,7 @@ export function createKeyService() {
       return {
         kind: "confirm",
         reason: "trust-unreadable",
-        safetyCode: await safetyCodeWith(candidate),
+        safetyCode: await safetyCodeWith(state.root, candidate),
       };
     }
     const ofOthers = [...seen].some(
@@ -849,7 +893,7 @@ export function createKeyService() {
     return {
       kind: "confirm",
       reason: ofOthers ? "keys-of-another" : member ? "key-change" : "known-person",
-      safetyCode: await safetyCodeWith(candidate),
+      safetyCode: await safetyCodeWith(state.root, candidate),
     };
   }
 
@@ -930,8 +974,11 @@ export function createKeyService() {
     if (keys?.role !== "admin") {
       throw keyError("reset-refused", "the log names no such admin");
     }
+    // The project safety code over the root just replayed (§14.2, §15.1): the admin's app
+    // computes it over the root it pinned, so a forged history, even one listing the real
+    // admin's real keys, gives another code and is not pinned (review finding G2-H1).
     const digits = (code: string) => code.replace(/\D/g, "");
-    if (digits(admin.code) !== digits(await safetyCodeWith(keys))) {
+    if (digits(admin.code) !== digits(await safetyCodeWith(state.root, keys))) {
       throw keyError("safety-code-mismatch", "the safety code is not the one of these keys");
     }
     const done: TrustReset = {
@@ -1244,7 +1291,7 @@ export function createKeyService() {
     ): Promise<{ epoch: number; sealed: Uint8Array }> {
       const project = requireProject(projectId);
       const ref = bound(projectId, object);
-      const { epoch } = project.trust.state;
+      const epoch = sealingEpoch(project);
       const key = deriveObjectKey(await secretOf(projectId, project, epoch), object.objectId);
       try {
         return { epoch, sealed: sealBoundObject(key, plaintext, ref) };
@@ -1431,7 +1478,7 @@ export function createKeyService() {
       plaintext: Uint8Array<ArrayBuffer>,
     ): Promise<SealedAsset & { epoch: number; plaintext: Uint8Array<ArrayBuffer> }> {
       const project = requireProject(projectId);
-      const { epoch } = project.trust.state;
+      const epoch = sealingEpoch(project);
       const key = await objectKey(projectId, project, { id: assetId, epoch, keyMode: "derived" });
       try {
         const sealed = await sealAsset(key, assetId, epoch, plaintext);
@@ -1606,10 +1653,11 @@ export function createKeyService() {
     },
 
     /**
-     * Clears the alert of a project after the member compared a safety code with an admin
-     * (specs/ygg1 §15): `entries` is the whole log from `seq` 1, replayed as a first contact; the
-     * admin (`userId`, as the server lists them) must be an admin of that log, and `code` the
-     * safety code of the member's keys and the admin's keys there, as the admin's app shows it.
+     * Clears the alert of a project after the member compared a project safety code with an
+     * admin (specs/ygg1 §14.2, §15.1): `entries` is the whole log from `seq` 1, replayed as a
+     * first contact; the admin (`userId`, as the server lists them) must be an admin of that
+     * log, and `code` the project safety code of the member's keys and the admin's keys over
+     * that log's root, as the admin's app shows it over the root it pinned.
      * Then the root and head are pinned again and the reset is recorded on this device. A
      * mismatched code (`safety-code-mismatch`) changes nothing: the project stays blocked.
      */
@@ -1621,16 +1669,23 @@ export function createKeyService() {
       return serialized(projectId, () => reset(projectId, entries, admin));
     },
 
-    /** The safety code of the unlocked identity and a member of the verified log (§15). */
-    async memberSafetyCode(projectId: string, userId: string): Promise<string> {
-      const member = requireProject(projectId).trust.state.members.get(userId);
+    /**
+     * The project safety code (§15.1) of the unlocked identity and a member of the verified
+     * log, over the root this browser pinned for the project. With `admin`, the member must be
+     * an admin there: the invitee's side of a comparison (the Projects page).
+     */
+    async memberSafetyCode(
+      projectId: string,
+      userId: string,
+      options: { readonly admin?: boolean } = {},
+    ): Promise<string> {
+      const { state } = requireProject(projectId).trust;
+      const member = state.members.get(userId);
       if (!member) throw keyError("record-refused", "not a member of the verified log");
-      return safetyCodeWith(member);
-    },
-
-    /** The safety code of the unlocked identity and another person's public keys (§15). */
-    safetyCode(other: IdentityPublicKeys): Promise<string> {
-      return safetyCodeWith(other);
+      if (options.admin && member.role !== "admin") {
+        throw keyError("record-refused", "not an admin of the verified log");
+      }
+      return safetyCodeWith(state.root, member);
     },
 
     /**
@@ -1814,7 +1869,8 @@ export function createKeyService() {
     /**
      * Grants a per-job processor the keys of a job's input objects (specs/ygg1 §6.1): each
      * object key, derived or opened, sealed to the processor's registered X25519 key for the
-     * epoch of the object's key.
+     * epoch of the object's key (`bound-object-key-grant`). Never to an export worker, whose
+     * grants are bound to one export (`grantExportKeys`).
      */
     async grantKeys(
       projectId: string,
@@ -1823,76 +1879,102 @@ export function createKeyService() {
     ): Promise<Grant[]> {
       const project = requireProject(projectId);
       const { state } = project.trust;
-      const entry = processorOf(state, processorId, "per-job");
+      const entry = jobProcessorOf(state, processorId, "per-job");
       return grantKeys(entry.x25519, state.root, objects, (ref) =>
         objectKey(projectId, project, ref),
       );
     },
 
-    /** A job's parameters (JSON text bytes) under their derived key, granted to the processor. */
+    /**
+     * Grants an export worker the keys of an export's inputs for that export only
+     * (`export-key-grant`, YGG1 1.2 §6.1; review findings G2-H2, G2-M5): the registration must
+     * be an export worker (entry `export`) of the verified log, and `exportId` the ID this
+     * client chose for the export. A grant does not open in any other export.
+     */
+    async grantExportKeys(
+      projectId: string,
+      workerId: string,
+      exportId: string,
+      objects: readonly ObjectKeyRef[],
+    ): Promise<Grant[]> {
+      const project = requireProject(projectId);
+      const { state } = project.trust;
+      const entry = exportWorkerOf(state, workerId);
+      return grantKeys(
+        entry.x25519,
+        state.root,
+        objects,
+        (ref) => objectKey(projectId, project, ref),
+        exportId,
+      );
+    },
+
+    /**
+     * Job `jobId`'s parameters (JSON text bytes) under their derived key, bound to the job
+     * (`bound-job-parameters`, YGG1 1.2 §4.2) and granted to the processor. `jobId` is the
+     * UUIDv7 the client chose and sends with the job.
+     */
     async sealJobParameters(
       projectId: string,
       processorId: string,
+      jobId: string,
       plaintext: Uint8Array,
     ): Promise<GrantedParameters> {
       const project = requireProject(projectId);
       const { state } = project.trust;
-      const entry = processorOf(state, processorId);
-      return sealParameters(entry.x25519, state.root, state.epoch, plaintext, (ref) =>
-        objectKey(projectId, project, ref),
+      const entry = jobProcessorOf(state, processorId);
+      return sealParameters(
+        entry.x25519,
+        state.root,
+        sealingEpoch(project),
+        { projectId, jobId },
+        plaintext,
+        (ref) => objectKey(projectId, project, ref),
       );
     },
 
     /**
      * An export's parameters (`specs/export/parameters-v1` JSON bytes) as the small object
-     * `export-parameters` (specs/ygg1 §4.1): bound to the project, under the key derived for a
-     * new object ID at the current epoch, that key granted to the export worker the verified log
-     * registered (entry `export`, per-job access) and bound to the log's root.
+     * `bound-export-parameters` (YGG1 1.2 §4.3): bound to the export this client chose
+     * (`exportId`) and its `destination`, under the key derived for a new object ID at the
+     * current epoch, that key granted to the export worker the verified log registered (entry
+     * `export`, per-job access) for that export (`export-key-grant`). The worker refuses them
+     * under any other export ID or destination (review finding G2-H2).
      */
     async sealExportParameters(
       projectId: string,
       workerId: string,
+      exportId: string,
+      destination: string,
       plaintext: Uint8Array,
     ): Promise<GrantedParameters> {
       const project = requireProject(projectId);
       const { state } = project.trust;
-      const entry = processorOf(state, workerId, "per-job");
-      if (entry.entryId !== "export") {
-        throw keyError("no-processor", "the registration is not an export worker");
-      }
-      const id = uuidv7();
-      const key = deriveObjectKey(await secretOf(projectId, project, state.epoch), id);
-      try {
-        return {
-          id,
-          epoch: state.epoch,
-          key: await sealKey(entry.x25519, key, {
-            purpose: "bound-object-key-grant",
-            subjectId: id,
-            epoch: state.epoch,
-            root: state.root,
-          }),
-          ciphertext: sealBoundObject(key, plaintext, {
-            context: { type: "export-parameters", projectId },
-            objectId: id,
-            revision: 0,
-          }),
-        };
-      } finally {
-        key.fill(0);
-      }
+      const entry = exportWorkerOf(state, workerId);
+      return sealParameters(
+        entry.x25519,
+        state.root,
+        sealingEpoch(project),
+        { projectId, exportId, destination },
+        plaintext,
+        (ref) => objectKey(projectId, project, ref),
+      );
     },
 
     /**
-     * A job's parameters, opened, with the `parametersHash` its results must state (an HMAC
-     * under the parameters' key, YGG1 §4.2); `null` for a job without parameters.
+     * Job `jobId`'s parameters, opened, with the `parametersHash` its results must state (an
+     * HMAC under the parameters' key, YGG1 §4.2); `null` for a job without parameters. Bound to
+     * the job since YGG1 1.2: another job's do not open; a pre-1.2 object opens unbound.
      */
     async openJobParameters(
       projectId: string,
+      jobId: string,
       parameters: StoredParameters | null,
     ): Promise<OpenedParameters> {
       const project = requireProject(projectId);
-      return openParameters(parameters, (ref) => objectKey(projectId, project, ref));
+      return openParameters(projectId, jobId, parameters, (ref) =>
+        objectKey(projectId, project, ref),
+      );
     },
 
     /**

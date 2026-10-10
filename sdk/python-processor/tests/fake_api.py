@@ -266,8 +266,17 @@ class FakeApi:
         )
         return key, {"epoch": 1, "mode": "sealed", "sealedKey": b64(sealed)}
 
-    def add_job(self, content: bytes, parameters: bytes | None = b'{"gain":3}') -> str:
-        """A queued series job reading one asset holding ``content``."""
+    def add_job(
+        self,
+        content: bytes,
+        parameters: bytes | None = b'{"gain":3}',
+        *,
+        parameters_of: str | None = None,
+        legacy_parameters: bool = False,
+    ) -> str:
+        """A queued series job reading one asset holding ``content``. Its parameters are bound to
+        the job (YGG1 1.2), or to the job ``parameters_of`` (a server swapping them, G2-L3), or a
+        version 1 ``job-parameters`` object with ``legacy_parameters``."""
         job, study, series, asset = uuid7(), uuid7(), uuid7(), uuid7()
         series_key, series_access = self.object_key(series, "derived")
         asset_key, asset_access = self.object_key(asset, "sealed")
@@ -342,6 +351,13 @@ class FakeApi:
                 "ciphertext": b64(
                     seal_small_object(
                         key, parameters, object_type="job-parameters", object_id=parameters_id
+                    )
+                    if legacy_parameters
+                    else seal_bound_object(
+                        key,
+                        parameters,
+                        BoundContext.job_parameters(self.project, parameters_of or job),
+                        object_id=parameters_id,
                     )
                 ),
             }

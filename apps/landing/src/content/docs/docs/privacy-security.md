@@ -33,7 +33,7 @@ The upload screen shows what was removed from each file before you confirm. Pati
 
 ## Membership is signed
 
-Project admins sign every change to a project's membership, keys, manifest and processors. Each browser verifies this signed log and pins the project's first admin on first contact, so the server cannot add a member, swap a key or change the manifest without the clients noticing. When a member's key changes, for example after they lost their devices, an admin compares a short safety code with them out of band before sharing the project key again.
+Project admins sign every change to a project's membership, keys, manifest and processors. Each browser verifies this signed log and pins the project's first admin on first contact, so the server cannot add a member, swap a key or change the manifest without the clients noticing. When a member's key changes, for example after they lost their devices, an admin compares a short safety code with them out of band before sharing the project key again. The code covers both people's keys and the project's signed history from its start, so it also tells whether both see the same project.
 
 ## Processors get the least access that works
 
@@ -62,7 +62,7 @@ Clinical values, pseudonyms, descriptions, images, annotation content and proces
 - **Site scoping** inside a project is enforced by the server only. Every member of a project holds its key.
 - **Removed members** may keep keys or data they cached before removal. Removing a member rotates the project key for new data, but an operator working with a removed member could keep the other members writing under the old key by hiding the rotation from them.
 - **The server delivers the web app.** A malicious operator could ship altered JavaScript. The app's scripts carry Subresource Integrity hashes (the browser does not check those of its workers), the web build is reproducible from a release tag, and releases are signed with published hashes, so anyone can compare what a server sends with the release ([verify what you run](/docs/install/#verify-what-you-run)). Nothing in the browser checks the page itself; self-hosting removes the need to trust another operator.
-- **First contact** with a project or a member's key is trust on first use, and the server can tell which browsers are on first contact. Safety codes let people verify keys out of band.
+- **First contact** with a project or a member's key is trust on first use, and the server can tell which browsers are on first contact. Safety codes let people verify keys and the project's history out of band.
 - **A trusted device** unlocks the keys for anyone who can use that browser profile. Locking only clears the keys from memory; remove the device, or never trust shared computers. Script running in the app on that profile (an injected script, a malicious dependency) could copy the keys for good.
 - **Invitees' email addresses** are in the project's signed history, which every member and processor reads.
 - **A new recovery code keeps the same keys.** Copies of the encrypted keys made before still open with the old code; if an old code may be compromised, ask the operator for a key reset instead.

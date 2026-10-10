@@ -127,14 +127,22 @@ export const latestEventQuery = (projectId: string, action: Schemas["AuditAction
   });
 
 /** The project's log from `after` on, as the worker takes it. */
-export async function fetchLog(projectId: string, after: number): Promise<LogEntryBytes[]> {
+export async function fetchLog(
+  projectId: string,
+  after: number,
+  { invited = false }: { readonly invited?: boolean } = {},
+): Promise<LogEntryBytes[]> {
+  const path = { project_id: projectId };
   const entries = await allPages<Schemas["LogEntry"], number>(
-    async (from) =>
-      unwrap(
-        await api.GET("/v1/projects/{project_id}/log", {
-          params: { path: { project_id: projectId }, query: { after: from, limit: PAGE } },
-        }),
-      ),
+    async (from) => {
+      const query = { after: from, limit: PAGE };
+      // An invitee, not a member yet, reads the same records through its invitation.
+      return unwrap(
+        invited
+          ? await api.GET("/v1/me/invitations/{project_id}/log", { params: { path, query } })
+          : await api.GET("/v1/projects/{project_id}/log", { params: { path, query } }),
+      );
+    },
     (entry) => entry.seq,
     PAGE,
     after,
@@ -189,6 +197,27 @@ export const projectKeysQuery = (projectId: string) =>
     },
     // A wrap of an epoch the fetched log did not reach yet fails, and a log fetched while another
     // sync moved the head is `log-stale`: one retry re-reads the log.
+    retry: 1,
+    staleTime: 60_000,
+  });
+
+/**
+ * The log of a project the user was invited to, verified and pinned in the worker before they
+ * are a member (first contact, specs/ygg1 §14.2), so that the project safety codes the Projects
+ * page shows for its admins bind that root (§15.1, review finding G2-H1). The invitee's client
+ * continues from this head once admitted.
+ */
+export const invitationLogQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: [...KEYED, projectId, "invitation-log"],
+    queryFn: async (): Promise<LogStatus | null> => {
+      const worker = keyWorker();
+      const after = await worker.logCursor(projectId);
+      const entries = await fetchLog(projectId, after, { invited: true });
+      if (after === 0 && entries.length === 0) return null;
+      return worker.syncLog(projectId, after, entries);
+    },
+    // A log fetched while another sync moved the head is `log-stale`: one retry reads it again.
     retry: 1,
     staleTime: 60_000,
   });

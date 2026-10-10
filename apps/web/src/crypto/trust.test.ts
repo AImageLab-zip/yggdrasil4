@@ -7,7 +7,9 @@ import {
   generateIdentity,
   generateRecoveryCode,
   type Identity,
+  projectSafetyCode,
   ready,
+  recordHash,
   safetyCode,
   trustStoreKey,
   uuidv7,
@@ -34,10 +36,14 @@ beforeAll(ready);
 const fromHex = (hex: string) => Uint8Array.from(Buffer.from(hex, "hex"));
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
-/** The code an admin's app shows for this member (§15): the same from either side. */
-function codeOf(admin: Person, bundle: StoredBundle): Promise<string> {
+/**
+ * The project safety code an admin's app shows for this member (§15.1): over the root of `log`,
+ * the one the admin pinned; the same from either side.
+ */
+async function codeOf(admin: Person, bundle: StoredBundle, log: ProjectLog): Promise<string> {
   const { x25519, ed25519 } = admin.identity;
-  return safetyCode(
+  return projectSafetyCode(
+    await recordHash(log.at(1).record),
     { x25519: x25519.publicKey, ed25519: ed25519.publicKey },
     { x25519: bundle.x25519, ed25519: bundle.ed25519 },
   );
@@ -61,7 +67,7 @@ describe("trust reset", () => {
     await expect(
       keys.resetTrust(log.projectId, log.entries, {
         userId: admin.userId,
-        code: await codeOf(admin, bundle),
+        code: await codeOf(admin, bundle, log),
       }),
     ).rejects.toMatchObject({ code: "no-alert" });
 
@@ -70,7 +76,7 @@ describe("trust reset", () => {
     expect(await sync(keys, forked)).toEqual({ alert: "fork" });
 
     // A wrong code, or an account that is no admin of the log, changes nothing.
-    const code = await codeOf(admin, bundle);
+    const code = await codeOf(admin, bundle, log);
     const wrong = code.replace(/^\d/, (d) => String((Number(d) + 1) % 10));
     const mismatch = await rejection(
       keys.resetTrust(log.projectId, forked.entries, { userId: admin.userId, code: wrong }),
@@ -107,6 +113,80 @@ describe("trust reset", () => {
     expect((await again.keyHistory(log.projectId)).resets).toHaveLength(1);
   });
 
+  it("refuses a forged history that lists the real admin's real keys (G2-H1)", async () => {
+    const { keys, bundle } = await member();
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    await log.admit(bundle);
+    await sync(keys, log);
+
+    // The operator forges the project: a ghost admin's genesis, the real admin admitted with
+    // their real keys and made an admin, then the member. A fork alerts the member's browser.
+    const ghost = person();
+    const forged = await ProjectLog.create(ghost, log.projectId);
+    const adminBundle = {
+      userId: admin.userId,
+      x25519: admin.identity.x25519.publicKey,
+      ed25519: admin.identity.ed25519.publicKey,
+    } as StoredBundle;
+    await forged.admit(adminBundle);
+    await forged.append({ type: "role-change", userId: admin.userId, role: "admin" });
+    await forged.admit(bundle);
+    expect(await sync(keys, forged)).toEqual({ alert: "fork" });
+
+    // The member calls the real admin, whose app shows the code over the root it pinned. The
+    // identity code of the two (WP-74) would match: both identities are real.
+    const identityCode = await safetyCode(
+      { x25519: adminBundle.x25519, ed25519: adminBundle.ed25519 },
+      { x25519: bundle.x25519, ed25519: bundle.ed25519 },
+    );
+    for (const code of [await codeOf(admin, bundle, log), identityCode]) {
+      const refused = await rejection(
+        keys.resetTrust(log.projectId, forged.entries, { userId: admin.userId, code }),
+      );
+      expect(refused.code).toBe("safety-code-mismatch");
+    }
+    expect(await sync(await reload(bundle), forged)).toEqual({ alert: "fork" });
+
+    // The forged history's own code is another one: only the operator's history matches it.
+    expect(await codeOf(admin, bundle, forged)).not.toBe(await codeOf(admin, bundle, log));
+  });
+
+  it("shows a newcomer the code over the root it pinned at first contact (G2-H1)", async () => {
+    const admin = person();
+    const log = await ProjectLog.create(admin);
+    const ghost = person();
+    const forged = await ProjectLog.create(ghost, log.projectId);
+    const adminBundle = {
+      userId: admin.userId,
+      x25519: admin.identity.x25519.publicKey,
+      ed25519: admin.identity.ed25519.publicKey,
+    } as StoredBundle;
+    await forged.admit(adminBundle);
+    await forged.append({ type: "role-change", userId: admin.userId, role: "admin" });
+    for (const [shown, matches] of [
+      [log, true],
+      [forged, false],
+    ] as const) {
+      const { keys, bundle } = await member();
+      await sync(keys, shown);
+      const code = await keys.memberSafetyCode(log.projectId, admin.userId, { admin: true });
+      // The real admin's app computes it over the real root: equal only for the real history.
+      expect(code === (await codeOf(admin, bundle, log))).toBe(matches);
+    }
+    // Only an admin of the replayed log has an invitee's code.
+    const { keys } = await member();
+    await sync(keys, forged);
+    const notAdmin = keys.memberSafetyCode(log.projectId, ghost.userId, { admin: true });
+    await expect(notAdmin).resolves.toMatch(/^\d{5}( \d{5}){5}$/);
+    await forged.append({ type: "role-change", userId: ghost.userId, role: "viewer" });
+    await sync(keys, forged);
+    const demoted = await rejection(
+      keys.memberSafetyCode(log.projectId, ghost.userId, { admin: true }),
+    );
+    expect(demoted.code).toBe("record-refused");
+  });
+
   it("recovers an unreadable trust entry with a safety code", async () => {
     const { keys, bundle } = await member();
     const admin = person();
@@ -125,7 +205,7 @@ describe("trust reset", () => {
     expect(await sync(blocked, log)).toEqual({ alert: "unreadable" });
     const status = await blocked.resetTrust(log.projectId, log.entries, {
       userId: admin.userId,
-      code: await codeOf(admin, bundle),
+      code: await codeOf(admin, bundle, log),
     });
     expect(status).toMatchObject({ alert: null, head: 3 });
   });

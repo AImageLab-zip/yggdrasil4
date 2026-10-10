@@ -2913,7 +2913,7 @@
           },
           "parameters": {
             "$ref": "#/components/schemas/GrantedPayload",
-            "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): an\n`export-parameters` small object sealed at the current epoch, its key granted to the\nworker."
+            "description": "The parameters (formats, selected tasks, labels and statuses, licence, card text): a\n`bound-export-parameters` small object sealed at the current epoch, bound to the export ID\nand the destination, its key granted to the worker (`export-key-grant`, YGG1 1.2)."
           },
           "worker": {
             "description": "The export worker's registration ID.",
@@ -3257,7 +3257,7 @@
           },
           "grant": {
             "contentEncoding": "base64",
-            "description": "The object key HPKE-sealed to the worker (`bound-object-key-grant`).",
+            "description": "The object key HPKE-sealed to the worker for this export (`export-key-grant`, YGG1 1.2).",
             "title": "Grant",
             "type": "string"
           },
@@ -12297,6 +12297,89 @@
           }
         },
         "summary": "List My Invitations",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/invitations/{project_id}/log": {
+      "get": {
+        "description": "The signed log of a project the caller was invited to and still waits on, as members\nread it (``GET /v1/projects/{id}/log``). The invitee's client replays it and pins its root,\nso that the project safety codes it shows for the admins bind that root (specs/ygg1 \u00a715.1,\nreview finding G2-H1). Holds only what the log already shows the invitee once admitted.",
+        "operationId": "me_invitation_log",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return records after this `seq`.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Return records after this `seq`.",
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogEntry"
+                  },
+                  "title": "Response Me Invitation Log",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Invitation Log",
         "tags": [
           "me"
         ]

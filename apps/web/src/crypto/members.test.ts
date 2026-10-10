@@ -5,7 +5,9 @@ import {
   type EpochWrap,
   generateIdentity,
   openEpochChain,
+  projectSafetyCode,
   ready,
+  recordHash,
   replayLog,
   rotateEpoch,
   safetyCode,
@@ -135,13 +137,14 @@ describe("wrap policy", () => {
       x25519: fresh.x25519.publicKey,
       ed25519: fresh.ed25519.publicKey,
     };
-    const code = await safetyCode(admin, reset);
+    // The project safety code over the pinned root (§15.1), as the member's app shows it.
+    const code = await projectSafetyCode(await recordHash(log.at(1).record), admin, reset);
     expect(await keys.reviewKey(log.projectId, reset)).toEqual({
       kind: "confirm",
       reason: "key-change",
       safetyCode: code,
     });
-    expect(await keys.safetyCode(reset)).toBe(code);
+    expect(code).not.toBe(await safetyCode(admin, reset));
     const unconfirmed = keys.admitMember(log.projectId, reset, { confirmed: false });
     expect((await rejection(unconfirmed)).code).toBe("confirmation-required");
 
@@ -233,6 +236,37 @@ describe("removal", () => {
     ).toEqual([1, 2]);
     // The removed member receives nothing of epoch 2.
     expect(rotation.wraps.some((w) => w.recipientId === leaving.bundle.userId)).toBe(false);
+  });
+
+  it("seals nothing new while a removal waits for its rotation (G2-I2)", async () => {
+    const { keys, bundle, log } = await adminWorker();
+    const leaving = await invitee(log);
+    await sync(keys, log);
+    await log.push(
+      (await keys.admitMember(log.projectId, leaving.candidate, { confirmed: false })).record,
+    );
+    await sync(keys, log);
+    const object = { context: { type: "project-text" }, objectId: uuidv7() } as const;
+    await keys.sealSmall(log.projectId, object, new Uint8Array(1));
+
+    // The server appends the signed removal and drops the rotation signed with it.
+    const { removal, rotation } = await keys.removeMember(log.projectId, leaving.candidate);
+    if (!rotation) throw new Error("a member's removal rotates the epoch");
+    await log.push(removal);
+    await sync(keys, log);
+    const refused = await rejection(keys.sealSmall(log.projectId, object, new Uint8Array(1)));
+    expect(refused.code).toBe("rotation-pending");
+    const asset = keys.sealAsset(log.projectId, uuidv7(), new Uint8Array(8));
+    expect((await rejection(asset)).code).toBe("rotation-pending");
+
+    // Once the rotation follows, sealing goes on under the new epoch.
+    await log.push(rotation.record);
+    await sync(keys, log);
+    const wrap = rotation.wraps.find((w) => w.recipientId === bundle.userId);
+    if (!wrap) throw new Error("a wrap to the admin");
+    await keys.openWrap(log.projectId, { epoch: 2, key: wrap.key, chain: [] });
+    const sealed = await keys.sealSmall(log.projectId, object, new Uint8Array(1));
+    expect(sealed.epoch).toBe(2);
   });
 
   it("needs the current epoch key", async () => {

@@ -162,6 +162,11 @@ export interface JobParameters {
    * another job's hash counts. 0 when every result checks.
    */
   readonly mismatched: number;
+  /**
+   * False for parameters of a job created before YGG1 1.2, which are not bound to their job:
+   * the server could have attached another job's (review finding G2-L3).
+   */
+  readonly bound: boolean;
 }
 
 /**
@@ -181,9 +186,10 @@ export const jobParametersQuery = (projectId: string, job: JobDetail) =>
             ciphertext: fromBase64(job.parameters.ciphertext),
           }
         : null;
-      const opened = await keyWorker().openJobParameters(projectId, stored);
+      const opened = await keyWorker().openJobParameters(projectId, job.id, stored);
       return {
         text: opened.text,
+        bound: opened.bound,
         mismatched: job.statedParametersHashes.filter((h) => h !== opened.parametersHash).length,
       };
     },
@@ -510,11 +516,15 @@ export async function runJob(
         key: toBase64(grant.key),
       }));
     }
-    const sealed = await worker.sealJobParameters(projectId, processor.id, text);
+    // The job's ID, chosen here: its parameters are bound to it (YGG1 1.2 §4.2), so the server
+    // cannot attach them to another job (review finding G2-L3).
+    const jobId = uuidv7();
+    const sealed = await worker.sealJobParameters(projectId, processor.id, jobId, text);
     return unwrap(
       await api.POST("/v1/projects/{project_id}/jobs", {
         params: path(projectId),
         body: {
+          id: jobId,
           processor: processor.id,
           targets: targets.map(({ kind, id }) => ({ kind, id })),
           ...(grants && { grants }),

@@ -54,7 +54,13 @@ import {
   workerCheckQuery,
   workerDescriptorOf,
 } from "./api.ts";
-import { type Created, createExport, type Progress, resumeExport } from "./create.ts";
+import {
+  type Created,
+  createExport,
+  DraftMismatch,
+  type Progress,
+  resumeExport,
+} from "./create.ts";
 import {
   choiceOf,
   EMPTY_FORM,
@@ -212,6 +218,11 @@ const messages = defineMessages({
       "The creation of an export was interrupted before it started. Resume it with the same choice, or delete it.",
   },
   resume: { id: "export.new.resume", defaultMessage: "Resume" },
+  draftMismatch: {
+    id: "export.new.draftMismatch",
+    defaultMessage:
+      "The server's draft names another export worker or destination than the one confirmed here. Nothing was shared; delete the draft.",
+  },
   delete: { id: "export.new.delete", defaultMessage: "Delete it" },
 });
 
@@ -837,7 +848,7 @@ export function NewExport({
   );
 
   const pendingRow: ExportRow | undefined = form.pending
-    ? exports.data?.items.find((row) => row.id === form.pending && row.status === "draft")
+    ? exports.data?.items.find((row) => row.id === form.pending?.id && row.status === "draft")
     : undefined;
 
   const options = () => {
@@ -855,14 +866,25 @@ export function NewExport({
     };
   };
   const start = useMutation({
-    mutationFn: () =>
-      createExport(queryClient, project.id, {
+    mutationFn: () => {
+      const chosen = options();
+      return createExport(queryClient, project.id, {
         resolved,
         choice,
-        options: options(),
+        options: chosen,
         progress: setProgress,
-        onDraft: (id) => update({ pending: id }),
-      }),
+        // Kept with what the admin confirmed: a resume uses these, never the server's row.
+        onDraft: (id) =>
+          update({
+            pending: {
+              id,
+              worker: chosen.worker,
+              destination: chosen.destination,
+              protect: chosen.protectLink,
+            },
+          }),
+      });
+    },
     onSuccess: (result) => {
       setCreated(result);
       update({ pending: null });
@@ -871,14 +893,14 @@ export function NewExport({
   });
   const resume = useMutation({
     mutationFn: () => {
-      if (!pendingRow) throw new Error("nothing to resume");
+      if (!pendingRow || !form.pending) throw new Error("nothing to resume");
       return resumeExport(
         queryClient,
         project.id,
         pendingRow,
+        form.pending,
         resolved,
         choice,
-        pendingRow.destination === "host" && form.protectLink,
         setProgress,
       );
     },
@@ -1199,7 +1221,9 @@ export function NewExport({
       {progress && <ProgressLine progress={progress} />}
       {(start.error ?? resume.error ?? discard.error) && (
         <p role="alert" className="text-sm text-error-fg">
-          {errorMessage(intl, start.error ?? resume.error ?? discard.error)}
+          {(start.error ?? resume.error) instanceof DraftMismatch
+            ? intl.formatMessage(messages.draftMismatch)
+            : errorMessage(intl, start.error ?? resume.error ?? discard.error)}
         </p>
       )}
       <Button

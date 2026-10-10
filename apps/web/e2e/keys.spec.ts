@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { generateRecoveryCode, safetyCode } from "@yggdrasil/crypto";
+import { generateRecoveryCode, projectSafetyCode } from "@yggdrasil/crypto";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
@@ -311,9 +311,12 @@ test("a log alert is reset after comparing the safety code with an admin", async
   await dialog.getByRole("button", { name: /Admin$/ }).click();
   await page.getByRole("option", { name: project.admin.email }).click();
   await expectNoViolations(page);
-  // What the admin's app shows for this member (Members → Safety code), computed the same way.
+  // What the admin's app shows for this member (Members → Safety code), computed the same way:
+  // the project safety code over the root the admin pinned (YGG1 §15.1).
   const { x25519, ed25519 } = project.admin.identity;
-  const code = await safetyCode(
+  const root = Uint8Array.from(Buffer.from(await project.root(), "hex"));
+  const code = await projectSafetyCode(
+    root,
     { x25519: x25519.publicKey, ed25519: ed25519.publicKey },
     { x25519: member.identity.x25519.publicKey, ed25519: member.identity.ed25519.publicKey },
   );

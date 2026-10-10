@@ -65,6 +65,9 @@ class Gate(Enum):
     CO_MEMBER = "co-member"
     """A full session that shares a project with the user named in the path, where one of the
     two is active: invitees and members awaiting their key see the members (architecture §7)."""
+    INVITEE = "invitee"
+    """A full session whose membership of the project in the path waits on keys (`invited` or
+    `awaiting_key`); everyone else gets 404 (the invitation log, review finding G2-H1)."""
     SUPERADMIN = "superadmin"
     """A superadmin with a passkey session (`Superadmin`)."""
     PROCESSOR = "processor"
@@ -123,6 +126,7 @@ GATES: dict[str, GateSpec] = {
     "me_register_passkey": Gate.SIGNED_IN,
     "me_delete_passkey": Gate.USER,
     "me_list_my_invitations": Gate.USER,
+    "me_invitation_log": Gate.INVITEE,
     "me_get_keys": Gate.USER,
     "me_put_keys": Gate.USER,
     "me_list_sessions": Gate.USER,
@@ -372,6 +376,8 @@ def refusal(
         return None if actor.superadmin else 403
     if gate is Gate.CO_MEMBER:
         return None if actor.member or actor.pending else 404
+    if gate is Gate.INVITEE:
+        return None if actor.pending else 404
     if not actor.member:
         return 404
     needed = gate if isinstance(gate, frozenset) else frozenset({gate})

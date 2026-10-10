@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Annotation } from "../annotate/api.ts";
 import { ProjectIndex } from "../data/projectIndex.ts";
 import { exportTexts } from "../wizard/text.ts";
-import { newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
-import { checkedParameters, InvalidParameters } from "./create.ts";
+import { type ExportRow, newLinkCode, parseSealedLink, sealedLinkText } from "./api.ts";
+import { checkedParameters, DraftMismatch, InvalidParameters, resumeExport } from "./create.ts";
 import { decodeForm, EMPTY_FORM, formDraftId, parametersOf } from "./form.ts";
 import { labelsIn, matchAnnotations, type ScopeWorker, taskIdOf } from "./inputs.ts";
 import { curlCommand } from "./LinkFields.tsx";
@@ -255,10 +255,53 @@ describe("the form", () => {
       days: 3,
       filters: { ...NO_FILTERS, text: "x" },
     });
+    // An interrupted export keeps what the admin confirmed; a bare ID (an older draft) is dropped.
+    const pending = {
+      id: "01928c4e-1234-7000-8000-0000000000cd",
+      worker: "01928c4e-1234-7000-8000-0000000000ef",
+      destination: "worker",
+      protect: false,
+    };
+    expect(decodeForm(JSON.stringify({ v: 1, pending }))?.pending).toEqual(pending);
+    expect(decodeForm(JSON.stringify({ v: 1, pending: pending.id }))?.pending).toBeNull();
+    expect(
+      decodeForm(JSON.stringify({ v: 1, pending: { ...pending, destination: "elsewhere" } }))
+        ?.pending,
+    ).toBeNull();
     const project = "01928c4e-1234-7000-8000-0000000000ab";
     const id = formDraftId(project);
     expect(id).not.toBe(project);
     expect(id.slice(0, 34)).toBe(project.slice(0, 34));
+  });
+
+  it("resumes nothing on a draft whose worker or destination the server changed (G2-M5)", async () => {
+    const started = {
+      id: "01928c4e-1234-7000-8000-0000000000cd",
+      worker: "01928c4e-1234-7000-8000-0000000000ef",
+      destination: "worker" as const,
+      protect: false,
+    };
+    const row = { id: started.id, worker: started.worker, destination: "worker", status: "draft" };
+    const changes = [
+      { destination: "host" },
+      { worker: "01928c4e-1234-7000-8000-000000000001" },
+      { id: "01928c4e-1234-7000-8000-000000000002" },
+    ];
+    for (const change of changes) {
+      const draft = { ...row, ...change } as unknown as ExportRow;
+      // Refused before anything is read, granted or posted (no client is needed).
+      await expect(
+        resumeExport(
+          undefined as never,
+          "01928c4e-1234-7000-8000-0000000000ab",
+          draft,
+          started,
+          undefined as never,
+          undefined as never,
+          () => undefined,
+        ),
+      ).rejects.toBeInstanceOf(DraftMismatch);
+    }
   });
 
   it("gives the curl command for one part and for several", () => {

@@ -115,7 +115,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Fix (spec):** define project safety codes that bind the root, for example `d = H("YGG1 safety-code-2" ‖ root ‖ A ‖ B)`, or require comparing a short root fingerprint alongside the code. Use the project-bound code in `reset()`, the member review dialog and the Projects page. Keep the v1 identity-only code only where no project is involved.
 - **Docs:** fix YGG1 §14.4, threat-model §4 and limit 3.
 - **Scope:** YGG1 spec change (§15, new vectors in `keys-safety-codes.json`; contracts bump), code (TS `identity.ts`, `service.ts` reset and review, UI), docs.
-- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §15.1 project safety codes, §14.2 and §14.4; PR #101): `projectSafetyCode` in `packages/crypto/src/identity.ts`. Tests: `packages/crypto/tests/keys.test.ts` › "project code %s" and "a forged history with the same people gives another project code (G2-H1)", vectors `keys-safety-codes.json` (`project[]`). **Adoption open (batch 2):** `reset()`, the member review and the Projects page; threat-model §4 and limit 3.
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §15.1 project safety codes, §14.2 and §14.4; PR #101): `projectSafetyCode` in `packages/crypto/src/identity.ts`. Tests: `packages/crypto/tests/keys.test.ts` › "project code %s" and "a forged history with the same people gives another project code (G2-H1)", vectors `keys-safety-codes.json` (`project[]`). **Adopted in batch 2** (PR #102): `reset()`, the key-change review and the Members page's code (`safetyCodeWith` in `apps/web/src/crypto/service.ts`, over the pinned root, or the replayed root on a reset), and the Projects page's codes for invitees, who read and pin the log through `GET /v1/me/invitations/{project_id}/log`; threat-model §4 and limit 3, architecture §4.5 and §16. Tests: `apps/web/src/crypto/trust.test.ts` › "refuses a forged history that lists the real admin's real keys (G2-H1)" (the attack of this finding: the root-bound code and the old identity code both refused) and "shows a newcomer the code over the root it pinned at first contact (G2-H1)"; `crypto/members.test.ts` › "asks for the safety code when a member's keys change"; `apps/api/tests/test_members.py::test_invite_keys_wrap_active` (the invitation log); `e2e/keys.spec.ts` and `e2e/members.spec.ts` (reset and confirmation with project codes).
 
 ### G2-H2 — Export grants and parameters are not bound to the export, so the server can replay them into a host-destination export
 
@@ -141,7 +141,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - The worker must refuse a lease whose export ID or destination differs from the opened parameters.
   - Until then, document it and ship institution descriptors with `destinations: ["worker"]`.
 - **Scope:** YGG1 spec change (§4.1 context of `export-parameters`, possibly a new §6.1 purpose; vectors; contracts bump), plus `specs/export/parameters-v1`, web, SDK, docs.
-- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.3 `bound-export-parameters` bound to the export ID and destination, §6.1 purpose `export-key-grant` bound to the root and the export ID; client-chosen export IDs, `id` of the export create request; PR #101). Tests: `packages/crypto/tests/v11.test.ts` › "an export grant opens only for its export and root (G2-H2)"; `sdk/python-processor/tests/test_crypto_v11.py::test_export_grant_opens_only_for_its_export`, `::test_parameters_bound_to_their_job_and_export`; vectors `export-*` in `hpke-bound.json` and `small-objects-v2.json`; `apps/api/tests/test_exports.py::test_client_chosen_export_id`. **Adoption open (batch 2):** the web app seals and grants with them, the export worker opens only them and checks its lease; limit 15.
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.3 `bound-export-parameters` bound to the export ID and destination, §6.1 purpose `export-key-grant` bound to the root and the export ID; client-chosen export IDs, `id` of the export create request; PR #101). Tests: `packages/crypto/tests/v11.test.ts` › "an export grant opens only for its export and root (G2-H2)"; `sdk/python-processor/tests/test_crypto_v11.py::test_export_grant_opens_only_for_its_export`, `::test_parameters_bound_to_their_job_and_export`; vectors `export-*` in `hpke-bound.json` and `small-objects-v2.json`; `apps/api/tests/test_exports.py::test_client_chosen_export_id`. **Adopted in batch 2** (PR #102): the web app picks the export ID first and seals and grants only with them (`sealExportParameters`, `grantExportKeys` in `apps/web/src/crypto/service.ts`, `export/create.ts`); the export worker opens only `export-key-grant` for its lease's export ID and `bound-export-parameters` for its lease's export ID and destination (`export/worker.py`); `scripts/export.ts` likewise; limit 15 and §4 of the threat model. Tests: `sdk/python-processor/tests/test_export.py::test_a_replayed_export_fails_unread` (the attack: a `worker` export replayed as `host`, as a new export and as the same one) and `::test_pre_1_2_exports_are_refused`; `apps/api/tests/test_export_worker.py::test_a_destination_changed_by_the_server_fails_unread` (the real stack: the destination changed in the database); `apps/web/src/crypto/processors.test.ts` › "seals export parameters and grants bound to the export, for its worker only".
 
 ### G2-M1 — Per-job grant scope can be widened by server ID substitution (the M3 resolution does not hold)
 
@@ -197,7 +197,7 @@ The bundled worker's root-from-server is limit 15 as stated.
   - Add an export-only grant RPC (or a parameter) requiring `entryId === "export"`.
   - Together with G2-H2, have the worker refuse a destination other than the sealed one.
 - **Scope:** code.
-- **Resolution:** Open (batch 2). Batch 1 gives the worker side its means: grants and parameters bound to the export ID and destination (G2-H2).
+- **Resolution:** **Fixed in batch 2** (PR #102). The device draft keeps `{id, worker, destination, protect}` (`PendingExport`, `export/form.ts`), recorded before the draft is posted; `resumeExport` refuses a server draft naming another export, worker or destination (`DraftMismatch`) before anything is granted, and uses the kept values. Export grants go through `grantExportKeys`, which requires the registration's entry `export`; `grantKeys` and `sealJobParameters` refuse export workers. With G2-H2 the worker refuses a destination other than the sealed one. Tests: `apps/web/src/export/export.test.ts` › "resumes nothing on a draft whose worker or destination the server changed (G2-M5)" and "reads a stored draft leniently…"; `crypto/processors.test.ts` › "seals export parameters and grants bound to the export, for its worker only" (the refusals).
 
 ### G2-M6 — The processor SDK (export worker included) never checks the served manifest against the signed log
 
@@ -239,7 +239,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - **Impact:** the server can attach an earlier job's parameters (same project and epoch, and a grant to the same processor) to another job. The members' HMAC check passes, because they open the swapped parameters. Not in the limits.
 - **Fix:** make `job-parameters` context-bound (v2, context `projectId ‖ jobId`, with the job ID chosen by the client), or document it as a limit.
 - **Scope:** spec (or docs-only, if accepted as a limit).
-- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.2: `bound-job-parameters`, context `projectId ‖ jobId`; client-chosen job IDs, `id` of `processor/api/job-create-request-v1`; PR #101). Tests: `sdk/python-processor/tests/test_crypto_v11.py::test_parameters_bound_to_their_job_and_export`; vectors `bound-job-parameters`, `job-parameters-of-another-job`, `job-parameters-version-1` in `small-objects-v2.json`; `apps/api/tests/test_processors.py::test_client_chosen_job_id`. **Adoption open (batch 2):** the web app seals them, the SDK runner opens only them.
+- **Resolution:** **Format fixed in batch 1** (YGG1 1.2, §4.2: `bound-job-parameters`, context `projectId ‖ jobId`; client-chosen job IDs, `id` of `processor/api/job-create-request-v1`; PR #101). Tests: `sdk/python-processor/tests/test_crypto_v11.py::test_parameters_bound_to_their_job_and_export`; vectors `bound-job-parameters`, `job-parameters-of-another-job`, `job-parameters-version-1` in `small-objects-v2.json`; `apps/api/tests/test_processors.py::test_client_chosen_job_id`. **Adopted in batch 2** (PR #102): the web app picks the job ID, sends it as the job's `id` and seals `bound-job-parameters` (`sealJobParameters`, `processors/api.ts`); members open them with the job's ID and show a pre-1.2 `job-parameters` object as not bound to the job; the SDK runner opens only `bound-job-parameters` of its lease's job (`runner.py`); `scripts/processor.ts` and the E2E helper likewise. Tests: `sdk/python-processor/tests/test_runner.py::test_parameters_of_another_job_are_refused` (the attack: another job's parameters, and a version 1 object); `apps/web/src/crypto/processors.test.ts` › "binds job parameters to their job: another job's do not open (G2-L3)"; `apps/api/tests/test_processor_sdk.py` (the real stack).
 
 ### G2-L4 — An institution worker keeps plaintext after failed or cancelled `worker`-destination exports
 
@@ -292,7 +292,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 - The server requires the rotation, but a malicious server can append the signed `removal` and drop the `epoch` record. Clients keep writing under the epoch the removed member holds.
 - Clients can see this in their own replay. Have a client refuse to seal new data while the last removal of a key-holding member, or of a full-project processor, is not followed by an `epoch` record. This narrows limit 17 (a server that withholds both records is still limit 4).
 - **Scope:** code (optionally a SHOULD in YGG1 §12.5), docs.
-- **Resolution:** **Noted in batch 1** (YGG1 1.2 §12.5, PR #101: a client SHOULD NOT seal under the current epoch while a removal waits for its rotation). **Code open (batch 2 or 8).**
+- **Resolution:** **Noted in batch 1** (YGG1 1.2 §12.5, PR #101: a client SHOULD NOT seal under the current epoch while a removal waits for its rotation). **Fixed in batch 2** (PR #102): `pendingRotation` (`apps/web/src/crypto/keyChanges.ts`) over the replayed key changes; `sealSmall`, `sealAsset`, `sealJobParameters` and `sealExportParameters` refuse with `rotation-pending`, which the page explains. Limit 17 and §4 of the threat model say what it narrows. Test: `apps/web/src/crypto/members.test.ts` › "seals nothing new while a removal waits for its rotation (G2-I2)".
 
 ### G2-I3 — Output signatures do not bind a derived asset to its job or target
 
@@ -364,21 +364,21 @@ The bundled worker's root-from-server is limit 15 as stated.
 
 | Finding | Batch | Resolution |
 | --- | --- | --- |
-| G2-H1 | 1 (format), 2 | Format fixed (YGG1 1.2 §15.1, PR #101); adoption open |
-| G2-H2 | 1 (format), 2 | Format fixed (YGG1 1.2 §4.3, §6.1, PR #101); adoption open |
+| G2-H1 | 1 (format), 2 | Fixed (YGG1 1.2 §15.1, PR #101; adopted in batch 2, PR #102) |
+| G2-H2 | 1 (format), 2 | Fixed (YGG1 1.2 §4.3, §6.1, PR #101; adopted in batch 2, PR #102) |
 | G2-M1 | 3 | Open |
 | G2-M2 | 3 | Open |
 | G2-M3 | 3 | Open |
 | G2-M4 | 4 | Open |
-| G2-M5 | 2 | Open |
+| G2-M5 | 2 | Fixed (batch 2, PR #102) |
 | G2-M6 | 5 | Open |
 | G2-L1 | 6 | Open |
 | G2-L2 | 3 | Open |
-| G2-L3 | 1 (format), 2 | Format fixed (YGG1 1.2 §4.2, PR #101); adoption open |
+| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102) |
 | G2-L4 | 5 | Open |
 | G2-L5 | 7 | Open |
 | G2-L6 | 8 (5) | Open |
 | G2-I1 | 1 | Noted in YGG1 1.2 §4.2 (PR #101) |
-| G2-I2 | 1 (note), 2 or 8 | Noted in YGG1 1.2 §12.5 (PR #101); code open |
+| G2-I2 | 1 (note), 2 | Noted in YGG1 1.2 §12.5 (PR #101); fixed in batch 2 (PR #102) |
 | G2-I3 | 8 | Open |
 | G2-I4 | 8 | Open |

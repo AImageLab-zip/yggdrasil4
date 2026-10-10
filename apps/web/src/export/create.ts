@@ -1,17 +1,21 @@
 /**
  * Creating an export (spec §14, architecture §18): staged, since a large export carries millions
- * of key grants. The crypto worker seals the parameters (`specs/export/parameters-v1`) as an
- * `export-parameters` small object granted to the export worker, and the page posts the draft;
- * then the worker grants each object's key and the page posts the inputs in batches; then, for
- * the `host` destination, a new link token (and, when the admin protects the link, a code) goes
- * with its sealed copy; then the start. After the
- * start the export no longer needs the browser.
+ * of key grants. This client picks the export's ID first (YGG1 1.2). The crypto worker seals the
+ * parameters (`specs/export/parameters-v1`) as a `bound-export-parameters` small object, bound to
+ * that ID and the destination, granted to the export worker for that export, and the page posts
+ * the draft; then the worker grants each object's key for that export (`export-key-grant`) and
+ * the page posts the inputs in batches; then, for the `host` destination, a new link token (and,
+ * when the admin protects the link, a code) goes with its sealed copy; then the start. After the
+ * start the export no longer needs the browser. The export worker refuses parameters and grants
+ * the server replays into another export or destination (review finding G2-H2).
  *
  * An interrupted creation leaves a draft: `resume` posts what the draft lacks (the inputs it holds
- * are read back, so nothing is granted twice), sets the link and starts it; or the admin deletes
- * it (`cancelExport`). A draft not started within a day is deleted by the server.
+ * are read back, so nothing is granted twice), sets the link and starts it, on the worker and
+ * destination this browser kept for it, never the server's (G2-M5); or the admin deletes it
+ * (`cancelExport`). A draft not started within a day is deleted by the server.
  */
 import type { QueryClient } from "@tanstack/react-query";
+import { uuidv7 } from "@yggdrasil/crypto";
 import { type ExportParameters, validate } from "@yggdrasil/specs";
 import { api, type Schemas, unwrap } from "../api/client.ts";
 import { keyWorker, toBase64 } from "../crypto/keys.ts";
@@ -52,6 +56,17 @@ export interface Progress {
   readonly phase: Phase;
   readonly done: number;
   readonly total: number;
+}
+
+/**
+ * The server's draft names another worker or destination than the one this browser started
+ * (review finding G2-M5): resuming would grant keys where the admin did not confirm.
+ */
+export class DraftMismatch extends Error {
+  constructor() {
+    super("the draft names another worker or destination than the one started here");
+    this.name = "DraftMismatch";
+  }
 }
 
 export class InvalidParameters extends Error {
@@ -117,9 +132,10 @@ async function postInputs(
   progress({ phase: "inputs", done, total: inputs.length });
   for (let at = 0; at < inputs.length; at += GRANT_BATCH) {
     const slice = inputs.slice(at, at + GRANT_BATCH);
-    const grants = await worker.grantKeys(
+    const grants = await worker.grantExportKeys(
       projectId,
       workerId,
+      exportId,
       slice.map((input) => input.ref),
     );
     slice.forEach((input, i) => {
@@ -167,7 +183,10 @@ export interface Creation {
   readonly choice: AnnotationChoice;
   readonly options: ExportOptions;
   readonly progress: (p: Progress) => void;
-  /** Called once the draft exists, so the page can resume it after an interruption. */
+  /**
+   * Called with the export's ID before the draft is posted, so the page keeps it (with the
+   * options) and can resume it after an interruption.
+   */
   readonly onDraft: (exportId: string) => void;
   /** The scope the admin was shown; worked out again when absent. */
   readonly scope?: ExportScope;
@@ -194,12 +213,22 @@ export async function createExport(
       progress: (done) => progress({ phase: "collect", done, total: 0 }),
     }));
   progress({ phase: "draft", done: 0, total: 1 });
+  // The ID comes first: the parameters and every grant are bound to it (YGG1 1.2).
+  const exportId = uuidv7();
+  onDraft(exportId);
   const draft = await onLatestLog(queryClient, projectId, async () => {
-    const sealed = await keyWorker().sealExportParameters(projectId, options.worker, plaintext);
+    const sealed = await keyWorker().sealExportParameters(
+      projectId,
+      options.worker,
+      exportId,
+      options.destination,
+      plaintext,
+    );
     return unwrap(
       await api.POST("/v1/projects/{project_id}/exports", {
         params: { path: { project_id: projectId } },
         body: {
+          id: exportId,
           worker: options.worker,
           destination: options.destination,
           days: options.days,
@@ -213,8 +242,8 @@ export async function createExport(
       }),
     );
   });
-  onDraft(draft.id);
-  await postInputs(projectId, options.worker, draft.id, scope.inputs, progress);
+  if (draft.id !== exportId) throw new DraftMismatch();
+  await postInputs(projectId, options.worker, exportId, scope.inputs, progress);
   const { row, link } = await finish(
     queryClient,
     projectId,
@@ -226,32 +255,49 @@ export async function createExport(
   return { row, link, scope };
 }
 
+/** What this browser kept of an interrupted creation (`PendingExport` of the form). */
+export interface Started {
+  readonly id: string;
+  readonly worker: string;
+  readonly destination: Destination;
+  readonly protect: boolean;
+}
+
 /**
  * Resumes an interrupted creation of `draft` with the same selection: posts the inputs it lacks,
- * sets the link and starts it.
+ * sets the link and starts it. `started` is what this browser kept when it started the export;
+ * a server row naming another export, worker or destination is refused (`DraftMismatch`) before
+ * anything is granted (review finding G2-M5).
  */
 export async function resumeExport(
   queryClient: QueryClient,
   projectId: string,
   draft: ExportRow,
+  started: Started,
   resolved: Resolved,
   choice: AnnotationChoice,
-  protect: boolean,
   progress: (p: Progress) => void,
 ): Promise<Created> {
+  if (
+    draft.id !== started.id ||
+    draft.worker !== started.worker ||
+    draft.destination !== started.destination
+  ) {
+    throw new DraftMismatch();
+  }
   progress({ phase: "collect", done: 0, total: 0 });
   const scope = await collectInputs(projectId, resolved, choice, {
     progress: (done) => progress({ phase: "collect", done, total: 0 }),
   });
   const held = await heldInputs(projectId, draft.id);
   const missing = scope.inputs.filter((input) => !held.has(input.ref.id));
-  await postInputs(projectId, draft.worker, draft.id, missing, progress);
+  await postInputs(projectId, started.worker, started.id, missing, progress);
   const { row, link } = await finish(
     queryClient,
     projectId,
-    draft.id,
-    draft.destination,
-    protect,
+    started.id,
+    started.destination,
+    started.destination === "host" && started.protect,
     progress,
   );
   return { row, link, scope };

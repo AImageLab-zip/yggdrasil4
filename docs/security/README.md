@@ -62,7 +62,7 @@ The [cryptography review before G2](g2-pre-review-2026-10.md) found two format-l
 - **Job-bound parameters** (§4.2, G2-L3): the type `bound-job-parameters`, bound to the job ID.
 - Jobs and exports get client-chosen IDs (§7). Notes on the parameters-hash key (G2-I1) and on a removal without its rotation (G2-I2).
 
-New vectors in `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json` and `keys-safety-codes.json`. The web app, the SDK runner and the export worker adopt 1.2 in batch 2; until then they still write and read the 1.1 forms. The contracts' changelog lists it under 1.3.0, to be tagged `specs-v1.3.0` by the owner.
+New vectors in `small-objects-v2.json`, `hpke-bound.json`, `key-modes.json` and `keys-safety-codes.json`. The web app, the SDK runner, the export worker and the development scripts adopt 1.2 in batch 2: they write and read only the 1.2 forms (members can still read a pre-1.2 job's `job-parameters`, flagged as not bound to the job). The contracts' changelog lists it under 1.3.0, to be tagged `specs-v1.3.0` by the owner.
 
 ## The revision under review
 

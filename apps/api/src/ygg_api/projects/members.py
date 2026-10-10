@@ -537,3 +537,30 @@ async def list_my_invitations(auth: CurrentAuth, db: Session) -> list[PendingMem
         )
         for membership, project in pending
     ]
+
+
+@me_router.get("/{project_id}/log")
+async def invitation_log(
+    project_id: uuid.UUID,
+    auth: CurrentAuth,
+    db: Session,
+    after: Annotated[int, Query(ge=0, description="Return records after this `seq`.")] = 0,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
+) -> list[log.LogEntry]:
+    """The signed log of a project the caller was invited to and still waits on, as members
+    read it (``GET /v1/projects/{id}/log``). The invitee's client replays it and pins its root,
+    so that the project safety codes it shows for the admins bind that root (specs/ygg1 §15.1,
+    review finding G2-H1). Holds only what the log already shows the invitee once admitted."""
+    pending = await db.scalar(
+        select(Membership.user_id)
+        .join(Project, Project.id == Membership.project_id)
+        .where(
+            Membership.project_id == project_id,
+            Membership.user_id == auth.user.id,
+            Membership.state.in_(PENDING),
+            Project.status != ProjectStatus.SUSPENDED,
+        )
+    )
+    if pending is None:
+        raise ProblemError(404, "not-found", "No such invitation.")
+    return await log.entries(db, project_id, after, limit)

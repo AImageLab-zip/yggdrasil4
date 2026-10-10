@@ -2,7 +2,9 @@
  * The New export form's state (spec §14) and its device draft: every option, text and choice
  * autosaves to the encrypted draft store (specs/ygg1 §10.2) a moment after it changes, and comes
  * back when the page opens again (CLAUDE.md's autosave invariant: no Save button). The draft
- * also names an export whose creation was interrupted (`pending`), so the page can resume it.
+ * also names an export whose creation was interrupted (`pending`), with the worker, destination
+ * and link protection the admin confirmed for it, so the page can resume it on exactly those
+ * (review finding G2-M5): never on the server's row alone.
  */
 import type { ExportParameters } from "@yggdrasil/specs";
 import { useEffect, useRef } from "react";
@@ -13,6 +15,18 @@ import type { AnnotationChoice } from "./inputs.ts";
 import { type Filters, NO_FILTERS } from "./selection.ts";
 
 export const DEFAULT_DAYS = 7;
+
+/**
+ * An export whose creation was interrupted, as this browser started it: its ID (chosen here,
+ * YGG1 1.2) and what the admin confirmed. Resuming refuses a server row that names another
+ * worker or destination.
+ */
+export interface PendingExport {
+  readonly id: string;
+  readonly worker: string;
+  readonly destination: Destination;
+  readonly protect: boolean;
+}
 
 export interface ExportForm {
   readonly v: 1;
@@ -39,7 +53,7 @@ export interface ExportForm {
   readonly chosen: readonly string[];
   readonly filters: Filters;
   /** A draft export whose creation was interrupted. */
-  readonly pending: string | null;
+  readonly pending: PendingExport | null;
 }
 
 export const EMPTY_FORM: ExportForm = {
@@ -85,10 +99,24 @@ export function decodeForm(text: string | null): ExportForm | null {
       ...EMPTY_FORM,
       ...stored,
       filters: { ...NO_FILTERS, ...(stored.filters ?? {}) },
+      pending: pendingOf(stored.pending),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * A stored pending export, or null. A draft kept before the worker and destination were kept
+ * with it (a bare ID) names nothing this browser can check, so it is dropped: the server deletes
+ * a draft not started within a day.
+ */
+function pendingOf(value: unknown): PendingExport | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { id, worker, destination, protect } = value as Record<string, unknown>;
+  if (typeof id !== "string" || typeof worker !== "string") return null;
+  if (destination !== "host" && destination !== "worker") return null;
+  return { id, worker, destination, protect: protect === true };
 }
 
 export async function loadForm(projectId: string): Promise<ExportForm | null> {

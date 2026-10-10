@@ -11,7 +11,6 @@ import {
   openBoundObject,
   openEpochChain,
   openKey,
-  openSmallObject,
   parametersHash,
   randomObjectKey,
   ready,
@@ -116,7 +115,8 @@ describe("registration and grants", () => {
     ).rejects.toMatchObject({ code: "authentication-failed" });
 
     const text = new TextEncoder().encode('{"threshold":250}');
-    const parameters = await keys.sealJobParameters(log.projectId, processorId, text);
+    const jobId = uuidv7();
+    const parameters = await keys.sealJobParameters(log.projectId, processorId, jobId, text);
     expect(parameters.epoch).toBe(1);
     const parametersKey = await openKey(identity.x25519.privateKey, parameters.key, {
       purpose: "bound-object-key-grant",
@@ -124,11 +124,10 @@ describe("registration and grants", () => {
       epoch: 1,
       root: state.root,
     });
+    // Bound to the job (YGG1 1.2 §4.2, G2-L3).
+    const context = { type: "bound-job-parameters" as const, projectId: log.projectId, jobId };
     expect(
-      openSmallObject(parametersKey, parameters.ciphertext, {
-        type: "job-parameters",
-        objectId: parameters.id,
-      }),
+      openBoundObject(parametersKey, parameters.ciphertext, { context, objectId: parameters.id }),
     ).toEqual(text);
 
     // Members open them under the derived key and get the HMAC a result must state (L20).
@@ -136,16 +135,18 @@ describe("registration and grants", () => {
       deriveObjectKey(await epochSecret(log.projectId, epoch), parameters.id),
     );
     const stored = { id: parameters.id, epoch: 1, ciphertext: parameters.ciphertext };
-    const opened = await keys.openJobParameters(log.projectId, stored);
+    const opened = await keys.openJobParameters(log.projectId, jobId, stored);
     expect(opened).toEqual({
       text: '{"threshold":250}',
       parametersHash: parametersHash(parametersKey, text),
+      bound: true,
     });
     // The plain SHA-256 processors stated before YGG1 1.1 is not that hash.
     expect(opened.parametersHash).not.toBe(createHash("sha256").update(text).digest("hex"));
-    expect(await keys.openJobParameters(log.projectId, null)).toEqual({
+    expect(await keys.openJobParameters(log.projectId, jobId, null)).toEqual({
       text: "",
       parametersHash: NO_PARAMETERS_HASH,
+      bound: true,
     });
     // Parameters under a random key (before WP-50) do not open for members.
     const random = randomObjectKey();
@@ -153,9 +154,33 @@ describe("registration and grants", () => {
       ...stored,
       ciphertext: sealSmallObject(random, text, { type: "job-parameters", objectId: stored.id }),
     };
-    expect((await rejection(keys.openJobParameters(log.projectId, legacy))).code).toBe(
+    expect((await rejection(keys.openJobParameters(log.projectId, jobId, legacy))).code).toBe(
       "authentication-failed",
     );
+  });
+
+  it("binds job parameters to their job: another job's do not open (G2-L3)", async () => {
+    const admin = await adminWorker();
+    const { keys, log } = admin;
+    const { processorId } = await registered(admin, "per-job");
+    const text = new TextEncoder().encode('{"threshold":250}');
+    const earlier = uuidv7();
+    const parameters = await keys.sealJobParameters(log.projectId, processorId, earlier, text);
+    const stored = { id: parameters.id, epoch: 1, ciphertext: parameters.ciphertext };
+    // The server attaches the earlier job's parameters to another job: they do not open.
+    expect((await rejection(keys.openJobParameters(log.projectId, uuidv7(), stored))).code).toBe(
+      "authentication-failed",
+    );
+    // A job created before YGG1 1.2 (version 1 `job-parameters`) opens, flagged as unbound.
+    const key = deriveObjectKey(await epochSecret(log.projectId, admin.epoch), stored.id);
+    const v1 = {
+      ...stored,
+      ciphertext: sealSmallObject(key, text, { type: "job-parameters", objectId: stored.id }),
+    };
+    expect(await keys.openJobParameters(log.projectId, uuidv7(), v1)).toMatchObject({
+      text: '{"threshold":250}',
+      bound: false,
+    });
   });
 
   it("grants nothing to processors the log does not hold for per-job access", async () => {
@@ -180,43 +205,90 @@ describe("registration and grants", () => {
 });
 
 describe("export workers", () => {
-  it("seals export parameters bound to the project, granted to the export worker", async () => {
+  it("seals export parameters and grants bound to the export, for its worker only", async () => {
     const admin = await adminWorker();
     const { keys, log, epoch } = admin;
     const { processorId, identity } = await registered(admin, "per-job", "export");
     const state = await replayLog(log.projectId, log.entries);
     const text = new TextEncoder().encode('{"formats":["ygg-native"]}');
-    const sealed = await keys.sealExportParameters(log.projectId, processorId, text);
+    const exportId = uuidv7();
+    const sealed = await keys.sealExportParameters(
+      log.projectId,
+      processorId,
+      exportId,
+      "worker",
+      text,
+    );
     expect(sealed.epoch).toBe(1);
-    const key = await openKey(identity.x25519.privateKey, sealed.key, {
-      purpose: "bound-object-key-grant",
-      subjectId: sealed.id,
-      epoch: 1,
-      root: state.root,
-    });
+    const grantOf = (subjectId: string, sealedKey: Uint8Array, id = exportId) =>
+      openKey(identity.x25519.privateKey, sealedKey, {
+        purpose: "export-key-grant",
+        subjectId,
+        epoch: 1,
+        root: state.root,
+        exportId: id,
+      });
+    const key = await grantOf(sealed.id, sealed.key);
     // Derived like every member-written object, so other admins open it too.
     expect(key).toEqual(deriveObjectKey(await epochSecret(log.projectId, epoch), sealed.id));
-    expect(
-      openBoundObject(key, sealed.ciphertext, {
-        context: { type: "export-parameters", projectId: log.projectId },
-        objectId: sealed.id,
+    const context = (id: string, destination: string) => ({
+      context: {
+        type: "bound-export-parameters" as const,
+        projectId: log.projectId,
+        exportId: id,
+        destination,
+      },
+      objectId: sealed.id,
+    });
+    expect(openBoundObject(key, sealed.ciphertext, context(exportId, "worker"))).toEqual(text);
+
+    // G2-H2: replayed into another export, or into this one with the `host` destination, the
+    // parameters and their grant do not open.
+    const other = uuidv7();
+    await expect(grantOf(sealed.id, sealed.key, other)).rejects.toMatchObject({
+      code: "authentication-failed",
+    });
+    await expect(
+      openKey(identity.x25519.privateKey, sealed.key, {
+        purpose: "bound-object-key-grant",
+        subjectId: sealed.id,
+        epoch: 1,
+        root: state.root,
       }),
-    ).toEqual(text);
-    // Bound to the project: another context does not open it.
-    expect(() =>
-      openBoundObject(key, sealed.ciphertext, {
-        context: { type: "export-link", projectId: log.projectId },
-        objectId: sealed.id,
-      }),
-    ).toThrow();
-    // Only an export worker of the verified log receives them.
-    const processor = await registered(admin, "per-job");
-    expect(
-      (await rejection(keys.sealExportParameters(log.projectId, processor.processorId, text))).code,
-    ).toBe("no-processor");
-    expect((await rejection(keys.sealExportParameters(log.projectId, uuidv7(), text))).code).toBe(
-      "no-processor",
+    ).rejects.toMatchObject({ code: "authentication-failed" });
+    expect(() => openBoundObject(key, sealed.ciphertext, context(exportId, "host"))).toThrow(
+      expect.objectContaining({ code: "authentication-failed" }),
     );
+    expect(() => openBoundObject(key, sealed.ciphertext, context(other, "worker"))).toThrow(
+      expect.objectContaining({ code: "authentication-failed" }),
+    );
+
+    // Input keys: granted for this export only.
+    const objectId = uuidv7();
+    const grants = await keys.grantExportKeys(log.projectId, processorId, exportId, [
+      { id: objectId, epoch: 1, keyMode: "derived" },
+    ]);
+    const [grant] = grants;
+    if (!grant) throw new Error("one grant");
+    expect(await grantOf(objectId, grant.key)).toEqual(
+      deriveObjectKey(await epochSecret(log.projectId, epoch), objectId),
+    );
+    await expect(grantOf(objectId, grant.key, other)).rejects.toMatchObject({
+      code: "authentication-failed",
+    });
+
+    // G2-M5: only an export worker of the verified log receives export grants and parameters,
+    // and an export worker receives no job grants or job parameters.
+    const processor = await registered(admin, "per-job");
+    const refused = [
+      keys.sealExportParameters(log.projectId, processor.processorId, exportId, "host", text),
+      keys.sealExportParameters(log.projectId, uuidv7(), exportId, "host", text),
+      keys.grantExportKeys(log.projectId, processor.processorId, exportId, []),
+      keys.grantExportKeys(log.projectId, uuidv7(), exportId, []),
+      keys.grantKeys(log.projectId, processorId, []),
+      keys.sealJobParameters(log.projectId, processorId, uuidv7(), text),
+    ];
+    for (const call of refused) expect((await rejection(call)).code).toBe("no-processor");
   });
 });
 

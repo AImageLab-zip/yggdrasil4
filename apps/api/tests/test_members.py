@@ -284,6 +284,15 @@ async def test_invite_keys_wrap_active(
     assert admin["keys"]["ed25519"] == b64(ring.setup.identity.ed25519)
     # Not a member yet: the project's admins list is closed to the invitee.
     assert (await http.get(f"{ring.url}/admins")).status_code == 404
+    # The signed log is open to the invitee, whose client pins its root for the project safety
+    # codes it shows (YGG1 §15.1, review finding G2-H1); the same records members read.
+    invitation_log = f"/v1/me/invitations/{ring.setup.id}/log"
+    seen = (await http.get(invitation_log)).json()
+    logged = (await ring.admin.get(f"{ring.url}/log")).json()
+    assert seen == logged and seen[0]["type"] == "genesis"
+    assert (await http.get(invitation_log, params={"after": 1, "limit": 1})).json() == logged[1:2]
+    # Not for another project, nor for anyone not invited.
+    assert (await http.get(f"/v1/me/invitations/{uuid.uuid7()}/log")).status_code == 404
 
     # An admin's client binds the keys and wraps the epoch key to them.
     invitee = Member(http, uuid.UUID(body["user"]["id"]), email, identity, invitation_id)
@@ -291,6 +300,8 @@ async def test_invite_keys_wrap_active(
     assert admitted.status_code == 200, admitted.text
     assert admitted.json()["state"] == "active"
     assert (await http.get("/v1/me/invitations")).json() == []
+    # A member reads the log as a member.
+    assert (await http.get(invitation_log)).status_code == 404
     # Two admins now hold the key: the project accepts data.
     assert (await ring.project())["status"] == "active"
     # Any member lists the admins with keys, whom a trust reset compares a safety code with.

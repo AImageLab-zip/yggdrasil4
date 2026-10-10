@@ -354,7 +354,46 @@ def test_a_grant_under_another_root_fails_before_any_upload(tmp_path: Path) -> N
     run_one(fake, tmp_path)
     assert fake.exports[export]["status"] == "failed"
     message = fake.note(export, fake.exports[export]["error"])["message"]
-    assert "does not open under this project's root" in message
+    assert f"does not open for export {export} under this project's root" in message
+    assert "parts" not in fake.calls
+
+
+@pytest.mark.parametrize("same_id", [False, True])
+def test_a_replayed_export_fails_unread(tmp_path: Path, same_id: bool) -> None:
+    """Review finding G2-H2: the server queues an export to the institution's own storage
+    (`worker`) again with the `host` destination, as a new export (its stored parameters and
+    grants copied) or as the same one. Grants are bound to the export and the parameters to the
+    export and its destination (YGG1 1.2), so nothing opens and nothing is uploaded."""
+    fake = FakeExportApi()
+    original = fake.add_export(fake.series_with("P-1", [b"scan"]), destination="worker")
+    fake.export_queue.remove(original)
+    replayed = fake.replay(original, destination="host", same_id=same_id)
+    run_one(fake, tmp_path)
+    assert fake.exports[replayed]["status"] == "failed"
+    message = fake.note(replayed, fake.exports[replayed]["error"])["message"]
+    if same_id:
+        expected = f"parameters do not verify for export {original} to the host destination"
+    else:
+        expected = f"does not open for export {replayed}"
+    assert expected in message
+    assert "parts" not in fake.calls and replayed not in fake.parts
+
+
+@pytest.mark.parametrize("legacy", ["parameters", "grants"])
+def test_pre_1_2_exports_are_refused(tmp_path: Path, legacy: str) -> None:
+    """A 1.1 `export-parameters` object (bound to the project only), or keys granted with a
+    job's purpose (`bound-object-key-grant`): an export worker opens neither (YGG1 1.2)."""
+    fake = FakeExportApi()
+    if legacy == "parameters":
+        export = fake.add_export(fake.series_with("P-1", [b"scan"]), legacy_parameters=True)
+        expected = "parameters do not verify"
+    else:
+        objects = fake.series_with("P-1", [b"scan"])
+        export = fake.add_export(objects, purpose="bound-object-key-grant")
+        expected = "does not open for export"
+    run_one(fake, tmp_path)
+    assert fake.exports[export]["status"] == "failed"
+    assert expected in fake.note(export, fake.exports[export]["error"])["message"]
     assert "parts" not in fake.calls
 
 

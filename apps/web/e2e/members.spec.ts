@@ -108,10 +108,10 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
   await setUpKeys(member);
   const invitation = member.locator('[data-guide="invitation"]').filter({ hasText: project.title });
   await expect(invitation).toContainText("Awaiting key");
-  const theirCode = await invitation
-    .locator('[data-guide="invitation-safety-code"] .font-mono')
-    .textContent();
-  expect(theirCode).toMatch(SAFETY_CODE);
+  // The project safety code, once the browser verified and pinned the project's log.
+  const shown = invitation.locator('[data-guide="invitation-safety-code"] .font-mono');
+  await expect(shown).toHaveText(SAFETY_CODE);
+  const theirCode = await shown.textContent();
 
   // Opening the app again shares nothing: the new key needs a confirmation.
   await admin.reload();

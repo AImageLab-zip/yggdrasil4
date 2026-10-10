@@ -55,7 +55,6 @@ from yggdrasil_processor.crypto import (
     record_hash,
     seal_bound_object,
     seal_key,
-    seal_small_object,
     verify_output_signature,
 )
 from yggdrasil_processor.keys import ProcessorKeys
@@ -304,11 +303,14 @@ class Member:
             for object_id in inputs
         ]
         epoch = self.lab.data.ring.epoch
+        # The job's ID, chosen here: the parameters are bound to it (YGG1 1.2 §4.2).
+        job_id = str(uuid.uuid7())
         # Derived like every member-written key (YGG1 §4.2), so members can check the hash.
         parameters_id = str(uuid.uuid7())
         parameters_key = self.key(parameters_id)
         self.parameters_keys[parameters_id] = parameters_key
         body = {
+            "id": job_id,
             "processor": processor_id,
             "targets": [{"kind": "series", "id": series}],
             "grants": grants,
@@ -326,10 +328,10 @@ class Member:
                     )
                 ),
                 "ciphertext": b64(
-                    seal_small_object(
+                    seal_bound_object(
                         parameters_key,
                         parameters,
-                        object_type="job-parameters",
+                        BoundContext.job_parameters(str(self.lab.data.ring.setup.id), job_id),
                         object_id=parameters_id,
                     )
                 ),
@@ -337,7 +339,8 @@ class Member:
         }
         valid("job-create-request", body)
         created = await self.post("/jobs", body)
-        return str(created["id"])
+        assert created["id"] == job_id
+        return job_id
 
     async def job_detail(self, job_id: str) -> dict[str, Any]:
         response = await self.http.get(f"{self.url}/jobs/{job_id}")

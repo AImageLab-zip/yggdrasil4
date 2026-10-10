@@ -67,15 +67,46 @@ class FakeExportApi(FakeApi):
     # --- A project ----------------------------------------------------------------------------
 
     def granted(self, object_id: str, key: bytes, root: bytes | None = None) -> dict[str, Any]:
+        """An object's key, to be granted when an export takes it (`add_export`): grants are
+        bound to the export (YGG1 1.2), whose ID the admin's client picks first."""
+        return {"epoch": 1, "_key": key, "_root": root}
+
+    def export_grant(
+        self,
+        object_id: str,
+        key: bytes,
+        export: str,
+        *,
+        root: bytes | None = None,
+        purpose: str = "export-key-grant",
+    ) -> str:
+        """``key`` granted to the worker for ``export`` under ``root`` (the project's by default),
+        as an admin's client does; another ``purpose`` (a job's grant) is what a server could
+        try instead."""
         sealed = seal_key(
             self.keys.x25519,
             key,
-            purpose="bound-object-key-grant",
+            purpose=purpose,
             subject_id=object_id,
             epoch=1,
             root=root or self.root,
+            **({"export_id": export} if purpose == "export-key-grant" else {}),
         )
-        return {"epoch": 1, "grant": b64(sealed)}
+        return b64(sealed)
+
+    def for_export(self, obj: dict[str, Any], export: str, purpose: str) -> dict[str, Any]:
+        """``obj`` as the lease lists it for ``export``: its key granted for that export."""
+        clean = {k: v for k, v in obj.items() if not k.startswith("_")}
+        access = obj["key"]
+        if "_key" in access:
+            object_id = obj["envelope"]["id"] if obj["kind"] == "annotation" else obj["id"]
+            clean["key"] = {
+                "epoch": access["epoch"],
+                "grant": self.export_grant(
+                    object_id, access["_key"], export, root=access["_root"], purpose=purpose
+                ),
+            }
+        return clean
 
     def entity(
         self, kind: str, parent: str | None, meta: dict[str, Any], **extra: Any
@@ -197,16 +228,23 @@ class FakeExportApi(FakeApi):
         *,
         destination: str = "host",
         parameters_root: bytes | None = None,
+        legacy_parameters: bool = False,
+        purpose: str = "export-key-grant",
     ) -> str:
+        """Queues an export of ``objects`` as an admin's client creates it (YGG1 1.2): its ID
+        chosen first, the parameters bound to it and to ``destination``, every key granted for
+        it. ``legacy_parameters`` seals 1.1 `export-parameters` instead, ``purpose`` grants with
+        another purpose."""
         export, parameters_id, key = uuid7(), uuid7(), random_object_key()
-        sealed = seal_bound_object(
-            key,
-            json.dumps(parameters or {"formats": ["ygg-native"]}).encode(),
-            BoundContext.project_text("export-parameters", self.project),
-            object_id=parameters_id,
+        plaintext = json.dumps(parameters or {"formats": ["ygg-native"]}).encode()
+        context = (
+            BoundContext.project_text("export-parameters", self.project)
+            if legacy_parameters
+            else BoundContext.export_parameters(self.project, export, destination)
         )
-        grant = self.granted(parameters_id, key, parameters_root)
-        clean = [{k: v for k, v in obj.items() if not k.startswith("_")} for obj in objects]
+        sealed = seal_bound_object(key, plaintext, context, object_id=parameters_id)
+        grant = self.export_grant(parameters_id, key, export, root=parameters_root, purpose=purpose)
+        clean = [self.for_export(obj, export, purpose) for obj in objects]
         self.inputs[export] = clean
         self.exports[export] = {
             "status": "queued",
@@ -216,7 +254,7 @@ class FakeExportApi(FakeApi):
             "parameters": {
                 "id": parameters_id,
                 "epoch": 1,
-                "key": grant["grant"],
+                "key": grant,
                 "ciphertext": b64(sealed),
             },
             "totals": {
@@ -229,6 +267,26 @@ class FakeExportApi(FakeApi):
         }
         self.export_queue.append(export)
         return export
+
+    def replay(self, export: str, *, destination: str | None = None, same_id: bool = False) -> str:
+        """What a malicious server can do with a stored export (review finding G2-H2): queue
+        its parameters and grants again, as a new export or as this one, with another
+        destination. Returns the export ID the worker is leased."""
+        state = self.exports[export]
+        target = export if same_id else uuid7()
+        self.inputs[target] = [dict(obj) for obj in self.inputs[export]]
+        self.exports[target] = {
+            **state,
+            "status": "queued",
+            "destination": destination or state["destination"],
+            "lease": None,
+            "progress": {"objects": 0, "bytes": 0},
+            "error": None,
+            "location": None,
+            "completed": None,
+        }
+        self.export_queue.append(target)
+        return target
 
     def lease(self, export: str) -> dict[str, Any]:
         state = self.exports[export]

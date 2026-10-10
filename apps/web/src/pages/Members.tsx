@@ -189,7 +189,7 @@ type ConfirmReview = Extract<KeyReview, { kind: "confirm" }>;
 const codeTextMessage = defineMessage<{ email: string }>({
   id: "members.codeText",
   defaultMessage:
-    "The code of your keys and {email}'s keys as this project's signed history has them. Read it to {email} by phone or in person, for instance when their browser asks them to compare one before resetting its trust in this project.",
+    "The code of your keys, {email}'s keys and this project's signed history from its start, as your browser verified it. Read it to {email} by phone or in person, for instance when their browser asks them to compare one before resetting its trust in this project.",
 });
 
 const historyTextMessage = defineMessage<{ email: string }>({

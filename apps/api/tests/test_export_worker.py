@@ -42,7 +42,7 @@ from test_exports import valid
 
 from ygg_api import contracts
 from ygg_api.exports.expiry import expire_leases
-from ygg_api.exports.models import Export, ExportPart, ExportStatus
+from ygg_api.exports.models import Destination, Export, ExportPart, ExportStatus
 from ygg_api.storage import Storage
 from yggdrasil_processor.client import ApiError
 from yggdrasil_processor.crypto import (
@@ -356,15 +356,21 @@ class Rig:
     # --- Exports ------------------------------------------------------------------------------
 
     def grant(self, kind: str, object_id: str, root: bytes, **extra: Any) -> dict[str, Any]:
+        """An input of an export; `start` grants its key for the export, under ``root``."""
+        return {"kind": kind, "id": object_id, "epoch": 1, "_root": root, **extra}
+
+    def export_grant(self, object_id: str, epoch: int, root: bytes, export_id: str) -> str:
+        """An object's key granted to the worker for one export (YGG1 1.2 `export-key-grant`)."""
         sealed = seal_key(
             self.keys.x25519,
-            self.key(object_id),
-            purpose="bound-object-key-grant",
+            self.key(object_id, epoch),
+            purpose="export-key-grant",
             subject_id=object_id,
-            epoch=1,
+            epoch=epoch,
             root=root,
+            export_id=export_id,
         )
-        return {"kind": kind, "id": object_id, "epoch": 1, "grant": b64(sealed), **extra}
+        return b64(sealed)
 
     async def start(
         self,
@@ -374,35 +380,40 @@ class Rig:
         destination: str = "host",
     ) -> str:
         root = await self.root()
+        # The ID and destination come first: the parameters and every grant are bound to them.
+        export_id = str(uuid.uuid7())
         parameters_id = str(uuid.uuid7())
         key = self.key(parameters_id, self.epoch)
         sealed_parameters = {
             "id": parameters_id,
             "epoch": self.epoch,
-            "key": b64(
-                seal_key(
-                    self.keys.x25519,
-                    key,
-                    purpose="bound-object-key-grant",
-                    subject_id=parameters_id,
-                    epoch=self.epoch,
-                    root=root,
-                )
-            ),
+            "key": self.export_grant(parameters_id, self.epoch, root, export_id),
             "ciphertext": b64(
                 seal_bound_object(
                     key,
                     json.dumps(parameters).encode(),
-                    BoundContext.project_text("export-parameters", self.project),
+                    BoundContext.export_parameters(self.project, export_id, destination),
                     object_id=parameters_id,
                 )
             ),
         }
         draft = await self.post(
             "/exports",
-            {"worker": self.worker_id, "destination": destination, "parameters": sealed_parameters},
+            {
+                "id": export_id,
+                "worker": self.worker_id,
+                "destination": destination,
+                "parameters": sealed_parameters,
+            },
         )
-        export_id = str(draft["id"])
+        assert draft["id"] == export_id
+        items = [
+            {
+                **{k: v for k, v in item.items() if not k.startswith("_")},
+                "grant": self.export_grant(item["id"], item["epoch"], item["_root"], export_id),
+            }
+            for item in items
+        ]
         for start in range(0, len(items), 1000):
             added = await self.admin.post(
                 f"{self.url}/exports/{export_id}/inputs",
@@ -919,13 +930,39 @@ async def test_a_grant_under_another_root_fails_before_any_upload(rig: Rig) -> N
     detail = await rig.detail(export_id)
     assert detail["status"] == "failed"
     message = rig.opened_note(export_id, detail["error"])["message"]
-    assert "does not open under this project's root" in message
+    assert f"does not open for export {export_id} under this project's root" in message
     assert detail["parts"] == []
     async with rig.sessionmaker() as db:
         rows = await db.scalars(
             select(ExportPart).where(ExportPart.export_id == uuid.UUID(export_id))
         )
         assert list(rows) == []
+    assert await rig.keys_under(export_id) == []
+
+
+async def test_a_destination_changed_by_the_server_fails_unread(rig: Rig) -> None:
+    """Review finding G2-H2: the operator turns an export to the institution's own storage
+    (`worker`) into one it can read (`host`) in the database. The parameters are bound to the
+    destination the admin's client chose (YGG1 1.2), so the worker reads nothing and uploads
+    nothing."""
+    item = await patient_with(rig, "H-1")
+    root = await rig.root()
+    export_id = await rig.start(
+        entity_items(rig, root, item), {"formats": ["ygg-native"]}, destination="worker"
+    )
+    async with rig.sessionmaker() as db:
+        await db.execute(
+            update(Export)
+            .where(Export.id == uuid.UUID(export_id))
+            .values(destination=Destination.HOST)
+        )
+        await db.commit()
+    await rig.run()
+    detail = await rig.detail(export_id)
+    assert detail["status"] == "failed"
+    message = rig.opened_note(export_id, detail["error"])["message"]
+    assert f"do not verify for export {export_id} to the host destination" in message
+    assert detail["parts"] == []
     assert await rig.keys_under(export_id) == []
 
 

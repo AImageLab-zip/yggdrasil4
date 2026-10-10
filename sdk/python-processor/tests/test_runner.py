@@ -259,6 +259,26 @@ def test_inputs_bound_to_another_parent_are_refused(tmp_path: Path, moved: str) 
     assert f"the metadata of {moved} {obj['id']} does not verify" in message
 
 
+@pytest.mark.parametrize("swap", ["another-job", "version-1"])
+def test_parameters_of_another_job_are_refused(tmp_path: Path, swap: str) -> None:
+    """Review finding G2-L3: the server attaches an earlier job's parameters (same processor
+    and epoch, its grant included) to another job, or serves a version 1 `job-parameters`
+    object. Parameters are bound to their job since YGG1 1.2, so the job fails unread."""
+    fake = FakeApi()
+    if swap == "another-job":
+        job = fake.add_job(b"abc", parameters_of=uuid7())
+    else:
+        job = fake.add_job(b"abc", legacy_parameters=True)
+    ran: list[Job] = []
+    run(runner(fake, ran.append, tmp_path).run(max_jobs=1))
+    assert ran == []
+    assert fake.status[job] == "failed"
+    error = fake.errors[job]
+    message = fake.opened(error["id"], error["content"], "job-log")["message"]
+    assert f"the parameters are not bound to job {job}" in message
+    assert fake.results == []
+
+
 def test_cancellation_stops_the_job(tmp_path: Path) -> None:
     fake = FakeApi()
     job = fake.add_job(b"abc")

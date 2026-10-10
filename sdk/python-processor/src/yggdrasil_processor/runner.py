@@ -53,7 +53,6 @@ from .crypto import (
     open_bound_object,
     open_epoch_chain,
     open_key,
-    open_small_object,
     parameters_hash,
     random_object_key,
     seal_bound_object,
@@ -364,12 +363,19 @@ class _Run:
         hashed = NO_PARAMETERS_HASH
         if granted is not None:
             key = self.open_grant(granted["id"], _unb64(granted["key"]), int(granted["epoch"]))
-            plaintext = open_small_object(
-                key,
-                _unb64(granted["ciphertext"]),
-                object_type="job-parameters",
-                object_id=granted["id"],
-            )
+            # Bound to this job (YGG1 1.2 §4.2, review finding G2-L3): parameters the server
+            # took from another job, or a version 1 `job-parameters` object, do not open.
+            try:
+                plaintext = open_bound_object(
+                    key,
+                    _unb64(granted["ciphertext"]),
+                    BoundContext.job_parameters(self.runner.project, self.job_id),
+                    object_id=granted["id"],
+                )
+            except Ygg1Error as error:
+                raise TrustError(
+                    f"the parameters are not bound to job {self.job_id} ({error.code})"
+                ) from None
             # An HMAC under the parameters' key, not a plain SHA-256: the server stores it in
             # plaintext (YGG1 §4.2, review finding L20).
             hashed = parameters_hash(key, plaintext)

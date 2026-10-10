@@ -67,6 +67,11 @@ const messages = defineMessages({
     defaultMessage:
       "Verification failed: the data does not match this project's signed history or keys.",
   },
+  rotationPending: {
+    id: "errors.rotationPending",
+    defaultMessage:
+      "This project's signed history shows a removal without the key rotation it requires, so nothing new is encrypted. Tell a project admin.",
+  },
   noEpochKey: {
     id: "errors.noEpochKey",
     defaultMessage: "Your app holds no project key for this data yet.",
@@ -184,6 +189,7 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
     if (error.code === "no-matching-slot") return intl.formatMessage(messages.passkeyCannotUnlock);
     if (error.code === "log-alert") return intl.formatMessage(messages.logAlert);
     if (error.code === "no-epoch-key") return intl.formatMessage(messages.noEpochKey);
+    if (error.code === "rotation-pending") return intl.formatMessage(messages.rotationPending);
     if (["rejected", "malformed", "authentication-failed"].includes(error.code)) {
       return intl.formatMessage(messages.verification);
     }

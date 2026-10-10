@@ -174,8 +174,8 @@ class Job(IdMixin, TimestampMixin, Base):
     targets: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
     """What the job runs on: `Target`s (kind and ID) at the descriptor's input level."""
     parameters: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    """The parameters as a `GrantedPayload` (a `job-parameters` small object and its key sealed
-    to the processor); opaque to the server."""
+    """The parameters as a `GrantedPayload` (a `bound-job-parameters` small object, YGG1 1.2, or
+    `job-parameters` before, and its key sealed to the processor); opaque to the server."""
     lease_id: Mapped[uuid.UUID | None]
     """The current (or last) lease; calls with another lease ID are fenced out."""
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

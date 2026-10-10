@@ -42,10 +42,11 @@ Pinned versions: `pnpm-workspace.yaml` (`catalog:`) with `pnpm-lock.yaml`, and `
 | `worker.ts`, `service.ts` | The crypto worker: the only holder of private keys. `service.ts` is its whole RPC surface; every key operation sits behind `requireUnlocked()`. |
 | `keys.ts` | The page's side: starts the worker, reads and saves the key bundle (`PUT /v1/me/keys` with `previous`, compare-and-swap), locks across tabs. |
 | `passkeys.ts`, `deviceKeys.ts` | WebAuthn PRF evaluation on the page (the output crosses into the worker once); device keys in IndexedDB `ygg-keys`, opened only by the worker. |
-| `trust.ts` | The trust store (YGG1 §10.1): pinned roots and heads, log alerts, member keys seen. Entries name the identity that sealed them; one of this identity that does not open raises the `unreadable` alert (WP-50, L18). |
+| `trust.ts` | The trust store (YGG1 §10.1): pinned roots and heads, log alerts, member keys seen. Entries name the identity that sealed them; one of this identity that does not open raises the `unreadable` alert (WP-50, L18). Project safety codes over the pinned root (§15.1) are computed in `service.ts` (`safetyCodeWith`, used by `reviewKey`, `resetTrust` and `memberSafetyCode`; G2-H1). |
 | `drafts.ts`, `annotationDrafts.ts`, `indexCache.ts`, `labelmapDrafts.ts` | Encrypted local stores (§10.2–§10.5). |
 | `data.ts` | Opening rows (version 2, bound to the parent column and the highest revision seen; `checkKeyMode`) and annotations (bound to target and task), verifying processors' outputs against the log (`outputVerifier`), opening asset chunks, sealing uploads and metadata. |
-| `processors.ts` | Processor registrations, full-project wraps (`bound-epoch-key`), per-job key grants (`bound-object-key-grant`), job parameters under derived keys and their HMAC (`sealParameters`, `openParameters`), signed job logs bound to their job. |
+| `processors.ts` | Processor registrations, full-project wraps (`bound-epoch-key`), per-job key grants (`bound-object-key-grant`) and export grants (`export-key-grant`, `grantExportKeys` in `service.ts`, export workers only), job and export parameters under derived keys, bound to the job or to the export and its destination (YGG1 1.2), and their HMAC (`sealParameters`, `openParameters`), signed job logs bound to their job. |
+| `keyChanges.ts` | Key changes replayed from the log; `pendingRotation`, which stops sealing while a removal waits for its rotation (§12.5, G2-I2). |
 | `../processors/descriptor.ts`, `../processors/inputs.ts` | The registration checks before signing and the served-descriptor check (WP-48); the verified grant scope of a job (`jobInputs`, WP-49). |
 | `../projects/members.ts` | Admin operations driven from the page: reads the log into the worker, then asks it to sign, wrap, rotate. |
 | `../data/assets.ts`, `../upload/` | Fetching and uploading ciphertext; plaintext only as transferred ArrayBuffers. |
@@ -76,7 +77,8 @@ The server never decrypts. What it checks:
 | `crypto.py` | YGG1 (above). |
 | `trust.py` | Replays from seq 1 against the trust anchor (`--root` / `YGG_PROCESSOR_ROOT`; TOFU only with `--tofu`), pins the root and the furthest head, checks its own `processor` record (keys, entry, access, descriptor SHA-256). |
 | `keys.py` | The processor's key file (`ygg-processor keygen`). |
-| `runner.py`, `job.py` | Opens grants under the verified root, member inputs as version 2 bound to the lease's parents (with `check_key_mode`), decrypts granted inputs (streaming assets into a per-job directory deleted with the job), seals outputs to the epoch key from the verified log as version 2 objects signed with the processor's key, and states `parametersHash` as the HMAC of §4.2. |
+| `export/worker.py` | The export worker: opens only `export-key-grant` grants for the lease's export ID and `bound-export-parameters` for its export ID and destination (1.2, G2-H2). |
+| `runner.py`, `job.py` | Opens grants under the verified root, the job's parameters only as `bound-job-parameters` of the lease's job (1.2), member inputs as version 2 bound to the lease's parents (with `check_key_mode`), decrypts granted inputs (streaming assets into a per-job directory deleted with the job), seals outputs to the epoch key from the verified log as version 2 objects signed with the processor's key, and states `parametersHash` as the HMAC of §4.2. |
 
 ## De-identification (`packages/deid`)
 
