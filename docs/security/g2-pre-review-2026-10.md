@@ -392,7 +392,7 @@ The bundled worker's root-from-server is limit 15 as stated.
 | G2-M7 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`) |
 | G2-L1 | 6 | Fixed (batch 6, PR #106; `apps/web/src/crypto/data.test.ts`, `upload/sealing.test.ts`) |
 | G2-L2 | 3 | Fixed (batch 3, PR #103; `apps/web/src/data/verify.test.ts`) |
-| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102); **reopened** by R1-M3 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PRs #108, #109) |
+| G2-L3 | 1 (format), 2 | Fixed (YGG1 1.2 §4.2, PR #101; adopted in batch 2, PR #102); **reopened** by R1-M3 ([g2-review-1.md](g2-review-1.md)), fixed by YGG1 1.3 (PRs #108, #109); qualified by R2-M1 ([g2-review-2.md](g2-review-2.md)), fixed in PR #113 |
 | G2-L4 | 5 | Fixed (batch 5, PR #105; `sdk/python-processor/tests/test_export.py`, `apps/api/tests/test_export_links.py`) |
 | G2-L5 | 7 | Fixed (batch 7, PR #107; `apps/api/tests/test_auth_passkeys.py`, `test_authz_sweep.py`, `e2e/passkeys.spec.ts`); **reopened** by R1-L4 ([g2-review-1.md](g2-review-1.md)), fixed in PR #112 |
 | G2-L6 | 8 (5) | Documented (SDK README, PR #105; limit 3, YGG1 §14.4, PR #107) |

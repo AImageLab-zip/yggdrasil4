@@ -100,3 +100,11 @@ Also checked and sound: the canonical encoding of §6.3 (22 negative export vect
 | R2-I1 | Noted (PR #113) |
 | R2-I2 | Noted (PR #113) |
 | R2-I3 | Noted (PR #113) |
+
+## Final verification (revision `89616cb`)
+
+A last read-only pass on `89616cb` (PR #113 merged) re-ran round 2's repros unchanged: both fail, and the job fails before the function runs. It also tried five nearby bypasses, all refused: a granted annotation labelled as a processor's output, a grant sent with `mode: derived`, `mode: "grant"` with no grant, the grant renamed and the input relabelled `sealed`, and a per-job lease with its grant stripped. It confirmed that the access mode comes from the replayed, root-anchored log (`trust.py` cross-checks the context), so a lease cannot switch a job between per-job and full-project. The export worker opens only `export-key-grant` keys bound to the root and the export ID, through one function. The diff `c65df3b..89616cb` adds no new flaw, and the R2 documents match the code. Tests at `89616cb`: `@yggdrasil/crypto` 449 passed; SDK 629 passed, 1 skipped by design; the live interop check (`YGG_REQUIRE_INTEROP=1`) 2 passed; web 499 passed, 1 skipped.
+
+One informational note, R3-I1: the pre-review's tracking row for G2-L3 did not name R2-M1 and PR #113. Fixed with this record.
+
+**Verdict: G2 passes at `89616cb`.** No high or medium finding is open in the three records ([g2-pre-review-2026-10.md](g2-pre-review-2026-10.md), [g2-review-1.md](g2-review-1.md), this one), and every low finding is fixed or documented as a limit in [threat-model.md](threat-model.md).
