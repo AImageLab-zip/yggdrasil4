@@ -17,7 +17,7 @@ Worklists show thumbnails, and label guideline cards show example images.
 ## Acceptance
 
 - E2E: thumbnails appear after upload; a guideline card shows its example.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

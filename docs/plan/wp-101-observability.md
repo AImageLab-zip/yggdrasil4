@@ -16,7 +16,7 @@ The API, worker and export worker emit OpenTelemetry traces and metrics.
 ## Acceptance
 
 - A test that spans carry no request bodies; traces visible in a local collector.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

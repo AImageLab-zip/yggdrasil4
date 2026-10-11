@@ -17,7 +17,7 @@ The export worker gains a public exporter plugin API and the standard formats.
 ## Acceptance
 
 - Each format validated (dciodvfy / highdicom for DICOM; each tool's own loader for the layouts) in tests.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 2 (item 5, [later-phases.md](later-phases.md))
-- **Depends on:** WP-80
+- **Depends on:** WP-109
 - **Spec:** the sections this topic touches (read [later-phases.md](later-phases.md) item 5 and the owner's decisions there first)
 
 ## Goal
@@ -25,7 +25,7 @@ Statistics (WP-82); snapshots (WP-96).
 
 - E2E: two annotators answer the same item independently; a third member sees both opinions and a consensus; export contains all three.
 - Unit tests for the consensus rules.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

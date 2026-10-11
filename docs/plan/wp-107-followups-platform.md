@@ -21,7 +21,7 @@ Deployment and CI items (deferred by the owner).
 ## Acceptance
 
 - Each fixed item has a test; the list in later-phases.md is updated.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

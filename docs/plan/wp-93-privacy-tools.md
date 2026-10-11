@@ -23,7 +23,7 @@ Automatic face detection in photos.
 ## Acceptance
 
 - E2E: a synthetic image with burned-in text is highlighted and masked before upload; the uploaded pixels are masked.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

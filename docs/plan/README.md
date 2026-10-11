@@ -196,7 +196,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 
 ### Phase 2 — Parity and migration
 
-**Focus: feature completeness** (owner, 11 October 2026). The platform is in full development: work packages build features; releases, deployment and other owner's actions below wait until Phase 2 is done. Phase 2's items and the owner's decisions on them are in [later-phases.md](later-phases.md). Gate G3 is Phase 2 complete: every WP below `done` or `done-with-followups`. **Phase 3's plugin API and plugin catalog are unified into this list** (WP-103), with the Phase 1b follow-ups (WP-106, WP-107), so the chain builds every planned feature. Institutional SSO, the DICOMweb and FHIR gateway and snapshot DOIs are dropped (owner, 11 October 2026); the Helm chart and the 1.0 release stay in Phase 3, deferred with the other release work. **Processing algorithms are not implemented by WPs** (owner, 11 October 2026): WPs add platform support, descriptors in `processors/` and documentation; the owner implements and activates processors on a GPU machine later.
+**Focus: feature completeness** (owner, 11 October 2026). The platform is in full development: work packages build features; releases, deployment and other owner's actions below wait until Phase 2 is done. Phase 2's items and the owner's decisions on them are in [later-phases.md](later-phases.md). Translations come last (WP-80, owner, 11 October 2026). Gate G3 is Phase 2 complete: every WP below `done` or `done-with-followups`. **Phase 3's plugin API and plugin catalog are unified into this list** (WP-103), with the Phase 1b follow-ups (WP-106, WP-107), so the chain builds every planned feature. Institutional SSO, the DICOMweb and FHIR gateway and snapshot DOIs are dropped (owner, 11 October 2026); the Helm chart and the 1.0 release stay in Phase 3, deferred with the other release work. **Processing algorithms are not implemented by WPs** (owner, 11 October 2026): WPs add platform support, descriptors in `processors/` and documentation; the owner implements and activates processors on a GPU machine later.
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
@@ -206,8 +206,9 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [80](wp-80-italian-ui.md) | Italian UI (item 22) | 79 | M | todo |
-| [81](wp-81-multi-annotator.md) | Multiple annotators per item (item 5) | 80 | L | todo |
+| [108](wp-108-email-only-keys.md) | Sign-in by email code only: no recovery codes, start over, device approval (item 14) | 79 | L | todo |
+| [109](wp-109-landing-redesign.md) | Landing page redesign | 108 | M | todo |
+| [81](wp-81-multi-annotator.md) | Multiple annotators per item (item 5) | 109 | L | todo |
 | [82](wp-82-statistics.md) | Dataset and annotation statistics page (item 23) | 81 | M | todo |
 | [83](wp-83-measurements.md) | Measurements, remaining geometry and calibration (item 13, item 20) | 81 | L | todo |
 | [84](wp-84-ontology-relations.md) | Ontology terms, relations and attachments (item 13) | 83 | M | todo |
@@ -225,12 +226,12 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [96](wp-96-snapshots.md) | Dataset snapshots (item 6) | 81 | M | todo |
 | [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | todo |
 | [98](wp-98-bulk-cli.md) | Bulk upload command line (`ygg`) (item 3) | 79 | M | todo |
-| [99](wp-99-device-approval.md) | Trusted-device approval (item 14) | 80 | M | todo |
 | [100](wp-100-annotation-signatures.md) | Annotation signatures (item 15) | 81 | M | todo |
 | [101](wp-101-observability.md) | Observability (item 16) | 79 | S | todo |
 | [103](wp-103-plugin-catalog.md) | Plugin API publication and plugin catalog (Phase 3 list: plugin catalog) | 101 | M | todo |
 | [106](wp-106-followups-annotation-viewer.md) | Follow-ups: annotation, viewer and ingest (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest) | 103 | L | todo |
 | [107](wp-107-followups-platform.md) | Follow-ups: security, storage, export, keys and console (after-G2 list (later-phases.md): Security and the format; Storage and export; Processors; Keys and console) | 106 | L | todo |
+| [80](wp-80-italian-ui.md) | Italian UI, last: every text of the app, emails and landing site (item 22) | 107 | M | todo |
 
 #### Owner's actions (no WPs)
 

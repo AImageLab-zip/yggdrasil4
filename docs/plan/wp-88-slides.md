@@ -22,7 +22,7 @@ Stain normalisation; slide-level AI.
 ## Acceptance
 
 - E2E with a small public test slide: upload, pan and zoom, draw a polygon, export GeoJSON.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

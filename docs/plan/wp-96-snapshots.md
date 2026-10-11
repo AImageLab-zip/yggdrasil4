@@ -21,7 +21,7 @@ DOIs (Phase 3).
 ## Acceptance
 
 - E2E: make a snapshot, change an annotation, export the snapshot: it holds the old revision.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

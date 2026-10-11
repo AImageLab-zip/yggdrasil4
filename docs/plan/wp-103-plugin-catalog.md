@@ -22,7 +22,7 @@ A public marketplace service.
 ## Acceptance
 
 - A template plugin built from the docs is enabled in the console and used in a project in E2E.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

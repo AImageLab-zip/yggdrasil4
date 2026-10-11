@@ -24,7 +24,7 @@ Server-side analytics.
 
 - Unit tests of every metric against reference values (e.g. scikit-learn / irr results).
 - E2E: the page shows kappa for a seeded two-annotator task; axe passes.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

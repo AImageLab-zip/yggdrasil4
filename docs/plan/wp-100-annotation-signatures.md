@@ -16,7 +16,7 @@ Authors sign their annotations with Ed25519, and readers verify them.
 ## Acceptance
 
 - Vectors in both languages; E2E: a forged author is flagged.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

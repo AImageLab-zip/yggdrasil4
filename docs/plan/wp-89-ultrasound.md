@@ -21,7 +21,7 @@ Doppler analysis.
 ## Acceptance
 
 - E2E: a synthetic US DICOM and a cine loop are uploaded, viewed and annotated.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

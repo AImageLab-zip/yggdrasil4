@@ -20,7 +20,7 @@ Export from the CLI (the export worker replaces it).
 ## Acceptance
 
 - Integration test: upload a folder with the CLI and open it in the web app.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

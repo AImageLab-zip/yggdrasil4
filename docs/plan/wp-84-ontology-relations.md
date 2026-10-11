@@ -23,7 +23,7 @@ Ontology servers; terminology licensing.
 ## Acceptance
 
 - E2E: code a finding, relate two shapes across timepoints, attach a PDF; reload and export.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

@@ -23,7 +23,7 @@ Live dictation.
 ## Acceptance
 
 - E2E: record a caption (fake media stream), play it back, run the test processor, accept the text.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

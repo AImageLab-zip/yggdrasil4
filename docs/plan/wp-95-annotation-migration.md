@@ -17,7 +17,7 @@ A manifest edit can remove or rename a label, option or task in use, by migratin
 ## Acceptance
 
 - E2E: remove the Sex option "Male" from seed-demo by mapping it, publish, see the answers migrated.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes

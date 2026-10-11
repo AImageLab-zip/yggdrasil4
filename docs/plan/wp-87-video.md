@@ -23,7 +23,7 @@ NPZ export (dropped); SAM video prompts.
 ## Acceptance
 
 - E2E: upload a short video, annotate at 1 FPS with shapes and an interval, reload, export.
-- Guides for new or changed pages; FormatJS messages (en and it); axe on new routes; authz sweep gates for new API operations.
+- Guides for new or changed pages; FormatJS messages (en; Italian is WP-80, last); axe on new routes; authz sweep gates for new API operations.
 - `make check` and `make e2e` are green.
 
 ## Handoff notes
