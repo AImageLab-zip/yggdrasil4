@@ -1,8 +1,8 @@
 /**
  * Link checker for the built site (`dist/`, after `astro build`).
  *
- * - Every same-site link, image, script, stylesheet and icon must resolve to a file in `dist/`,
- *   and a `#fragment` must name an element of the target page.
+ * - Every same-site link, image (each `srcset` candidate too), script, stylesheet and icon must
+ *   resolve to a file in `dist/`, and a `#fragment` must name an element of the target page.
  * - Other links must be absolute `https:` URLs (or the configured local defaults, `http:` on
  *   localhost). They are not fetched: the check runs offline and must not depend on other sites.
  *
@@ -58,6 +58,8 @@ const ATTRIBUTES: [selector: string, attribute: string][] = [
   ["img[src]", "src"],
   ["script[src]", "src"],
   ["source[src]", "src"],
+  ["img[srcset]", "srcset"],
+  ["source[srcset]", "srcset"],
 ];
 
 const problems: string[] = [];
@@ -69,12 +71,23 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+/** The URLs an element's attribute names: one, or each candidate of a `srcset`. */
+function urls(element: Element, attribute: string): string[] {
+  const raw = element.getAttribute(attribute) ?? "";
+  if (attribute !== "srcset") return [raw];
+  return raw
+    .split(",")
+    .map((candidate) => candidate.trim().split(/\s+/)[0] ?? "")
+    .filter((url) => url !== "");
+}
+
 for (const file of files) {
   const document = load(file);
   const base = new URL(pagePath(file), SITE);
   for (const [selector, attribute] of ATTRIBUTES) {
-    for (const element of document.querySelectorAll(selector)) {
-      const raw = element.getAttribute(attribute) ?? "";
+    for (const [element, raw] of [...document.querySelectorAll(selector)].flatMap((element) =>
+      urls(element, attribute).map((url) => [element, url] as const),
+    )) {
       const rel = element.getAttribute("rel") ?? "";
       // Canonical and sitemap links name the deployed site (YGG_SITE_URL): check their path here.
       const value = ["canonical", "sitemap"].includes(rel) ? new URL(raw, base).pathname : raw;

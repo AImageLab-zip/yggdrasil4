@@ -4,9 +4,12 @@
  * The theme follows the system (the tokens' light-dark()).
  */
 import "../styles/landing.css";
+import plexRegular from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url";
+import plexSemibold from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url";
 import Lockup from "../components/Lockup.astro";
 import SiteFooterLinks from "../components/SiteFooterLinks.astro";
-import { requestUrl } from "../config.ts";
+import { appUrl, requestUrl } from "../config.ts";
+import { lab } from "../data/people.ts";
 
 interface Props {
   title: string;
@@ -16,9 +19,9 @@ interface Props {
 const { title, description } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const nav = [
-  { href: "#how-it-works", label: "How it works" },
   { href: "#privacy", label: "Privacy" },
-  { href: "#open-source", label: "Open source" },
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#modalities", label: "Modalities" },
   { href: "/docs/", label: "Docs" },
 ];
 ---
@@ -34,6 +37,9 @@ const nav = [
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="no-referrer" />
+    {/* The hero's text faces, early: a late font swap would move the page (layout shift). */}
+    <link rel="preload" href={plexSemibold} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={plexRegular} as="font" type="font/woff2" crossorigin />
   </head>
   <body class="bg-canvas text-fg">
     <a
@@ -42,18 +48,23 @@ const nav = [
       >Skip to content</a
     >
     <header class="border-b border-line bg-surface">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
         <a href="/" class="rounded-control no-underline focus-visible:focus-ring" aria-label="Yggdrasil by AImageLab, home">
           <Lockup size="md" />
         </a>
         <nav aria-label="Main" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {
             nav.map((item) => (
-              <a href={item.href} class="text-fg-muted hover:text-fg rounded-control focus-visible:focus-ring">
+              <a href={item.href} class="hidden rounded-control text-fg-muted hover:text-fg focus-visible:focus-ring md:inline">
                 {item.label}
               </a>
             ))
           }
+          <a
+            href={appUrl}
+            class="inline-flex h-9 items-center rounded-control border border-line-strong bg-surface px-3 font-medium text-fg hover:bg-subtle focus-visible:focus-ring"
+            >Sign in</a
+          >
           <a
             href={requestUrl}
             class="inline-flex h-9 items-center rounded-control border border-ash-600 bg-ash-600 px-3 font-medium text-on-fill hover:border-ash-700 hover:bg-ash-700 focus-visible:focus-ring"
@@ -66,8 +77,13 @@ const nav = [
       <slot />
     </main>
     <footer class="border-t border-line bg-surface">
-      <div class="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-8 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <Lockup size="sm" />
+      <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Lockup size="sm" />
+          <span class="text-fg-muted">
+            Developed by <a href={lab.href} class="text-fg-muted underline underline-offset-2 hover:text-fg">AImageLab</a>
+          </span>
+        </div>
         <SiteFooterLinks />
       </div>
     </footer>

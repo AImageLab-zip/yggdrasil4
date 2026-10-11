@@ -49,6 +49,7 @@ make dev-web    # web on :5173; open http://localhost:5173 (WebAuthn needs a hos
 pnpm --filter @yggdrasil/ui dev   # design-system gallery on :5174 (both themes)
 pnpm --filter @yggdrasil/landing dev    # landing page and docs on :4321 (build-time YGG_SITE_URL, YGG_APP_URL, … in apps/landing/src/config.ts)
 pnpm --filter @yggdrasil/landing test   # astro build + link checker; `… a11y` then runs axe on dist/ (both themes, phone width)
+YGG_LANDING_SCREENSHOT=1 pnpm --filter @yggdrasil/web exec playwright test landing-screenshots   # the landing page's pictures from the E2E stack on synthetic anatomy (scripts/seed/anatomy.ts; needs ImageMagick's magick)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
 make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; replaces pre-YGG1-1.1 data; device keys in .seed/, which E2E helpers put into a browser's IndexedDB)

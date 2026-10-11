@@ -7,4 +7,52 @@
     font-size: var(--ygg-text-16);
     line-height: 1.6;
   }
+  html {
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+@layer components {
+  /*
+   * The page's display type: IBM Plex Sans at sizes the app never needs, set tight. The design
+   * system's scale stops at 32 px; the landing page alone goes above it, for its headings.
+   */
+  .display {
+    font-size: clamp(2.125rem, 1.4rem + 3.2vw, 3.75rem);
+    line-height: 1.04;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  .heading {
+    font-size: clamp(1.625rem, 1.2rem + 1.6vw, 2.5rem);
+    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .lede {
+    font-size: var(--ygg-text-20);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .frame {
+    display: block;
+    overflow: hidden;
+    border: 1px solid var(--ygg-line);
+    border-radius: var(--ygg-radius-panel);
+    background: var(--ygg-bark-950);
+  }
+  img.frame,
+  .frame img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
 }

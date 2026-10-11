@@ -13,6 +13,8 @@
  *   institution that runs this installation for its own projects (spec §16), named in the terms
  *   of use and the privacy notice. Unset, those pages show placeholders: the software ships no
  *   operator's details.
+ * - `YGG_INSTITUTION_NAME`: the institution that runs this installation, as the web app names it
+ *   (spec §16, WP-79). The landing page's hero names it; unset, it names no institution.
  * - `YGG_TERMS_DATE`: the date (YYYY-MM-DD) the terms of use take effect. Unset, they are a draft
  *   with a "DRAFT, pending review" banner; set, every operator setting is required.
  */
@@ -40,6 +42,9 @@ export const sourceFile = (path: string): string =>
   `${sourceUrl}/${path.endsWith("/") ? "tree" : "blob"}/main/${path.replace(/\/$/, "")}`;
 
 const text = (name: string): string | undefined => process.env[name]?.trim() || undefined;
+
+/** The institution that runs this installation, unset in a build that names none. */
+export const institutionName = text("YGG_INSTITUTION_NAME");
 
 /** The operator's name, unset in a build that names no operator. */
 export const operatorName = text("YGG_OPERATOR");

@@ -153,6 +153,12 @@ export interface CtSeriesOptions {
    * and no slice location, and this Patient Orientation (0020,0020), as radiographs carry.
    */
   readonly patientOrientation?: readonly [string, string];
+  /** Pixel spacing in mm (4). */
+  readonly spacing?: number;
+  /** Slice thickness and spacing in mm (5). */
+  readonly thickness?: number;
+  /** The stored window, centre and width (40 and 400). */
+  readonly window?: readonly [number, number];
 }
 
 export type CtPlane = "axial" | "coronal" | "sagittal";
@@ -183,11 +189,21 @@ export function ctPosition(
   x: number,
   y: number,
   slice: number,
-  { size = 64, slices = 16, plane = "axial" }: Pick<CtSeriesOptions, "size" | "slices" | "plane">,
+  {
+    size = 64,
+    slices = 16,
+    plane = "axial",
+    spacing = 4,
+    thickness = 5,
+  }: Pick<CtSeriesOptions, "size" | "slices" | "plane" | "spacing" | "thickness">,
 ): Vec3 {
   const [r, c] = PLANES[plane];
   const n = [r[1] * c[2] - r[2] * c[1], r[2] * c[0] - r[0] * c[2], r[0] * c[1] - r[1] * c[0]];
-  const [u, v, w] = [(x - (size - 1) / 2) * 4, (y - (size - 1) / 2) * 4, (slice - slices / 2) * 5];
+  const [u, v, w] = [
+    (x - (size - 1) / 2) * spacing,
+    (y - (size - 1) / 2) * spacing,
+    (slice - slices / 2) * thickness,
+  ];
   return [0, 1, 2].map(
     (i) => u * (r[i] ?? 0) + v * (c[i] ?? 0) + w * (n[i] ?? 0),
   ) as unknown as Vec3;
@@ -206,15 +222,14 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
   const studyUid = options.studyUid ?? newUid();
   const seriesUid = newUid();
   const frameUid = newUid();
-  const spacing = 4;
-  const thickness = 5;
+  const { spacing = 4, thickness = 5, window = [40, 400] } = options;
   const files: Uint8Array[] = [];
   const echoes = options.echoes ?? 1;
   for (let at = 0; at < slices * echoes; at++) {
     const slice = at % slices;
     const echo = Math.floor(at / slices) + 1;
     const instanceUid = newUid();
-    const [ix, iy, iz] = ctPosition(0, 0, slice, { size, slices, plane });
+    const [ix, iy, iz] = ctPosition(0, 0, slice, { size, slices, plane, spacing, thickness });
     const [r, c] = PLANES[plane];
     const pixels = new Uint8Array(size * size * 2);
     const view = new DataView(pixels.buffer);
@@ -266,8 +281,8 @@ export function ctSeries(pseudonym: string, options: CtSeriesOptions = {}): CtSe
       uint16(0x0028_0101, 12),
       uint16(0x0028_0102, 11),
       uint16(0x0028_0103, 0),
-      text(0x0028_1050, "DS", "40"),
-      text(0x0028_1051, "DS", "400"),
+      text(0x0028_1050, "DS", String(window[0])),
+      text(0x0028_1051, "DS", String(window[1])),
       text(0x0028_1052, "DS", "-1024"),
       text(0x0028_1053, "DS", "1"),
       encoding

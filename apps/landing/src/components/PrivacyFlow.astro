@@ -1,0 +1,359 @@
+---
+/**
+ * The privacy model as a picture (spec §16 section 4, WP-109): one CT file on the uploader's
+ * computer, the same file in the browser (identifying tags removed, a pseudonym, encrypted with
+ * the project's key) and what the server stores. Plain HTML, so it reads without the picture; the
+ * steps play as the reader scrolls (CSS scroll-driven animations, no script) where the browser
+ * supports them and motion is welcome, and otherwise show their end state.
+ */
+import slice from "../assets/screenshots/ct-slice.webp";
+
+/** What PS3.15 Annex E does to a few of the file's tags: `after` is the new value or the action. */
+const tags: { tag: string; value: string; after?: string }[] = [
+  { tag: "PatientName", value: "Rossi^Maria", after: "LIV-014" },
+  { tag: "PatientID", value: "MRN-0042-7781", after: "LIV-014" },
+  { tag: "PatientBirthDate", value: "19610402", after: "emptied" },
+  { tag: "InstitutionName", value: "City General Hospital", after: "removed" },
+  { tag: "StudyDate", value: "20260312", after: "emptied" },
+  { tag: "Modality", value: "CT" },
+];
+
+/** Deterministic noise for the ciphertext pictures (an LCG), the same at every build. */
+function noise(seed: number) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+const next = noise(109);
+const cells = Array.from({ length: 16 * 16 }, (_, i) => ({
+  x: i % 16,
+  y: Math.floor(i / 16),
+  shade: 0.15 + 0.75 * next(),
+}));
+const hex = Array.from({ length: 7 }, () =>
+  Array.from({ length: 6 }, () =>
+    Math.floor(next() * 0x10000)
+      .toString(16)
+      .padStart(4, "0"),
+  ).join(" "),
+);
+---
+
+<ol class="flow" aria-label="What happens to a file when it is uploaded">
+  <li class="stage" data-stage="file">
+    <h3 class="stage-title">On your computer</h3>
+    <p class="stage-text">A CT series as the scanner wrote it: names and IDs in its headers.</p>
+    <div class="card" aria-hidden="true">
+      <div class="thumb">
+        <img src={slice.src} width={slice.width} height={slice.height} alt="" loading="lazy" />
+      </div>
+      <dl class="tags">
+        {
+          tags.map(({ tag, value }) => (
+            <div>
+              <dt>{tag}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+  </li>
+  <li class="stage" data-stage="browser">
+    <h3 class="stage-title">In your browser</h3>
+    <p class="stage-text">
+      Identifying tags are removed and the patient gets a pseudonym. You review what changes, then
+      every file is encrypted with the project's key.
+    </p>
+    <div class="card" aria-hidden="true">
+      <div class="thumb">
+        <img src={slice.src} width={slice.width} height={slice.height} alt="" loading="lazy" />
+        <svg class="cipher" viewBox="0 0 16 16" preserveAspectRatio="none" role="presentation">
+          {
+            cells.map((cell) => (
+              <rect x={cell.x} y={cell.y} width="1" height="1" fill-opacity={cell.shade} />
+            ))
+          }
+        </svg>
+        <svg class="lock" viewBox="0 0 24 24" width="28" height="28" role="presentation">
+          <rect x="5" y="10.5" width="14" height="10" rx="2"></rect>
+          <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none"></path>
+        </svg>
+      </div>
+      <dl class="tags">
+        {
+          tags.map(({ tag, value, after }) => (
+            <div>
+              <dt>{tag}</dt>
+              <dd>
+                {after === undefined ? (
+                  value
+                ) : (
+                  <>
+                    <s>{value}</s> <span class="note">{after}</span>
+                  </>
+                )}
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+    <ul class="sr-only">
+      <li>PatientName and PatientID are replaced by the pseudonym LIV-014.</li>
+      <li>PatientBirthDate and StudyDate are emptied; InstitutionName is removed.</li>
+      <li>The image and the remaining tags are encrypted with the project's key.</li>
+    </ul>
+  </li>
+  <li class="stage" data-stage="server">
+    <h3 class="stage-title">On the server</h3>
+    <p class="stage-text">
+      Ciphertext only. The server sees sizes, counts and timing, never names, pixels or
+      annotations.
+    </p>
+    <div class="card server" aria-hidden="true">
+      <pre class="hex">{hex.map((line) => <span>{line}</span>)}</pre>
+      <dl class="known">
+        <div><dt>Readable</dt><dd>1 series, 128 files, 16.8 MB, uploaded 14:02</dd></div>
+        <div><dt>Not readable</dt><dd>Patient, images, annotations, forms</dd></div>
+      </dl>
+    </div>
+  </li>
+</ol>
+
+<style>
+  .flow {
+    display: grid;
+    gap: 2.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: stage;
+  }
+  @media (min-width: 64rem) {
+    .flow {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3rem;
+    }
+  }
+  .stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    counter-increment: stage;
+  }
+  /* The arrow to the next stage: down on phones, right on wide screens. */
+  .stage:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -2.1rem;
+    width: 2px;
+    height: 1.7rem;
+    background: linear-gradient(var(--ygg-line-strong), var(--ygg-ash-600));
+  }
+  @media (min-width: 64rem) {
+    .stage:not(:last-child)::after {
+      left: auto;
+      right: -2.6rem;
+      bottom: auto;
+      top: calc(50% + 2.5rem);
+      width: 2.2rem;
+      height: 2px;
+      background: linear-gradient(90deg, var(--ygg-line-strong), var(--ygg-ash-600));
+    }
+  }
+  .stage-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: var(--ygg-text-20);
+    font-weight: 600;
+  }
+  .stage-title::before {
+    content: counter(stage);
+    display: inline-grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--ygg-ash-600);
+    color: var(--ygg-on-fill);
+    font-size: var(--ygg-text-12);
+    font-weight: 600;
+    transform: translateY(-0.15rem);
+  }
+  .stage-text {
+    margin: 0;
+    min-height: 4.8em;
+    color: var(--ygg-fg-muted);
+  }
+  .card {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-top: 0.5rem;
+    padding: 1rem;
+    border: 1px solid var(--ygg-line);
+    border-radius: var(--ygg-radius-panel);
+    background: var(--ygg-surface);
+    font-family: var(--ygg-font-mono);
+    font-size: var(--ygg-text-12);
+    line-height: 1.5;
+  }
+  [data-stage="browser"] .card {
+    border-color: var(--ygg-ash-600);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ygg-ash-600) 18%, transparent);
+  }
+  .thumb {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: var(--ygg-radius-control);
+    background: var(--ygg-bark-950);
+  }
+  .thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .cipher {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: #3fb894;
+    background: var(--ygg-bark-950);
+  }
+  .lock {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    padding: 0.3rem;
+    border-radius: 50%;
+    background: var(--ygg-bark-950);
+    fill: #3fb894;
+    stroke: #3fb894;
+    stroke-width: 2;
+  }
+  .tags,
+  .known {
+    display: grid;
+    gap: 0.15rem;
+    margin: 0;
+    min-width: 0;
+  }
+  .tags div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tags dt,
+  .known dt {
+    color: var(--ygg-fg-muted);
+  }
+  .tags dd,
+  .known dd {
+    margin: 0 0 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .tags s {
+    color: var(--ygg-fg-muted);
+    text-decoration-thickness: 2px;
+    text-decoration-color: var(--ygg-error);
+  }
+  .note {
+    color: var(--ygg-ash-700);
+    font-weight: 500;
+  }
+  .server {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hex {
+    display: grid;
+    margin: 0;
+    padding: 0.75rem;
+    overflow: hidden;
+    border-radius: var(--ygg-radius-control);
+    background: var(--ygg-bark-950);
+    color: #8e9a96;
+    font: inherit;
+    white-space: pre;
+  }
+  .known div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+
+  /* The steps play as the diagram scrolls into view, where the browser can. */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .flow {
+        view-timeline: --flow block;
+      }
+      [data-stage="browser"] s {
+        animation: strike linear both;
+        animation-timeline: --flow;
+        animation-range: entry 40% cover 45%;
+      }
+      [data-stage="browser"] .note {
+        animation: appear linear both;
+        animation-timeline: --flow;
+        animation-range: cover 35% cover 48%;
+      }
+      .cipher {
+        animation: encrypt linear both;
+        animation-timeline: --flow;
+        animation-range: cover 40% cover 55%;
+      }
+      .lock {
+        animation: appear linear both;
+        animation-timeline: --flow;
+        animation-range: cover 50% cover 56%;
+      }
+      .hex span {
+        animation: type linear both;
+        animation-timeline: --flow;
+        animation-range: cover 48% cover 62%;
+      }
+      .stage:not(:last-child)::after {
+        animation: travel linear both;
+        animation-timeline: --flow;
+        animation-range: cover 30% cover 60%;
+      }
+    }
+  }
+  @keyframes strike {
+    from {
+      text-decoration-color: transparent;
+      color: var(--ygg-fg);
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes encrypt {
+    from {
+      clip-path: inset(0 0 100% 0);
+    }
+  }
+  @keyframes type {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+  }
+  @keyframes travel {
+    from {
+      opacity: 0.2;
+    }
+  }
+</style>

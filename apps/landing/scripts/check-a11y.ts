@@ -1,7 +1,8 @@
 /**
  * axe over every page of the built site (`dist/`, after `astro build`), with the WCAG 2.2 A and AA
- * rules, in the light and the dark theme, at desktop and phone widths. The pages are served from
- * `dist/` by a small static server on 127.0.0.1, so nothing else is needed.
+ * rules, in the light and the dark theme, at desktop and phone widths, and checks that no page
+ * scrolls sideways. The pages are served from `dist/` by a small static server on 127.0.0.1, so
+ * nothing else is needed.
  *
  * Exits with status 1 and lists every violation.
  */
@@ -23,6 +24,7 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".jpg": "image/jpeg",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".txt": "text/plain; charset=utf-8",
@@ -65,6 +67,7 @@ const VARIANTS = [
   { name: "light", colorScheme: "light", viewport: { width: 1280, height: 800 } },
   { name: "dark", colorScheme: "dark", viewport: { width: 1280, height: 800 } },
   { name: "phone", colorScheme: "light", viewport: { width: 390, height: 844 } },
+  { name: "phone-dark", colorScheme: "dark", viewport: { width: 390, height: 844 } },
 ] as const;
 
 const browser = await chromium.launch();
@@ -79,6 +82,13 @@ try {
     for (const route of routes) {
       await page.goto(`${origin}${route}`, { waitUntil: "networkidle" });
       const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+      // Nothing may push the page sideways (WCAG 1.4.10 reflow, at phone width above all).
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      if (overflow > 0) {
+        problems.push(`${route} [${variant.name}] scrolls sideways by ${overflow} px`);
+      }
       for (const v of violations) {
         for (const node of v.nodes) {
           const why = node.failureSummary?.split("\n").at(-1)?.trim();

@@ -1,22 +1,36 @@
 ---
-/** A landing page section: a landmark labelled by its heading. */
+/** A landing page section: a landmark labelled by its heading, with an optional lede. */
 interface Props {
   id: string;
   title: string;
-  /** `surface` alternates the background with the page's canvas. */
-  tone?: "canvas" | "surface";
+  /** One or two sentences under the heading. */
+  lede?: string;
+  /**
+   * `surface` alternates the background with the page's canvas; `lightbox` is the image canvas,
+   * dark in both themes.
+   */
+  tone?: "canvas" | "surface" | "lightbox";
 }
 
-const { id, title, tone = "canvas" } = Astro.props;
+const { id, title, lede, tone = "canvas" } = Astro.props;
 ---
 
 <section
   id={id}
+  data-theme={tone === "lightbox" ? "dark" : undefined}
   aria-labelledby={`${id}-title`}
-  class:list={["scroll-mt-4 border-b border-line", tone === "surface" ? "bg-surface" : "bg-canvas"]}
+  class:list={[
+    "scroll-mt-4",
+    tone === "surface" && "border-y border-line bg-surface",
+    tone === "canvas" && "bg-canvas",
+    tone === "lightbox" && "bg-bark-950 text-fg",
+  ]}
 >
-  <div class="mx-auto max-w-6xl px-6 py-14">
-    <h2 id={`${id}-title`} class="mb-6 text-xl font-semibold">{title}</h2>
+  <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
+    <div class="mb-10 flex max-w-3xl flex-col gap-4">
+      <h2 id={`${id}-title`} class="heading">{title}</h2>
+      {lede && <p class="lede text-fg-muted">{lede}</p>}
+    </div>
     <slot />
   </div>
 </section>
