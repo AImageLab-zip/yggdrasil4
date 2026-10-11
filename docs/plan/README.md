@@ -15,7 +15,7 @@ It then implements, verifies and records handoff notes for the next session. Sta
 The phases follow spec §18.
 
 ```
-Phase 0 Foundations ─▶ G1 specs v1 frozen + re-plan ─▶ Phase 1 MVP ─▶ Phase 1b pre-G2 hardening ─▶ G2 external crypto review ─▶ Phase 2 ─▶ G3 ─▶ Phase 3
+Phase 0 Foundations ─▶ G1 specs v1 frozen + re-plan ─▶ Phase 1 MVP ─▶ Phase 1b pre-G2 hardening ─▶ G2 external crypto review ─▶ Phase 2 (feature complete) ─▶ G3 ─▶ Phase 3
 ```
 
 - **Phase 0:** contracts, the YGG1 crypto format, API, auth, design system, projects and storage, plus the Cornerstone3D loader spike. Its WP files are written in full detail.
@@ -196,13 +196,42 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 
 ### Phase 2 — Parity and migration
 
-Phase 2's items are in [later-phases.md](later-phases.md); they become WPs as the owner schedules them.
+**Focus: feature completeness** (owner, 11 October 2026). The platform is in full development: work packages build features; releases, deployment and other owner's actions below wait until Phase 2 is done. Phase 2's items and the owner's decisions on them are in [later-phases.md](later-phases.md). Gate G3 is Phase 2 complete: every WP below `done` or `done-with-followups`.
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
 | [79](wp-79-instance-catalog.md) | Institution name and the installation's processor catalog (item 21) | G2 | M | todo |
 
+The rest of Phase 2, in order (one WP per session, `/wp` picks the first available):
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [80](wp-80-italian-ui.md) | Italian UI (item 22) | 79 | M | todo |
+| [81](wp-81-multi-annotator.md) | Multiple annotators per item (item 5) | 80 | L | todo |
+| [82](wp-82-statistics.md) | Dataset and annotation statistics page (item 23) | 81 | M | todo |
+| [83](wp-83-measurements.md) | Measurements, remaining geometry and calibration (item 13, item 20) | 81 | L | todo |
+| [84](wp-84-ontology-relations.md) | Ontology terms, relations and attachments (item 13) | 83 | M | todo |
+| [85](wp-85-photo-transforms.md) | Photo editing: crop, mirror, rotate (item 20) | 83 | S | todo |
+| [86](wp-86-interactive-processors.md) | Interactive processors (click-to-segment) (item 24) | 79 | L | todo |
+| [87](wp-87-video.md) | Video: frame-accurate annotation (item 8) | 83 | L | todo |
+| [88](wp-88-slides.md) | Whole-slide images (item 7, item 20) | 83 | L | todo |
+| [89](wp-89-ultrasound.md) | Ultrasound stills and cine loops (item 9) | 87 | M | todo |
+| [90](wp-90-meshes.md) | Surface meshes (item 10) | 83 | M | todo |
+| [91](wp-91-signals.md) | Signals: ECG and EEG (item 11) | 83 | M | todo |
+| [92](wp-92-voice-captions.md) | Voice captions (item 1) | 84 | M | todo |
+| [93](wp-93-privacy-tools.md) | Pixel privacy tools (item 12) | 79 | M | todo |
+| [94](wp-94-thumbnails.md) | Thumbnails and label example images (item 18) | 79 | S | todo |
+| [95](wp-95-annotation-migration.md) | Annotation migration on manifest edits (item 19) | 81 | M | todo |
+| [96](wp-96-snapshots.md) | Dataset snapshots (item 6) | 81 | M | todo |
+| [97](wp-97-standard-exports.md) | Exporter plugin API and standard exports (item 2, item 4) | 81 | L | todo |
+| [98](wp-98-bulk-cli.md) | Bulk upload command line (`ygg`) (item 3) | 79 | M | todo |
+| [99](wp-99-device-approval.md) | Trusted-device approval (item 14) | 80 | M | todo |
+| [100](wp-100-annotation-signatures.md) | Annotation signatures (item 15) | 81 | M | todo |
+| [101](wp-101-observability.md) | Observability (item 16) | 79 | S | todo |
+
 #### Owner's actions (no WPs)
+
+**Deferred while the platform is in full development** (owner, 11 October 2026): releases, deployment, GitHub billing, PyPI publishing and tags. None blocks a WP.
 
 These need the owner, real infrastructure or third parties, so no session plans them:
 

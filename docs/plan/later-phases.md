@@ -112,7 +112,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 23. **Dataset and annotation statistics** (owner, 11 October 2026): a project page with the dataset's figures (patients, studies, series, images by site and modality; progress per task) and the annotations' figures, computed live **in the browser** from decrypted data (the server cannot compute them: it never sees answers): inter-annotator agreement (Cohen's kappa for pairs, Fleiss' kappa or Krippendorff's alpha for more annotators, ICC for numbers, Dice and IoU for masks and shapes), and each annotator's statistics (items done, agreement with the others and with consensus, label distribution). Needs item 5.
 24. **Interactive processors** (moved from Phase 3; owner, 11 October 2026: AImageLab has a SAM-based click-to-segment algorithm): a member clicks on the image and an interactive processor returns a mask while they work. A session is a job with a signed statement like any other (per-job access to the series it opens), kept open while the member works: clicks go to the processor and masks come back encrypted under the job's keys, and each result is a proposal the member keeps or edits. Needs a persistent connection (WebSocket or long poll) between browser, API and processor, and latency low enough to feel live.
 
-**Gate G3:** to be redefined by the owner (11 October 2026): its old definition, "the Yggdrasil 3 projects have been re-uploaded", went with item 17.
+**Gate G3:** Phase 2 is feature complete: every Phase 2 WP (WP-79 to WP-101, `README.md`) is done (owner, 11 October 2026; the old definition, "the Yggdrasil 3 projects have been re-uploaded", went with item 17).
 
 ## Phase 3 — Ecosystem and 1.0
 
