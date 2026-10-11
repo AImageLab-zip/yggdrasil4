@@ -47,7 +47,8 @@ labelmaps/{task id}/{annotation id}.json       its sidecar
 
 - **Folders.** With `names: "ids"` every folder under `data/` is the entity's ID. With `pseudonyms`, a patient's folder is its pseudonym code, a study's its label, timepoint or date, a series' its sequence or description, each the ID when the metadata has none. Names keep letters, digits, `.`, `_`, `-` and spaces (anything else becomes `_`), at most 64 characters, and never end in `.json`; siblings that would share a name all get `_{id}` appended. An entity whose parent is not exported sits under `data/_unlisted/{parent id}/`.
 - **Files.** An asset's suffix follows its metadata (`.dcm`, `.nii`, `.nii.gz`, `.nrrd`, `.png`, `.jpg`; `.bin` otherwise); an asset an annotation body references with an `encoding` and no metadata of its own (a processor's labelmap) takes it from the encoding (`nifti+gzip` is `.nii.gz`). An asset is a derived file when an exported annotation's body references it (an `asset` member of any object of the body).
-- **Metadata documents** are `{ "id", "kind", "parent"?, "modality"?, "deidReceipt"?, "meta" }` for patients, studies and series and `{ "id", "kind": "asset", "series", "meta" }` for assets, `meta` being the decrypted `entity-meta` (`urn:ygg:schema:data:entity-meta:1`).
+- **Metadata documents** are `{ "id", "kind", "parent"?, "modality"?, "deidReceipt"?, "meta" }` for patients, studies and series and `{ "id", "kind": "asset", "series", "meta" }` for assets, `meta` being the decrypted `entity-meta` (`urn:ygg:schema:data:entity-meta:1`). An attachment (`ygg.attachment.file`, format `attachment`) filed under a study or a patient names `study` or `patient` in place of `series` when that row is exported.
+- **Attachments** are derived files like masks: `annotations/assets/{asset id}` with a suffix from their media type (`application/pdf` `.pdf`, `application/zip` `.zip`, `text/plain` `.txt`, `image/png` `.png`, … from a fixed table; `.bin` otherwise). Their names stay in the annotation's body and the task table.
 
 ## 4. The export manifest
 
@@ -86,7 +87,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 }
 ```
 
-- `motivation` is `classifying` for `ygg.classification.*`, `describing` for `ygg.value.*` and other types, `tagging` for geometry and segmentation.
+- `motivation` is `classifying` for `ygg.classification.*` and `ygg.ontology.*`, `linking` for `ygg.relation.*`, `describing` for `ygg.value.*` and other types (attachments included), `tagging` for geometry and segmentation.
 - `creator` is a `Person` (`urn:uuid:` and the user ID) or `Software` (`urn:ygg:processor:` and the processor's manifest ID, with `name` and `softwareVersion`), from the envelope's `provenance.actor`.
 - `body.value` is the decrypted body, valid against the type's body schema (`conformsTo`); the selector, if any, is the target's `selector`.
 - `target.source` is the archive path of the target (an entity's folder, an asset's file, or another exported annotation's document), absent when the target is not in the export.
@@ -110,7 +111,7 @@ Each annotation revision the export holds is one JSON document shaped as a W3C W
 
 ## 7. Tables
 
-With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value or geometry type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
+With `tables-csv`, `tables-jsonl` or `tables-parquet`, part 1 holds a table per exported task of a classification, value, geometry, ontology, relation or attachment type (`tables/tasks/{task id}`), a row per annotation in annotation ID order, and, when the manifest has a clinical form and patients are exported, `tables/clinical-form`, a row per exported patient. Each table is written once per format asked for, with the same columns in the same order and the same values:
 
 - **CSV** (RFC 4180, UTF-8, `\n` line ends, a header row): booleans are `true`/`false`, absent values empty fields, JSON values (coordinates) compact JSON text.
 - **JSON Lines**: one object per row with every column (absent values `null`; coordinates as arrays).
@@ -127,6 +128,9 @@ A task's table starts with `annotation`, `task`, `manifest_version`, `type`, `ta
 | `ygg.value.number` | `value`, and `value.unit` when the task has a unit |
 | `ygg.value.text` | `text` |
 | `ygg.geometry.*` (point, box, polygon, line, polyline, angle, cobb, bidirectional, ellipse, freehand, probe, oriented-box) | `label`, `label.name`, `space`, `frame`, `shape`, `coordinates`, `lps`, then the type's measurements (below) |
+| `ygg.ontology.term` | `term`, `term.name`, `term.system`, `term.code` (the code list's ID, meaning, code system and code); with `multiple`, `terms`, `terms.name`, `terms.system`, `terms.code`, each a JSON list in the order picked |
+| `ygg.relation.link` | `links.count`, `links` (JSON: each link's `relation`, its `name` and `code` when the task has them, `from` and `to`, the linked annotations' IDs) |
+| `ygg.attachment.file` | `files.count`, `files` (JSON: each file's `name`, `mediaType`, `size`, `asset` and `path`, its archive path when the export holds it) |
 | other types | `body` (the body as JSON) |
 
 **Shapes** are in volume coordinates (`specs/geometry/volume-v1.md` §1): `coordinates` holds voxel indices of the target series' canonical geometry (`space: voxel`; a `patient-LPS` selector on the series' frame of reference is converted when the series' geometry is known) or pixels of a 2D asset (`space: pixel`, with `frame`); `lps` holds the same positions in patient millimetres when the geometry is known. A point is `[x, y(, z)]`, a box `[min, max]`, a polygon its rings, a line (`LineString`) its positions, a set of lines (`MultiLineString`) its lines, an ellipse or oriented box its centre followed by the end of each axis (centre + axis), so every value is a position.

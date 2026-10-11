@@ -3720,16 +3720,19 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Patientid */
+            patientId?: string | null;
             /**
              * @description `source` (the default) for uploaded data; `derived` for data an annotation body will
-             *     reference, filed under its target series.
+             *     reference, filed under its target series (or its target study or patient).
              */
             role?: components["schemas"]["AssetRole"];
             /**
              * Seriesid
-             * Format: uuid
+             * @description The series the asset is filed under. A derived asset whose annotation is about a study or
+             *     a patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one.
              */
-            seriesId: string;
+            seriesId?: string | null;
             /**
              * Sha256
              * @description SHA-256 of the ciphertext.
@@ -3740,6 +3743,8 @@ export interface components {
              * @description Ciphertext bytes: the whole YGG1 container.
              */
             size: number;
+            /** Studyid */
+            studyId?: string | null;
         };
         /** AssetObject */
         AssetObject: {
@@ -3811,12 +3816,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Patientid
+             * @description An attachment's patient, when it is filed under one (WP-84).
+             */
+            patientId: string | null;
             role: components["schemas"]["AssetRole"];
             /**
              * Seriesid
-             * Format: uuid
+             * @description The series the asset is filed under; null for an attachment of a study or a patient.
              */
-            seriesId: string;
+            seriesId: string | null;
             /** Sha256 */
             sha256: string;
             /**
@@ -3840,6 +3850,11 @@ export interface components {
              *     that wrote it, which its signature (version 2, specs/ygg1 §6.2) binds.
              */
             statementHash: string | null;
+            /**
+             * Studyid
+             * @description An attachment's study, when it is filed under one (WP-84).
+             */
+            studyId: string | null;
             /**
              * Updatedat
              * Format: date-time
@@ -7767,7 +7782,7 @@ export interface components {
             bytes: number;
             /**
              * Modality
-             * @description The manifest's modality entry ID.
+             * @description The manifest's modality entry ID; empty for attachments of studies and patients.
              */
             modality: string;
             /** Plugin */

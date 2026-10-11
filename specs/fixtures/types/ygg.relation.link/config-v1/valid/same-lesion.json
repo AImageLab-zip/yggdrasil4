@@ -1,0 +1,11 @@
+{
+  "relations": [
+    { "id": "same", "name": "Same lesion as", "symmetric": true },
+    {
+      "id": "grows",
+      "name": "Grows into",
+      "code": { "system": "http://snomed.info/sct", "code": "263703002" }
+    }
+  ],
+  "tasks": ["lesions"]
+}

@@ -55,6 +55,8 @@ _MOTIVATIONS = {
     "ygg.value": "describing",
     "ygg.geometry": "tagging",
     "ygg.segmentation": "tagging",
+    "ygg.ontology": "classifying",
+    "ygg.relation": "linking",
 }
 
 
@@ -268,9 +270,35 @@ class Names:
         return self.folder(series_id)
 
 
+_ATTACHMENT_SUFFIXES = {
+    "application/pdf": ".pdf",
+    "application/zip": ".zip",
+    "application/gzip": ".gz",
+    "application/x-tar": ".tar",
+    "application/json": ".json",
+    "application/xml": ".xml",
+    "application/dicom": ".dcm",
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "text/markdown": ".md",
+    "text/html": ".html",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/tiff": ".tif",
+    "image/svg+xml": ".svg",
+    "audio/ogg": ".ogg",
+    "video/mp4": ".mp4",
+}
+"""An attachment's suffix by its media type (WP-84): a fixed table, so the same inputs give the
+same archive whatever the worker's platform knows of media types."""
+
+
 def asset_suffix(meta: Mapping[str, Any] | None, encoding: str | None = None) -> str:
     """An asset's file suffix: from its metadata, or from the encoding the annotation body that
-    references it names (a processor's labelmap has no metadata of its own)."""
+    references it names (a processor's labelmap has no metadata of its own). An attachment's
+    (format ``attachment``) follows its media type."""
+    if meta and meta.get("format") == "attachment":
+        return _ATTACHMENT_SUFFIXES.get(str(meta.get("mediaType")), ".bin")
     if meta:
         return input_suffix(meta)
     if encoding is not None:

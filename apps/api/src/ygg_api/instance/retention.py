@@ -89,6 +89,7 @@ async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
                 Study.deleted_at.is_not(None),
                 Study.deleted_at < cutoff,
                 ~exists().where(Series.study_id == Study.id),
+                ~exists().where(Asset.study_id == Study.id),
                 ~exists().where(Annotation.study_id == Study.id),
             )
         )
@@ -99,6 +100,7 @@ async def purge_tombstones(db: AsyncSession, cutoff: datetime) -> Purged:
                 Patient.deleted_at.is_not(None),
                 Patient.deleted_at < cutoff,
                 ~exists().where(Study.patient_id == Patient.id),
+                ~exists().where(Asset.patient_id == Patient.id),
                 ~exists().where(Annotation.patient_id == Patient.id),
             )
         )

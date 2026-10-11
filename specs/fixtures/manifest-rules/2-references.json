@@ -1,6 +1,6 @@
 {
   "rule": 2,
-  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output and a guide name missing tasks.",
+  "description": "A task names a missing modality entry; regionOf names a patient-level classification and a missing task; required series name a missing sequence, timepoint and modality entry; a processor output and a guide name missing tasks; a relation task links a missing task.",
   "latestVersion": 0,
   "epoch": 1,
   "manifest": {
@@ -177,6 +177,22 @@
         "type": "ygg.classification.boolean@1",
         "level": "region",
         "regionOf": "absent"
+      },
+      {
+        "id": "same-lesion",
+        "name": "Same lesion",
+        "type": "ygg.relation.link@1",
+        "level": "patient",
+        "config": {
+          "relations": [
+            {
+              "id": "same",
+              "name": "Same lesion as",
+              "symmetric": true
+            }
+          ],
+          "tasks": ["tumor-seg", "nope-task"]
+        }
       }
     ],
     "guides": {
@@ -230,6 +246,10 @@
     },
     {
       "pointer": "/tasks/3/regionOf",
+      "code": "unknown-ref"
+    },
+    {
+      "pointer": "/tasks/4/config/tasks/1",
       "code": "unknown-ref"
     }
   ]

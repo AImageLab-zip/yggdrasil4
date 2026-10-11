@@ -661,6 +661,21 @@ const generated = defineMessages({
     defaultMessage: "Click an option, or press {count, plural, one {1} other {1 to {last}}}.",
   },
   "guide.task.value": { id: "guide.task.value", defaultMessage: "Type the answer." },
+  "guide.task.ontology": {
+    id: "guide.task.ontology",
+    defaultMessage:
+      "Type part of a meaning or a code to search the code list, then pick the term. Each term carries its code and code system into the export.",
+  },
+  "guide.task.relation": {
+    id: "guide.task.relation",
+    defaultMessage:
+      "Link two annotations of this patient: pick where the link starts, the relation and where it ends, then Add link. Draw the shapes first; each link autosaves.",
+  },
+  "guide.task.attachment": {
+    id: "guide.task.attachment",
+    defaultMessage:
+      "Attach files such as reports or archives. Each file is encrypted on this device before it is uploaded and is never opened by the platform; Download decrypts it here again.",
+  },
   "guide.task.required": {
     id: "guide.task.required",
     defaultMessage: "Required before the section can be submitted.",

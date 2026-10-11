@@ -413,7 +413,7 @@ class StorageShare(ApiModel):
     """Live assets of one modality entry and role."""
 
     modality: str
-    """The manifest's modality entry ID."""
+    """The manifest's modality entry ID; empty for attachments of studies and patients."""
     plugin: str
     role: AssetRole
     assets: int
@@ -527,12 +527,14 @@ class AdminProjectDetail(AdminProject):
 
 
 async def _storage(db: AsyncSession, project_id: uuid.UUID) -> list[StorageShare]:
+    # Attachments of studies and patients (WP-84) have no series: modality and plugin "".
+    modality, plugin = func.coalesce(Series.modality, ""), func.coalesce(Series.plugin, "")
     rows = await db.execute(
-        select(Series.modality, Series.plugin, Asset.role, func.count(), func.sum(Asset.size))
-        .join(Series, Series.id == Asset.series_id)
+        select(modality, plugin, Asset.role, func.count(), func.sum(Asset.size))
+        .outerjoin(Series, Series.id == Asset.series_id)
         .where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
-        .group_by(Series.modality, Series.plugin, Asset.role)
-        .order_by(Series.modality, Series.plugin, Asset.role)
+        .group_by(modality, plugin, Asset.role)
+        .order_by(modality, plugin, Asset.role)
     )
     return [
         StorageShare(modality=modality, plugin=plugin, role=role, assets=count, bytes=int(total))

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import type { AnnotationTypePlugin, TextLookup } from "../src/annotation-type.ts";
+import { type AnnotationServices, AnnotationServicesContext } from "../src/services.ts";
 
 /** Shows plaintext names as they are and encrypted ones as "Encrypted name". */
 export const testText: TextLookup = (name) => (typeof name === "string" ? name : "Encrypted name");
@@ -15,7 +16,14 @@ export const testText: TextLookup = (name) => (typeof name === "string" ? name :
 export function renderInput<Body, Config>(
   type: AnnotationTypePlugin<Body, Config>,
   config: Config,
-  options: { required?: boolean; errorMessage?: string; initial?: Body } = {},
+  options: {
+    required?: boolean;
+    errorMessage?: string;
+    initial?: Body;
+    disabled?: boolean;
+    /** The host's services (WP-84): what a task panel gives relations and attachments. */
+    services?: AnnotationServices;
+  } = {},
 ) {
   const onChange = vi.fn<(value: Body | undefined) => void>();
   const Input = type.input;
@@ -33,6 +41,7 @@ export function renderInput<Body, Config>(
         }}
         label="Field"
         required={options.required ?? false}
+        disabled={options.disabled}
         errorMessage={options.errorMessage}
         text={testText}
       />
@@ -40,7 +49,9 @@ export function renderInput<Body, Config>(
   };
   render(
     <IntlProvider locale="en" defaultLocale="en">
-      <Host />
+      <AnnotationServicesContext.Provider value={options.services ?? {}}>
+        <Host />
+      </AnnotationServicesContext.Provider>
     </IntlProvider>,
   );
   return onChange;

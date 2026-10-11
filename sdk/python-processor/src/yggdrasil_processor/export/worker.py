@@ -825,7 +825,7 @@ class _Export:
             records.add(path, number, size, digest, role)
         if meta is not None:
             meta_path = path.rsplit("/", 1)[0] + f"/{obj['id']}.json"
-            described = {"id": obj["id"], "kind": "asset", "series": obj["parent"], "meta": meta}
+            described = {"id": obj["id"], "kind": "asset", **self.filed(plan, obj), "meta": meta}
             size, digest = stream.add(meta_path, dumps(described))
             records.add(meta_path, number, size, digest, "metadata")
             await sink.pump()
@@ -998,10 +998,17 @@ class _Export:
         if obj.get("meta"):
             meta = self.meta(key, obj)
             meta_path = path.rsplit("/", 1)[0] + f"/{obj['id']}.json"
-            described = {"id": obj["id"], "kind": "asset", "series": obj["parent"], "meta": meta}
+            described = {"id": obj["id"], "kind": "asset", **self.filed(plan, obj), "meta": meta}
             size, digest = stream.add(meta_path, dumps(described))
             records.add(meta_path, number, size, digest, "metadata")
             await sink.pump()
+
+    def filed(self, plan: _Plan, obj: dict[str, Any]) -> dict[str, Any]:
+        """Where an asset is filed: ``series``, or for an attachment of a study or a patient
+        (WP-84) ``study`` or ``patient``, as far as the export holds that row."""
+        parent = str(obj["parent"])
+        kind = plan.names.kind(parent)
+        return {kind if kind in ("study", "patient") else "series": parent}
 
     # --- Tables (§7) ----------------------------------------------------------------------------
 
@@ -1084,7 +1091,15 @@ class _Export:
             answers = tables.answer_columns(
                 None, type_ref, config, plan.seen_options.get(task_id, ())
             )
-            fields = "scale" if type_ref.startswith("ygg.classification.ordinal") else "options"
+            fields = (
+                "scale"
+                if type_ref.startswith("ygg.classification.ordinal")
+                else "terms"
+                if type_ref.startswith("ygg.ontology.")
+                else "relations"
+                if type_ref.startswith("ygg.relation.")
+                else "options"
+            )
             names = self.option_names(plan, task_id, fields)
         columns = common + answers
 
@@ -1120,7 +1135,9 @@ class _Export:
                         **tables.measurement_values(record["body"], type_ref),
                     }
                 else:
-                    values = tables.answer_values(None, type_ref, config, record["body"], names)
+                    values = tables.answer_values(
+                        None, type_ref, config, record["body"], names, plan.asset_paths
+                    )
                 yield {**row, **tables.finish_values(values, answers)}
 
         return Table(f"tables/tasks/{task_id}", columns, rows)

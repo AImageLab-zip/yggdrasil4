@@ -2479,6 +2479,49 @@ export interface UploadPart {
   url: string;
 }
 /**
+ * Annotation body of `ygg.attachment.file@1`, carried in the encrypted payload: the files a reader attached to the target. Each file is an encrypted derived asset (spec §6: dense data lives in its own asset), filed under the target (its series, or for a patient or study target that row); its name and media type live here, not in the asset's metadata.
+ */
+export interface AttachmentFileBody {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  files: [AttachedFile, ...AttachedFile[]];
+}
+export interface AttachedFile {
+  /**
+   * ID of the encrypted asset holding the file.
+   */
+  asset: Uuid;
+  /**
+   * The file's name, without folders.
+   */
+  name: string;
+  /**
+   * The file's media type (`application/octet-stream` when unknown).
+   */
+  mediaType: string;
+  /**
+   * The file's size in bytes (plaintext).
+   */
+  size: number;
+}
+/**
+ * Task configuration of `ygg.attachment.file@1`: files (a report PDF, an archive, anything) attached to a target. Each file is stored as an encrypted derived asset like any other and is never parsed.
+ */
+export interface AttachmentFileConfig {
+  /**
+   * The media types readers may attach (`application/pdf`, or a whole type such as `image/*`); any file when absent.
+   *
+   * @minItems 1
+   */
+  mediaTypes?: [string, ...string[]];
+  /**
+   * How many files one reader may attach to a target (default 20).
+   */
+  maxFiles?: number;
+}
+/**
  * Annotation body of `ygg.classification.boolean@1`, carried in the encrypted payload. Yes or no. No configuration.
  */
 export interface ClassificationBooleanBody {
@@ -2741,6 +2784,96 @@ export interface GeometryProbeBody {
  */
 export interface GeometryProbeConfig {
   labels: Labels;
+}
+/**
+ * Annotation body of `ygg.ontology.term@1`, carried in the encrypted payload: the terms of the task's code list the reader picked (exactly one unless the task allows several).
+ */
+export interface OntologyTermBody {
+  /**
+   * IDs of the picked terms.
+   *
+   * @minItems 1
+   */
+  terms: [LocalId, ...LocalId[]];
+}
+/**
+ * Task configuration of `ygg.ontology.term@1`: the project's code list, terms from SNOMED CT, RadLex or the project's own codes, each with its code, its code system and its meaning (the name). Readers pick terms with a searchable picker.
+ */
+export interface OntologyTermConfig {
+  /**
+   * The code list, in display order.
+   *
+   * @minItems 1
+   * @maxItems 5000
+   */
+  terms: [OntologyTerm, ...OntologyTerm[]];
+  /**
+   * Whether a reader may pick several terms (default: exactly one).
+   */
+  multiple?: boolean;
+}
+/**
+ * One term of the code list: its local ID (what bodies name), its meaning and its code.
+ */
+export interface OntologyTerm {
+  id: LocalId;
+  /**
+   * The term's meaning as readers see it.
+   */
+  name: Name;
+  code: OntologyCode;
+  guideline?: Text;
+}
+/**
+ * Annotation body of `ygg.relation.link@1`, carried in the encrypted payload: the reader's links between annotations, each typed by one of the task's relations. One annotation per reader and target holds all their links of the task.
+ */
+export interface RelationLinkBody {
+  /**
+   * @minItems 1
+   * @maxItems 1000
+   */
+  links: [RelationLink, ...RelationLink[]];
+}
+export interface RelationLink {
+  /**
+   * ID of the relation type.
+   */
+  relation: LocalId;
+  /**
+   * ID of the annotation the link starts at.
+   */
+  from: Uuid;
+  /**
+   * ID of the annotation the link ends at.
+   */
+  to: Uuid;
+}
+/**
+ * Task configuration of `ygg.relation.link@1`: the relation types a reader links annotations with (for example "same lesion as" across timepoints), and which tasks' annotations they link.
+ */
+export interface RelationLinkConfig {
+  /**
+   * The relation types, in display order. A link goes from one annotation to another; a relation that reads the same both ways ("same lesion as") says so with `symmetric`.
+   *
+   * @minItems 1
+   */
+  relations: [RelationType, ...RelationType[]];
+  /**
+   * The tasks whose annotations links may join (any annotation of the target's patient when absent).
+   *
+   * @minItems 1
+   */
+  tasks?: [LocalId, ...LocalId[]];
+}
+export interface RelationType {
+  id: LocalId;
+  name: Name;
+  code?: OntologyCode;
+  /**
+   * The relation reads the same both ways, so `from` and `to` may be swapped.
+   */
+  symmetric?: boolean;
+  guideline?: Text;
 }
 /**
  * Annotation body of `ygg.segmentation.labelmap@1`, carried in the encrypted payload. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).

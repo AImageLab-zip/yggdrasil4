@@ -30,7 +30,7 @@ import { api, type Schemas, unwrap } from "../api/client.ts";
 import { fromBase64, keyWorker } from "../crypto/keys.ts";
 import type { KeyService, ObjectKeyRef, RowKind } from "../crypto/service.ts";
 import { checkOutputs, type HeaderOf } from "../data/assets.ts";
-import { fetchRow, type RowsOf, SubstitutedRow } from "../data/verify.ts";
+import { fetchRow, parentColumn, type RowsOf, SubstitutedRow } from "../data/verify.ts";
 import type { TaskTypes } from "../projects/published.ts";
 import type { Resolved } from "./selection.ts";
 
@@ -376,12 +376,20 @@ export async function collectInputs(
         }
         if (asset.state !== "complete" || asset.deletedAt) continue;
         if (asset.encMeta.keyMode === "derived") {
-          // A member's: opened against its series, which must be one of the export's.
-          if (!keptSeriesIds.has(asset.seriesId)) {
+          // A member's: opened against its series, which must be one of the export's, or (an
+          // attachment, WP-84) the study or patient it is filed under, which must be.
+          const parent = parentColumn("asset", asset);
+          const inside =
+            asset.seriesId !== null
+              ? keptSeriesIds.has(asset.seriesId)
+              : asset.studyId !== null
+                ? inputs.get(asset.studyId)?.kind === "study"
+                : asset.patientId !== null && inputs.get(asset.patientId)?.kind === "patient";
+          if (parent === null || !inside) {
             leftOut.push({ kind: "asset", id: assetId, reason: "outside-selection" });
             continue;
           }
-          if ((await verified("asset", [asset], () => asset.seriesId)).length === 0) continue;
+          if ((await verified("asset", [asset], () => parent)).length === 0) continue;
         } else {
           // A processor's (no metadata): named by the verified payload, and its own output
           // signature over this sealed key and its header must verify (R1-L7). A member's

@@ -496,6 +496,47 @@ export class FreshProject {
   }
 
   /**
+   * Another study of `patient` (at `ordinal`) with one series of the manifest entry `modality`,
+   * without assets; `fields` adds to their metadata. Returns their IDs.
+   */
+  async addStudy(
+    patient: string,
+    ordinal: number,
+    modality: string,
+    plugin: string,
+    fields: { study?: Record<string, unknown>; series?: Record<string, unknown> } = {},
+  ): Promise<{ study: string; series: string }> {
+    const { api } = this.admin.session;
+    const [study, series] = [uuidv7(), uuidv7()];
+    ok(
+      await api.POST("/v1/projects/{project_id}/studies", {
+        params: this.params,
+        body: {
+          id: study,
+          patientId: patient,
+          ordinal,
+          encMeta: await this.meta(study, { ...fields.study, kind: "study" }, patient),
+        },
+      }),
+      "creating a study",
+    );
+    ok(
+      await api.POST("/v1/projects/{project_id}/series", {
+        params: this.params,
+        body: {
+          id: series,
+          studyId: study,
+          modality,
+          plugin,
+          encMeta: await this.meta(series, { ...fields.series, kind: "series" }, study),
+        },
+      }),
+      "creating a series",
+    );
+    return { study, series };
+  }
+
+  /**
    * A submitted annotation of `task` (`id@version`) with `payload` on `target`, by the admin or
    * by member `by` (admitted first).
    */
@@ -612,6 +653,7 @@ export class FreshProject {
         }),
         `reading asset ${target.id}`,
       );
+      if (asset.seriesId === null) throw new Error(`asset ${target.id} has no series`);
       return asset.seriesId;
     }
     const annotation = ok(
@@ -1184,9 +1226,9 @@ export class FreshProject {
 interface ListedRow {
   readonly id: string;
   readonly encMeta: { readonly enc: string; readonly revision: number };
-  readonly patientId?: string;
-  readonly studyId?: string;
-  readonly seriesId?: string;
+  readonly patientId?: string | null;
+  readonly studyId?: string | null;
+  readonly seriesId?: string | null;
 }
 
 /**

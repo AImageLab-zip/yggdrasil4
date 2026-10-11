@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.ontology.term:config:1",
+  "title": "OntologyTermConfig",
+  "description": "Task configuration of `ygg.ontology.term@1`: the project's code list, terms from SNOMED CT, RadLex or the project's own codes, each with its code, its code system and its meaning (the name). Readers pick terms with a searchable picker.",
+  "type": "object",
+  "required": ["terms"],
+  "properties": {
+    "terms": {
+      "description": "The code list, in display order.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/term" }
+    },
+    "multiple": {
+      "description": "Whether a reader may pick several terms (default: exactly one).",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "term": {
+      "title": "OntologyTerm",
+      "description": "One term of the code list: its local ID (what bodies name), its meaning and its code.",
+      "type": "object",
+      "required": ["id", "name", "code"],
+      "properties": {
+        "id": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" },
+        "name": {
+          "description": "The term's meaning as readers see it.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/name"
+        },
+        "code": { "$ref": "urn:ygg:schema:common:1#/$defs/ontologyCode" },
+        "guideline": { "$ref": "urn:ygg:schema:common:1#/$defs/text" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

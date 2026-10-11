@@ -92,7 +92,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 10. **Surface meshes:** STL, PLY and OBJ with VTK.js; `mesh` selectors.
 11. **Signals:** ECG and EEG (DICOM waveform, EDF, WFDB) with a canvas waveform renderer; signal intervals.
 12. **Pixel privacy tools:** OCR (tesseract.js) highlighting, a rectangle mask tool across series, and a head CT/MRI defacing processor. Also HEIC support.
-13. **Remaining annotation types:** line, angle, ellipse, freehand, polyline, 3D box and oriented box, ontology terms, relations, attachments. The shapes and measurements are WP-83 (done, 11 October 2026; with P9 of item 20); ontology terms, relations and attachments are WP-84.
+13. **Remaining annotation types:** line, angle, ellipse, freehand, polyline, 3D box and oriented box, ontology terms, relations, attachments. The shapes and measurements are WP-83 (done, 11 October 2026; with P9 of item 20); ontology terms, relations and attachments are WP-84 (done, 11 October 2026).
 14. **Trusted-device approval:** merged into WP-108 (owner, 11 October 2026), which also removes recovery codes: sign-in by email code, trusted devices and optional passkeys, start over with admin re-share.
 15. **Annotation signatures:** authors sign annotations with Ed25519.
 16. **Observability:** OpenTelemetry traces and metrics.

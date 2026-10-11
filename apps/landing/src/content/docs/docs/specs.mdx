@@ -52,6 +52,8 @@ Modalities and annotation types are plugins. A modality plugin ingests, de-ident
 
 Measurement types carry a labelled shape and the values the reader's client measured on it, with their units: `ygg.geometry.line@1`, `ygg.geometry.polyline@1`, `ygg.geometry.angle@1`, `ygg.geometry.cobb@1`, `ygg.geometry.bidirectional@1`, `ygg.geometry.ellipse@1`, `ygg.geometry.freehand@1`, `ygg.geometry.probe@1` and `ygg.geometry.oriented-box@1`.
 
+Reference types point outside the answer: `ygg.ontology.term@1` picks terms of the project's code list (SNOMED CT, RadLex or its own codes), `ygg.relation.link@1` links two annotations with a typed relation (the same lesion at another timepoint), and `ygg.attachment.file@1` attaches files such as report PDFs, each stored as an encrypted asset that is never parsed.
+
 ## Validating documents
 
 - **TypeScript:** the `@yggdrasil/specs` package exports `validate(id, data)` and the generated types.

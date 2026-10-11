@@ -220,7 +220,7 @@ A₂ = "YGG1" ‖ u8(2) ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revisi
 
 | `type` | `context` |
 | --- | --- |
-| `entity-meta` | `projectId ‖ u8(len(kind)) ‖ kind ‖ parentId`. `kind` is `patient`, `study`, `series` or `asset` (ASCII); `parentId` is the patient's ID for a study, the study's for a series, the series' for an asset, and empty for a patient. |
+| `entity-meta` | `projectId ‖ u8(len(kind)) ‖ kind ‖ parentId`. `kind` is `patient`, `study`, `series` or `asset` (ASCII); `parentId` is the patient's ID for a study, the study's for a series, the series' for an asset (for an attachment filed under a study or a patient, specs 1.8.0: that study's or patient's), and empty for a patient. |
 | `annotation-payload` | `projectId ‖ u8(len(targetKind)) ‖ targetKind ‖ targetId ‖ u8(len(task)) ‖ task`. `targetKind` is `patient`, `study`, `series`, `asset` or `annotation` (a region's parent annotation); `task` is the revision's task ref `<task id>@<manifest version>` (specs/README.md) in ASCII, the version from 1 to 2³²−1. |
 | `job-log` | `projectId ‖ jobId`: the job the line or failure details belong to; for an export's failure details or archive location, the export ID. |
 | `bound-job-parameters` (1.2) | `projectId ‖ jobId`: the job the parameters are for (§4.2). |

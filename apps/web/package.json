@@ -19,6 +19,7 @@
     "@tanstack/react-router": "catalog:",
     "@yggdrasil/annotation-classification": "workspace:*",
     "@yggdrasil/annotation-geometry": "workspace:*",
+    "@yggdrasil/annotation-references": "workspace:*",
     "@yggdrasil/annotation-segmentation": "workspace:*",
     "@yggdrasil/annotation-values": "workspace:*",
     "@yggdrasil/cornerstone": "workspace:*",

@@ -6,7 +6,14 @@
  * completion. Digits pick the options of the active task.
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type PluginRegistry, type ShapeKind, shapeKind } from "@yggdrasil/plugin-api";
+import {
+  type AnnotationServices,
+  AnnotationServicesContext,
+  type PluginRegistry,
+  type ShapeKind,
+  type StoredFile,
+  shapeKind,
+} from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   Button,
@@ -23,6 +30,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
 import { seriesAssetsQuery } from "../data/assets.ts";
+import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
 import type { FieldContext } from "../fields/check.ts";
 import { ProcessorNamesProvider } from "../processors/names.tsx";
@@ -42,6 +50,7 @@ import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
 import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
+import { attachFile, downloadFile, linkableAnnotations } from "./references.ts";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import {
@@ -856,6 +865,49 @@ export function TaskPanel({
     () => new Map((manifest?.tasks ?? []).map((task) => [task.id, task])),
     [manifest],
   );
+
+  // Relations and attachments (WP-84): the patient's annotations a link may join, named as the
+  // worklist names their study and series, and files stored under the section's target.
+  const index = useQuery(projectIndexQuery(project.id));
+  const linkable = useMemo(
+    () =>
+      linkableAnnotations(intl, annotations.data ?? [], manifest, registry, index.data, (name) =>
+        nameOf(name, placeholder),
+      ),
+    [intl, annotations.data, manifest, registry, index.data, placeholder],
+  );
+  const services = useMemo(
+    (): AnnotationServices => ({
+      linkable,
+      download: (file: StoredFile) => downloadFile(project.id, file),
+    }),
+    [linkable, project.id],
+  );
+  const seriesId = item.series?.id;
+  const attachFor = (section: Section): ((file: File) => Promise<StoredFile>) | undefined => {
+    if (!canWrite) return undefined;
+    const { id } = section.target;
+    const parent =
+      section.level === "patient"
+        ? { patientId: id }
+        : section.level === "study"
+          ? { studyId: id }
+          : section.level === "series"
+            ? { seriesId: id }
+            : seriesId !== undefined
+              ? { seriesId }
+              : undefined;
+    return parent && ((file: File) => attachFile(queryClient, project.id, parent, file));
+  };
+  // Links join annotations made elsewhere on the patient: list them afresh on each item.
+  const relates = (manifest?.tasks ?? []).some((task) => task.type.startsWith("ygg.relation."));
+  const itemKey = [patientId, item.study?.id, seriesId].join("/");
+  useEffect(() => {
+    if (!relates || !patientId) return;
+    void queryClient.invalidateQueries({
+      queryKey: patientAnnotationsQuery(project.id, patientId).queryKey,
+    });
+  }, [relates, itemKey]);
   const imagePicker =
     series && manifest && hasAssetTasks(manifest, series.modality) && assetList.length > 0 ? (
       <Select
@@ -956,6 +1008,7 @@ export function TaskPanel({
             guidelines={manifest?.guides?.tasks}
             parents={parents.filter((parent) => parent.targetId === section.target.id)}
             regionTasks={regionTasksFor}
+            attach={attachFor(section)}
           >
             {section.level === "asset" ? imagePicker : null}
           </AnnotateSection>
@@ -973,66 +1026,72 @@ export function TaskPanel({
   }
 
   return (
-    <div className="flex flex-col gap-3" data-guide="task-panel">
-      {DIGITS.slice(0, activeCount).map((digit, index) => (
-        <DigitShortcut
-          key={digit}
-          digit={digit}
-          label={intl.formatMessage(activeShape || activeMask ? labelShortcut : optionShortcut, {
-            n: index + 1,
-            task: activeName,
-          })}
-          run={() => pick(index)}
-        />
-      ))}
-      {summary}
-      {canWrite && <DeviceDraftsNotice device={session.device} />}
-      <UnsavedDrafts entries={unsaved} />
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        {(canReview || seesOpinions) && (
-          <ToggleButtonGroup
-            label={intl.formatMessage(messages.mode)}
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[mode]}
-            onSelectionChange={(keys) => {
-              const [key] = [...keys];
-              if (key === "annotate" || key === "review") onModeChange(key);
-            }}
-            data-guide="task-mode"
-          >
-            <ToggleButton id="annotate">
-              <FormattedMessage {...messages.annotate} />
-            </ToggleButton>
-            <ToggleButton id="review" data-guide="task-mode-review">
-              <FormattedMessage {...(canReview ? messages.review : messages.opinions)} />
-            </ToggleButton>
-          </ToggleButtonGroup>
+    <AnnotationServicesContext.Provider value={services}>
+      <div className="flex flex-col gap-3" data-guide="task-panel">
+        {DIGITS.slice(0, activeCount).map((digit, index) => (
+          <DigitShortcut
+            key={digit}
+            digit={digit}
+            label={intl.formatMessage(activeShape || activeMask ? labelShortcut : optionShortcut, {
+              n: index + 1,
+              task: activeName,
+            })}
+            run={() => pick(index)}
+          />
+        ))}
+        {summary}
+        {canWrite && <DeviceDraftsNotice device={session.device} />}
+        <UnsavedDrafts entries={unsaved} />
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          {(canReview || seesOpinions) && (
+            <ToggleButtonGroup
+              label={intl.formatMessage(messages.mode)}
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[mode]}
+              onSelectionChange={(keys) => {
+                const [key] = [...keys];
+                if (key === "annotate" || key === "review") onModeChange(key);
+              }}
+              data-guide="task-mode"
+            >
+              <ToggleButton id="annotate">
+                <FormattedMessage {...messages.annotate} />
+              </ToggleButton>
+              <ToggleButton id="review" data-guide="task-mode-review">
+                <FormattedMessage {...(canReview ? messages.review : messages.opinions)} />
+              </ToggleButton>
+            </ToggleButtonGroup>
+          )}
+          {canWrite && manifest && (
+            <Button onPress={() => void next()} isDisabled={queue.busy} data-guide="next-item">
+              <FormattedMessage {...messages.next} />
+              <ArrowRight aria-hidden />
+            </Button>
+          )}
+        </div>
+        {queue.empty && (
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.queueEmpty} />}
+            description={<FormattedMessage {...messages.queueEmptyNext} />}
+            data-guide="queue-empty"
+          />
         )}
-        {canWrite && manifest && (
-          <Button onPress={() => void next()} isDisabled={queue.busy} data-guide="next-item">
-            <FormattedMessage {...messages.next} />
-            <ArrowRight aria-hidden />
-          </Button>
+        {queue.error && (
+          <p role="alert" className="text-sm text-error-fg">
+            {queue.error}
+          </p>
+        )}
+        <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
+        {progress.data && progress.data.tasks.length > 0 && (
+          <ProgressList
+            progress={progress.data.tasks}
+            tasks={tasksById}
+            placeholder={placeholder}
+          />
         )}
       </div>
-      {queue.empty && (
-        <EmptyState
-          size="compact"
-          title={<FormattedMessage {...messages.queueEmpty} />}
-          description={<FormattedMessage {...messages.queueEmptyNext} />}
-          data-guide="queue-empty"
-        />
-      )}
-      {queue.error && (
-        <p role="alert" className="text-sm text-error-fg">
-          {queue.error}
-        </p>
-      )}
-      <ProcessorNamesProvider projectId={project.id}>{body}</ProcessorNamesProvider>
-      {progress.data && progress.data.tasks.length > 0 && (
-        <ProgressList progress={progress.data.tasks} tasks={tasksById} placeholder={placeholder} />
-      )}
-    </div>
+    </AnnotationServicesContext.Provider>
   );
 }

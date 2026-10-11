@@ -1575,14 +1575,34 @@
             "title": "Id",
             "type": "string"
           },
+          "patientId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patientid"
+          },
           "role": {
             "$ref": "#/components/schemas/AssetRole",
-            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series."
+            "description": "`source` (the default) for uploaded data; `derived` for data an annotation body will\nreference, filed under its target series (or its target study or patient)."
           },
           "seriesId": {
-            "format": "uuid",
-            "title": "Seriesid",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The series the asset is filed under. A derived asset whose annotation is about a study or\na patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one.",
+            "title": "Seriesid"
           },
           "sha256": {
             "contentEncoding": "base64",
@@ -1595,11 +1615,22 @@
             "minimum": 53.0,
             "title": "Size",
             "type": "integer"
+          },
+          "studyId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studyid"
           }
         },
         "required": [
           "id",
-          "seriesId",
           "size",
           "sha256",
           "encMeta"
@@ -1735,13 +1766,34 @@
             "title": "Id",
             "type": "string"
           },
+          "patientId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An attachment's patient, when it is filed under one (WP-84).",
+            "title": "Patientid"
+          },
           "role": {
             "$ref": "#/components/schemas/AssetRole"
           },
           "seriesId": {
-            "format": "uuid",
-            "title": "Seriesid",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The series the asset is filed under; null for an attachment of a study or a patient.",
+            "title": "Seriesid"
           },
           "sha256": {
             "contentEncoding": "base64",
@@ -1786,6 +1838,19 @@
             "description": "For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job\nthat wrote it, which its signature (version 2, specs/ygg1 \u00a76.2) binds.",
             "title": "Statementhash"
           },
+          "studyId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An attachment's study, when it is filed under one (WP-84).",
+            "title": "Studyid"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
@@ -1800,6 +1865,8 @@
           "updatedAt",
           "deletedAt",
           "seriesId",
+          "studyId",
+          "patientId",
           "size",
           "sha256",
           "chunkSize",
@@ -9755,7 +9822,7 @@
             "type": "integer"
           },
           "modality": {
-            "description": "The manifest's modality entry ID.",
+            "description": "The manifest's modality entry ID; empty for attachments of studies and patients.",
             "title": "Modality",
             "type": "string"
           },

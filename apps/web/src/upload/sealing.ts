@@ -86,26 +86,40 @@ export function containerReader(
 }
 
 /**
- * Seals a new asset of series `seriesId` (`id`: a fresh UUIDv7 unless given) under the current epoch, for
- * `uploadAssets`. `plaintext` is moved to the worker and back; the source keeps it to produce
- * the container's ranges until the upload is done.
+ * Where an asset is filed: a series, or (an attachment, WP-84) a study or a patient. Its
+ * `enc_meta` is bound to that row.
+ */
+export type AssetParent =
+  | { readonly seriesId: string }
+  | { readonly studyId: string }
+  | { readonly patientId: string };
+
+const parentIdOf = (parent: AssetParent): string =>
+  "seriesId" in parent ? parent.seriesId : "studyId" in parent ? parent.studyId : parent.patientId;
+
+/**
+ * Seals a new asset of series `seriesId` (`id`: a fresh UUIDv7 unless given) under the current
+ * epoch, for `uploadAssets`; an attachment passes its study or patient (`AssetParent`) instead.
+ * `plaintext` is moved to the worker and back; the source keeps it to produce the container's
+ * ranges until the upload is done.
  */
 export async function sealAssetSource(
   projectId: string,
-  seriesId: string,
+  parent: string | AssetParent,
   plaintext: Uint8Array<ArrayBuffer>,
   meta: AssetMeta,
   id: string = uuidv7(),
 ): Promise<UploadSource> {
+  const filed = typeof parent === "string" ? { seriesId: parent } : parent;
   const worker = keyWorker();
   const sealed = await worker.sealAsset(projectId, id, transfer(plaintext, [plaintext.buffer]));
-  const encMeta = await sealMeta(projectId, id, meta, seriesId);
+  const encMeta = await sealMeta(projectId, id, meta, parentIdOf(filed));
   if (encMeta.epoch !== sealed.epoch) throw staleEpoch();
   const header = await parseAssetHeader(sealed.header);
   return {
     slot: {
       id,
-      seriesId,
+      ...filed,
       size: sealed.size,
       sha256: toBase64(sealed.sha256),
       chunkSize: CHUNK_SIZE,

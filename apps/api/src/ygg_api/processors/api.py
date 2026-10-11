@@ -574,7 +574,7 @@ async def input_objects(
             objects.append(
                 AssetObject(
                     id=asset.id,
-                    parent=asset.series_id,
+                    parent=asset.parent_id,
                     size=asset.size,
                     sha256=asset.sha256.hex(),
                     chunk_size=asset.chunk_size,

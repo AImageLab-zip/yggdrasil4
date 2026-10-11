@@ -268,10 +268,19 @@ function RequiredSeries({ wizard }: { wizard: WizardState }) {
   );
 }
 
-/** Types a clinical form field may have: those answerable at the patient level with a control. */
+/**
+ * Types a clinical form field may have: those answerable at the patient level with a control,
+ * whose answer lives in the patient's metadata alone (no relation to annotations, no files).
+ */
 const FIELD_TYPES = registry
   .annotationTypes()
-  .filter((type) => type.levels.includes("patient") && type.input)
+  .filter(
+    (type) =>
+      type.levels.includes("patient") &&
+      type.input &&
+      !type.assets &&
+      !type.id.startsWith("ygg.relation."),
+  )
   .map((type) => ({ ref: pluginRef(type), name: type.name }));
 
 function FieldTypeSelect({

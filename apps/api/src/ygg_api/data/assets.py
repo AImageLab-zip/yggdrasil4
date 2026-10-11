@@ -41,11 +41,11 @@ deletes it.
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Query, Response
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,7 +53,7 @@ from ygg_api import audit
 from ygg_api.annotations import service as annotations
 from ygg_api.annotations.models import Annotation
 from ygg_api.auth.sessions import AppSettings, CurrentAuth
-from ygg_api.data.models import Asset, AssetRole, AssetState, Series
+from ygg_api.data.models import Asset, AssetRole, AssetState, Patient, Series, Study
 from ygg_api.data.routes import Reader
 from ygg_api.data.rows import (
     Cursor,
@@ -110,7 +110,11 @@ def is_container_length(size: int) -> bool:
 
 class AssetIn(ApiModel):
     id: UUID7
-    series_id: uuid.UUID
+    series_id: uuid.UUID | None = None
+    """The series the asset is filed under. A derived asset whose annotation is about a study or
+    a patient (an attachment, WP-84) names `studyId` or `patientId` instead: exactly one."""
+    study_id: uuid.UUID | None = None
+    patient_id: uuid.UUID | None = None
     size: Annotated[int, Field(ge=HEADER_BYTES + TAG_BYTES)]
     """Ciphertext bytes: the whole YGG1 container."""
     sha256: Annotated[Base64Bytes, byte_length(32, 32)]
@@ -120,7 +124,16 @@ class AssetIn(ApiModel):
     """MIME type and original structure."""
     role: AssetRole = Field(default_factory=lambda: AssetRole.SOURCE)
     """`source` (the default) for uploaded data; `derived` for data an annotation body will
-    reference, filed under its target series."""
+    reference, filed under its target series (or its target study or patient)."""
+
+    @model_validator(mode="after")
+    def _one_parent(self) -> Self:
+        parents = [self.series_id, self.study_id, self.patient_id]
+        if sum(parent is not None for parent in parents) != 1:
+            raise ValueError("Name exactly one of seriesId, studyId and patientId.")
+        if self.series_id is None and self.role is not AssetRole.DERIVED:
+            raise ValueError("Source assets belong to a series.")
+        return self
 
 
 class SlotRequest(ApiModel):
@@ -170,7 +183,12 @@ class StoredAssetMeta(EncMeta):
 
 class AssetOut(RowOut):
     enc_meta: StoredAssetMeta
-    series_id: uuid.UUID
+    series_id: uuid.UUID | None
+    """The series the asset is filed under; null for an attachment of a study or a patient."""
+    study_id: uuid.UUID | None
+    """An attachment's study, when it is filed under one (WP-84)."""
+    patient_id: uuid.UUID | None
+    """An attachment's patient, when it is filed under one (WP-84)."""
     size: int
     sha256: Base64Bytes
     chunk_size: int
@@ -189,6 +207,8 @@ class AssetOut(RowOut):
         return cls(
             **cls.fields(row, StoredAssetMeta),
             series_id=row.series_id,
+            study_id=row.study_id,
+            patient_id=row.patient_id,
             size=row.size,
             sha256=row.sha256,
             chunk_size=row.chunk_size,
@@ -431,26 +451,47 @@ async def request_slots(
             )
         check_current(project, asset.enc_meta.epoch)
 
-    series_ids = {asset.series_id for asset in body.assets}
-    series = {
-        row.id: row
-        for row in await db.scalars(
-            scoped(Series, access).where(Series.id.in_(series_ids), Series.deleted_at.is_(None))
-        )
-    }
+    parents: dict[uuid.UUID, Series | Study | Patient] = {}
+    models: tuple[type[Series] | type[Study] | type[Patient], ...] = (Series, Study, Patient)
+    for model, ids in zip(
+        models,
+        (
+            {asset.series_id for asset in body.assets},
+            {asset.study_id for asset in body.assets},
+            {asset.patient_id for asset in body.assets},
+        ),
+        strict=True,
+    ):
+        wanted = [id_ for id_ in ids if id_ is not None]
+        if wanted:
+            found_parents = await db.scalars(
+                scoped(model, access).where(model.id.in_(wanted), model.deleted_at.is_(None))
+            )
+            for found_parent in found_parents:
+                parents[found_parent.id] = found_parent
     used = await storage_used(db, project, complete_only=False)
     rows: list[Asset] = []
     adding = 0
     for index, asset in enumerate(body.assets):
-        parent = series.get(asset.series_id)
-        if parent is None:
-            raise _bad(index, "seriesId", "unknown-series", "No such series in this project.")
+        member, kind, parent_id = (
+            ("seriesId", Series, asset.series_id)
+            if asset.series_id is not None
+            else ("studyId", Study, asset.study_id)
+            if asset.study_id is not None
+            else ("patientId", Patient, asset.patient_id)
+        )
+        parent = parents.get(parent_id) if parent_id is not None else None
+        if parent is None or not isinstance(parent, kind):
+            what = {"seriesId": "series", "studyId": "study", "patientId": "patient"}[member]
+            raise _bad(index, member, f"unknown-{what}", f"No such {what} in this project.")
         found = await existing(
             db,
             Asset,
             access,
             asset.id,
             series_id=asset.series_id,
+            study_id=asset.study_id,
+            patient_id=asset.patient_id,
             size=asset.size,
             sha256=asset.sha256,
             role=asset.role,
@@ -469,7 +510,9 @@ async def request_slots(
             id=asset.id,
             project_id=project.id,
             site_id=parent.site_id,
-            series_id=parent.id,
+            series_id=asset.series_id,
+            study_id=asset.study_id,
+            patient_id=asset.patient_id,
             object_key=object_key(project.id, asset.id),
             size=asset.size,
             sha256=asset.sha256,

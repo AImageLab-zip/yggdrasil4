@@ -172,9 +172,26 @@ class Asset(EncryptedRow, Base):
         CheckConstraint(
             "creator_user_id IS NULL OR creator_processor_id IS NULL", name="one_creator"
         ),
+        # An attachment (WP-84) is filed under its target: a series, or a study or patient.
+        ForeignKeyConstraint(
+            ["project_id", "site_id", "study_id"],
+            ["studies.project_id", "studies.site_id", "studies.id"],
+            name="fk_assets_study",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "site_id", "patient_id"],
+            ["patients.project_id", "patients.site_id", "patients.id"],
+            name="fk_assets_patient",
+        ),
+        CheckConstraint("num_nonnulls(series_id, study_id, patient_id) = 1", name="one_parent"),
+        CheckConstraint("role = 'derived' OR series_id IS NOT NULL", name="source_in_series"),
     )
 
-    series_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    series_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    """The series the asset is filed under; null only for a derived asset filed under a study or
+    a patient (an attachment, WP-84), which `study_id` or `patient_id` names instead."""
+    study_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    patient_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     object_key: Mapped[str] = mapped_column(String(128), unique=True)
     """`p/{project_id}/a/{asset_id}`."""
     size: Mapped[int] = mapped_column(BigInteger)
@@ -205,3 +222,12 @@ class Asset(EncryptedRow, Base):
     statement_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     """For a processor's output written since YGG1 1.3: the SHA-256 of the statement of the job
     that wrote it, which the version 2 output signature binds (§6.2; plaintext, spec §4)."""
+
+    @property
+    def parent_id(self) -> uuid.UUID:
+        """The row the asset is filed under, which its `enc_meta` is bound to (specs/ygg1 §4.1):
+        its series, or an attachment's study or patient."""
+        parent = self.series_id or self.study_id or self.patient_id
+        if parent is None:  # The `one_parent` check rules it out.
+            raise ValueError(f"Asset {self.id} has no parent.")
+        return parent

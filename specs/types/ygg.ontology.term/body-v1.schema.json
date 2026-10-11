@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.ontology.term:body:1",
+  "title": "OntologyTermBody",
+  "description": "Annotation body of `ygg.ontology.term@1`, carried in the encrypted payload: the terms of the task's code list the reader picked (exactly one unless the task allows several).",
+  "type": "object",
+  "required": ["terms"],
+  "properties": {
+    "terms": {
+      "description": "IDs of the picked terms.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "urn:ygg:schema:common:1#/$defs/localId" }
+    }
+  },
+  "additionalProperties": false
+}

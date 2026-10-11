@@ -108,7 +108,7 @@ def schema_problems(document: Json) -> list[InvalidParam]:
 
 # --- Rules beyond JSON Schema (specs/README.md) ------------------------------------------------
 
-_OPTION_LISTS = ("options", "scale", "labels")
+_OPTION_LISTS = ("options", "scale", "labels", "terms", "relations")
 _REGION_TYPE_PREFIXES = ("ygg.geometry.", "ygg.segmentation.")
 _BUILTIN = "ygg."  # The namespace reserved for built-in plugins.
 
@@ -335,6 +335,14 @@ def rule_problems(document: Json, *, latest_version: int, epoch: int) -> list[In
         for o_index, output in enumerate(processor.get("outputs", [])):
             if output["task"] not in by_id:
                 path = ["processors", index, "outputs", o_index, "task"]
+                add([_problem(path, "No such task.", "unknown-ref")])
+    for index, task in enumerate(tasks):
+        # A relation task's `tasks` name the tasks whose annotations its links join (WP-84).
+        if task["type"] != "ygg.relation.link@1":
+            continue
+        for t_index, linked in enumerate(task.get("config", {}).get("tasks", [])):
+            if linked not in by_id:
+                path = ["tasks", index, "config", "tasks", t_index]
                 add([_problem(path, "No such task.", "unknown-ref")])
     for task_id in document.get("guides", {}).get("tasks", {}):
         if task_id not in by_id:

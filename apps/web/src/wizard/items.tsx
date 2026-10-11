@@ -155,6 +155,10 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
       return { scale: [empty("1"), empty("2")] };
     case "ygg.segmentation.labelmap@1":
       return { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] };
+    case "ygg.ontology.term@1":
+      return { terms: [{ ...empty("term-1"), code: { system: "", code: "" } }] };
+    case "ygg.relation.link@1":
+      return { relations: [empty("relation-1")] };
     default:
       // Every geometry type's config is a list of labels (WP-83 added nine).
       return type.startsWith("ygg.geometry.")
@@ -294,7 +298,8 @@ type ValueKind =
 /** How the value a condition compares is picked, from the referenced item's type and config. */
 function valueKind(ref: ConditionRef | undefined): ValueKind {
   const config = ref?.item.config ?? {};
-  const options = Array.isArray(config.options) ? config.options : config.scale;
+  // Choices: options, the levels of a scale, or the terms of a code list (WP-84).
+  const options = [config.options, config.scale, config.terms].find(Array.isArray);
   if (Array.isArray(options)) return { kind: "choice", options };
   if (ref?.item.type === "ygg.classification.boolean@1") return { kind: "boolean" };
   if (ref?.item.type === "ygg.value.number@1") return { kind: "number" };

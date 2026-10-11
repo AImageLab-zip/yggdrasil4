@@ -254,8 +254,12 @@ export async function jobInputs(
     if (asset.state !== "complete" || asset.deletedAt) return null;
     if (asset.encMeta.keyMode === "derived") {
       // `verified` reports a row that does not open.
-      if ((await verified("asset", asset.seriesId, [asset])).length === 0) return null;
-      if (!(await inside("series", asset.seriesId))) return "outside-target";
+      // Filed under its series, or (an attachment, WP-84) its study or patient.
+      const parent = parentColumn("asset", asset);
+      if (parent === null) return null;
+      const parentKind = asset.seriesId !== null ? "series" : asset.studyId ? "study" : "patient";
+      if ((await verified("asset", parent, [asset])).length === 0) return null;
+      if (!(await inside(parentKind, parent))) return "outside-target";
     } else {
       // A processor's: its output signature over this sealed key and its header (R1-L7).
       const refused = await checkOutputs(projectId, [asset], worker, headerOf);

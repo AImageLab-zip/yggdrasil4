@@ -60,6 +60,8 @@
     "ygg.geometry.freehand@1",
     "ygg.geometry.probe@1",
     "ygg.geometry.oriented-box@1",
-    "ygg.segmentation.labelmap@1"
+    "ygg.segmentation.labelmap@1",
+    "ygg.ontology.term@1",
+    "ygg.attachment.file@1"
   ]
 }

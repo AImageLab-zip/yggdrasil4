@@ -1,0 +1,21 @@
+{
+  "terms": [
+    {
+      "id": "nodule",
+      "name": "Lung nodule",
+      "code": {
+        "system": "http://snomed.info/sct",
+        "code": "786838002",
+        "display": "Pulmonary nodule"
+      }
+    },
+    { "id": "mass", "name": "Mass", "code": { "system": "http://radlex.org", "code": "RID3874" } },
+    {
+      "id": "local-1",
+      "name": "Ground glass",
+      "code": { "system": "urn:project:codes", "code": "GG" },
+      "guideline": "Hazy opacity."
+    }
+  ],
+  "multiple": true
+}

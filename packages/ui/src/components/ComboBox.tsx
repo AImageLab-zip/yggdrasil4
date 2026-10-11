@@ -25,6 +25,10 @@ export interface ComboBoxProps<T extends object>
   errorMessage?: string | ((validation: ValidationResult) => string);
   /** What the list shows when the typed text matches nothing. */
   emptyText?: string;
+  /**
+   * The items, already filtered: the box does not filter them (with `inputValue`, the fully
+   * controlled combo box). Leave it out to filter the children by their text (`defaultItems`).
+   */
   items?: Iterable<T>;
   /** Items are `SelectItem`s, which give the text the box filters on (`textValue`). */
   children: ReactNode | ((item: T) => ReactNode);
@@ -46,7 +50,7 @@ export function ComboBox<T extends object>({
   ...props
 }: ComboBoxProps<T>) {
   return (
-    <RACComboBox {...props} className={withClassName(className, fieldClasses)}>
+    <RACComboBox {...props} items={items} className={withClassName(className, fieldClasses)}>
       <FieldLabel label={label} required={props.isRequired} />
       <Group className="relative flex h-control w-full min-w-0 items-center rounded-control border border-line-strong bg-surface text-sm text-fg data-focus-within:focus-ring data-invalid:border-error data-disabled:opacity-50">
         <Input
@@ -65,7 +69,6 @@ export function ComboBox<T extends object>({
       <FieldError className={errorClasses}>{errorMessage}</FieldError>
       <Popover className={cn(overlayClasses, "min-w-(--trigger-width)")}>
         <ListBox
-          items={items}
           className="max-h-72 overflow-auto p-1 outline-none"
           renderEmptyState={() =>
             emptyText ? (

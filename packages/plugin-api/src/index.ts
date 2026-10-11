@@ -63,6 +63,13 @@ export { geometryProblems, type PayloadResult, validatePayload } from "./payload
 export { parsePluginRef, pluginRef } from "./refs.ts";
 export { PluginRegistry } from "./registry.ts";
 export {
+  type AnnotationServices,
+  AnnotationServicesContext,
+  type LinkableAnnotation,
+  type StoredFile,
+  useAnnotationServices,
+} from "./services.ts";
+export {
   type AnswerLookup,
   evaluateCondition,
   ShowIf,

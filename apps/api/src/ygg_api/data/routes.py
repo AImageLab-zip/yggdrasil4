@@ -318,7 +318,14 @@ async def delete_patient(
     row = await get_visible(db, Patient, access, patient_id, what="patient")
     studies = _studies_of(row.id)
     moment = await locked_now(db)
-    await _tombstone(db, Asset, moment, Asset.series_id.in_(_series_of_studies(studies)))
+    await _tombstone(
+        db,
+        Asset,
+        moment,
+        Asset.series_id.in_(_series_of_studies(studies))
+        | Asset.study_id.in_(studies)
+        | (Asset.patient_id == row.id),
+    )
     await _tombstone(db, Series, moment, Series.study_id.in_(studies))
     await _tombstone(db, Study, moment, Study.patient_id == row.id)
     await _tombstone(db, Patient, moment, Patient.id == row.id)
@@ -396,7 +403,7 @@ async def delete_study(
     row = await get_visible(db, Study, access, study_id, what="study")
     series = select(Series.id).where(Series.study_id == row.id).scalar_subquery()
     moment = await locked_now(db)
-    await _tombstone(db, Asset, moment, Asset.series_id.in_(series))
+    await _tombstone(db, Asset, moment, Asset.series_id.in_(series) | (Asset.study_id == row.id))
     await _tombstone(db, Series, moment, Series.study_id == row.id)
     await _tombstone(db, Study, moment, Study.id == row.id)
     await annotations.tombstone(db, Annotation.study_id == row.id, at=moment)

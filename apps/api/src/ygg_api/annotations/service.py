@@ -8,7 +8,8 @@ A new annotation (or revision) must:
   level matching the target (and, at the series and asset levels, the target series' modality
   entry), and that the current manifest still defines the same way;
 - carry its payload under the current epoch;
-- reference only derived, complete, live assets filed under its target's series.
+- reference only derived, complete, live assets filed under its target (its series, or a study
+  or patient target's own row).
 
 The server cannot read the body, so it checks only what the envelope says (specs/README.md,
 annotation rules 4 and the target and task parts of 1).
@@ -273,7 +274,8 @@ async def check_task(
 async def check_assets(
     db: AsyncSession, scope: Scope, placement: Placement, ids: Sequence[uuid.UUID]
 ) -> None:
-    """Referenced assets are derived, complete, live and filed under the target's series."""
+    """Referenced assets are derived, complete, live and filed under the target: its series, or
+    for a study or patient target (an attachment, WP-84) that study or patient."""
     if len(set(ids)) != len(ids):
         raise _bad("/body/assets", "duplicate-id", "Each asset appears once.")
     found = {
@@ -286,14 +288,23 @@ async def check_assets(
             row is None
             or row.role is not AssetRole.DERIVED
             or row.state is not AssetState.COMPLETE
-            or placement.series_id is None
-            or row.series_id != placement.series_id
+            or not _filed_under(row, placement)
         ):
             raise _bad(
                 f"/body/assets/{index}",
                 "invalid-asset",
-                "Reference only complete derived assets filed under the target's series.",
+                "Reference only complete derived assets filed under the target.",
             )
+
+
+def _filed_under(asset: Asset, placement: Placement) -> bool:
+    """Whether a derived asset is filed where the target is: under its series when it has one,
+    else under its study, else its patient."""
+    if placement.series_id is not None:
+        return asset.series_id == placement.series_id
+    if placement.study_id is not None:
+        return asset.study_id == placement.study_id
+    return asset.patient_id == placement.patient_id
 
 
 async def check_derived_from(db: AsyncSession, scope: Scope, ids: Sequence[uuid.UUID]) -> None:

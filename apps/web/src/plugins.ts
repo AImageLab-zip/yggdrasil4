@@ -5,6 +5,7 @@
  */
 import { classificationTypes } from "@yggdrasil/annotation-classification";
 import { geometryTypes } from "@yggdrasil/annotation-geometry";
+import { referenceTypes } from "@yggdrasil/annotation-references";
 import { segmentationTypes } from "@yggdrasil/annotation-segmentation";
 import { valueTypes } from "@yggdrasil/annotation-values";
 import { forms } from "@yggdrasil/modality-forms";
@@ -25,6 +26,7 @@ for (const type of [
   ...valueTypes,
   ...geometryTypes,
   ...segmentationTypes,
+  ...referenceTypes,
 ]) {
   registry.registerAnnotationType(type);
 }

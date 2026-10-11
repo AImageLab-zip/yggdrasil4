@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.attachment.file:body:1",
+  "title": "AttachmentFileBody",
+  "description": "Annotation body of `ygg.attachment.file@1`, carried in the encrypted payload: the files a reader attached to the target. Each file is an encrypted derived asset (spec §6: dense data lives in its own asset), filed under the target (its series, or for a patient or study target that row); its name and media type live here, not in the asset's metadata.",
+  "type": "object",
+  "required": ["files"],
+  "properties": {
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "title": "AttachedFile",
+        "type": "object",
+        "required": ["asset", "name", "mediaType", "size"],
+        "properties": {
+          "asset": {
+            "description": "ID of the encrypted asset holding the file.",
+            "$ref": "urn:ygg:schema:common:1#/$defs/uuid"
+          },
+          "name": {
+            "description": "The file's name, without folders.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$(?!\\n)"
+          },
+          "mediaType": {
+            "description": "The file's media type (`application/octet-stream` when unknown).",
+            "type": "string",
+            "maxLength": 127,
+            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"
+          },
+          "size": {
+            "description": "The file's size in bytes (plaintext).",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

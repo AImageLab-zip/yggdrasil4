@@ -4,10 +4,15 @@
  * The section's footer says how far its answers are saved and submits them.
  */
 import { useQuery } from "@tanstack/react-query";
-import type { PluginRegistry } from "@yggdrasil/plugin-api";
+import {
+  AnnotationServicesContext,
+  type PluginRegistry,
+  type StoredFile,
+  useAnnotationServices,
+} from "@yggdrasil/plugin-api";
 import type { Name, Task, Text } from "@yggdrasil/specs";
 import { Badge, Button, cn } from "@yggdrasil/ui";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type FieldContext, resolveFields } from "../fields/check.ts";
 import { FieldRenderer } from "../fields/FieldRenderer.tsx";
@@ -238,6 +243,8 @@ export interface AnnotateSectionProps {
   parents?: readonly RegionParent[];
   /** The region-level tasks the panel renders for a geometry or labelmap task. */
   regionTasks?: (taskId: string) => readonly Task[];
+  /** Stores a file attached on the section's target (WP-84); none for readers who may not. */
+  attach?: (file: File) => Promise<StoredFile>;
 }
 
 export function AnnotateSection({
@@ -266,8 +273,12 @@ export function AnnotateSection({
   children,
   parents = [],
   regionTasks = () => [],
+  attach,
 }: AnnotateSectionProps) {
   const intl = useIntl();
+  // The panel's services, with file storage on this section's target.
+  const outer = useAnnotationServices();
+  const services = useMemo(() => ({ ...outer, attach }), [outer, attach]);
   const [showMissing, setShowMissing] = useState(false);
   // Masks not saved yet: their strokes are saved before the section is submitted.
   const { store } = labelmaps;
@@ -538,158 +549,160 @@ export function AnnotateSection({
     section.regions?.find((region) => region.parent.taskId === task.id);
 
   return (
-    <section
-      className="flex flex-col gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0"
-      data-guide={`task-section-${section.level}`}
-    >
-      <h3 className="text-sm font-semibold">{heading}</h3>
-      {children}
-      {recovered && (
-        <p role="status" className="text-sm text-info-fg" data-guide="draft-recovered">
-          <FormattedMessage {...messages.recovered} />
-        </p>
-      )}
-      {!canWrite && (
-        <p className="text-sm text-fg-muted">
-          <FormattedMessage {...messages.readOnly} />
-        </p>
-      )}
-      {visible.map(({ field, problem, required }) => {
-        const task = field as Task;
-        const key = keyOf(section, task);
-        const entry = shapes.tasks.get(task.id);
-        if (entry) {
-          return (
-            <div
-              key={key}
-              className={cn(
-                "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-                active === key ? "border-ash-500" : "border-transparent",
-              )}
-              data-guide={`task-${task.id}`}
-              data-active={active === key || undefined}
-              onFocusCapture={() => onActivate(key)}
-            >
-              <ShapeTaskField
-                task={task}
-                entry={entry}
-                states={shapesOf(task)}
-                shapes={shapes}
-                session={session}
-                canWrite={canWrite}
-                required={required}
-                missing={showMissing && problem?.code === "required"}
-                toolKey={toolKeys.get(task.id)}
-                active={active === key}
-                text={(name) => (typeof name === "string" ? name : "…")}
-                region={regionBlock(regionOfTask(task))}
-              />
-              <GuidelineCards
-                task={task}
-                registry={registry}
-                guideline={guidelines?.[task.id]}
-                text={shown}
-              />
-              <Proposals
-                task={task}
-                proposals={processorProposals(annotations, task.id, section.target.id)}
-                registry={registry}
-                withBodies
-                canReview={canReview}
-                canWrite={canWrite}
-                taskName={taskName(task)}
-                onAdopt={(proposal) => shapes.adopt(proposal)}
-                onVerdict={onVerdict}
-                reviews={reviews}
-                taken={shapes.taken}
-              />
-            </div>
-          );
-        }
-        const mask = labelmaps.tasks.get(task.id);
-        if (mask) {
-          const maskServer = slots.get(key)?.server;
-          const maskRow = maskServer ? mine.get(maskServer.id) : undefined;
-          return (
-            <div
-              key={key}
-              className={cn(
-                "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
-                active === key ? "border-ash-500" : "border-transparent",
-              )}
-              data-guide={`task-${task.id}`}
-              data-active={active === key || undefined}
-              onFocusCapture={() => onActivate(key)}
-            >
-              <LabelmapTaskField
-                task={task}
-                target={section.target}
-                entry={mask}
-                slotKey={key}
-                state={slots.get(key)}
-                labelmaps={labelmaps}
-                session={session}
-                canWrite={canWrite}
-                required={required}
-                missing={showMissing && problem?.code === "required"}
-                active={active === key}
-                proposals={processorProposals(annotations, task.id, section.target.id)}
-                text={(name) => (typeof name === "string" ? name : "…")}
-              />
-              <GuidelineCards
-                task={task}
-                registry={registry}
-                guideline={guidelines?.[task.id]}
-                text={shown}
-              />
-              <Proposals
-                task={task}
-                proposals={processorProposals(annotations, task.id, section.target.id)}
-                registry={registry}
-                withBodies={false}
-                canReview={canReview}
-                canWrite={canWrite}
-                taskName={taskName(task)}
-                onAdopt={() => {}}
-                onVerdict={onVerdict}
-                reviews={reviews}
-              />
-              {maskRow?.row.status === "rejected" && (
-                <ReviewReason projectId={projectId} row={maskRow.row} />
-              )}
-              {regionBlock(regionOfTask(task))}
-            </div>
-          );
-        }
-        return fieldBlock(key, task, values, context, section.target.id);
-      })}
-      {canWrite && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p
-            role="status"
-            aria-live="polite"
-            className="min-w-0 flex-1 text-xs text-fg-muted"
-            data-guide="save-state"
-          >
-            {saveState(states, masks)}
+    <AnnotationServicesContext.Provider value={services}>
+      <section
+        className="flex flex-col gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0"
+        data-guide={`task-section-${section.level}`}
+      >
+        <h3 className="text-sm font-semibold">{heading}</h3>
+        {children}
+        {recovered && (
+          <p role="status" className="text-sm text-info-fg" data-guide="draft-recovered">
+            <FormattedMessage {...messages.recovered} />
           </p>
-          <Button
-            variant="primary"
-            onPress={() => void submit()}
-            isDisabled={submitting || queued || (toSubmit.length === 0 && masks === null)}
-            data-guide="submit-tasks"
-          >
-            <FormattedMessage
-              {...(allSubmitted && toSubmit.length === 0 ? messages.submitted : messages.submit)}
-            />
-          </Button>
-        </div>
-      )}
-      {submitError && (
-        <p role="alert" className="text-sm text-error-fg" data-guide="submit-error">
-          {submitError}
-        </p>
-      )}
-    </section>
+        )}
+        {!canWrite && (
+          <p className="text-sm text-fg-muted">
+            <FormattedMessage {...messages.readOnly} />
+          </p>
+        )}
+        {visible.map(({ field, problem, required }) => {
+          const task = field as Task;
+          const key = keyOf(section, task);
+          const entry = shapes.tasks.get(task.id);
+          if (entry) {
+            return (
+              <div
+                key={key}
+                className={cn(
+                  "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+                  active === key ? "border-ash-500" : "border-transparent",
+                )}
+                data-guide={`task-${task.id}`}
+                data-active={active === key || undefined}
+                onFocusCapture={() => onActivate(key)}
+              >
+                <ShapeTaskField
+                  task={task}
+                  entry={entry}
+                  states={shapesOf(task)}
+                  shapes={shapes}
+                  session={session}
+                  canWrite={canWrite}
+                  required={required}
+                  missing={showMissing && problem?.code === "required"}
+                  toolKey={toolKeys.get(task.id)}
+                  active={active === key}
+                  text={(name) => (typeof name === "string" ? name : "…")}
+                  region={regionBlock(regionOfTask(task))}
+                />
+                <GuidelineCards
+                  task={task}
+                  registry={registry}
+                  guideline={guidelines?.[task.id]}
+                  text={shown}
+                />
+                <Proposals
+                  task={task}
+                  proposals={processorProposals(annotations, task.id, section.target.id)}
+                  registry={registry}
+                  withBodies
+                  canReview={canReview}
+                  canWrite={canWrite}
+                  taskName={taskName(task)}
+                  onAdopt={(proposal) => shapes.adopt(proposal)}
+                  onVerdict={onVerdict}
+                  reviews={reviews}
+                  taken={shapes.taken}
+                />
+              </div>
+            );
+          }
+          const mask = labelmaps.tasks.get(task.id);
+          if (mask) {
+            const maskServer = slots.get(key)?.server;
+            const maskRow = maskServer ? mine.get(maskServer.id) : undefined;
+            return (
+              <div
+                key={key}
+                className={cn(
+                  "flex flex-col gap-1.5 rounded-control border-s-2 ps-2",
+                  active === key ? "border-ash-500" : "border-transparent",
+                )}
+                data-guide={`task-${task.id}`}
+                data-active={active === key || undefined}
+                onFocusCapture={() => onActivate(key)}
+              >
+                <LabelmapTaskField
+                  task={task}
+                  target={section.target}
+                  entry={mask}
+                  slotKey={key}
+                  state={slots.get(key)}
+                  labelmaps={labelmaps}
+                  session={session}
+                  canWrite={canWrite}
+                  required={required}
+                  missing={showMissing && problem?.code === "required"}
+                  active={active === key}
+                  proposals={processorProposals(annotations, task.id, section.target.id)}
+                  text={(name) => (typeof name === "string" ? name : "…")}
+                />
+                <GuidelineCards
+                  task={task}
+                  registry={registry}
+                  guideline={guidelines?.[task.id]}
+                  text={shown}
+                />
+                <Proposals
+                  task={task}
+                  proposals={processorProposals(annotations, task.id, section.target.id)}
+                  registry={registry}
+                  withBodies={false}
+                  canReview={canReview}
+                  canWrite={canWrite}
+                  taskName={taskName(task)}
+                  onAdopt={() => {}}
+                  onVerdict={onVerdict}
+                  reviews={reviews}
+                />
+                {maskRow?.row.status === "rejected" && (
+                  <ReviewReason projectId={projectId} row={maskRow.row} />
+                )}
+                {regionBlock(regionOfTask(task))}
+              </div>
+            );
+          }
+          return fieldBlock(key, task, values, context, section.target.id);
+        })}
+        {canWrite && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p
+              role="status"
+              aria-live="polite"
+              className="min-w-0 flex-1 text-xs text-fg-muted"
+              data-guide="save-state"
+            >
+              {saveState(states, masks)}
+            </p>
+            <Button
+              variant="primary"
+              onPress={() => void submit()}
+              isDisabled={submitting || queued || (toSubmit.length === 0 && masks === null)}
+              data-guide="submit-tasks"
+            >
+              <FormattedMessage
+                {...(allSubmitted && toSubmit.length === 0 ? messages.submitted : messages.submit)}
+              />
+            </Button>
+          </div>
+        )}
+        {submitError && (
+          <p role="alert" className="text-sm text-error-fg" data-guide="submit-error">
+            {submitError}
+          </p>
+        )}
+      </section>
+    </AnnotationServicesContext.Provider>
   );
 }

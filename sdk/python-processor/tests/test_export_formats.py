@@ -721,3 +721,70 @@ def test_measurement_columns_and_new_shapes() -> None:
         {},
     )
     assert lines["coordinates"] == [[[0, 0], [9, 0]], [[4, -2], [4, 2]]]
+
+
+def test_reference_types_columns() -> None:
+    """WP-84: coded terms, links and attachments in the task tables, and attachments' suffixes."""
+    from yggdrasil_processor.export import native, tables
+
+    snomed = {"system": "http://snomed.info/sct", "code": "786838002"}
+    config = {
+        "terms": [
+            {"id": "nodule", "name": "Nodule", "code": snomed},
+            {"id": "mass", "name": "Mass", "code": {"system": "http://radlex.org", "code": "R1"}},
+        ]
+    }
+    single = tables.answer_columns(None, "ygg.ontology.term@1", config)
+    assert [c.name for c in single] == ["term", "term.name", "term.system", "term.code"]
+    names = {"nodule": "Nodule", "mass": "Mass"}
+    values = tables.answer_values(None, "ygg.ontology.term@1", config, {"terms": ["nodule"]}, names)
+    assert values == {
+        "term": "nodule",
+        "term.name": "Nodule",
+        "term.system": "http://snomed.info/sct",
+        "term.code": "786838002",
+    }
+    several = {**config, "multiple": True}
+    columns = tables.answer_columns(None, "ygg.ontology.term@1", several)
+    assert [c.name for c in columns] == ["terms", "terms.name", "terms.system", "terms.code"]
+    values = tables.answer_values(
+        None, "ygg.ontology.term@1", several, {"terms": ["mass", "nodule"]}, names
+    )
+    assert values["terms.code"] == ["R1", "786838002"]
+    empty = tables.finish_values(
+        tables.answer_values(None, "ygg.ontology.term@1", several, None, names), columns
+    )
+    assert empty == dict.fromkeys(["terms", "terms.name", "terms.system", "terms.code"])
+
+    relation = {"relations": [{"id": "same", "name": "Same lesion as", "code": snomed}]}
+    a, b = "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d77", "0192f0c4-7d1e-7a51-9b3e-5c2a1f0e8d78"
+    link = {"relation": "same", "from": a, "to": b}
+    links = tables.answer_values(
+        None, "ygg.relation.link@1", relation, {"links": [link]}, {"same": "Same lesion as"}
+    )
+    assert links == {
+        "links.count": 1,
+        "links": [{**link, "name": "Same lesion as", "code": snomed}],
+    }
+    assert [c.name for c in tables.answer_columns(None, "ygg.relation.link@1", relation)] == [
+        "links.count",
+        "links",
+    ]
+
+    stored = {"asset": a, "name": "report.pdf", "mediaType": "application/pdf", "size": 9}
+    files = tables.answer_values(
+        None,
+        "ygg.attachment.file@1",
+        {},
+        {"files": [stored]},
+        {},
+        {a: f"annotations/assets/{a}.pdf"},
+    )
+    assert files == {
+        "files.count": 1,
+        "files": [{**stored, "path": f"annotations/assets/{a}.pdf"}],
+    }
+    meta = {"kind": "asset", "format": "attachment", "mediaType": "application/pdf"}
+    assert native.asset_suffix(meta) == ".pdf"
+    assert native.asset_suffix({**meta, "mediaType": "application/x-unknown"}) == ".bin"
+    assert native.asset_references({"files": [stored]}) == {a: None}

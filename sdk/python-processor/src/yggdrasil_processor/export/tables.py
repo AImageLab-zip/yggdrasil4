@@ -125,7 +125,33 @@ def answer_columns(
         return [Column(b, "number"), *unit]
     if family == "ygg.value.text":
         return [Column(base or "text", "string")]
+    if family == "ygg.ontology.term":
+        if config.get("multiple") is True:
+            b = base or "terms"
+            return [Column(b, "json"), *(Column(f"{b}.{p}", "json") for p in _TERM_PARTS)]
+        b = base or "term"
+        return [Column(b, "string"), *(Column(f"{b}.{p}", "string") for p in _TERM_PARTS)]
+    if family == "ygg.relation.link":
+        b = base or "links"
+        return [Column(f"{b}.count", "integer"), Column(b, "json")]
+    if family == "ygg.attachment.file":
+        b = base or "files"
+        return [Column(f"{b}.count", "integer"), Column(b, "json")]
     return [Column(base or "body", "json")]
+
+
+_TERM_PARTS = ("name", "system", "code")
+"""A coded term's columns beside its ID: its meaning and its code (WP-84)."""
+
+
+def _codes(config: Mapping[str, Any], key: str) -> dict[str, Mapping[str, Any]]:
+    """The codes of a config's terms or relations, by ID."""
+    found = config.get(key)
+    return {
+        str(item["id"]): item["code"]
+        for item in (found if isinstance(found, list) else [])
+        if isinstance(item, Mapping) and "id" in item and isinstance(item.get("code"), Mapping)
+    }
 
 
 def answer_values(
@@ -134,9 +160,11 @@ def answer_values(
     config: Mapping[str, Any],
     body: Mapping[str, Any] | None,
     names: Mapping[str, str],
+    paths: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """An answer's values by column (absent answer: every column empty). ``names`` maps option
-    and level IDs to their names."""
+    """An answer's values by column (absent answer: every column empty). ``names`` maps option,
+    level, term and relation IDs to their names; ``paths`` maps an attachment's assets to their
+    archive paths."""
     family = _family(type_ref)
     out: dict[str, Any] = {}
     if family == "ygg.classification.single":
@@ -166,6 +194,67 @@ def answer_values(
             out[f"{b}.unit"] = config["unit"]
     elif family == "ygg.value.text":
         out[base or "text"] = body.get("text") if body else None
+    elif family == "ygg.ontology.term":
+        picked = [str(t) for t in body.get("terms") or []] if body else []
+        codes = _codes(config, "terms")
+
+        def part(term: str, name: str) -> Any:
+            if name == "name":
+                return names.get(term)
+            code = codes.get(term)
+            return code.get(name) if code is not None else None
+
+        if config.get("multiple") is True:
+            b = base or "terms"
+            if body is not None:
+                out[b] = picked
+                for name in _TERM_PARTS:
+                    out[f"{b}.{name}"] = [part(term, name) for term in picked]
+        else:
+            b = base or "term"
+            first = picked[0] if picked else None
+            out[b] = first
+            for name in _TERM_PARTS:
+                out[f"{b}.{name}"] = part(first, name) if first is not None else None
+    elif family == "ygg.relation.link":
+        b = base or "links"
+        links = (
+            [link for link in (body.get("links") or []) if isinstance(link, Mapping)]
+            if body
+            else []
+        )
+        codes = _codes(config, "relations")
+        if body is not None:
+            out[f"{b}.count"] = len(links)
+            out[b] = [
+                {
+                    "relation": link.get("relation"),
+                    "name": names.get(str(link.get("relation"))),
+                    **(
+                        {"code": dict(code)}
+                        if (code := codes.get(str(link.get("relation"))))
+                        else {}
+                    ),
+                    "from": link.get("from"),
+                    "to": link.get("to"),
+                }
+                for link in links
+            ]
+    elif family == "ygg.attachment.file":
+        b = base or "files"
+        files = [f for f in (body.get("files") or []) if isinstance(f, Mapping)] if body else []
+        if body is not None:
+            out[f"{b}.count"] = len(files)
+            out[b] = [
+                {
+                    "name": f.get("name"),
+                    "mediaType": f.get("mediaType"),
+                    "size": f.get("size"),
+                    "asset": f.get("asset"),
+                    "path": (paths or {}).get(str(f.get("asset"))),
+                }
+                for f in files
+            ]
     else:
         out[base or "body"] = dict(body) if body is not None else None
     return out

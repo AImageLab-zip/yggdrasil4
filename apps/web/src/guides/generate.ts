@@ -163,6 +163,15 @@ export function taskSteps(
           )),
     ];
   }
+  // Coded terms, links and files (WP-84) say how their control works.
+  const special = type?.id.startsWith("ygg.ontology.")
+    ? "task.ontology"
+    : type?.id.startsWith("ygg.relation.")
+      ? "task.relation"
+      : type?.id.startsWith("ygg.attachment.")
+        ? "task.attachment"
+        : undefined;
+  if (special) return step(within, [message(special), ...required, ...guideline], { title });
   const keysOf = type?.numberKeys;
   const count = keysOf
     ? Math.min(

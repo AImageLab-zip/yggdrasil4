@@ -184,7 +184,8 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
     const meta = openRowMeta(project.id, secret, "asset", asset) as {
       image?: { orientation?: number };
     };
-    if (meta.image) orientationOf.set(asset.seriesId, meta.image.orientation ?? 1);
+    if (meta.image && asset.seriesId)
+      orientationOf.set(asset.seriesId, meta.image.orientation ?? 1);
   }
   expect([...orientationOf.values()].sort()).toEqual([6, 7]);
 
