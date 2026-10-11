@@ -192,7 +192,15 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 | [77](wp-77-ux-polish.md) | UX polish: guide state, upload tour, design-system components | after 54g | S | done-with-followups |
 | [78](wp-78-phase-1b-closeout.md) | Phase 1b close-out: docs, README and the G2 revision | 38–77 (54b–54g included) | M | done |
 
-**Phase 1b is complete** (WP-78, 9 October 2026). What it left open is collected in [later-phases.md](later-phases.md) ("After G2"). **Gate G2 passed on 10 October 2026** at `89616cb` (`docs/security/README.md`): the owner had the review carried out by Claude reviewer agents, and its findings were fixed in PRs #101 to #113. The next step is Phase 2. On 10 October 2026 the owner added to Phase 2: parity with Yggdrasil 3 ([y3-parity.md](y3-parity.md), item 20), "Made by AImageLab" processors (item 21) and the Italian UI (item 22, moved from Phase 3).
+**Phase 1b is complete** (WP-78, 9 October 2026). What it left open is collected in [later-phases.md](later-phases.md) ("After G2"). **Gate G2 passed on 10 October 2026** at `89616cb` (`docs/security/README.md`): the owner had the review carried out by Claude reviewer agents, and its findings were fixed in PRs #101 to #113. The next step is Phase 2. On 10 October 2026 the owner added to Phase 2: parity with Yggdrasil 3 ([y3-parity.md](y3-parity.md), item 20), the installation's processor catalog (item 21, WP-79) and the Italian UI (item 22, moved from Phase 3).
+
+### Phase 2 — Parity and migration
+
+Phase 2's items are in [later-phases.md](later-phases.md); they become WPs as the owner schedules them.
+
+| WP | Title | Depends on | Size | Status |
+| --- | --- | --- | --- | --- |
+| [79](wp-79-instance-catalog.md) | Institution name and the installation's processor catalog (item 21) | G2 | M | todo |
 
 #### Owner's actions (no WPs)
 
@@ -205,7 +213,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, check `cosign verify` and `gh attestation verify`, and compare a local `deploy/reproducible.sh` run (with the release notes' arguments) with the published `<image>.platforms` digests (WP-76); publish the processor SDK to PyPI: set up the trusted publisher and the `pypi` environment, then push an `sdk-vX.Y.Z` tag (`sdk-release.yml`, WP-64).
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
-- **Shared GPU processors:** decided (10 October 2026): AImageLab runs processors on its GPUs only on a custom request per project; its own algorithms become "Made by AImageLab" processors (Phase 2 item 21, [later-phases.md](later-phases.md)). Choose the algorithms to publish first and keep AImageLab's catalog signing key offline.
+- **Shared GPU processors:** decided (10 October 2026): AImageLab runs processors on its GPUs only on a custom request per project; its own algorithms become entries of UNIMORE's processor catalog (Phase 2 item 21, WP-79). Choose the algorithms to publish first and set the institution name of UNIMORE's installation.
 - **TotalSegmentator on a body CT and a GPU** (optional, WP-65): choose a public abdominal CT to download (an MSD or TCIA case) and a machine with a GPU, then run `e2e/totalsegmentator.spec.ts` as its README says.
 - **The hosted service's export worker:** decided (owner, after WP-54f): the hosted service runs the bundled export worker, which is on by default in `deploy/compose.yml`. The terms of use and privacy notice drafts say so (WP-54g: the operator can see exports while they are packaged; the admin is responsible for the exported data and for whom they give the link); still to do: review that text with the drafts, and check that the off-site backups exclude the bucket's `exports/` prefix.
 

@@ -98,18 +98,22 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 18. **Thumbnails** generated at ingest for worklists, and **example images** in label guideline cards (deferred at G1: thumbnails need one more asset role, and example images are not patient data although every asset belongs to a patient's series; `docs/architecture.md` §15, deviation 8).
 19. **Annotation migration:** archive or migrate annotations so a manifest edit can remove a label, option or task in use (WP-16b only blocks it).
 20. **Parity with Yggdrasil 3** (owner, 10 October 2026: "at least feature parity"): the gaps P1–P12 of [y3-parity.md](y3-parity.md), beside the items above that already cover Yggdrasil 3 features (1, 7, 8, 10, 13). Gate G3 needs them.
-21. **"Made by AImageLab" processors** (owner, 10 October 2026). AImageLab's own algorithms (the dental models of P10 first) become processors that the wizard's processor step (spec §11 step 6) and the project's Processors page list with a "Made by AImageLab" badge, for an admin to declare as the project's processing steps:
-    - a catalog entry is a processor descriptor, the image reference by digest and its source, **signed by AImageLab's Ed25519 key, which the web build ships**; the browser verifies the signature before it shows the badge, so the server cannot give the badge to another processor (the same reason processor registration is signed in the admin's browser, WP-48);
-    - declaring one registers it like any processor (its own keys, bound grants, trust anchor, audit); the badge says who made the algorithm, never who runs it;
-    - the institution runs the published image on its own machine, or asks AImageLab to run it on AImageLab's GPUs: a custom request per project (owner, 10 October 2026), never a default, because that processor decrypts the data;
-    - the catalog is a file of the web build, not an AImageLab service a running installation calls; each installation shows the entries of the release it runs.
+21. **The installation's processor catalog** (owner, 10 October 2026; revised 11 October 2026: every institution that runs Yggdrasil offers its own processors, not only AImageLab). WP-79.
+    - **Institution name:** one instance setting names the institution hosting the installation (for UNIMORE, "AImageLab, University of Modena and Reggio Emilia"). The app shows it in the header or About box, in emails and on catalog badges; the API serves it to the web app (plaintext instance metadata, spec §4).
+    - **"Developed by AImageLab" stays in every installation's footer**, whatever the institution name: the software's credit, not the operator's.
+    - **Superadmin catalog:** a "Processors" section of the console where a superadmin adds, edits and withdraws catalog entries: a processor descriptor (uploaded as a file, as today), an optional container image reference by digest, and a short note on who runs it and how to get it.
+    - **Projects pick from it:** the wizard's processor step (spec §11 step 6) and the project's Processors page list the catalog with the badge "Offered by {institution}"; an admin adds an entry instead of uploading a descriptor. Uploading a descriptor file stays possible for a project's own processors.
+    - **Trust:** a catalog entry is a server-side offer, not a signed claim: the badge says the installation offers it, never that it is verified. Nothing changes for data access: registering a catalog processor is the same signed, per-project registration in the admin's browser with the processor's own keys (bound grants, trust anchor, audit), so a server that forges an entry still gets no data without an admin registering it.
+    - **Keys stay out of descriptors:** one descriptor (one program) can be run by several institutions, each with its own keys; each project registers it with the keys of whoever runs it.
+    - **AImageLab's processors** (the dental models of P10 first) are entries of UNIMORE's catalog. An institution runs a processor's image on its own machine, or asks the processor's maker to run it: for AImageLab, a custom request per project on its GPUs (owner, 10 October 2026), never a default, because that processor decrypts the data.
+    - Later, optionally: an enrolment flow in which the operator's machine sends its public keys with a one-time code and the admin confirms their fingerprint, instead of pasting public keys.
 22. **Italian UI** (moved from Phase 3; owner, 10 October 2026: one of the next things to do, not required for G2 or G3): an `it` FormatJS catalog of every message, tour text and the landing site, a language switch, and RTL readiness checks.
 
 **Gate G3:** the Yggdrasil 3 projects have been re-uploaded.
 
 ## Phase 3 — Ecosystem and 1.0
 
-- Plugin catalog and a community processor catalog (AImageLab's own processors are Phase 2 item 21; running them on AImageLab's GPUs is a custom request per project).
+- Plugin catalog and a community processor catalog (each installation's own catalog is Phase 2 item 21; running AImageLab's processors on its GPUs is a custom request per project).
 - Institutional SSO (OIDC/SAML) replacing the OTP step only.
 - Interactive AI tools: SAM-style click-to-segment processors over a persistent connection (a future release, owner 10 October 2026; Yggdrasil 3's SAM2 video prompts wait for it).
 - Helm chart for Kubernetes.
