@@ -24,7 +24,13 @@ import {
 import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithOtp,
+  unlockAgain,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -224,7 +230,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
   );
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
@@ -305,9 +311,7 @@ test("2D labelmaps: a processor's mask and the reader's on a PNG, segments, opac
       [own],
     );
     await page.reload();
-    await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-    await page.getByRole("button", { name: "Not now" }).click();
+    await unlockHere(page);
     await viewerState(page);
     await expect(field.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText(["Scar"]);
     // The reader's own masks are drawn at the opacity itself (50 % now, kept on this device).
@@ -355,9 +359,7 @@ async function paintProject(label: string) {
 /** Opens the workspace of `series` by URL and unlocks it in place. */
 async function openWorkspace(page: Page, project: FreshProject, series: string) {
   await page.goto(`/projects/${project.id}/workspace?item=${series}`);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await viewerState(page);
 }
 
@@ -446,7 +448,7 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
     target,
   );
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await openWorkspace(page, project, series);
   const lesion = page.locator('[data-guide="task-lesion"]');
 
@@ -504,9 +506,7 @@ test("2D labelmaps: paint, threshold, erase, undo, reload; start from a proposal
 
   await test.step("after a reload the mask is there, and on the server", async () => {
     await page.reload();
-    await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-    await page.getByRole("button", { name: "Not now" }).click();
+    await unlockHere(page);
     await viewerState(page);
     await expect(lesion.locator('[data-guide="labelmap-mask-segments"] li')).toHaveText([
       "Lesion",
@@ -582,7 +582,7 @@ test.describe("2D strokes autosave", () => {
   };
   const enter = async (page: Page) => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await openWorkspace(page, project, series);
   };
   const paintAt = async (page: Page, pixel: [number, number]) => {
@@ -666,9 +666,7 @@ test.describe("2D strokes autosave", () => {
     await enter(page);
     await paintAt(page, [40, 12]);
     await accountMenu(page, project.admin.email, "Lock");
-    await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-    await page.getByRole("button", { name: "Not now" }).click();
+    await unlockAgain(page);
     await viewerState(page);
     await strokeIsBack(page, [40, 12]);
     expect(errors).toEqual([]);

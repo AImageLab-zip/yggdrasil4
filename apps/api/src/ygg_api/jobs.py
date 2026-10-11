@@ -24,6 +24,7 @@ from ygg_api.settings import get_settings
 TASK_MODULES = [
     "ygg_api.auth.otp",
     "ygg_api.auth.housekeeping",
+    "ygg_api.auth.notices",
     "ygg_api.projects.notify",
     "ygg_api.processors.expiry",
     "ygg_api.exports.expiry",

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { Badge, Button, Dialog, DialogTrigger, Modal } from "@yggdrasil/ui";
-import { KeyRound, LogOut, MonitorSmartphone, Plus, ScrollText } from "lucide-react";
-import { useState } from "react";
+import { KeyRound, LogOut, MonitorSmartphone, Plus } from "lucide-react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { api, unwrap } from "../api/client.ts";
 import { meQuery, passkeysQuery, sessionsQuery } from "../auth/session.ts";
@@ -12,7 +12,6 @@ import {
   keysQuery,
   keyWorker,
   latestBundle,
-  type StoredBundle,
   saveBundle,
   slotCreatedAt,
   toBase64,
@@ -23,7 +22,7 @@ import { addPasskey as registerPasskey } from "../crypto/passkeys.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
-import { RecoveryCode } from "../keys/RecoveryCode.tsx";
+import { ApproveDevice } from "../keys/ApproveDevice.tsx";
 import { toasts } from "../toasts.ts";
 
 const messages = defineMessages({
@@ -42,7 +41,6 @@ const messages = defineMessages({
   slotsTitle: { id: "security.slotsTitle", defaultMessage: "Ways to unlock" },
   passkey: { id: "security.passkey", defaultMessage: "Passkey" },
   device: { id: "security.device", defaultMessage: "Device key" },
-  recovery: { id: "security.recovery", defaultMessage: "Recovery code" },
   thisDevice: { id: "security.thisDevice", defaultMessage: "This device" },
   remove: { id: "security.remove", defaultMessage: "Remove" },
   removeTitle: { id: "security.removeTitle", defaultMessage: "Remove this way to unlock?" },
@@ -65,17 +63,6 @@ const messages = defineMessages({
   trustDevice: { id: "security.trustDevice", defaultMessage: "Trust this device" },
   trusted: { id: "security.trusted", defaultMessage: "This device now unlocks your keys" },
   removeDevice: { id: "security.removeDevice", defaultMessage: "Remove this device" },
-  newRecovery: { id: "security.newRecovery", defaultMessage: "New recovery code" },
-  newRecoveryTitle: { id: "security.newRecoveryTitle", defaultMessage: "New recovery code" },
-  newRecoveryText: {
-    id: "security.newRecoveryText",
-    defaultMessage:
-      "Once you confirm the new code, the old one is removed from your keys. Copies of your encrypted keys made before (server backups) still open with it: if someone may have seen the old code, ask an administrator to reset your keys instead.",
-  },
-  recoveryReplaced: {
-    id: "security.recoveryReplaced",
-    defaultMessage: "New recovery code saved; the old one is removed",
-  },
   sessionsTitle: { id: "security.sessionsTitle", defaultMessage: "Sessions" },
   sessionsText: {
     id: "security.sessionsText",
@@ -113,11 +100,7 @@ export function SecurityPage() {
     queryFn: () => (status?.unlocked ? fingerprint(status.x25519, status.ed25519) : null),
     enabled: !!status?.unlocked,
   });
-  const [recovery, setRecovery] = useState<{
-    code: string;
-    latest: StoredBundle;
-    next: StoredBundle;
-  }>();
+  const { approve } = useSearch({ from: "/app/keys/security" });
 
   const done = (message: { id: string; defaultMessage: string }) => () => {
     toasts.add({ title: intl.formatMessage(message), tone: "ok" }, { timeout: 5000 });
@@ -155,25 +138,6 @@ export function SecurityPage() {
     onSuccess: done(messages.removed),
     onError: fail,
   });
-  // The new code goes to component state only, never into the mutation cache (L9).
-  const newRecovery = useMutation({
-    mutationFn: async () => {
-      const latest = await latestBundle(queryClient, userId);
-      const { code, bundle: next } = await keyWorker().newRecoveryCode(latest);
-      setRecovery({ code, latest, next });
-    },
-    onError: fail,
-  });
-  const saveRecovery = useMutation({
-    mutationFn: async () => {
-      if (recovery) await saveBundle(queryClient, recovery.latest, recovery.next);
-    },
-    onSuccess: () => {
-      setRecovery(undefined);
-      done(messages.recoveryReplaced)();
-    },
-    onError: fail,
-  });
   const signOutOthers = useMutation({
     mutationFn: async () => unwrap(await api.POST("/v1/me/sessions/sign-out-others")),
     onSuccess: async () => {
@@ -195,15 +159,13 @@ export function SecurityPage() {
       const name = passkeyName(slot);
       return `${intl.formatMessage(messages.passkey)}${name ? ` · ${name}` : ""}`;
     }
-    return intl.formatMessage(slot.kind === "device" ? messages.device : messages.recovery);
+    return intl.formatMessage(messages.device);
   };
   const icon = (slot: BundleSlot) =>
     slot.kind === "passkey-prf" ? (
       <KeyRound aria-hidden className="size-4 shrink-0" />
-    ) : slot.kind === "device" ? (
-      <MonitorSmartphone aria-hidden className="size-4 shrink-0" />
     ) : (
-      <ScrollText aria-hidden className="size-4 shrink-0" />
+      <MonitorSmartphone aria-hidden className="size-4 shrink-0" />
     );
 
   return (
@@ -324,16 +286,10 @@ export function SecurityPage() {
               <FormattedMessage {...messages.trustDevice} />
             </Button>
           )}
-          <Button
-            onPress={() => newRecovery.mutate()}
-            isPending={newRecovery.isPending}
-            data-guide="security-new-recovery"
-          >
-            <ScrollText aria-hidden />
-            <FormattedMessage {...messages.newRecovery} />
-          </Button>
         </div>
       </section>
+
+      <ApproveDevice userId={userId} {...(approve ? { initialCode: approve } : {})} />
 
       <section className="flex flex-col gap-2 rounded-panel border border-line bg-surface p-4">
         <h2 className="text-base font-semibold">
@@ -353,34 +309,6 @@ export function SecurityPage() {
           </Button>
         </div>
       </section>
-
-      <Modal
-        isOpen={!!recovery}
-        onOpenChange={(open) => !open && setRecovery(undefined)}
-        className="max-w-xl"
-      >
-        <Dialog title={intl.formatMessage(messages.newRecoveryTitle)}>
-          {({ close }) => (
-            <>
-              <p className="text-sm text-fg-muted">
-                <FormattedMessage {...messages.newRecoveryText} />
-              </p>
-              {recovery && (
-                <RecoveryCode
-                  code={recovery.code}
-                  onConfirmed={() => saveRecovery.mutate()}
-                  isPending={saveRecovery.isPending}
-                />
-              )}
-              <div className="flex justify-end border-t border-line pt-4">
-                <Button variant="ghost" onPress={close}>
-                  <FormattedMessage {...messages.cancel} />
-                </Button>
-              </div>
-            </>
-          )}
-        </Dialog>
-      </Modal>
     </div>
   );
 }

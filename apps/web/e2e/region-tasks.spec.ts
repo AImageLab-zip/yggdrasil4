@@ -13,7 +13,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { interrupt, type Place, type Scenario, unlockInPlace, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -93,10 +93,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
   await project.registerProcessor("classifier", DESCRIPTOR);
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await uploadPhantom(page, project, testInfo, "REGION-001");
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   seriesId = await openSeries(page, project);
   await page.close();
 });
@@ -181,7 +181,7 @@ test("a region answer is saved on its box and back after a reload", async ({ con
   await context.addInitScript(enableViewerHooks);
   const errors = watchErrors(context);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(place().path);
   await unlockInPlace(page, place());
   const id = await drawBox(page, 0);
@@ -230,7 +230,7 @@ test("Submit names a required region task left unanswered; deleting the box dele
   await context.addInitScript(enableViewerHooks);
   const errors = watchErrors(context);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(place().path);
   await unlockInPlace(page, place());
   const id = await drawBox(page, 6);
@@ -295,7 +295,7 @@ test("a processor's answer on a box shows under it; Use this answer adopts it", 
   await context.addInitScript(enableViewerHooks);
   const errors = watchErrors(context);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(place().path);
   await unlockInPlace(page, place());
   const id = await drawBox(page, 7);
@@ -334,7 +334,7 @@ test("a reviewer accepts one region answer and rejects another with a reason", a
   await context.addInitScript(enableViewerHooks);
   const errors = watchErrors(context);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(place().path);
   await unlockInPlace(page, place());
   const good = await drawBox(page, 8);
@@ -404,7 +404,7 @@ test("Next item offers a series while a box there lacks its required region answ
   await context.addInitScript(enableViewerHooks);
   const errors = watchErrors(context);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   // Every box so far is answered: nothing is queued.
   await openWorkspace(page);
   await page.locator('[data-guide="next-item"]').click();

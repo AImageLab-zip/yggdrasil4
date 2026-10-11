@@ -41,7 +41,7 @@ Work is split into work packages, **one per context-clean session**. Start one w
 make setup      # pnpm install + uv sync --all-packages
 make dev-up     # start services, configure Garage and the bucket, migrate (idempotent; after setup)
 make check      # lint + typecheck + tests (what PRs must pass)
-make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker, bundled export worker (state in .seed/e2e/export-worker), web :5180 and landing site :4380 on database ygg_e2e, dropped, migrated and seeded each run with recovery codes in .seed/e2e; YGG_E2E_KEEP=1 keeps it)
+make e2e        # Playwright suite (after dev-up; runs its own API :8180, worker, bundled export worker (state in .seed/e2e/export-worker), web :5180 and landing site :4380 on database ygg_e2e, dropped, migrated and seeded each run with device keys in .seed/e2e; YGG_E2E_KEEP=1 keeps it)
 make fmt        # Biome + ruff fixes
 make gen        # regenerate code, YGG1 and volume geometry test vectors, de-identification rules (downloads the pinned DICOM standard once), apps/web/src/api/schema.d.ts and the en catalog (commit the output; CI checks for drift)
 make dev-api    # API on 127.0.0.1:8000
@@ -51,11 +51,11 @@ pnpm --filter @yggdrasil/landing dev    # landing page and docs on :4321 (build-
 pnpm --filter @yggdrasil/landing test   # astro build + link checker; `… a11y` then runs axe on dist/ (both themes, phone width)
 make migrate    # ygg-admin migrate; new revision: uv run alembic revision --autogenerate --rev-id NNNN -m "…"
 make worker     # Procrastinate worker (ygg-worker)
-make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; replaces pre-YGG1-1.1 data; recovery codes in .seed/)
+make seed       # encrypted demo project `seed-demo` with synthetic DICOM/NIfTI/PNG (after dev-up; idempotent; replaces pre-YGG1-1.1 data; device keys in .seed/, which E2E helpers put into a browser's IndexedDB)
 uv run ygg-admin create-superadmin <email>   # bootstrap a superadmin (signs in by OTP, then must register a passkey)
 uv run ygg-admin create-user <email>         # an ordinary account for development (invitations create them in normal use)
 uv run ygg-admin create-project --slug s --title t --admin-email <email>   # a project shell, as a superadmin creates one
-uv run ygg-admin reset-identity <email>      # clear an account's keys and end its sessions; admins then re-share after comparing safety codes
+uv run ygg-admin reset-identity <email>      # clear an account's keys and end its sessions; admins then re-share after comparing safety codes (people can also start over themselves on the unlock screen)
 uv run ygg-admin restore-keys <email>        # put back the bundle and slots the account's last change replaced (again: undo)
 YGG_PERF=1 uv run pytest apps/api/tests/test_perf.py -s   # opt-in index-scale benchmark (also e2e/perf.spec.ts: a large CT; test_export_worker.py: a 4 GiB export's peak RSS)
 YGG_REQUIRE_INTEROP=1 uv run pytest sdk/python-processor/tests/test_crypto_interop.py sdk/python-processor/tests/test_labelmap_interop.py   # the live TypeScript/Python check, failing without Node (as CI)

@@ -52,8 +52,10 @@ interface Keyed {
 /** A member's worker holding epoch 1 of a new project. */
 async function keyedProject(trustDevice = true): Promise<Keyed> {
   const keys = worker();
-  await keys.startSetup(uuidv7());
-  const bundle = await keys.finishSetup({ trustDevice, recovery: true });
+  const userId = uuidv7();
+  const bundle = await keys.setUp(userId);
+  // An untrusted device: the key setup made is forgotten at once.
+  if (!trustDevice) await keys.forgetDevice(userId);
   const log = await ProjectLog.create(person());
   await log.admit(bundle);
   const epoch = createProjectEpoch();
@@ -591,8 +593,7 @@ describe("annotation drafts", () => {
 
   it("keeps drafts under the annotation's object key, across a reload", async () => {
     const keys = worker();
-    await keys.startSetup(uuidv7());
-    const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+    const bundle = await keys.setUp(uuidv7());
     const log = await ProjectLog.create(person());
     await log.admit(bundle);
     const epoch = createProjectEpoch();
@@ -656,8 +657,7 @@ describe("annotation drafts", () => {
 
   it("keeps labelmap drafts under the key of the asset they will be uploaded as", async () => {
     const keys = worker();
-    await keys.startSetup(uuidv7());
-    const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+    const bundle = await keys.setUp(uuidv7());
     const log = await ProjectLog.create(person());
     await log.admit(bundle);
     const epoch = createProjectEpoch();

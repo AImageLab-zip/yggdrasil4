@@ -8,7 +8,10 @@ import { identityFromSecret } from "../src/identity.ts";
 import {
   addSlot,
   adminSet,
+  approvalCode,
+  approvalCommitment,
   bundleUpdateMessage,
+  checkApprovalCommitment,
   createKeyBundle,
   createProjectEpoch,
   decodeRecord,
@@ -19,10 +22,11 @@ import {
   encodeRecord,
   epochSecret,
   generateIdentity,
-  generateRecoveryCode,
   type KeyBundle,
   keysDigest,
   type LogRecord,
+  openApproval,
+  openBundle,
   openEpochChain,
   projectSafetyCode,
   publicKeyOf,
@@ -35,6 +39,7 @@ import {
   type SlotSecret,
   type StoredKeys,
   safetyCode,
+  sealApproval,
   signBundleUpdate,
   signRecord,
   trustStoreKey,
@@ -107,7 +112,6 @@ describe("key bundle vectors", () => {
     o: Record<string, string | Hex2> = {},
   ): Promise<SlotSecret> {
     const s = slotOf(kind);
-    if (kind === "recovery") return { kind, code: (o.code as string) ?? (s.code as string) };
     if (kind === "passkey-prf") {
       return {
         kind,
@@ -141,16 +145,6 @@ describe("key bundle vectors", () => {
     expect(toHex(identity.x25519.publicKey)).toBe(v.publicKeys.x25519);
   });
 
-  test("a recovery code is accepted in any case and spacing", async () => {
-    const code = slotOf("recovery").code as string;
-    const messy = `  ${code.toUpperCase().split(" ").join(" \n\t ")} `;
-    const { bundleKey } = await unlockBundle(bundle(), slotOf("recovery").id as string, {
-      kind: "recovery",
-      code: messy,
-    });
-    expect(toHex(bundleKey)).toBe(v.bundleKey);
-  });
-
   test.each(v.negative)("$name", async (n) => {
     const kind = n.slot as string;
     const slotId = (n.slotId as string) ?? (slotOf(kind).id as string);
@@ -163,8 +157,6 @@ describe("key bundle API", () => {
   test("create, unlock through every kind, add and remove slots", async () => {
     const identity = generateIdentity();
     const userId = uuidv7();
-    const code = generateRecoveryCode();
-    expect(code.split(" ")).toHaveLength(24);
     const device: SlotSecret = {
       kind: "device",
       key: await importDeviceKey(crypto.getRandomValues(new Uint8Array(32))),
@@ -174,46 +166,37 @@ describe("key bundle API", () => {
       prfOutput: crypto.getRandomValues(new Uint8Array(32)),
       credentialId: Uint8Array.of(1, 2, 3),
     };
-    const { bundle, bundleKey } = await createKeyBundle(identity, userId, [
-      { kind: "recovery", code },
-      device,
-    ]);
-    expect(bundle.slots.map((s) => s.kind)).toEqual(["recovery", "device"]);
-    const [recoverySlot, deviceSlot] = bundle.slots as [
-      KeyBundle["slots"][0],
-      KeyBundle["slots"][0],
-    ];
+    const { bundle, bundleKey } = await createKeyBundle(identity, userId, [device]);
+    expect(bundle.slots.map((s) => s.kind)).toEqual(["device"]);
+    const [deviceSlot] = bundle.slots as [KeyBundle["slots"][0]];
 
     const unlocked = await unlockBundle(bundle, deviceSlot.id, device);
     expect(unlocked.identity).toEqual(identity);
     expect(unlocked.bundleKey).toEqual(bundleKey);
 
     const withPrf = { ...bundle, slots: [...bundle.slots, await addSlot(unlocked.bundleKey, prf)] };
-    const prfSlot = withPrf.slots[2] as KeyBundle["slots"][0];
+    const prfSlot = withPrf.slots[1] as KeyBundle["slots"][0];
     expect((await unlockBundle(withPrf, prfSlot.id, prf)).identity).toEqual(identity);
+    expect((await openBundle(withPrf, bundleKey)).identity).toEqual(identity);
 
-    const withoutRecovery = removeSlot(withPrf, recoverySlot.id);
-    expect(
-      await errorCode(() =>
-        unlockBundle(withoutRecovery, recoverySlot.id, { kind: "recovery", code }),
-      ),
-    ).toBe("invalid-argument");
-    const onlyPrf = removeSlot(withoutRecovery, deviceSlot.id);
+    const onlyPrf = removeSlot(withPrf, deviceSlot.id);
+    expect(await errorCode(() => unlockBundle(onlyPrf, deviceSlot.id, device))).toBe(
+      "invalid-argument",
+    );
     expect(onlyPrf.slots).toEqual([prfSlot]);
     expect(await errorCode(() => removeSlot(onlyPrf, prfSlot.id))).toBe("invalid-argument");
   });
 
   test("argument errors", async () => {
     const identity = generateIdentity();
-    const code = generateRecoveryCode();
-    const { bundle } = await createKeyBundle(identity, uuidv7(), [{ kind: "recovery", code }]);
+    const device: SlotSecret = { kind: "device", key: await importDeviceKey(new Uint8Array(32)) };
+    const { bundle } = await createKeyBundle(identity, uuidv7(), [device]);
     const only = bundle.slots[0]?.id as string;
     expect(await errorCode(() => createKeyBundle(identity, uuidv7(), []))).toBe("invalid-argument");
     expect(await errorCode(() => removeSlot(bundle, only))).toBe("invalid-argument");
     expect(await errorCode(() => removeSlot(bundle, uuidv7()))).toBe("invalid-argument");
-    expect(await errorCode(() => unlockBundle(bundle, uuidv7(), { kind: "recovery", code }))).toBe(
-      "invalid-argument",
-    );
+    expect(await errorCode(() => unlockBundle(bundle, uuidv7(), device))).toBe("invalid-argument");
+    expect(await errorCode(() => openBundle(bundle, new Uint8Array(16)))).toBe("invalid-argument");
     const wrongKind: SlotSecret = {
       kind: "passkey-prf",
       prfOutput: new Uint8Array(32),
@@ -242,6 +225,67 @@ describe("key bundle API", () => {
     expect(await errorCode(() => createKeyBundle(identity, uuidv7(), [noCredential]))).toBe(
       "invalid-argument",
     );
+  });
+});
+
+describe("device approval vectors", () => {
+  const v = load<{
+    userId: string;
+    requestId: string;
+    bundleKey: string;
+    privateKey: string;
+    publicKey: string;
+    commitment: string;
+    nonce: string;
+    code: string;
+    ephemeralIkm: string;
+    sealed: string;
+    codes: Record<string, string>[];
+    negative: Record<string, string>[];
+  }>("keys-device-approval.json");
+
+  test("commitment, code and sealed key reproduce", async () => {
+    const publicKey = fromHex(v.publicKey);
+    expect(toHex(publicKeyOf(fromHex(v.privateKey)))).toBe(v.publicKey);
+    expect(toHex(await approvalCommitment(v.userId, v.requestId, publicKey))).toBe(v.commitment);
+    await checkApprovalCommitment(v.userId, v.requestId, publicKey, fromHex(v.commitment));
+    expect(await approvalCode(v.userId, v.requestId, publicKey, fromHex(v.nonce))).toBe(v.code);
+    const sealed = await sealApproval(
+      publicKey,
+      fromHex(v.bundleKey),
+      v.requestId,
+      fromHex(v.ephemeralIkm),
+    );
+    expect(toHex(sealed)).toBe(v.sealed);
+    expect(toHex(await openApproval(fromHex(v.privateKey), sealed, v.requestId))).toBe(v.bundleKey);
+  });
+
+  test.each(v.codes)("code with $name", async (c) => {
+    const publicKey = fromHex(c.publicKey ?? v.publicKey);
+    const code = await approvalCode(v.userId, v.requestId, publicKey, fromHex(c.nonce ?? v.nonce));
+    expect(code).toBe(c.code);
+    expect(code).not.toBe(v.code);
+  });
+
+  test("another key fails the commitment", async () => {
+    const other = fromHex(v.codes[0]?.publicKey ?? "");
+    expect(
+      await errorCode(() =>
+        checkApprovalCommitment(v.userId, v.requestId, other, fromHex(v.commitment)),
+      ),
+    ).toBe("authentication-failed");
+  });
+
+  test.each(v.negative)("$name", async (n) => {
+    expect(
+      await errorCode(() =>
+        openApproval(
+          fromHex(n.privateKey ?? v.privateKey),
+          fromHex(n.sealed ?? v.sealed),
+          n.requestId ?? v.requestId,
+        ),
+      ),
+    ).toBe(n.error);
   });
 });
 

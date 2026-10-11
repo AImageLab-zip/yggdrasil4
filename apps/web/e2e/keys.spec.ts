@@ -1,16 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
-import { generateRecoveryCode, projectSafetyCode } from "@yggdrasil/crypto";
+import { projectSafetyCode } from "@yggdrasil/crypto";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
   accountMenu,
   addVirtualAuthenticator,
+  approveDevice,
   createUser,
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
-  unlockWithRecoveryCode,
-  writeDownRecoveryCode,
+  unlockWithDeviceKey,
 } from "./helpers.ts";
 
 const projects = (page: Page) => page.getByRole("heading", { name: "Projects" });
@@ -27,7 +27,8 @@ function tryKeyOperation(page: Page): Promise<string> {
       me.id,
     );
     try {
-      await keys.keyWorker().newRecoveryCode(bundle);
+      // Signing a change needs the identity, and stores nothing.
+      await keys.keyWorker().signBundleChange(bundle, bundle);
       return "ok";
     } catch (error) {
       return (error as { code: string }).code;
@@ -35,20 +36,19 @@ function tryKeyOperation(page: Page): Promise<string> {
   });
 }
 
-test("first-run setup with a PRF passkey; a reload unlocks with the device key", async ({
+test("the first sign-in needs only the email code; a reload unlocks with the device key", async ({
   page,
 }) => {
-  await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await setUpKeys(page, { passkey: true });
+  // No prompt: the keys are made and this browser trusted.
+  await setUpKeys(page);
 
   await accountMenu(page, email, "Security");
   const slots = page.locator('[data-guide="key-slot"]');
-  await expect(slots).toHaveCount(3);
-  const kinds = await slots.evaluateAll((items) => items.map((i) => i.getAttribute("data-kind")));
-  expect(kinds.sort()).toEqual(["device", "passkey-prf", "recovery"]);
-  await expect(slots.filter({ hasText: "This device" })).toHaveAttribute("data-kind", "device");
+  await expect(slots).toHaveCount(1);
+  await expect(slots).toHaveAttribute("data-kind", "device");
+  await expect(slots).toContainText("This device");
   await expect(page.locator('[data-guide="identity-fingerprint"]')).toHaveText(
     /^([0-9a-f]{4} ){15}[0-9a-f]{4}$/,
   );
@@ -61,40 +61,53 @@ test("first-run setup with a PRF passkey; a reload unlocks with the device key",
   expect(await tryKeyOperation(page)).toBe("ok");
 });
 
-test("a fresh browser unlocks with the recovery code and rejects a wrong one", async ({
-  browser,
-  page,
-}) => {
+test("a new browser is approved by QR code from a trusted one", async ({ browser, page }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  const code = await setUpKeys(page);
+  await setUpKeys(page);
 
   const context = await browser.newContext();
   const other = await context.newPage();
   await signInWithOtp(other, email);
   await expect(unlockScreen(other)).toBeVisible();
-  // Only the recovery code is available here: no device key, no passkey slot.
+  // No device key and no passkey here: another device, or starting over.
   await expect(other.getByRole("button", { name: "Unlock with this device" })).toHaveCount(0);
   await expect(other.getByRole("button", { name: "Unlock with passkey" })).toHaveCount(0);
 
-  const field = other.getByRole("textbox", { name: "Recovery code" });
-  const submit = other.getByRole("button", { name: "Unlock with recovery code" });
-  await field.fill(generateRecoveryCode());
-  await submit.click();
-  await expect(other.getByText("Wrong recovery code.")).toBeVisible();
-  await field.fill("these are not the twenty four words");
-  await submit.click();
-  await expect(other.getByText("Not a valid recovery code.", { exact: false })).toBeVisible();
-  await expect(unlockScreen(other)).toBeVisible();
-
-  await field.fill(code.toUpperCase());
-  await submit.click();
-  await expect(other.getByRole("heading", { name: "Trust this device?" })).toBeVisible();
-  await other.getByRole("button", { name: "Not now" }).click();
+  await approveDevice(page, other);
   await expect(projects(other)).toBeVisible();
-
-  // Untrusted: nothing is kept, so a reload asks again.
+  // The approved browser added its own device key, a change its identity signed.
   await other.reload();
+  await expect(projects(other)).toBeVisible();
+  expect(await tryKeyOperation(other)).toBe("ok");
+  await page.reload();
+  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(2);
+  await context.close();
+});
+
+test("codes that differ approve nothing", async ({ browser, page }) => {
+  const email = createUser(uniqueEmail());
+  await signInWithOtp(page, email);
+  await setUpKeys(page);
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await signInWithOtp(other, email);
+  await other.getByRole("button", { name: "Approve from another device" }).click();
+  const code = (await other.locator('[data-guide="approval-code"]').textContent()) ?? "";
+
+  // Typed on the Security page, in lower case.
+  await accountMenu(page, email, "Security");
+  const panel = page.locator('[data-guide="approve-device"]');
+  await panel
+    .getByRole("textbox", { name: "Code shown on the new device" })
+    .fill(code.toLowerCase());
+  await panel.getByRole("button", { name: "Continue" }).click();
+  await expect(other.locator('[data-guide="approval-verification"]')).toHaveText(/^\d{6}$/);
+  await expect(panel.locator('[data-guide="approve-device-verification"]')).toHaveText(/^\d{6}$/);
+  await expectNoViolations(page);
+  await panel.getByRole("button", { name: "They differ" }).click();
+  await expect(panel.getByText("Not approved. The request was cancelled.")).toBeVisible();
+  await expect(other.getByText("The request expired or was cancelled.")).toBeVisible();
   await expect(unlockScreen(other)).toBeVisible();
   await context.close();
 });
@@ -121,7 +134,13 @@ test("a passkey unlocks an untrusted browser, from sign-in or from the unlock sc
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await setUpKeys(page, { passkey: true, trustDevice: false });
+  await setUpKeys(page);
+  await accountMenu(page, email, "Security");
+  await page.locator('[data-guide="security-add-passkey"]').click();
+  await expect(page.getByText("The passkey now unlocks your keys")).toBeVisible();
+  // This browser stops being a trusted device: only the passkey unlocks here.
+  await page.locator('[data-guide="security-remove-device"]').click();
+  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
 
   // The sign-in ceremony also evaluates PRF: no second prompt.
   await accountMenu(page, email, "Sign out");
@@ -188,64 +207,30 @@ test("a session from an email code cannot replace the keys; the trusted browser 
   expect(await tryKeyOperation(page)).toBe("ok");
 });
 
-test("a new recovery code replaces the old one, and the dialog says what that does not undo", async ({
-  browser,
-  page,
-}) => {
-  const email = createUser(uniqueEmail());
-  await signInWithOtp(page, email);
-  const oldCode = await setUpKeys(page);
-
-  await accountMenu(page, email, "Security");
-  await page.locator('[data-guide="security-new-recovery"]').click();
-  const dialog = page.getByRole("dialog", { name: "New recovery code" });
-  await expect(dialog).toContainText(
-    "Copies of your encrypted keys made before (server backups) still open with it",
-  );
-  const newCode = await writeDownRecoveryCode(page);
-  await expect(page.getByText("New recovery code saved; the old one is removed")).toBeVisible();
-  await expect(page.locator('[data-guide="key-slot"][data-kind="recovery"]')).toHaveCount(1);
-
-  const context = await browser.newContext();
-  const other = await context.newPage();
-  await signInWithOtp(other, email);
-  const field = other.getByRole("textbox", { name: "Recovery code" });
-  const submit = other.getByRole("button", { name: "Unlock with recovery code" });
-  await field.fill(oldCode);
-  await submit.click();
-  await expect(other.getByText("Wrong recovery code.")).toBeVisible();
-  await field.fill(newCode);
-  await submit.click();
-  await other.getByRole("button", { name: "Not now" }).click();
-  await expect(projects(other)).toBeVisible();
-  await context.close();
-});
-
 test("a device key whose slot is gone is kept until the user forgets it", async ({
   browser,
   page,
 }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  const code = await setUpKeys(page);
+  await setUpKeys(page);
 
-  // Another browser removes this one's device slot.
+  // Another browser, approved by this one, removes this one's device slot.
   const context = await browser.newContext();
   const other = await context.newPage();
   await signInWithOtp(other, email);
-  await other.getByRole("textbox", { name: "Recovery code" }).fill(code);
-  await other.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await other.getByRole("button", { name: "Not now" }).click();
+  await approveDevice(page, other);
   await accountMenu(other, email, "Security");
   await other
     .locator('[data-guide="key-slot"][data-kind="device"]')
+    .filter({ hasNotText: "This device" })
     .getByRole("button", { name: "Remove" })
     .click();
   await other
     .getByRole("alertdialog", { name: "Remove this way to unlock?" })
     .getByRole("button", { name: "Remove" })
     .click();
-  await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
+  await expect(other.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(1);
   await context.close();
 
   // This browser no longer unlocks by itself; it says why and offers to forget its key.
@@ -256,10 +241,8 @@ test("a device key whose slot is gone is kept until the user forgets it", async 
   ).toBeVisible();
   await page.locator('[data-guide="unlock-forget-device"]').click();
   await expect(page.locator('[data-guide="unlock-forget-device"]')).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(code);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  // Without a device key, unlocking offers to trust the device again.
-  await expect(page.getByRole("heading", { name: "Trust this device?" })).toBeVisible();
+  // Without a device key, this browser asks another device again.
+  await expect(page.getByRole("button", { name: "Approve from another device" })).toBeVisible();
 });
 
 test("sign out everywhere else ends the other sessions only", async ({ browser, page }) => {
@@ -297,7 +280,7 @@ test("a rewritten history stays blocked whatever the code; the whole history cle
   // The head the member's browser pins: an invitation the operator will rewrite.
   await project.invite(uniqueEmail("pending"));
   await signInWithOtp(page, member.email);
-  await unlockWithRecoveryCode(page, member.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, member.device);
   await page.getByRole("link", { name: project.title }).click();
   await expectSecret(page, project);
 
@@ -401,7 +384,7 @@ test("a project the member was removed from keeps only revision floors in the in
   const member = await Account.create(uniqueEmail("leaving"));
   await project.admit(member, "viewer");
   await signInWithOtp(page, member.email);
-  await unlockWithRecoveryCode(page, member.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, member.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-patient"]')).toHaveCount(1);

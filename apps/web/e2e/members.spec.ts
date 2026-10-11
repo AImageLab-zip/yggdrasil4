@@ -3,10 +3,11 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { Account, FreshProject } from "./fresh.ts";
 import {
+  readMail,
   setUpKeys,
   signInWithOtp,
   uniqueEmail,
-  unlockWithRecoveryCode,
+  unlockWithDeviceKey,
   yggAdmin,
 } from "./helpers.ts";
 
@@ -23,7 +24,7 @@ async function newPage(browser: Browser): Promise<Page> {
 async function adminPage(browser: Browser, project: FreshProject): Promise<Page> {
   const page = await newPage(browser);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   return page;
 }
 
@@ -158,6 +159,63 @@ test("a changed key waits for the admin to confirm the safety code", async ({ br
 
   await member.reload();
   await expectSecret(member, project);
+});
+
+test("a member who starts over waits for the safety code; the other session and the mailbox are told", async ({
+  browser,
+}) => {
+  const project = await FreshProject.create("start-over");
+  const email = uniqueEmail("member");
+  await project.invite(email, "annotator");
+  const laptop = await newPage(browser);
+  await signInWithOtp(laptop, email);
+  await setUpKeys(laptop);
+  const admin = await adminPage(browser, project);
+  await openMembers(admin, project);
+  await expect(memberRow(admin, email)).toContainText("Active");
+
+  // On another browser, with no way to unlock, the member starts over with the email code alone.
+  const phone = await newPage(browser);
+  await signInWithOtp(phone, email);
+  await expect(phone.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  const asked = new Date(Date.now() - 1000);
+  await phone.getByRole("button", { name: "I lost my keys: start over" }).click();
+  const confirm = phone.getByRole("alertdialog", { name: "Start over with new keys?" });
+  await expect(confirm).toContainText("Awaiting key");
+  await confirm.getByRole("button", { name: "Start over" }).click();
+  await expect(phone.getByRole("heading", { name: "Projects" })).toBeVisible();
+  const invitation = phone.locator('[data-guide="invitation"]').filter({ hasText: project.title });
+  await expect(invitation).toContainText("Awaiting key");
+  const shown = invitation.locator('[data-guide="invitation-safety-code"] .font-mono');
+  await expect(shown).toHaveText(SAFETY_CODE);
+  const theirCode = await shown.textContent();
+
+  // The other session, still signed in, is told and locked; so is the mailbox.
+  await laptop.reload();
+  await expect(laptop.locator('[data-guide="keys-replaced"]')).toContainText(
+    "Your keys were replaced on",
+  );
+  await expect(laptop.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
+  await expectNoViolations(laptop);
+  const mail = await readMail(email, /^Your Yggdrasil keys were replaced$/, asked);
+  expect(mail).toContain("chose to start over with new keys");
+
+  // Nothing is shared until the admin compares the safety code.
+  await admin.reload();
+  const row = memberRow(admin, email);
+  await expect(row.locator('[data-guide="member-needs-confirmation"]')).toBeVisible();
+  await row.getByRole("button", { name: "Confirm key" }).click();
+  const dialog = admin.getByRole("dialog", { name: "Confirm a key" });
+  await expect(dialog.locator('[data-guide="safety-code"]')).toHaveText(theirCode ?? "");
+  await dialog.getByRole("button", { name: "The codes match: share the key" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText("Active");
+  const rotate = admin.getByRole("dialog", { name: "Rotate the project key" });
+  await rotate.getByRole("button", { name: "Rotate project key" }).click();
+  await expect(rotate).toBeHidden();
+
+  await phone.reload();
+  await expectSecret(phone, project);
 });
 
 test("a removal rotates the key; the others still decrypt", async ({ browser }) => {

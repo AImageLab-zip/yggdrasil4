@@ -1,11 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { createUser, expectLegalLinks, readOtp, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import {
+  createUser,
+  expectLegalLinks,
+  readOtp,
+  setUpKeys,
+  signInWithOtp,
+  uniqueEmail,
+} from "./helpers.ts";
 
 test("email code sign-in and sign-out", async ({ page }) => {
   const email = createUser(uniqueEmail());
 
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(page);
   await expect(page).toHaveURL("/");
   // The signed-in app's footer links the terms of use and the privacy notice (WP-54).
   await expectLegalLinks(page.locator("footer"));
@@ -70,7 +77,7 @@ test("a wrong code gets a plain error", async ({ page }) => {
 test("an expired access token is refreshed without leaving the page", async ({ page, context }) => {
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(page);
 
   // `__Host-` cookies (Secure, Path=/, no Domain) must survive on http://localhost (Chrome
   // treats it as a secure context).

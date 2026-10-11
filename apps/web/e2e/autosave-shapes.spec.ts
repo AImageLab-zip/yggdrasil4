@@ -10,7 +10,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { interrupt, type Place, SCENARIOS, type Scenario, watchErrors } from "./autosave.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   openSeries,
@@ -73,10 +73,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
   ({ project } = await FreshProject.createActive("autosave-shapes", MANIFEST, ["Modena"]));
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await uploadPhantom(page, project, testInfo, "SHAPES-001");
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   seriesId = await openSeries(page, project);
   await page.close();
 });

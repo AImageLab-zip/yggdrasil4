@@ -4,7 +4,8 @@
  * `FreshProject.create` creates an admin, a project shell (`ygg-admin create-project`), its
  * genesis record, epoch 1 and a `deid-uid` secret, all from Node with `@yggdrasil/crypto` as a
  * browser would; `createShell` stops at the shell, for the setup wizard. The admin's identity
- * has a recovery code, so a browser signs in as the same admin with `unlockWithRecoveryCode`.
+ * has a device key the test holds, so a browser signs in as the same admin with
+ * `unlockWithDeviceKey` (or `signInWithDevice`).
  * `Account` sets up keys for someone who never opens a browser. `createActive` goes on to admit a
  * second admin (which makes the project active), add sites and publish a manifest, for uploads.
  * `createSeries` and `annotate` write a patient, study and series and annotations on them, as a
@@ -28,7 +29,6 @@ import {
   encryptAsset,
   epochSecret,
   generateIdentity,
-  generateRecoveryCode,
   grantsDigest,
   type Identity,
   type LogRecord,
@@ -48,8 +48,9 @@ import {
   wrapEpochKeyFor,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "../../../scripts/seed/client.ts";
+import { importDeviceKey } from "../../../scripts/seed/project.ts";
 import { API_PORT, API_URL, WEB_URL } from "./env.ts";
-import { createUser, operatorSql, run, uniqueEmail, yggAdmin } from "./helpers.ts";
+import { createUser, type DeviceKey, operatorSql, run, uniqueEmail, yggAdmin } from "./helpers.ts";
 
 /** Where the suite's test processor lives (`e2e_proposals.py`). */
 const PROCESSOR_DIR = new URL("./processor/", import.meta.url).pathname;
@@ -102,26 +103,40 @@ export class Account {
   readonly session: Session;
   readonly userId: string;
   readonly identity: Identity;
-  readonly recoveryCode: string;
+  /** The device key of the account's one slot, which a browser holds with `holdDeviceKey`. */
+  readonly device: DeviceKey;
 
-  private constructor(email: string, session: Session, userId: string, identity: Identity) {
+  private constructor(
+    email: string,
+    session: Session,
+    userId: string,
+    identity: Identity,
+    device: DeviceKey,
+  ) {
     this.email = email;
     this.session = session;
     this.userId = userId;
     this.identity = identity;
-    this.recoveryCode = generateRecoveryCode();
+    this.device = device;
   }
 
-  /** Signs `email` in (creating the account) and sets up identity keys with a recovery code. */
+  /** Signs `email` in (creating the account) and sets up identity keys with a device key. */
   static async create(email: string): Promise<Account> {
     await ready();
     createUser(email);
     const session = new Session(API_URL, WEB_URL);
     const me = await session.signIn(email);
-    const account = new Account(email, session, me.id, generateIdentity());
-    const { bundle } = await createKeyBundle(account.identity, me.id, [
-      { kind: "recovery", code: account.recoveryCode },
+    const identity = generateIdentity();
+    const raw = randomBytes(32);
+    const { bundle } = await createKeyBundle(identity, me.id, [
+      { kind: "device", key: await importDeviceKey(raw) },
     ]);
+    const device = {
+      userId: me.id,
+      deviceSlot: bundle.slots[0]?.id ?? "",
+      deviceKey: toBase64(raw),
+    };
+    const account = new Account(email, session, me.id, identity, device);
     ok(
       await session.api.PUT("/v1/me/keys", {
         body: {
@@ -1111,7 +1126,7 @@ export class FreshProject {
       "reading the log",
     );
     const head = entries.at(-1);
-    if (!head || head.type !== "invitation") throw new Error("the head is not an invitation");
+    if (head?.type !== "invitation") throw new Error("the head is not an invitation");
     this.replaced = { seq: head.seq, record: head.record, signature: head.signature };
     this.state = await replayLog(
       this.id,

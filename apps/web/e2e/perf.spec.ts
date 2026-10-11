@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const SLICES = Number(process.env.YGG_PERF_SLICES ?? 300);
@@ -63,7 +63,7 @@ test("a large CT series: scan, review, upload, first view", async ({ page }, tes
   });
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/upload`);
   await time("scan", async () => {
     const chooser = page.waitForEvent("filechooser");

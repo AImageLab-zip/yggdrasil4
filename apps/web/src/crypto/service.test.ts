@@ -101,52 +101,113 @@ describe("rpc", () => {
 });
 
 describe("key service", () => {
-  it("sets up an identity with passkey, device and recovery slots", async () => {
+  it("sets up an identity with a device slot and the handed-over passkey", async () => {
     const keys = worker();
     const userId = uuidv7();
-    const code = await keys.startSetup(userId);
-    expect(code.split(" ")).toHaveLength(24);
-    expect(await keys.startSetup(userId)).toBe(code);
-
     const passkey = prf();
     await keys.stashPasskeyOutput(passkey.credentialId, passkey.output);
     expect(await keys.stashedPasskey()).toEqual(passkey.credentialId);
-    const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+    const bundle = await keys.setUp(userId);
 
-    expect(bundle.slots.map((s) => s.kind)).toEqual(["passkey-prf", "recovery", "device"]);
-    expect(bundle.slots[0]?.credentialId).toEqual(passkey.credentialId);
+    expect(bundle.slots.map((s) => s.kind)).toEqual(["device", "passkey-prf"]);
+    expect(bundle.slots[1]?.credentialId).toEqual(passkey.credentialId);
     expect(await keys.stashedPasskey()).toBeNull();
     const status = await keys.status();
     expect(status).toMatchObject({ unlocked: true, userId });
     expect(status.unlocked && status.x25519).toEqual(bundle.x25519);
-    expect(await keys.deviceSlot(userId)).toBe(bundle.slots[2]?.id);
+    expect(await keys.deviceSlot(userId)).toBe(bundle.slots[0]?.id);
     // The device key in IndexedDB cannot be exported.
     expect((await getDeviceKey(userId))?.key.extractable).toBe(false);
   });
 
-  it("requires the recovery code without a passkey", async () => {
+  it("sets up with this device alone, and starts over with a new identity", async () => {
     const keys = worker();
-    await keys.startSetup(uuidv7());
-    expect((await rejection(keys.finishSetup({ trustDevice: true, recovery: false }))).code).toBe(
-      "recovery-required",
+    const userId = uuidv7();
+    const bundle = await keys.setUp(userId);
+    expect(bundle.slots.map((s) => s.kind)).toEqual(["device"]);
+    const fresh = await keys.startOver(userId);
+    expect(fresh.x25519).not.toEqual(bundle.x25519);
+    expect(fresh.slots.map((s) => s.kind)).toEqual(["device"]);
+    expect(await keys.deviceSlot(userId)).toBe(fresh.slots[0]?.id);
+    // The old bundle's device key is gone with it.
+    expect((await rejection(worker().unlock(bundle, { kind: "device" }))).code).toBe(
+      "no-device-key",
     );
-    const bundle = await keys.finishSetup({ trustDevice: false, recovery: true });
-    expect(bundle.slots.map((s) => s.kind)).toEqual(["recovery"]);
+    expect(await worker().unlock(fresh, { kind: "device" })).toMatchObject({ unlocked: true });
+  });
+
+  it("approves a new device that shows the same code (specs/ygg1 §11.6)", async () => {
+    const trusted = worker();
+    const userId = uuidv7();
+    const bundle = await trusted.setUp(userId);
+    const fresh = worker();
+
+    const { requestId, commitment } = await fresh.askApproval(userId);
+    const nonce = await trusted.answerApproval(userId, requestId, commitment);
+    const { publicKey, code } = await fresh.revealApproval(requestId, nonce);
+    expect(code).toMatch(/^\d{6}$/);
+    expect(await trusted.checkApproval(requestId, publicKey)).toBe(code);
+    const wrapped = await trusted.approve(bundle, requestId);
+
+    const next = await fresh.finishApproval(bundle, requestId, wrapped);
+    // This test's workers share one IndexedDB, so the new device key replaced the old one here.
+    const added = await fresh.deviceSlot(userId);
+    expect(next.slots.find((s) => s.id === added)?.kind).toBe("device");
+    expect(await fresh.status()).toMatchObject({ unlocked: true, userId });
+    const signature = await fresh.signBundleChange(bundle, next);
+    const asKeys = (b: StoredBundle) => ({
+      userId: b.userId,
+      x25519: b.x25519,
+      ed25519: b.ed25519,
+      bundle: b.sealed,
+      slots: b.slots.map((slot) => ({ ...slot, credentialId: slot.credentialId ?? null })),
+    });
+    await verifyBundleUpdate(bundle.ed25519, asKeys(bundle), asKeys(next), signature);
+    // The request is used up on both sides.
+    expect((await rejection(fresh.finishApproval(bundle, requestId, wrapped))).code).toBe(
+      "no-approval",
+    );
+    expect((await rejection(trusted.approve(bundle, requestId))).code).toBe("no-approval");
+  });
+
+  it("refuses a substituted key and steps out of order", async () => {
+    const trusted = worker();
+    const userId = uuidv7();
+    const bundle = await trusted.setUp(userId);
+    const fresh = worker();
+    const server = worker();
+    const { requestId, commitment } = await fresh.askApproval(userId);
+    // A server answering with a key of its own cannot match the commitment the trusted device read.
+    const forged = await server.askApproval(userId);
+    const nonce = await trusted.answerApproval(userId, requestId, commitment);
+    const { publicKey: theirs } = await server.revealApproval(forged.requestId, nonce);
+    expect((await rejection(trusted.checkApproval(requestId, theirs))).code).toBe(
+      "authentication-failed",
+    );
+    expect((await rejection(trusted.approve(bundle, requestId))).code).toBe("no-approval");
+    expect((await rejection(fresh.finishApproval(bundle, requestId, nonce))).code).toBe(
+      "no-approval",
+    );
+    expect((await rejection(trusted.answerApproval(uuidv7(), requestId, commitment))).code).toBe(
+      "wrong-bundle",
+    );
+    await trusted.lock();
+    expect((await rejection(trusted.answerApproval(userId, requestId, commitment))).code).toBe(
+      "locked",
+    );
   });
 
   describe("with a bundle", () => {
     let userId: string;
-    let code: string;
     let passkey: { credentialId: Uint8Array; output: Uint8Array };
     let bundle: StoredBundle;
 
     beforeAll(async () => {
       const keys = worker();
       userId = uuidv7();
-      code = await keys.startSetup(userId);
       passkey = prf();
       await keys.stashPasskeyOutput(passkey.credentialId, passkey.output.slice());
-      bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+      bundle = await keys.setUp(userId);
       await keys.lock();
     });
 
@@ -175,32 +236,6 @@ describe("key service", () => {
       expect(await keys.unlock(bundle, { kind: "device" })).toMatchObject({ unlocked: true });
     });
 
-    it("unlocks with the recovery code, in any case and spacing", async () => {
-      const keys = worker();
-      const typed = `  ${code.toUpperCase().replaceAll(" ", "\n ")} `;
-      expect(await keys.unlock(bundle, { kind: "recovery", code: typed })).toMatchObject({
-        unlocked: true,
-        userId,
-      });
-    });
-
-    it("rejects a wrong or invalid recovery code", async () => {
-      const keys = worker();
-      const other = await connect(createKeyService()).startSetup(uuidv7());
-      expect((await rejection(keys.unlock(bundle, { kind: "recovery", code: other }))).code).toBe(
-        "authentication-failed",
-      );
-      const words = code.split(" ");
-      const swapped = [words[1], words[0], ...words.slice(2)].join(" ");
-      expect(
-        (await rejection(keys.unlock(bundle, { kind: "recovery", code: swapped }))).code,
-      ).toMatch(/^(invalid-argument|authentication-failed)$/);
-      expect(
-        (await rejection(keys.unlock(bundle, { kind: "recovery", code: "word ".repeat(24) }))).code,
-      ).toBe("invalid-argument");
-      expect(await keys.status()).toEqual({ unlocked: false });
-    });
-
     it("unlocks with a handed-over passkey output, once", async () => {
       const keys = worker();
       expect((await rejection(keys.unlock(bundle, { kind: "passkey" }))).code).toBe(
@@ -222,33 +257,25 @@ describe("key service", () => {
     it("refuses key operations after lock", async () => {
       const keys = worker();
       await keys.unlock(bundle, { kind: "device" });
-      expect((await keys.newRecoveryCode(bundle)).code.split(" ")).toHaveLength(24);
       await keys.lock();
       expect(await keys.status()).toEqual({ unlocked: false });
-      expect((await rejection(keys.newRecoveryCode(bundle))).code).toBe("locked");
       expect((await rejection(keys.trustDevice(bundle))).code).toBe("locked");
+      expect((await rejection(keys.approve(bundle, uuidv7()))).code).toBe("locked");
     });
 
     it("refuses another identity's bundle", async () => {
+      const other = await worker().setUp(uuidv7());
       const keys = worker();
-      await keys.startSetup(uuidv7());
-      const other = await keys.finishSetup({ trustDevice: false, recovery: true });
       await keys.unlock(bundle, { kind: "device" });
       expect((await rejection(keys.trustDevice(other))).code).toBe("wrong-bundle");
     });
 
-    it("replaces the recovery code, the device key and a passkey slot", async () => {
+    it("replaces the device key and a passkey slot", async () => {
       const keys = worker();
       await keys.unlock(bundle, { kind: "device" });
-      const { code: next, bundle: recoded } = await keys.newRecoveryCode(bundle);
-      expect(recoded.slots.filter((s) => s.kind === "recovery")).toHaveLength(1);
-      expect(
-        recoded.slots.some((s) => bundle.slots.some((t) => t.id === s.id && t.kind === "recovery")),
-      ).toBe(false);
-
       const again = prf();
       await keys.stashPasskeyOutput(passkey.credentialId, again.output);
-      const repasskeyed = await keys.addPasskey(recoded);
+      const repasskeyed = await keys.addPasskey(bundle);
       expect(repasskeyed.slots.filter((s) => s.kind === "passkey-prf")).toHaveLength(1);
 
       const trusted = await keys.trustDevice(repasskeyed);
@@ -261,18 +288,14 @@ describe("key service", () => {
       expect((await rejection(fresh.unlock(bundle, { kind: "device" }))).code).toBe(
         "no-device-key",
       );
-      expect(await fresh.unlock(trusted, { kind: "recovery", code: next })).toMatchObject({
-        unlocked: true,
-      });
       expect(await worker().unlock(trusted, { kind: "device" })).toMatchObject({ unlocked: true });
       bundle = trusted;
-      code = next;
     });
 
     it("signs bundle changes of its own identity only (specs/ygg1 §11.5)", async () => {
       const keys = worker();
       await keys.unlock(bundle, { kind: "device" });
-      const { bundle: next } = await keys.newRecoveryCode(bundle);
+      const next = await keys.trustDevice(bundle);
       const asKeys = (b: StoredBundle) => ({
         userId: b.userId,
         x25519: b.x25519,
@@ -288,13 +311,12 @@ describe("key service", () => {
       expect((await rejection(keys.signBundleChange(bundle, junk))).code).toMatch(
         /^(malformed|authentication-failed)$/,
       );
-      const other = worker();
-      await other.startSetup(uuidv7());
-      const stranger = await other.finishSetup({ trustDevice: false, recovery: true });
+      const stranger = await worker().setUp(uuidv7());
       expect((await rejection(keys.signBundleChange(stranger, next))).code).toBe("wrong-bundle");
       expect((await rejection(keys.signBundleChange(bundle, stranger))).code).toBe("wrong-bundle");
       await keys.lock();
       expect((await rejection(keys.signBundleChange(bundle, next))).code).toBe("locked");
+      bundle = next;
     });
 
     it("forgets this browser's device key", async () => {

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { setUpKeys, signInWithOtp, uniqueEmail, unlockWithRecoveryCode } from "./helpers.ts";
+import { setUpKeys, signInWithOtp, uniqueEmail, unlockWithDeviceKey } from "./helpers.ts";
 
 // The setup wizard (spec §11) on fresh project shells (`FreshProject.createShell`): every person
 // has a browser context of their own.
@@ -18,7 +18,7 @@ async function newPage(browser: Browser): Promise<Page> {
 async function openWizard(browser: Browser, project: FreshProject): Promise<Page> {
   const page = await newPage(browser);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   const card = page.locator("li").filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();

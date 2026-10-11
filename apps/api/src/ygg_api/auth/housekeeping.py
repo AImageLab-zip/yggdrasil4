@@ -9,6 +9,7 @@ from sqlalchemy import CursorResult, delete, or_
 from ygg_api import jobs
 from ygg_api.auth.models import (
     AccessToken,
+    DeviceApproval,
     OtpChallenge,
     OtpGuard,
     RateLimitCounter,
@@ -50,6 +51,7 @@ async def cleanup(timestamp: int) -> None:
             < current - timedelta(seconds=settings.rate_limit_window_seconds)
         ),
         "access_tokens": delete(AccessToken).where(AccessToken.expires_at < current),
+        "device_approvals": delete(DeviceApproval).where(DeviceApproval.expires_at < current),
         "sessions": delete(Session).where(
             or_(Session.expires_at < current, Session.revoked_at.is_not(None)),
             or_(

@@ -19,7 +19,7 @@ import { labelmapNifti, writeLabelmap } from "../../../packages/cornerstone/src/
 import { ORIENTATION_PHANTOM, orientationPhantomValue } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import {
   axialThroughCentre,
   maskAt,
@@ -136,10 +136,8 @@ async function bombMask(geometry: Parameters<typeof labelmapNifti>[0]["geometry"
 }
 
 /** Unlocks the keys again after a reload of the workspace (which stays on screen). */
-async function unlockAgain(page: Page, project: FreshProject): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+async function unlockAgain(page: Page, _project: FreshProject): Promise<void> {
+  await unlockHere(page);
   await volumeLoaded(page);
 }
 
@@ -159,12 +157,12 @@ test("labelmaps: paint, save, reload, and a processor proposal", async ({ page }
   await project.registerProcessor("threshold", DESCRIPTOR);
   await test.step("upload the phantom through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await uploadPhantom(page, project, testInfo, "SEG-001");
   });
 
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   const seriesId = await openSeries(page, project);
   const tumour = page.locator('[data-guide="task-tumour"]');
   const organ = page.locator('[data-guide="task-organ"]');
@@ -385,12 +383,12 @@ test("an Enhanced CT: MPR with crosshairs, a labelmap painted on it, after a rel
   const { project } = await FreshProject.createActive("enhanced", MANIFEST, ["Modena"]);
   await test.step("upload one Enhanced CT instance through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await uploadPhantom(page, project, testInfo, "MF-001", "enhanced");
   });
 
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   const seriesId = await openSeries(page, project);
   const tumour = page.locator('[data-guide="task-tumour"]');
 

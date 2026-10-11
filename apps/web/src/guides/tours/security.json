@@ -18,10 +18,10 @@
       ]
     },
     {
-      "anchor": "security-new-recovery",
+      "anchor": "approve-device",
       "body": [
         {
-          "message": "guide.security.recovery"
+          "message": "guide.security.approve"
         }
       ]
     }

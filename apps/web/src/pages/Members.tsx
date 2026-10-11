@@ -229,7 +229,7 @@ const reasonMessages: Record<ConfirmReview["reason"], MessageDescriptor> = {
 const rotateOfferMessage = defineMessage<{ email: string }>({
   id: "members.rotateOffer",
   defaultMessage:
-    "{email}'s key is shared. Their old keys still open the project's current key, and so everything written under it until it is rotated. If the keys were reset because the old ones may be exposed, such as a lost device or recovery code, rotate it now: every member gets the new key, the old keys do not.",
+    "{email}'s key is shared. Their old keys still open the project's current key, and so everything written under it until it is rotated. If the keys were reset because the old ones may be exposed, such as a lost or stolen device, rotate it now: every member gets the new key, the old keys do not.",
 });
 
 const compareMessage = defineMessage<{ email: string }>({

@@ -25,7 +25,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -213,7 +213,7 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
 
   await test.step("upload a folder through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     const chooser = page.waitForEvent("filechooser");
@@ -251,7 +251,7 @@ test("NIfTI pairs, multi-file and hex NRRD, radiograph letters, 16-bit PNG, link
   });
 
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expand(page);

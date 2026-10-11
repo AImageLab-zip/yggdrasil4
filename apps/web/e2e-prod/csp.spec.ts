@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
 import { ctSeries, type PixelEncoding } from "@yggdrasil/scripts/synthetic";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInAsSuperadmin, signInWithOtp, unlockWithRecoveryCode } from "../e2e/helpers.ts";
+import { signInAsSuperadmin, signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
 const MANIFEST = JSON.stringify({
@@ -86,7 +86,7 @@ test("a CT series: DICOM ingest, the MPR viewer and the task panel", async ({ pa
   });
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   const chooser = page.waitForEvent("filechooser");
@@ -133,7 +133,7 @@ test("the setup wizard of a new project", async ({ page }) => {
   const violations = recordCspViolations(page);
   const project = await FreshProject.createShell("wizard");
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   const card = page.locator("li").filter({ hasText: project.title });
   await card.locator('[data-guide="project-setup"]').click();
   await expect(page.getByRole("heading", { name: `Set up ${project.title}` })).toBeVisible();

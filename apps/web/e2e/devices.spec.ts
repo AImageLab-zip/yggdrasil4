@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createUser, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import { createUser, setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
 
 test("revoking another session signs that browser out", async ({ browser }) => {
   const email = createUser(uniqueEmail());
@@ -8,9 +8,9 @@ test("revoking another session signs that browser out", async ({ browser }) => {
   const a = await first.newPage();
   const b = await second.newPage();
   await signInWithOtp(a, email);
-  await expect(a.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(a);
   await signInWithOtp(b, email);
-  await expect(b.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await expect(b.getByRole("heading", { name: "Unlock your keys" })).toBeVisible();
 
   await a.goto("/devices");
   const devices = a.locator('[data-guide="device"]');

@@ -6,7 +6,7 @@ import { validate } from "@yggdrasil/specs";
 import { ctSeries, newUid, withoutPreamble } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries } from "./phantom.ts";
 
 // Real ingest (WP-22): synthetic DICOM MR studies go through the volume plugin's ingest worker,
@@ -85,7 +85,7 @@ test("ingests a multi-sequence MRI study: grouped, assigned, reviewed, uploaded"
   );
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   const chooser = page.waitForEvent("filechooser");
@@ -268,7 +268,7 @@ test("rejects with reasons, refuses DICOM-invalid pseudonyms, merges and splits,
   const named = (prefix: string, list: Uint8Array[]) =>
     list.map((bytes, i): [string, Uint8Array] => [`${prefix}-${i}.dcm`, bytes]);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   await pick(page, testInfo, [
@@ -376,7 +376,7 @@ test("a DICOM series without the Part 10 preamble uploads and opens", async ({
     i < 2 ? withoutPreamble(bytes, "meta") : i < 4 ? withoutPreamble(bytes, "bare") : bytes,
   ]);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   await pick(page, testInfo, files);
@@ -406,6 +406,6 @@ test("a DICOM series without the Part 10 preamble uploads and opens", async ({
     expect(readPart10(plaintext).dict["00100020"]?.Value).toEqual(["PRE-001"]);
   }
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await openSeries(page, project);
 });

@@ -4,10 +4,12 @@
 `awaiting_key`. Later calls must carry the same public keys and may replace the bundle and its
 slots (adding or removing a way to unlock), signed by the identity (§11.5): a session alone, such
 as one opened with an emailed code, cannot replace or wipe them. The keys a change replaced are
-kept (the last few) for ``ygg-admin restore-keys``. A new identity needs an identity reset first
-(``reset_identity``), which clears the keys and ends the account's sessions; project admins then
-re-share each project key to the new identity once they have compared safety codes with the
-person.
+kept (the last few) for ``ygg-admin restore-keys``. A new identity replaces the old one only
+through a reset: the person starts over (``POST /v1/me/keys/start-over``, signed in with an email
+code and nothing else, WP-108), or an operator resets it (``reset_identity``, which also ends the
+account's sessions). Project admins then re-share each project key to the new identity once they
+have compared a safety code with the person, which is what stops someone who took over the
+mailbox (specs/ygg1 §14.4); the account's other sessions and its email address are told.
 """
 
 import base64
@@ -23,8 +25,9 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from ygg_api import audit
-from ygg_api.auth.models import KeyBundleVersion, KeySlot, SlotKind, User
+from ygg_api import audit, jobs
+from ygg_api.auth import notices
+from ygg_api.auth.models import DeviceApproval, KeyBundleVersion, KeySlot, SlotKind, User
 from ygg_api.auth.sessions import CurrentAuth, now, revoke_user_sessions
 from ygg_api.db import Session
 from ygg_api.errors import ProblemError
@@ -84,6 +87,13 @@ class KeysIn(Keys):
     """The identity's Ed25519 signature of the change from the stored keys to these
     (specs/ygg1 §11.5). Required once the account has an identity (422 `keys-proof-required`);
     a signature that does not verify is 403 `keys-proof-invalid`."""
+
+
+class StartOver(Keys):
+    """A new identity and bundle for an account that lost every way to unlock its keys."""
+
+    previous: datetime
+    """`updatedAt` of the stored keys being replaced (409 `keys-changed` when they changed)."""
 
 
 class StoredKeys(Keys):
@@ -191,22 +201,43 @@ async def _keep_version(
     )
 
 
-async def reset_identity(db: AsyncSession, user: User, *, actor_id: uuid.UUID | None) -> None:
+async def reset_identity(
+    db: AsyncSession,
+    user: User,
+    *,
+    actor_id: uuid.UUID | None,
+    started_over_in: uuid.UUID | None = None,
+) -> None:
     """Clear the account's identity and key bundle, for a person who lost every way to unlock.
 
     Their active memberships wait for a project admin to share the key again (`awaiting_key`);
-    the next ``PUT /v1/me/keys`` sets a new identity. Every session of the account ends, so a
-    session the reset was meant to stop cannot set that identity; the earlier keys kept for
-    ``restore-keys`` are deleted. The reset is audited in the instance chain and in the chain of
+    the next ``PUT /v1/me/keys`` sets a new identity. An operator's reset ends every session of
+    the account, so a session the reset was meant to stop cannot set that identity; a person who
+    starts over in session ``started_over_in`` keeps their sessions, and the others show a notice.
+    The earlier keys kept for ``restore-keys`` and pending device approvals are deleted, and the
+    account's address is told. The reset is audited in the instance chain and in the chain of
     every project whose membership now waits, so its admins see why. The caller commits.
     """
+    had_identity = _identity(user) is not None
     user.x25519_public = None
     user.ed25519_public = None
     user.key_bundle = None
     user.keys_updated_at = now()
     await db.execute(delete(KeySlot).where(KeySlot.user_id == user.id))
     await db.execute(delete(KeyBundleVersion).where(KeyBundleVersion.user_id == user.id))
-    await revoke_user_sessions(db, user.id)
+    await db.execute(delete(DeviceApproval).where(DeviceApproval.user_id == user.id))
+    if started_over_in is None:
+        await revoke_user_sessions(db, user.id)
+    if had_identity:
+        user.keys_replaced_at = now()
+        user.keys_replaced_session = started_over_in
+        await jobs.defer(
+            db,
+            notices.send_keys_notice,
+            user_id=str(user.id),
+            replaced_at=user.keys_replaced_at.isoformat(),
+            started_over=started_over_in is not None,
+        )
     waiting = await db.scalars(
         update(Membership)
         .where(Membership.user_id == user.id, Membership.state == MembershipState.ACTIVE)
@@ -287,36 +318,46 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
             "The keys changed since this change was prepared; start again from the latest.",
         )
     if stored is None:
-        user.key_generation += 1
-        # Invitations now wait for an admin to wrap the project key to these keys.
-        await db.execute(
-            update(Membership)
-            .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
-            .values(state=MembershipState.AWAITING_KEY)
+        return await _set_first_keys(db, user, body)
+    current = await _stored_slots(db, user.id)
+    sent = _Identity(body.x25519, body.ed25519, body.bundle)
+    try:
+        ygg1.verify_bundle_update(
+            stored.ed25519,
+            _for_signing(user.id, stored, current),
+            _for_signing(user.id, sent, body.slots),
+            body.signature or b"",
         )
-    else:
-        current = await _stored_slots(db, user.id)
-        sent = _Identity(body.x25519, body.ed25519, body.bundle)
-        try:
-            ygg1.verify_bundle_update(
-                stored.ed25519,
-                _for_signing(user.id, stored, current),
-                _for_signing(user.id, sent, body.slots),
-                body.signature or b"",
-            )
-        except ygg1.Ygg1Error as exc:
-            raise ProblemError(
-                403,
-                "keys-proof-invalid",
-                "The change is not signed by this account's identity for the stored keys.",
-            ) from exc
-        if (stored.x25519, stored.ed25519) != (body.x25519, body.ed25519):
-            raise ProblemError(
-                409,
-                "identity-exists",
-                "This account already has an identity; only its bundle and slots can change.",
-            )
-        await _keep_version(db, user.id, stored, current)
+    except ygg1.Ygg1Error as exc:
+        raise ProblemError(
+            403,
+            "keys-proof-invalid",
+            "The change is not signed by this account's identity for the stored keys.",
+        ) from exc
+    if (stored.x25519, stored.ed25519) != (body.x25519, body.ed25519):
+        raise ProblemError(
+            409,
+            "identity-exists",
+            "This account already has an identity; only its bundle and slots can change.",
+        )
+    await _keep_version(db, user.id, stored, current)
+    return await _store(db, user, body)
+
+
+async def _set_first_keys(db: AsyncSession, user: User, body: Keys) -> StoredKeys:
+    """Sets an identity on an account that has none (first setup, or after a reset)."""
+    user.key_generation += 1
+    # Invitations now wait for an admin to wrap the project key to these keys.
+    await db.execute(
+        update(Membership)
+        .where(Membership.user_id == user.id, Membership.state == MembershipState.INVITED)
+        .values(state=MembershipState.AWAITING_KEY)
+    )
+    return await _store(db, user, body)
+
+
+async def _store(db: AsyncSession, user: User, body: Keys) -> StoredKeys:
+    """Stores the identity, bundle and slots of ``body`` and commits."""
     user.x25519_public = body.x25519
     user.ed25519_public = body.ed25519
     user.key_bundle = body.bundle
@@ -334,10 +375,38 @@ async def put_keys(body: KeysIn, auth: CurrentAuth, db: Session) -> StoredKeys:
     )
     await db.commit()
     return StoredKeys(
-        **body.model_dump(exclude={"previous", "signature"}),
+        x25519=body.x25519,
+        ed25519=body.ed25519,
+        bundle=body.bundle,
+        slots=body.slots,
         key_generation=user.key_generation,
         updated_at=user.keys_updated_at,
     )
+
+
+@me_router.post("/start-over")
+async def start_over(body: StartOver, auth: CurrentAuth, db: Session) -> StoredKeys:
+    """Replace the account's identity with a new one, for a person who lost every way to unlock
+    (no trusted device, no passkey, no device to approve this one): the email code that opened
+    this session is all it takes, so the server cannot tell the person from someone who took over
+    their mailbox. Their memberships wait for an admin to confirm the new keys after comparing a
+    safety code with them (`awaiting_key`); the account's other sessions stay signed in and show
+    a notice, and its address gets one (WP-108, specs/ygg1 §10, §14.4).
+    """
+    user = await db.get_one(User, auth.user.id, with_for_update=True)
+    stored = _identity(user)
+    if stored is None:
+        raise ProblemError(404, "keys-not-set", "This account has no identity keys yet.")
+    if body.previous != user.keys_updated_at:
+        raise ProblemError(
+            409,
+            "keys-changed",
+            "The keys changed since this was prepared; start again from the latest.",
+        )
+    if body.x25519 == stored.x25519 or body.ed25519 == stored.ed25519:
+        raise ProblemError(409, "identity-exists", "Starting over needs a new identity.")
+    await reset_identity(db, user, actor_id=user.id, started_over_in=auth.session.id)
+    return await _set_first_keys(db, user, body)
 
 
 @me_router.get("")

@@ -1,7 +1,8 @@
 /**
  * The crypto worker's functions. Everything secret — the identity private keys, the bundle key,
- * PRF outputs, device keys — stays in this closure; callers get public keys, bundles (which are
- * ciphertext) and, once, the words of a new recovery code.
+ * PRF outputs, device keys, the ephemeral keys of device approvals — stays in this closure;
+ * callers get public keys, bundles (which are ciphertext), and the commitments, nonces and codes
+ * of device approvals (specs/ygg1 §11.6).
  *
  * Bundles go in and out as `StoredBundle`s: the server's `/v1/me/keys` shape with bytes. The
  * page fetches and stores them; slot changes take the latest bundle and return the next one.
@@ -28,10 +29,14 @@
  * `annotationDrafts.ts`).
  */
 import {
+  APPROVAL_NONCE_BYTES,
   addSlot,
   adminSet,
+  approvalCode,
+  approvalCommitment,
   type BoundContext,
   type BoundRef,
+  checkApprovalCommitment,
   checkNotAfterRemoval,
   createKeyBundle,
   createProjectEpoch,
@@ -42,7 +47,6 @@ import {
   type EpochWrap,
   epochSecret,
   generateIdentity,
-  generateRecoveryCode,
   grantsDigest,
   type Identity,
   type IdentityPublicKeys,
@@ -51,13 +55,16 @@ import {
   type LogRecord,
   type LogState,
   type OpenBoundOptions,
+  openApproval,
   openBoundObject,
+  openBundle,
   openEpochChain,
   openKey,
   openSmallObject,
   openUnderDeviceKey,
   type ProcessorAccess,
   projectSafetyCode,
+  publicKeyOf,
   type RecordBody,
   recordHash,
   replayLog,
@@ -68,6 +75,7 @@ import {
   type SlotSecret,
   type StatementTarget,
   type StoredKeys,
+  sealApproval,
   sealBoundObject,
   sealUnderDeviceKey,
   signBundleUpdate,
@@ -77,6 +85,7 @@ import {
   statementParameters,
   trustStoreKey,
   unlockBundle,
+  uuidv7,
   wrapEpochKeyFor,
   wrapEpochKeyForProcessor,
   Ygg1Error,
@@ -333,20 +342,16 @@ function bound(projectId: string, object: ProjectObject): BoundRef {
 export type UnlockMethod =
   | { readonly kind: "device" }
   /** The PRF output handed over with `stashPasskeyOutput`. */
-  | { readonly kind: "passkey" }
-  | { readonly kind: "recovery"; readonly code: string };
+  | { readonly kind: "passkey" };
 
-/**
- * Failure codes besides the YGG1 ones (`authentication-failed` for a wrong recovery code,
- * `invalid-argument` for words that are not a recovery code, …).
- */
+/** Failure codes besides the YGG1 ones (`authentication-failed`, `invalid-argument`, …). */
 export type KeyErrorCode =
   | "locked"
-  | "no-setup"
-  | "recovery-required"
   | "no-device-key"
   | "no-passkey-output"
   | "no-matching-slot"
+  /** A device approval this worker did not start, or a step out of order (specs/ygg1 §11.6). */
+  | "no-approval"
   | "wrong-bundle"
   /** The project's log has not been verified in this worker yet. */
   | "log-unverified"
@@ -772,16 +777,28 @@ async function openIndexPart(
   return plaintext.slice(20);
 }
 
-interface SetupDraft {
+/** A device approval this worker asked for (the new device): its ephemeral key pair. */
+interface ApprovalAsked {
   readonly userId: string;
-  readonly identity: Identity;
-  readonly recoveryCode: string;
+  readonly privateKey: Uint8Array;
+  readonly publicKey: Uint8Array;
+  nonce?: Uint8Array;
+}
+
+/** A device approval this worker answers (the trusted device). */
+interface ApprovalAnswered {
+  readonly userId: string;
+  readonly commitment: Uint8Array;
+  readonly nonce: Uint8Array;
+  /** Set once the revealed key matched the commitment. */
+  publicKey?: Uint8Array;
 }
 
 export function createKeyService() {
   let unlocked: Unlocked | undefined;
   let passkey: PasskeyOutput | undefined;
-  let draft: SetupDraft | undefined;
+  const asked = new Map<string, ApprovalAsked>();
+  const answered = new Map<string, ApprovalAnswered>();
   let trust: { readonly key: Uint8Array; readonly store: TrustStore } | undefined;
   let drafts: { readonly key: Uint8Array; readonly store: DraftStore } | undefined;
   const projects = new Map<string, ProjectKeys>();
@@ -1249,29 +1266,68 @@ export function createKeyService() {
       const secret = { kind: "device", key: record.key } as const;
       return { userId, ...(await unlockBundle(keyBundle, record.slotId, secret)) };
     }
-    if (method.kind === "passkey") {
-      const output = takePasskeyOutput();
-      try {
-        const slot = bundle.slots.find(
-          (s) => s.kind === "passkey-prf" && sameBytes(s.credentialId, output.credentialId),
-        );
-        if (!slot) throw keyError("no-matching-slot", "this passkey does not unlock the keys");
-        return { userId, ...(await unlockBundle(keyBundle, slot.id, passkeySecret(output))) };
-      } finally {
-        output.output.fill(0);
-      }
+    const output = takePasskeyOutput();
+    try {
+      const slot = bundle.slots.find(
+        (s) => s.kind === "passkey-prf" && sameBytes(s.credentialId, output.credentialId),
+      );
+      if (!slot) throw keyError("no-matching-slot", "this passkey does not unlock the keys");
+      return { userId, ...(await unlockBundle(keyBundle, slot.id, passkeySecret(output))) };
+    } finally {
+      output.output.fill(0);
     }
-    const slots = bundle.slots.filter((s) => s.kind === "recovery");
-    if (slots.length === 0) throw keyError("no-matching-slot", "the bundle has no recovery code");
-    let failure: unknown;
-    for (const slot of slots) {
-      try {
-        return { userId, ...(await unlockBundle(keyBundle, slot.id, method)) };
-      } catch (error) {
-        failure = error;
-      }
+  }
+
+  /**
+   * A new identity for `userId` with its bundle, unlocked: a device key for this browser and, if
+   * a passkey ceremony handed over a PRF output, a slot for that passkey. Any earlier device key
+   * of the account in this browser, and what it sealed, is forgotten.
+   */
+  async function newIdentity(userId: string): Promise<StoredBundle> {
+    await forgetDevice(userId);
+    const identity = generateIdentity();
+    const output = passkey ? takePasskeyOutput() : undefined;
+    try {
+      const deviceKey = await generateDeviceKey();
+      const secrets: SlotSecret[] = [{ kind: "device", key: deviceKey }];
+      if (output) secrets.push(passkeySecret(output));
+      const { bundle, bundleKey } = await createKeyBundle(identity, userId, secrets);
+      const [deviceSlot] = bundle.slots;
+      if (!deviceSlot) throw keyError("no-device-key", "the bundle has no device slot");
+      await putDeviceKey({ userId, slotId: deviceSlot.id, key: deviceKey });
+      const slots: BundleSlot[] = bundle.slots.map((slot) =>
+        slot.kind === "passkey-prf" && output
+          ? { ...slot, credentialId: output.credentialId }
+          : slot,
+      );
+      if (unlocked) wipeIdentity(unlocked.identity);
+      forgetProjects();
+      unlocked = { userId, identity, bundleKey };
+      return {
+        userId,
+        x25519: identity.x25519.publicKey,
+        ed25519: identity.ed25519.publicKey,
+        sealed: bundle.sealed,
+        slots,
+      };
+    } finally {
+      output?.output.fill(0);
     }
-    throw failure;
+  }
+
+  /** Deletes this browser's device key for `userId` and the index it sealed. */
+  async function forgetDevice(userId: string): Promise<void> {
+    await deleteDeviceKey(userId);
+    for (const key of [...indexGenerations.keys()]) {
+      if (key.startsWith(`${userId} `)) indexGenerations.delete(key);
+    }
+    await deleteIndexEntries(userId);
+  }
+
+  function wipeAsked(requestId: string): void {
+    const request = asked.get(requestId);
+    request?.privateKey.fill(0);
+    asked.delete(requestId);
   }
 
   function status(): KeyStatus {
@@ -1308,54 +1364,120 @@ export function createKeyService() {
     },
 
     /**
-     * Starts first-time setup: a new identity and recovery code, kept until `finishSetup`. Calling
-     * it again for the same account returns the same code.
+     * First-time setup: a new identity, unlocked, whose bundle a device key for this browser (and
+     * a handed-over passkey output, if any) opens. Store the returned bundle (`PUT /v1/me/keys`).
      */
-    startSetup(userId: string): string {
-      if (draft?.userId !== userId) {
-        if (draft) wipeIdentity(draft.identity);
-        draft = { userId, identity: generateIdentity(), recoveryCode: generateRecoveryCode() };
-      }
-      return draft.recoveryCode;
+    setUp(userId: string): Promise<StoredBundle> {
+      return newIdentity(userId);
     },
 
     /**
-     * Creates the key bundle of the setup draft and unlocks it. Its slots: the handed-over passkey
-     * output (if any), a device key (`trustDevice`) and the recovery code (`recovery`). The
-     * recovery code is mandatory without a passkey.
+     * Starting over, for a person who lost every way to unlock: a new identity as `setUp` makes
+     * one, replacing the stored one (`POST /v1/me/keys/start-over`). Admins confirm it by safety
+     * code before they share project keys with it again (specs/ygg1 §10, §14.3).
      */
-    async finishSetup(options: { trustDevice: boolean; recovery: boolean }): Promise<StoredBundle> {
-      if (!draft) throw keyError("no-setup", "setup has not started");
-      const { userId, identity, recoveryCode } = draft;
-      if (!passkey && !options.recovery) {
-        throw keyError("recovery-required", "without a passkey the recovery code is mandatory");
+    startOver(userId: string): Promise<StoredBundle> {
+      return newIdentity(userId);
+    },
+
+    /**
+     * Device approval, new device, step 1 (specs/ygg1 §11.6): a request ID and an ephemeral key
+     * pair, of which only the commitment leaves the worker for now.
+     */
+    async askApproval(userId: string): Promise<{ requestId: string; commitment: Uint8Array }> {
+      const requestId = uuidv7();
+      const privateKey = crypto.getRandomValues(new Uint8Array(32));
+      const publicKey = publicKeyOf(privateKey);
+      asked.set(requestId, { userId, privateKey, publicKey });
+      return { requestId, commitment: await approvalCommitment(userId, requestId, publicKey) };
+    },
+
+    /**
+     * New device, step 3: the trusted device's nonce arrived; the public key to reveal and the
+     * verification code to show. The nonce cannot change afterwards.
+     */
+    async revealApproval(
+      requestId: string,
+      nonce: Uint8Array,
+    ): Promise<{ publicKey: Uint8Array; code: string }> {
+      const request = asked.get(requestId);
+      if (!request) throw keyError("no-approval", "this worker did not ask for this approval");
+      if (request.nonce && !sameBytes(request.nonce, nonce)) {
+        throw keyError("no-approval", "the nonce changed");
       }
-      const output = passkey ? takePasskeyOutput() : undefined;
-      const secrets: SlotSecret[] = [];
-      if (output) secrets.push(passkeySecret(output));
-      if (options.recovery) secrets.push({ kind: "recovery", code: recoveryCode });
-      try {
-        const { bundle, bundleKey } = await createKeyBundle(identity, userId, secrets);
-        const slots: BundleSlot[] = bundle.slots.map((slot) =>
-          slot.kind === "passkey-prf" && output
-            ? { ...slot, credentialId: output.credentialId }
-            : slot,
-        );
-        if (options.trustDevice) slots.push(await newDeviceSlot(bundleKey, userId));
-        draft = undefined;
-        if (unlocked) wipeIdentity(unlocked.identity);
-        forgetProjects();
-        unlocked = { userId, identity, bundleKey };
-        return {
-          userId,
-          x25519: identity.x25519.publicKey,
-          ed25519: identity.ed25519.publicKey,
-          sealed: bundle.sealed,
-          slots,
-        };
-      } finally {
-        output?.output.fill(0);
+      request.nonce = nonce.slice();
+      const { userId, publicKey } = request;
+      return { publicKey, code: await approvalCode(userId, requestId, publicKey, nonce) };
+    },
+
+    /**
+     * New device, last step: opens the bundle key the trusted device sealed, unlocks `bundle`
+     * with it and adds a device key for this browser. Returns the bundle with its new slot, to
+     * store as a change signed from `bundle` (`signBundleChange`).
+     */
+    async finishApproval(
+      bundle: StoredBundle,
+      requestId: string,
+      wrapped: Uint8Array,
+    ): Promise<StoredBundle> {
+      const request = asked.get(requestId);
+      if (!request?.nonce || request.userId !== bundle.userId) {
+        throw keyError("no-approval", "this worker did not reveal a key for this approval");
       }
+      const bundleKey = await openApproval(request.privateKey, wrapped, requestId);
+      wipeAsked(requestId);
+      const { identity } = openBundle(toKeyBundle(bundle), bundleKey);
+      if (unlocked) wipeIdentity(unlocked.identity);
+      forgetProjects();
+      unlocked = { userId: bundle.userId, identity, bundleKey };
+      const previous = await getDeviceKey(bundle.userId);
+      const slots = bundle.slots.filter((s) => s.id !== previous?.slotId);
+      return withSlots(bundle, [...slots, await newDeviceSlot(bundleKey, bundle.userId)]);
+    },
+
+    /** Forgets an approval this worker asked for (cancelled or expired). */
+    dropApproval(requestId: string): void {
+      wipeAsked(requestId);
+      answered.delete(requestId);
+    },
+
+    /**
+     * Device approval, trusted device, step 2: the request's commitment was read; the nonce to
+     * send. Needs the keys unlocked, since only this device can approve.
+     */
+    answerApproval(userId: string, requestId: string, commitment: Uint8Array): Uint8Array {
+      if (requireUnlocked().userId !== userId) {
+        throw keyError("wrong-bundle", "the request belongs to another account");
+      }
+      const nonce = crypto.getRandomValues(new Uint8Array(APPROVAL_NONCE_BYTES));
+      answered.set(requestId, { userId, commitment: commitment.slice(), nonce });
+      return nonce.slice();
+    },
+
+    /**
+     * Trusted device, step 4: the new device revealed `publicKey`; checks it against the
+     * commitment read before the nonce went out and returns the code to compare.
+     */
+    async checkApproval(requestId: string, publicKey: Uint8Array): Promise<string> {
+      const request = answered.get(requestId);
+      if (!request) throw keyError("no-approval", "this worker did not answer this approval");
+      await checkApprovalCommitment(request.userId, requestId, publicKey, request.commitment);
+      request.publicKey = publicKey.slice();
+      return approvalCode(request.userId, requestId, publicKey, request.nonce);
+    },
+
+    /**
+     * Trusted device, step 5, once the person confirmed the codes match: the bundle key sealed
+     * to the new device's checked key.
+     */
+    async approve(bundle: StoredBundle, requestId: string): Promise<Uint8Array> {
+      const { bundleKey } = requireUnlocked(bundle);
+      const request = answered.get(requestId);
+      if (!request?.publicKey) {
+        throw keyError("no-approval", "the new device's key has not been checked");
+      }
+      answered.delete(requestId);
+      return sealApproval(request.publicKey, bundleKey, requestId);
     },
 
     async unlock(bundle: StoredBundle, method: UnlockMethod): Promise<KeyStatus> {
@@ -1400,27 +1522,8 @@ export function createKeyService() {
       return signBundleUpdate(identity.ed25519.privateKey, storedKeys(previous), storedKeys(next));
     },
 
-    /**
-     * A new recovery code replacing the old one; store the bundle once the user has it. The
-     * bundle key stays: copies of the bundle made before (backups, kept versions) still open
-     * with the old code (architecture §16).
-     */
-    async newRecoveryCode(bundle: StoredBundle): Promise<{ code: string; bundle: StoredBundle }> {
-      const { bundleKey } = requireUnlocked(bundle);
-      const code = generateRecoveryCode();
-      const slot = await addSlot(bundleKey, { kind: "recovery", code });
-      const slots = bundle.slots.filter((s) => s.kind !== "recovery");
-      return { code, bundle: withSlots(bundle, [...slots, slot]) };
-    },
-
     /** Deletes this browser's device key for `userId`. */
-    async forgetDevice(userId: string): Promise<void> {
-      await deleteDeviceKey(userId);
-      for (const key of [...indexGenerations.keys()]) {
-        if (key.startsWith(`${userId} `)) indexGenerations.delete(key);
-      }
-      await deleteIndexEntries(userId);
-    },
+    forgetDevice,
 
     /**
      * Where the page fetches the project's log from (`GET …/log?after=`): just before the pinned
@@ -2368,11 +2471,12 @@ export function createKeyService() {
         wipeIdentity(unlocked.identity);
         unlocked.bundleKey.fill(0);
       }
-      if (draft) wipeIdentity(draft.identity);
       passkey?.output.fill(0);
       unlocked = undefined;
-      draft = undefined;
       passkey = undefined;
+      // An approval cannot finish across a lock: its ephemeral keys go too.
+      for (const requestId of [...asked.keys()]) wipeAsked(requestId);
+      answered.clear();
     },
   };
 }

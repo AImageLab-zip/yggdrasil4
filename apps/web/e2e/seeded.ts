@@ -1,6 +1,6 @@
 /**
  * The seeded E2E database (`seed.setup.ts`): the project `seed-demo` and its accounts, whose
- * recovery codes the seed wrote to `SEED_DIR`. Seeded accounts are shared, and two sign-ins of one
+ * device keys the seed wrote to `SEED_DIR`. Seeded accounts are shared, and two sign-ins of one
  * address at once could read each other's codes from Mailpit, so specs that sign them in run
  * serially in one file.
  */
@@ -15,8 +15,9 @@ import {
   uuidv7,
 } from "@yggdrasil/crypto";
 import { fromBase64, ok, Session, toBase64 } from "../../../scripts/seed/client.ts";
+import { importDeviceKey } from "../../../scripts/seed/project.ts";
 import { API_PORT, SEED_DIR, WEB_URL } from "./env.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { type DeviceKey, signInWithDevice } from "./helpers.ts";
 
 export const SEED_SLUG = "seed-demo";
 export const SEED_TITLE = "Demo: synthetic imaging";
@@ -27,20 +28,20 @@ export const BRUNO = "bruno@seed.example.org";
 /** Annotator of `seed-demo`, scoped to the Bologna site. */
 export const CHIARA = "chiara@seed.example.org";
 
-export function recoveryCode(email: string): string {
+/** The device key the seed made for `email`. */
+export function seededDevice(email: string): DeviceKey {
   const users = JSON.parse(readFileSync(`${SEED_DIR}/users.json`, "utf8")) as Record<
     string,
-    { recoveryCode: string }
+    DeviceKey
   >;
   const user = users[email];
-  if (!user) throw new Error(`the seed has no recovery code for ${email}`);
-  return user.recoveryCode;
+  if (!user) throw new Error(`the seed has no device key for ${email}`);
+  return user;
 }
 
-/** Signs a seeded account in and unlocks its keys with its recovery code, without trusting. */
+/** Signs a seeded account in on a browser that holds its device key, which unlocks the keys. */
 export async function signInSeeded(page: Page, email: string): Promise<void> {
-  await signInWithOtp(page, email);
-  await unlockWithRecoveryCode(page, recoveryCode(email));
+  await signInWithDevice(page, email, seededDevice(email));
 }
 
 /** An API session of Ada, the seed project's admin, with her unlocked identity. */
@@ -49,8 +50,9 @@ async function adminClient() {
   const session = new Session(`http://127.0.0.1:${API_PORT}`, WEB_URL);
   const me = await session.signIn(ADA);
   const keys = ok(await session.api.GET("/v1/me/keys"), "reading the keys");
-  const slot = keys.slots.find((s) => s.kind === "recovery");
-  if (!slot) throw new Error("the seeded admin has no recovery slot");
+  const device = seededDevice(ADA);
+  const slot = keys.slots.find((s) => s.id === device.deviceSlot);
+  if (!slot) throw new Error("the seeded admin has no device slot");
   const { identity } = await unlockBundle(
     {
       userId: me.id,
@@ -59,7 +61,7 @@ async function adminClient() {
       slots: keys.slots.map((s) => ({ kind: s.kind, id: s.id, wrapped: fromBase64(s.wrapped) })),
     },
     slot.id,
-    { kind: "recovery", code: recoveryCode(ADA) },
+    { kind: "device", key: await importDeviceKey(fromBase64(device.deviceKey)) },
   );
   return { session, userId: me.id, identity };
 }

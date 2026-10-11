@@ -12,6 +12,10 @@ const messages = defineMessages({
   loading: { id: "keys.loading", defaultMessage: "Loading keys…" },
 });
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
 /**
  * Pages below this route need the user's keys: they show first-time setup until the account
  * has a key bundle, and the unlock screen until this tab's worker holds the identity.
@@ -38,7 +42,12 @@ export function KeyGate() {
     );
   }
   if (keys.data === null) return <KeySetup userId={userId} />;
-  if (!status.data.unlocked || status.data.userId !== userId) return <Unlock bundle={keys.data} />;
+  // Keys of another identity (replaced from another session) count as locked.
+  const current =
+    status.data.unlocked &&
+    status.data.userId === userId &&
+    sameBytes(status.data.x25519, keys.data.x25519);
+  if (!current) return <Unlock bundle={keys.data} />;
   return (
     <>
       <AutoAdmit />

@@ -9,7 +9,7 @@ import { decryptAsset, deriveObjectKey, epochSecret, ready } from "@yggdrasil/cr
 import { readPart10 } from "@yggdrasil/deid";
 import { ctSeries } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 const OPTIONS = ["retain-safe-private", "clean-structured-content", "clean-graphics"];
 
@@ -111,7 +111,7 @@ test("keeps safe private values, cleaned structured content and cleaned graphics
   writeFileSync(path, radiograph());
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   const chooser = page.waitForEvent("filechooser");

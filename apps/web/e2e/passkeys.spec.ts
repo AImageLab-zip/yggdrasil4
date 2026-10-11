@@ -15,7 +15,7 @@ test("register a passkey, then sign in with it", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(page);
 
   await page.getByRole("button", { name: email }).click();
   await page.getByRole("menuitem", { name: "Passkeys" }).click();
@@ -34,9 +34,7 @@ test("register a passkey, then sign in with it", async ({ page }) => {
 
   await page.getByRole("button", { name: "Sign in with passkey" }).click();
   await expect(page).toHaveURL("/");
-  // The sign-in ceremony evaluated PRF: key setup can use that passkey right away.
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
-  await expect(page.getByText("This passkey unlocks your keys.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 
   await page.goto("/devices");
   await expect(page.locator('[data-guide="device"][data-current]')).toContainText("Passkey");
@@ -46,7 +44,7 @@ test("delete a passkey", async ({ page }) => {
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(page);
   await page.goto("/passkeys");
   await page.getByRole("button", { name: "Add passkey" }).click();
   await expect(page.locator('[data-guide="passkey"]')).toContainText("Unnamed passkey");
@@ -99,9 +97,9 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await setUpKeys(page, { trustDevice: false });
+  await setUpKeys(page);
 
-  // In-app navigation: this tab's keys stay unlocked (a reload would lock them, no device key).
+  // In-app navigation: this tab's keys stay unlocked.
   await accountMenu(page, email, "Passkeys");
   await expect(page.locator('[data-guide="passkeys-locked"]')).toHaveCount(0);
   await page.getByLabel("Name (optional)").fill("Laptop");
@@ -110,6 +108,9 @@ test("a passkey added on the Passkeys page unlocks the keys after a Lock", async
   await accountMenu(page, email, "Security");
   await expect(passkeySlots(page)).toHaveCount(1);
   await expect(passkeySlots(page)).toContainText("Passkey · Laptop");
+  // This browser stops being a trusted device, so only the passkey unlocks here.
+  await page.locator('[data-guide="security-remove-device"]').click();
+  await expect(page.locator('[data-guide="key-slot"][data-kind="device"]')).toHaveCount(0);
 
   await accountMenu(page, email, "Lock");
   await page.goto("/");
@@ -146,10 +147,11 @@ test("with the keys locked, the Passkeys page says a new passkey will not unlock
   await addVirtualAuthenticator(page);
   const email = createUser(uniqueEmail());
   await signInWithOtp(page, email);
-  await setUpKeys(page, { trustDevice: false });
+  await setUpKeys(page);
 
-  // A page load starts locked (no device key) and the Passkeys page does not unlock.
-  await page.goto("/passkeys");
+  // Locked by hand, the keys stay locked on the Passkeys page, which does not unlock them.
+  await accountMenu(page, email, "Lock");
+  await accountMenu(page, email, "Passkeys");
   const notice = page.locator('[data-guide="passkeys-locked"]');
   await expect(notice).toContainText("does not unlock your keys");
   await page.getByRole("button", { name: "Add passkey" }).click();

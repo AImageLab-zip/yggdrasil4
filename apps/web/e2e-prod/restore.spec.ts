@@ -3,11 +3,11 @@
  *
  * - `YGG_DRILL_PHASE=before`: a member's project with a photo and an annotation on it, made
  *   through the API as the member's browser would; the member signs in, unlocks and sees both.
- *   What the after phase needs (the account, its recovery code, the IDs) goes to
+ *   What the after phase needs (the account, its device key, the IDs) goes to
  *   `YGG_DRILL_STATE`.
  * - `YGG_DRILL_PHASE=after`, once the drill has destroyed the stack, started a fresh one and
- *   restored the backup into it: the same member signs in with an email code, unlocks with the
- *   recovery code, and opens the restored photo (decrypted, decoded, its pixels checked) and the
+ *   restored the backup into it: the same member signs in with an email code on a browser that
+ *   holds the device key (the restored bundle's slot opens with it), and opens the restored photo (decrypted, decoded, its pixels checked) and the
  *   annotation.
  *
  * Skipped unless the drill runs it.
@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { photoPng } from "@yggdrasil/scripts/synthetic";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "../e2e/helpers.ts";
+import { type DeviceKey, signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { enableViewerHooks, viewerHook } from "../e2e/viewer.ts";
 import { recordCspViolations } from "./stack.ts";
 
@@ -54,7 +54,7 @@ interface DrillState {
   readonly project: string;
   readonly title: string;
   readonly email: string;
-  readonly recoveryCode: string;
+  readonly device: DeviceKey;
   readonly series: string;
   readonly annotation: string;
 }
@@ -62,7 +62,7 @@ interface DrillState {
 /** Signs in, unlocks, opens the photo's series and checks its pixels and the annotation. */
 async function openRestored(page: Page, state: DrillState): Promise<void> {
   await signInWithOtp(page, state.email);
-  await unlockWithRecoveryCode(page, state.recoveryCode);
+  await unlockWithDeviceKey(page, state.device);
   await page.getByRole("link", { name: state.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   const tree = page.locator('[data-guide="worklist-tree"]');
@@ -118,7 +118,7 @@ test("restore drill: a member opens an image and an annotation", async ({ page }
       project: project.id,
       title: project.title,
       email: project.admin.email,
-      recoveryCode: project.admin.recoveryCode,
+      device: project.admin.device,
       series,
       annotation,
     };

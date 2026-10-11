@@ -137,6 +137,15 @@ GATES: dict[str, GateSpec] = {
     "me_invitation_log": Gate.INVITEE,
     "me_get_keys": Gate.USER,
     "me_put_keys": Gate.USER,
+    "me_start_over": Gate.USER,
+    # Device approval (WP-108): within the account only; the steps check the sessions.
+    "me_create_approval": Gate.USER,
+    "me_lookup_approval": Gate.USER,
+    "me_get_approval": Gate.USER,
+    "me_send_nonce": Gate.USER,
+    "me_reveal_key": Gate.USER,
+    "me_approve": Gate.USER,
+    "me_cancel_approval": Gate.USER,
     "me_list_sessions": Gate.USER,
     "me_revoke_session": Gate.USER,
     "me_sign_out_others": Gate.USER,
@@ -480,7 +489,7 @@ async def bench(
         project = await db.get_one(Project, setup.id)
         project.status = ProjectStatus.ACTIVE
         # `give_identity` sets a stand-in bundle; a real one always has a slot.
-        db.add(KeySlot(user_id=setup.admin_id, id=uuid.uuid7(), kind="recovery", wrapped=b"w"))
+        db.add(KeySlot(user_id=setup.admin_id, id=uuid.uuid7(), kind="device", wrapped=b"w"))
         await db.commit()
     bench = Bench(setup.id, setup.admin_id)
     bench.actors.append(Actor("admin", setup.admin, permissions_of(Role.ADMIN, set()), member=True))

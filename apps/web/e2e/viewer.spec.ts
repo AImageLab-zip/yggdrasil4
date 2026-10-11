@@ -24,7 +24,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   enableViewerHooks,
   instrumentPlaintext,
@@ -141,7 +141,7 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
 
   await test.step("upload through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     const chooser = page.waitForEvent("filechooser");
@@ -189,7 +189,7 @@ test("uploaded JPEG-LS DICOM and EXIF-oriented PNGs display under a strict CSP, 
   expect([...orientationOf.values()].sort()).toEqual([6, 7]);
 
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
@@ -286,7 +286,7 @@ test("a colour JPEG Baseline DICOM displays under the CSP without a Blob or a da
 
   await test.step("upload through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     const chooser = page.waitForEvent("filechooser");
@@ -309,7 +309,7 @@ test("a colour JPEG Baseline DICOM displays under the CSP without a Blob or a da
 
   await test.step("the viewer shows its four colours", async () => {
     await page.goto("/");
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-workspace"]').click();
     await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();

@@ -151,7 +151,7 @@ The hierarchy is **Project → Site → Patient → Study → Series → Asset**
 | Export (owner decision, 6 Oct 2026) | ID, project ID, creator, export worker ID, whether the hosting server's worker decrypts it, destination (host storage or the worker's own), status, lease ID and expiry, expired-lease count, the chosen number of days and the expiry time, timestamps (created, started, ready, revoked, purged), progress (objects and bytes done, of the totals), the input IDs (with their kind, annotation revision and key-grant epoch), the archive parts (number, object key, size, SHA-256; while a part uploads, its multipart upload ID and its chunks' sizes and SHA-256), the SHA-256 of the link token and, for a link protected with a code, the code's salted SHA-256, download count and per download its time and coarse network, the export statement the creating admin signed (YGG1 1.3: the export ID, worker, destination, days and the parameters' ID, epoch and SHA-256) with its signature | Parameters (formats, selected tasks, labels and statuses, licence, dataset card text), key grants (sealed to the export worker), the link token and its code (sealed for the project's admins), where a worker-stored archive lives, error details |
 | Export archive (owner decision, 6 Oct 2026) | **Everything, until it expires**: a plain zip of the selected de-identified data and annotations, under the `exports/` prefix of the storage bucket, deleted at expiry or revocation (section 14) | Nothing: the deliberate exception to "storage holds ciphertext only" |
 | Audit event | Actor, action, object ID, time, chain (project or instance), sequence number, hashes, and for events about a site's data the object's site | Free-text reasons |
-| User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times, the passkey that opened them), passkey public keys and PRF support; for superadmins, whether they are emailed about new project requests and when they last opened the requests inbox; the in-page guides it has seen (first-run tour keys such as `project.admin`, and the last "what's new" entry) | Key bundle and its slots, which only the user's passkey, device key or recovery code opens, and the last few bundles and slot sets it replaced (kept for an operator's restore) |
+| User account | ID, email, status, superadmin flag, sign-in times, public identity keys and their generation, sessions (user agent, coarse network, times, the passkey that opened them), passkey public keys and PRF support; for superadmins, whether they are emailed about new project requests and when they last opened the requests inbox; the in-page guides it has seen (first-run tour keys such as `project.admin`, and the last "what's new" entry); when its keys were last replaced, and by which session; pending device approvals (a short code, the new device's commitment and ephemeral public key, the trusted device's nonce, times) | Key bundle and its slots, which only the user's passkey or device key opens, and the last few bundles and slot sets it replaced (kept for an operator's restore); the bundle key sealed to a new device during an approval |
 | Project request | ID, the verified email, requester name, institution, project title and summary, modalities, estimated data volume, number of annotators, ethics approval status, expected duration, hosted or on-prem support (section 16), status, the superadmin who handled it and when, the latest message emailed to the requester, the project it created, timestamps | |
 
 Every patient, study, series and asset row also carries its project ID, the key epoch and key mode of its encrypted fields (with the object key sealed to the epoch key when a processor wrote it), the revision its encrypted metadata is bound to (YGG1 1.1), and its update and deletion times.
@@ -291,7 +291,7 @@ The **Attachment** type is the escape hatch: a processor can return literally an
 
 **Key hierarchy**
 
-1. **User identity keys** (generated in the browser): X25519 for encryption, Ed25519 for signing. The private half is stored on the server only inside an encrypted key bundle, unlocked by a passkey, a device key or a recovery code.
+1. **User identity keys** (generated in the browser): X25519 for encryption, Ed25519 for signing. The private half is stored on the server only inside an encrypted key bundle, unlocked by a passkey or a device key. A new device gets it from a trusted one (option C).
 2. **Project keypair** (generated in the creating admin's browser, X25519). Its private key is wrapped to each member's public key with HPKE (RFC 9180). Removing a member rotates to a new key epoch.
 3. **Data keys**: one random 256-bit key per asset and per annotation body, sealed to the project public key.
 4. **Content**: assets are split into 64 KiB chunks, each sealed with XChaCha20-Poly1305 (STREAM construction, as in the age format). The chunk index and asset ID are bound as associated data, so chunks cannot be reordered or swapped, and range reads stay possible.
@@ -304,30 +304,32 @@ All primitives come from audited libraries (libsodium, WebCrypto, an HPKE implem
 
 **Unlocking and recovering keys**
 
-Email OTP proves who you are; it never unlocks data. The options below combine; the launch setup is A + B + D. E is documented for a possible later version but is not offered at launch.
+Email OTP proves who you are; it never unlocks data, and it is the only thing a person has to remember: there is no recovery code (decided 11 October 2026). The options below combine; the launch setup is A + B + C + D. E is documented for a possible later version but is not offered at launch.
 
 | Option | How it works | Who can restore access | Can the operator read data? | User effort | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | A. Passkey unlock | WebAuthn PRF output, run through HKDF, unwraps the key bundle | The user, on any synced passkey device | No | Lowest | Default where supported |
-| B. Device key + recovery code | Non-extractable WebCrypto key on each device; a printed 24-word code as backup | The user, with the code | No | Store a code once | Fallback for browsers without PRF |
-| C. Trusted device approval | A logged-in device re-wraps keys for a new one via QR code | The user, with an old device | No | Medium | Optional convenience |
-| D. Project re-share | User gets new identity keys; any project admin re-wraps the project key to them | Any project admin | No | None for the user | **Default recovery path** |
+| B. Device key | Non-extractable WebCrypto key on each device, created at the first sign-in without a prompt | The user, on that device | No | None | **Default** |
+| C. Trusted device approval | A device whose keys are unlocked re-wraps them for a new one, found by QR code or a short code, after the person compares a 6-digit code on both | The user, with an old device | No | Low | **Default for new devices** |
+| D. Start over and re-share | User starts over with new identity keys (or a superadmin resets the identity); any project admin re-wraps the project key to them after comparing a safety code | Any project admin | No | None for the user | **Default recovery path** |
 | E. Split escrow (opt-in) | Project key also wrapped to a recovery key split 2-of-2: one share held offline by Yggdrasil superadmins, one by a custodian the project names (e.g. the PI's data steward). 72-hour delay with veto by any admin, all members notified, audit-logged | Superadmins **together with** the project's custodian | **Not alone** | None until used | Not offered at launch |
 | F. Operator escrow | Project key wrapped to a key superadmins hold alone | Superadmins | Yes | None | Rejected: breaks the core promise |
 
 **How superadmins help in practice**
 
-- Lost device or passkey: a superadmin verifies the person out of band and resets their identity (account reset, not key access). A project admin's client then re-shares the project key (option D), automatically the next time an admin is online.
+- Lost device or passkey: the person approves a new device from one they still have (option C), or, with none left, starts over from the unlock screen; a superadmin can also reset the identity after verifying the person out of band (account reset, not key access). A project admin then re-shares the project key (option D) once they have compared a safety code with the person: the email code alone signs a person in, so that comparison is what stops someone who took over the mailbox.
+- When an account's keys are replaced, its other sessions show a notice and its email address gets one.
 - Every admin of a project lost access: **the data cannot be recovered by anyone, including AImageLab.** The wizard requires at least two admins and states this plainly before the project is created.
 - **Service promise (decided):** AImageLab runs the hosted service on redundant, secured infrastructure on a best-effort basis and tells users in advance about maintenance and known risks. It does not take responsibility for lost keys or lost data.
 - Every project shows the badge "Recovery: re-share only".
 
 ## 9. Authentication: passwordless email OTP
 
-There are no passwords. **Signing in takes an email and a 6-digit code; unlocking data takes a passkey, a known device or a recovery code.** Splitting the two means a stolen mailbox gives an attacker an empty account, not patient data.
+There are no passwords and nothing else to remember. **Signing in takes an email and a code; unlocking data takes a known device or a passkey.** A new device is approved from a known one; someone who lost all of them starts over, and project admins share keys with the new identity only after comparing a safety code. Splitting the two means a stolen mailbox gives an attacker an empty account, not patient data.
 
 - **Email OTP**: 6 digits, valid 10 minutes, single use, 5 attempts, rate-limited per address and per IP. Codes are stored hashed. Codes are used instead of magic links, because corporate mail scanners often click links and burn them.
-- **Sessions**: HttpOnly, Secure, SameSite=Strict cookies; short access tokens with rotating refresh tokens. Users see and revoke their devices.
+- **Sessions**: HttpOnly, Secure, SameSite=Strict cookies; short access tokens with rotating refresh tokens; long-lived while in use. Users see and revoke their devices.
+- **First sign-in**: the browser creates the identity keys and becomes a trusted device (option B) without a prompt; adding a passkey is offered on the Security page.
 - **Passkeys** (WebAuthn): optional for sign-in after the first login, and the preferred way to unlock keys (PRF). **Mandatory for superadmins**, ideally on hardware keys.
 - **Invitations**: a project admin invites by email. The invitee signs in, generates identity keys, and waits in "awaiting key" state until an admin's client wraps the project key for them (automatic when any admin opens the app). Admins can compare a short safety code with the invitee out of band to rule out a swapped public key.
 - **Institutional SSO** (OIDC or SAML) is a later add-on for on-prem universities and hospitals. It replaces the OTP step only; key unlocking stays the same.

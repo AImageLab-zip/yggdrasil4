@@ -4,7 +4,7 @@
  *
  * - Accounts (`ygg-admin`): two admins, an annotator scoped to one site who may upload, and a
  *   superadmin. They sign in with email codes read from Mailpit and set up identity keys whose
- *   recovery codes are written to `.seed/users.json` (gitignored).
+ *   device keys are written to `.seed/users.json` (gitignored).
  * - The project `seed-demo`: created with `ygg-admin create-project`, keyed with epoch 1, made
  *   `active` by admitting the second admin, with two sites, a manifest and a de-identification
  *   UID secret.
@@ -711,7 +711,7 @@ async function seed(apiUrl: string): Promise<void> {
   await seedData(project, ada, chiara, siteIds);
   await seedBrain(project, ada, siteIds);
   await project.replay();
-  log(`done: ${SLUG} is active at epoch ${project.log.epoch}; recovery codes in ${USERS_FILE}`);
+  log(`done: ${SLUG} is active at epoch ${project.log.epoch}; device keys in ${USERS_FILE}`);
 }
 
 mkdirSync(SEED_DIR, { recursive: true });

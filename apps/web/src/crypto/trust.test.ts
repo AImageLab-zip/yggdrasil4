@@ -5,7 +5,6 @@ import {
   createKeyBundle,
   createProjectEpoch,
   generateIdentity,
-  generateRecoveryCode,
   type Identity,
   projectSafetyCode,
   ready,
@@ -18,6 +17,7 @@ import {
 } from "@yggdrasil/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ProjectIndex } from "../data/projectIndex.ts";
+import { generateDeviceKey, putDeviceKey } from "./deviceKeys.ts";
 import type { StoredBundle } from "./service.ts";
 import {
   member,
@@ -542,7 +542,7 @@ describe("forgetting a project", () => {
   });
 });
 
-/** A member whose identity the test knows, unlocked in a worker with its recovery code. */
+/** A member whose identity the test knows, unlocked in a worker with its device key. */
 async function knownMember(): Promise<{
   keys: ReturnType<typeof worker>;
   bundle: StoredBundle;
@@ -551,8 +551,9 @@ async function knownMember(): Promise<{
 }> {
   const identity = generateIdentity();
   const userId = uuidv7();
-  const code = generateRecoveryCode();
-  const { bundle } = await createKeyBundle(identity, userId, [{ kind: "recovery", code }]);
+  const key = await generateDeviceKey();
+  const { bundle } = await createKeyBundle(identity, userId, [{ kind: "device", key }]);
+  await putDeviceKey({ userId, slotId: bundle.slots[0]?.id ?? "", key });
   const stored: StoredBundle = {
     userId,
     x25519: bundle.publicKeys.x25519,
@@ -562,7 +563,7 @@ async function knownMember(): Promise<{
   };
   const reopen = async () => {
     const keys = worker();
-    await keys.unlock(stored, { kind: "recovery", code });
+    await keys.unlock(stored, { kind: "device" });
     return keys;
   };
   return { keys: await reopen(), bundle: stored, identity, reopen };

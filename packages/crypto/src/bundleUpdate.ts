@@ -30,7 +30,7 @@ const MAX_SLOTS = 16;
 const MAX_BUNDLE = 4096;
 const MAX_WRAPPED = 1024;
 const MAX_CREDENTIAL_ID = 1023;
-const KINDS: readonly SlotKind[] = ["recovery", "passkey-prf", "device"];
+const KINDS: readonly SlotKind[] = ["passkey-prf", "device"];
 
 function lengthBetween(bytes: unknown, min: number, max: number, what: string): Uint8Array {
   if (!(bytes instanceof Uint8Array) || bytes.length < min || bytes.length > max) {

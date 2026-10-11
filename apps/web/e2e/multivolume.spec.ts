@@ -22,7 +22,7 @@ import {
 } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { volumeLoaded } from "./phantom.ts";
 import {
   enableViewerHooks,
@@ -97,10 +97,8 @@ async function pickWithKeyboard(page: Page, name: string): Promise<void> {
 }
 
 /** Unlocks the keys again after a reload of the workspace (which stays on screen). */
-async function unlockAgain(page: Page, recoveryCode: string): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+async function unlockAgain(page: Page): Promise<void> {
+  await unlockHere(page);
   await volumeLoaded(page);
 }
 
@@ -155,7 +153,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
 
   await test.step("upload through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     const chooser = page.waitForEvent("filechooser");
@@ -186,7 +184,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
   });
 
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   const rows = page.locator('[data-guide="worklist-series"]');
@@ -232,7 +230,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     await shows(2);
 
     await page.reload();
-    await unlockAgain(page, project.admin.recoveryCode);
+    await unlockAgain(page);
     await expectVolume(page, 1, "Echo 2");
     await shows(2);
 
@@ -271,7 +269,7 @@ test("multi-volume series: a dual-echo MR and a 4D NIfTI, one volume at a time",
     await shows(2);
 
     await page.reload();
-    await unlockAgain(page, project.admin.recoveryCode);
+    await unlockAgain(page);
     await expectVolume(page, 2, "Volume 3");
     await shows(2);
 

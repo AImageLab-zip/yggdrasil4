@@ -2608,6 +2608,176 @@
         "title": "Destination",
         "type": "string"
       },
+      "DeviceApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Eight characters of Crockford's base32, shown as two groups of four.",
+            "title": "Code",
+            "type": "string"
+          },
+          "commitment": {
+            "contentEncoding": "base64",
+            "title": "Commitment",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "description": "This session created the request (the new device).",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "nonce": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonce"
+          },
+          "publicKey": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publickey"
+          },
+          "wrapped": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrapped"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "commitment",
+          "nonce",
+          "publicKey",
+          "wrapped",
+          "mine",
+          "createdAt",
+          "expiresAt"
+        ],
+        "title": "DeviceApproval",
+        "type": "object"
+      },
+      "DeviceApprovalKey": {
+        "additionalProperties": false,
+        "properties": {
+          "wrapped": {
+            "contentEncoding": "base64",
+            "description": "The bundle key sealed to the revealed key, purpose `device-approval` (specs/ygg1 \u00a76.1).",
+            "title": "Wrapped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wrapped"
+        ],
+        "title": "DeviceApprovalKey",
+        "type": "object"
+      },
+      "DeviceApprovalLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The short code the new device shows; case, spaces and dashes are ignored.",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DeviceApprovalLookup",
+        "type": "object"
+      },
+      "DeviceApprovalNonce": {
+        "additionalProperties": false,
+        "properties": {
+          "nonce": {
+            "contentEncoding": "base64",
+            "title": "Nonce",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce"
+        ],
+        "title": "DeviceApprovalNonce",
+        "type": "object"
+      },
+      "DeviceApprovalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "commitment": {
+            "contentEncoding": "base64",
+            "description": "`H(\"YGG1-APPROVE\" \u2016 u8(1) \u2016 userId \u2016 requestId \u2016 publicKey)` (specs/ygg1 \u00a711.6).",
+            "title": "Commitment",
+            "type": "string"
+          },
+          "id": {
+            "description": "The request ID the new device drew; its commitment and the sealed key bind it.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "commitment"
+        ],
+        "title": "DeviceApprovalRequest",
+        "type": "object"
+      },
+      "DeviceApprovalReveal": {
+        "additionalProperties": false,
+        "properties": {
+          "publicKey": {
+            "contentEncoding": "base64",
+            "title": "Publickey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publicKey"
+        ],
+        "title": "DeviceApprovalReveal",
+        "type": "object"
+      },
       "DeviceSession": {
         "additionalProperties": false,
         "properties": {
@@ -5797,6 +5967,19 @@
             "description": "Identities this account has had; it grows when keys are set after a reset.",
             "title": "Keygeneration",
             "type": "integer"
+          },
+          "keysReplacedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the account's keys were replaced (started over elsewhere, or reset by an operator)\nsince this session began: the app shows a notice. Null otherwise, and in the session that\nstarted over.",
+            "title": "Keysreplacedat"
           },
           "passkeyRequired": {
             "description": "The session may only register a passkey: a superadmin signed in without one.",
@@ -9273,7 +9456,6 @@
       },
       "SlotKind": {
         "enum": [
-          "recovery",
           "passkey-prf",
           "device"
         ],
@@ -9321,6 +9503,52 @@
           "slots"
         ],
         "title": "Slots",
+        "type": "object"
+      },
+      "StartOver": {
+        "additionalProperties": false,
+        "description": "A new identity and bundle for an account that lost every way to unlock its keys.",
+        "properties": {
+          "bundle": {
+            "contentEncoding": "base64",
+            "description": "The identity secret sealed under the bundle key (a `key-bundle` small object).",
+            "title": "Bundle",
+            "type": "string"
+          },
+          "ed25519": {
+            "contentEncoding": "base64",
+            "title": "Ed25519",
+            "type": "string"
+          },
+          "previous": {
+            "description": "`updatedAt` of the stored keys being replaced (409 `keys-changed` when they changed).",
+            "format": "date-time",
+            "title": "Previous",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot-Input"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Slots",
+            "type": "array"
+          },
+          "x25519": {
+            "contentEncoding": "base64",
+            "title": "X25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "x25519",
+          "ed25519",
+          "bundle",
+          "slots",
+          "previous"
+        ],
+        "title": "StartOver",
         "type": "object"
       },
       "StatusChange": {
@@ -12824,6 +13052,401 @@
         ]
       }
     },
+    "/v1/me/device-approvals": {
+      "post": {
+        "description": "A new device asks a trusted device of the account for the keys (step 1).",
+        "operationId": "me_create_approval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Create Approval",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/device-approvals/lookup": {
+      "post": {
+        "description": "A trusted device finds the request whose code the person typed (or opened by QR code).",
+        "operationId": "me_lookup_approval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApprovalLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Lookup Approval",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/device-approvals/{approval_id}": {
+      "delete": {
+        "description": "Cancel a request (either device), or delete it once the new device has its keys.",
+        "operationId": "me_cancel_approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Cancel Approval",
+        "tags": [
+          "me"
+        ]
+      },
+      "get": {
+        "description": "The request as it stands, for either device to follow.",
+        "operationId": "me_get_approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Get Approval",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/device-approvals/{approval_id}/approve": {
+      "post": {
+        "description": "The trusted device sends the sealed bundle key, once the person confirmed the codes\nmatch (step 4).",
+        "operationId": "me_approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApprovalKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/device-approvals/{approval_id}/nonce": {
+      "post": {
+        "description": "The trusted device's nonce, once it has read the commitment (step 2).",
+        "operationId": "me_send_nonce",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApprovalNonce"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Send Nonce",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/device-approvals/{approval_id}/reveal": {
+      "post": {
+        "description": "The new device reveals its public key, once it has the nonce (step 3).",
+        "operationId": "me_reveal_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApprovalReveal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Reveal Key",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/guides": {
       "get": {
         "description": "The guides this account has seen, on any device.",
@@ -13132,6 +13755,58 @@
           }
         },
         "summary": "Put Keys",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/keys/start-over": {
+      "post": {
+        "description": "Replace the account's identity with a new one, for a person who lost every way to unlock\n(no trusted device, no passkey, no device to approve this one): the email code that opened\nthis session is all it takes, so the server cannot tell the person from someone who took over\ntheir mailbox. Their memberships wait for an admin to confirm the new keys after comparing a\nsafety code with them (`awaiting_key`); the account's other sessions stay signed in and show\na notice, and its address gets one (WP-108, specs/ygg1 \u00a710, \u00a714.4).",
+        "operationId": "me_start_over",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOver"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Start Over",
         "tags": [
           "me"
         ]

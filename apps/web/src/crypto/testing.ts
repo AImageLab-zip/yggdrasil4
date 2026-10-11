@@ -134,8 +134,7 @@ export function person(): Person {
 /** A member's worker, set up with a new identity and a device key. */
 export async function member(): Promise<{ keys: Remote<KeyService>; bundle: StoredBundle }> {
   const keys = worker();
-  await keys.startSetup(uuidv7());
-  const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+  const bundle = await keys.setUp(uuidv7());
   return { keys, bundle };
 }
 

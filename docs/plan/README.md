@@ -206,7 +206,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [108](wp-108-email-only-keys.md) | Sign-in by email code only: no recovery codes, start over, device approval (item 14) | 79 | L | todo |
+| [108](wp-108-email-only-keys.md) | Sign-in by email code only: no recovery codes, start over, device approval (item 14) | 79 | L | done-with-followups |
 | [109](wp-109-landing-redesign.md) | Landing page redesign | 108 | M | todo |
 | [81](wp-81-multi-annotator.md) | Multiple annotators per item (item 5) | 109 | L | todo |
 | [82](wp-82-statistics.md) | Dataset and annotation statistics page (item 23) | 81 | M | todo |

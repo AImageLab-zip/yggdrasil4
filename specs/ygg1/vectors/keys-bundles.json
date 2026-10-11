@@ -11,14 +11,6 @@
   "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dbfea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
   "slots": [
     {
-      "kind": "recovery",
-      "id": "0190f8a5-0001-7000-8000-000000000001",
-      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain shock",
-      "slotKey": "5e1265bf9aab45a4cd66af5778f1e1f78488f80c060c95eec79375ad66e39695",
-      "nonce": "cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded",
-      "wrapped": "01cb1fa4440e120786b24d3e7eb0efd6d7c4e4fbeec6bdeded3a9e5436e6f3f428f760307882f6941b9f4b027d7cb497f2017369299a37d731f6365328c07b1274ddd7cc6a64018d6b"
-    },
-    {
       "kind": "passkey-prf",
       "id": "0190f8a5-0001-7000-8000-000000000002",
       "prfOutput": "7da14f0ef6b9a46dcdb8a1143f3376e7a19950d377de2ce2526a8b2e31c37fd7",
@@ -36,30 +28,6 @@
     }
   ],
   "negative": [
-    {
-      "name": "recovery-wrong-code",
-      "slot": "recovery",
-      "code": "snack curtain vivid element burst such mind original drive mother remove phone shoulder exercise cinnamon tackle radio left baby fine episode book pitch depend",
-      "error": "authentication-failed"
-    },
-    {
-      "name": "recovery-bad-checksum",
-      "slot": "recovery",
-      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain zoo",
-      "error": "invalid-argument"
-    },
-    {
-      "name": "recovery-23-words",
-      "slot": "recovery",
-      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain",
-      "error": "invalid-argument"
-    },
-    {
-      "name": "recovery-unknown-word",
-      "slot": "recovery",
-      "code": "intact table aware main blanket chronic crucial gallery slow knife rough practice absent slide gossip tree nose iron weather ethics travel ankle captain yggdrasil",
-      "error": "invalid-argument"
-    },
     {
       "name": "prf-wrong-output",
       "slot": "passkey-prf",
@@ -92,7 +60,7 @@
     },
     {
       "name": "slot-wrong-id",
-      "slot": "recovery",
+      "slot": "passkey-prf",
       "slotId": "0190f8a5-0001-7000-8000-000000000009",
       "error": "authentication-failed"
     },
@@ -104,13 +72,13 @@
     },
     {
       "name": "bundle-tampered",
-      "slot": "recovery",
+      "slot": "passkey-prf",
       "bundle": "014b8dcea6fbaaa82d5239c7612d77304b8ca9c206985f10b97f5ded7b2b4a9c45a3393b38984c01dafea60ee7e97db11af93e826fedb432d1c34dad170fcff62e20d842f352b4dca73066b069d74c568b029478ae53b5e555c3b3ea0d49357f2e0d57731558811d72",
       "error": "authentication-failed"
     },
     {
       "name": "bundle-wrong-user",
-      "slot": "recovery",
+      "slot": "device",
       "userId": "0190f8a5-0000-7000-8000-0000000000b0",
       "error": "authentication-failed"
     },

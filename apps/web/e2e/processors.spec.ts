@@ -31,7 +31,7 @@ import { newUid, orientationCt, orientationPhantom } from "../../../scripts/seed
 import { expectNoViolations } from "./axe.ts";
 import { API_PORT, INSTITUTION } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInAsSuperadmin, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInAsSuperadmin, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -108,11 +108,9 @@ function yggProcessor(args: string[], env: Record<string, string> = {}) {
 }
 
 /** Opens `path` in a new page load, which locks the keys: unlocks them again there. */
-async function visit(page: Page, project: FreshProject, path: string) {
+async function visit(page: Page, _project: FreshProject, path: string) {
   await page.goto(path);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
 }
 
 async function uploadPhantom(page: Page, project: FreshProject, paths: string[]) {
@@ -221,7 +219,7 @@ test("processors: register, run on upload and by hand, accept the proposal", asy
     ).data?.items ?? [];
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
 
   let processorId = "";
   let token = "";
@@ -355,7 +353,7 @@ test("full-project access: every member sees the badge; removing it rotates the 
   const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
   await page.locator('[data-guide="processor-entry-register"]').click();
@@ -410,7 +408,7 @@ test("wizard: an entry and a task from the descriptor, registered without choosi
     "Modena",
   ]);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-manifest"]').click();
   await page.locator('[data-guide="wizard-step-processors"]').click();
@@ -549,7 +547,7 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   const { api } = project.admin.session;
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   const registration = await registerThreshold(page, project, publicKeys);
 
   await test.step("upload it: the on-upload job runs on the series' geometry", async () => {
@@ -662,7 +660,7 @@ test("catalog: a superadmin offers a processor; a project adds, registers and ru
     "Modena",
   ]);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   // Every page names the institution and credits the software's developer.
   await expect(page.locator('[data-guide="institution"]')).toHaveText(INSTITUTION);
   const credit = page.locator('[data-guide="developed-by"]');

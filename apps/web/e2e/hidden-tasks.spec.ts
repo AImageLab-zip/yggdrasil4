@@ -5,7 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -43,11 +43,9 @@ test("submitting a section deletes the drafts of the tasks it hides", async ({ p
     "ygg.volume@1",
   );
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patient}`);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
 
   const finding = page.locator('[data-guide="task-finding"]');
   await finding.getByText("Lesion", { exact: true }).click({ timeout: 30_000 });

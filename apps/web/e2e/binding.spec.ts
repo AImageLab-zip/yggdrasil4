@@ -5,7 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { operatorSql, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { operatorSql, signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -35,7 +35,7 @@ test("a series moved to another study through the database is not shown", async 
   ]);
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-workspace"]').click();
   await expect(page.locator('[data-guide="worklist-unreadable"]')).toHaveText(

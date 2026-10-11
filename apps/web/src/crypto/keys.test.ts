@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { BEFORE_LOCK_MS, beforeLock, KEYED, lockKeys, onLock } from "./keys.ts";
 
-const CODE = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+const SECRET = "words a person typed, which the page held for a moment";
 
 function cached(queryClient: QueryClient): string {
   return JSON.stringify([
@@ -19,19 +19,19 @@ function cached(queryClient: QueryClient): string {
 }
 
 describe("locking", () => {
-  it("leaves no recovery code in the mutation cache", async () => {
-    // L9: an unlock (or a new recovery code) kept the code as mutation variables or data.
+  it("leaves no mutation variables in the cache", async () => {
+    // L9: an unlock kept what was typed for it as mutation variables or data.
     const queryClient = new QueryClient();
     const unlock = queryClient.getMutationCache().build(queryClient, {
       mutationFn: async (method: { kind: string; code: string }) => ({ method }),
     });
-    await unlock.execute({ kind: "recovery", code: CODE });
+    await unlock.execute({ kind: "typed", code: SECRET });
     queryClient.setQueryData([...KEYED, "text"], "decrypted");
-    expect(cached(queryClient)).toContain(CODE);
+    expect(cached(queryClient)).toContain(SECRET);
 
     await lockKeys(queryClient, "manual");
 
-    expect(cached(queryClient)).not.toContain(CODE);
+    expect(cached(queryClient)).not.toContain(SECRET);
     expect(cached(queryClient)).not.toContain("decrypted");
     expect(queryClient.getMutationCache().getAll()).toEqual([]);
   });

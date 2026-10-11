@@ -201,7 +201,7 @@ docker compose -f deploy/compose.yml exec api ygg-admin sweep-exports
 
 The backup has no export archives, so the last command ends the exports that were ready when it was taken: they show as expired, with their files deleted, and their links answer that, instead of pointing at archives that are gone (the worker's sweep does the same within 15 minutes). Admins export again if they need to.
 
-**Practise it.** `deploy/restore-drill.sh` runs the whole cycle on a throwaway stack on this machine (the production Compose file, with self-signed TLS on `*.ygg.localhost`): it creates a project with an image and an annotation and an export, backs up as above, destroys the stack and its volumes, restores into a fresh one, checks that no archive came back and that the export shows as expired and purged, and has the member sign in with an email code, unlock with their recovery code and open the image and the annotation in a browser. It needs a checkout with `pnpm install` and Playwright's Chromium (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
+**Practise it.** `deploy/restore-drill.sh` runs the whole cycle on a throwaway stack on this machine (the production Compose file, with self-signed TLS on `*.ygg.localhost`): it creates a project with an image and an annotation and an export, backs up as above, destroys the stack and its volumes, restores into a fresh one, checks that no archive came back and that the export shows as expired and purged, and has the member sign in with an email code on a browser that holds their device key and open the image and the annotation in a browser. It needs a checkout with `pnpm install` and Playwright's Chromium (`pnpm --filter @yggdrasil/web exec playwright install chromium`):
 
 ```bash
 deploy/restore-drill.sh
@@ -212,7 +212,7 @@ The prefix `exports/` of the bucket holds export archives: plain, unencrypted zi
 :::
 
 :::danger[Backups do not hold keys]
-Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep their printed recovery code. The only recovery mode at launch is re-share: a member who lost their keys gets new ones, and an admin shares the project key with them again.
+Every file and record in a backup is encrypted with keys that only project members' devices hold. A backup restores a project only while its members can still unlock their keys. If every admin of a project loses access to their keys, the data cannot be recovered by anyone, including the operator. Each project needs at least two admins, and each member should keep a second trusted device or a passkey. The only recovery mode at launch is re-share: a member who lost their keys starts over with new ones, and an admin shares the project key with them again after comparing a safety code.
 :::
 
 ## Export worker

@@ -147,7 +147,7 @@ async def reset_account_identity(settings: Settings, email: str) -> None:
 
 async def restore_account_keys(settings: Settings, email: str) -> None:
     """Put back the keys an account's last change replaced (``restore_keys``), for a person who
-    lost a new recovery code or removed a way to unlock by mistake. Audited."""
+    removed a way to unlock by mistake (a device, a passkey's slot). Audited."""
 
     async def run(session: AsyncSession) -> str:
         user = await session.scalar(
@@ -265,8 +265,8 @@ def main(argv: list[str] | None = None) -> None:
 
     restore = commands.add_parser(
         "restore-keys",
-        help="Put back the keys an account's last change replaced (a lost new recovery code, a "
-        "way to unlock removed by mistake), from the last few kept. Running it again undoes it. "
+        help="Put back the keys an account's last change replaced (a way to unlock removed by "
+        "mistake), from the last few kept. Running it again undoes it. "
         "The identity stays the same, so projects need nothing. Updates the user signed from the "
         "restored keys verify again (YGG1 §11.5).",
     )

@@ -335,7 +335,12 @@ async def _revoke(db: AsyncSession, condition: object) -> None:
 @me_router.get("")
 async def get_me(auth: SignedIn) -> Me:
     """The signed-in account. Open to a superadmin's passkey-less session."""
-    return Me.of(auth.user, passkey_required=auth.passkey_required)
+    return Me.of(
+        auth.user,
+        passkey_required=auth.passkey_required,
+        session_id=auth.session.id,
+        session_started=auth.session.created_at,
+    )
 
 
 class DeviceSession(ApiModel):

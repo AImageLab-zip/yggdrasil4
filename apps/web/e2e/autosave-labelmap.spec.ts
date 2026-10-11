@@ -12,7 +12,13 @@
  */
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithOtp,
+  unlockAgain,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import {
   axialThroughCentre,
   maskAt,
@@ -69,10 +75,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
   ({ project } = await FreshProject.createActive("autosave-mask", MANIFEST, ["Modena"]));
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await uploadPhantom(page, project, testInfo, "AUTO-001");
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   seriesId = await openSeries(page, project);
   await page.close();
 });
@@ -91,15 +97,13 @@ async function watch(context: BrowserContext): Promise<string[]> {
 /** Signs in, unlocks and opens the series in the workspace. */
 async function enter(page: Page): Promise<void> {
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await openSeries(page, project);
 }
 
 /** Unlocks on the unlock screen the workspace shows in place, and waits for the volume. */
 async function unlockInPlace(page: Page): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await volumeLoaded(page);
 }
 
@@ -228,6 +232,7 @@ test("(d) Lock keeps the stroke", async ({ context, page }) => {
   await enter(page);
   await paint(page, point);
   await accountMenu(page, project.admin.email, "Lock");
+  await unlockAgain(page);
   await unlockInPlace(page);
   await strokeIsBack(page, point);
   expect(errors).toEqual([]);
@@ -270,10 +275,10 @@ test("(g) a Lock in a second tab keeps the stroke", async ({ context, page }) =>
   // The second tab first unlocks (Lock is offered to an unlocked tab).
   const second = await context.newPage();
   await second.goto("/");
-  await unlockWithRecoveryCode(second, project.admin.recoveryCode);
+  await unlockWithDeviceKey(second, project.admin.device);
   await paint(page, point);
   await accountMenu(second, project.admin.email, "Lock");
-  await expect(page.getByRole("textbox", { name: "Recovery code" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
   await second.close();
   await unlockInPlace(page);
   await strokeIsBack(page, point);

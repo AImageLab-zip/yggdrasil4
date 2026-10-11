@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
 const DESCRIPTOR = JSON.parse(
@@ -78,7 +78,7 @@ test("jobs list: pages of older jobs, filters, and targets by pseudonym", async 
   }
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-processors"]').click();
   const rows = page.locator('[data-guide="job-row"]');

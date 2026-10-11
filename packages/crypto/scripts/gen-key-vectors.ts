@@ -2,8 +2,7 @@
 // Run through `make gen`; CI fails if the committed vectors drift.
 
 import { createHash } from "node:crypto";
-import { entropyToMnemonic } from "@scure/bip39";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
+import { approvalCode, approvalCommitment, sealApproval } from "../src/approval.ts";
 import { type SlotSecret, sealBundle, slotKey, wrapSlot } from "../src/bundle.ts";
 import {
   bundleUpdateMessage,
@@ -67,10 +66,6 @@ const bundleKey = seeded("bundle key", 32);
 const bundleNonce = seeded("bundle nonce", 24);
 const bundle = sealBundle(bundleKey, owner, userId, bundleNonce);
 
-const recoveryCode = entropyToMnemonic(seeded("recovery entropy", 32), wordlist);
-const otherRecoveryCode = entropyToMnemonic(seeded("other recovery entropy", 32), wordlist);
-const words = recoveryCode.split(" ");
-const badChecksumCode = [...words.slice(0, 23), words[23] === "zoo" ? "abandon" : "zoo"].join(" ");
 const credentialId = seeded("credential id", 20);
 const prfOutput = seeded("prf output", 32);
 const deviceKeyRaw = seeded("device key", 32);
@@ -78,16 +73,12 @@ const importDeviceKey = (raw: Uint8Array) =>
   crypto.subtle.importKey("raw", raw.slice(), "AES-GCM", false, ["encrypt", "decrypt"]);
 
 const slotIds = {
-  recovery: "0190f8a5-0001-7000-8000-000000000001",
   prf: "0190f8a5-0001-7000-8000-000000000002",
   device: "0190f8a5-0001-7000-8000-000000000003",
 };
-const recoverySecret: SlotSecret = { kind: "recovery", code: recoveryCode };
 const prfSecret: SlotSecret = { kind: "passkey-prf", prfOutput, credentialId };
-const recoveryNonce = seeded("recovery slot nonce", 24);
 const prfNonce = seeded("prf slot nonce", 24);
 const deviceIv = seeded("device slot iv", 12);
-const recoverySlot = await wrapSlot(bundleKey, slotIds.recovery, recoverySecret, recoveryNonce);
 const prfSlot = await wrapSlot(bundleKey, slotIds.prf, prfSecret, prfNonce);
 const deviceSlot = await wrapSlot(
   bundleKey,
@@ -107,14 +98,6 @@ write("keys-bundles.json", {
   bundle: toHex(bundle),
   slots: [
     {
-      kind: "recovery",
-      id: slotIds.recovery,
-      code: recoveryCode,
-      slotKey: toHex(await slotKey(recoverySecret, slotIds.recovery)),
-      nonce: toHex(recoveryNonce),
-      wrapped: toHex(recoverySlot.wrapped),
-    },
-    {
       kind: "passkey-prf",
       id: slotIds.prf,
       prfOutput: toHex(prfOutput),
@@ -132,30 +115,6 @@ write("keys-bundles.json", {
     },
   ],
   negative: [
-    {
-      name: "recovery-wrong-code",
-      slot: "recovery",
-      code: otherRecoveryCode,
-      error: "authentication-failed",
-    },
-    {
-      name: "recovery-bad-checksum",
-      slot: "recovery",
-      code: badChecksumCode,
-      error: "invalid-argument",
-    },
-    {
-      name: "recovery-23-words",
-      slot: "recovery",
-      code: words.slice(0, 23).join(" "),
-      error: "invalid-argument",
-    },
-    {
-      name: "recovery-unknown-word",
-      slot: "recovery",
-      code: [...words.slice(0, 23), "yggdrasil"].join(" "),
-      error: "invalid-argument",
-    },
     {
       name: "prf-wrong-output",
       slot: "passkey-prf",
@@ -188,7 +147,7 @@ write("keys-bundles.json", {
     },
     {
       name: "slot-wrong-id",
-      slot: "recovery",
+      slot: "passkey-prf",
       slotId: "0190f8a5-0001-7000-8000-000000000009",
       error: "authentication-failed",
     },
@@ -200,13 +159,13 @@ write("keys-bundles.json", {
     },
     {
       name: "bundle-tampered",
-      slot: "recovery",
+      slot: "passkey-prf",
       bundle: toHex(flip(bundle, 40)),
       error: "authentication-failed",
     },
     {
       name: "bundle-wrong-user",
-      slot: "recovery",
+      slot: "device",
       userId: "0190f8a5-0000-7000-8000-0000000000b0",
       error: "authentication-failed",
     },
@@ -885,11 +844,12 @@ const storedSlot = (
   slot: { kind: SlotSecret["kind"]; id: string; wrapped: Uint8Array },
   credential: Uint8Array | null = null,
 ) => ({ kind: slot.kind, id: slot.id, wrapped: slot.wrapped, credentialId: credential });
-const newRecoverySlot = await wrapSlot(
+// A second device approved by the first (§11.6) adds its own device slot.
+const newDeviceSlot = await wrapSlot(
   bundleKey,
   "0190f8a5-0001-7000-8000-000000000004",
-  { kind: "recovery", code: otherRecoveryCode },
-  seeded("new recovery slot nonce", 24),
+  { kind: "device", key: await importDeviceKey(seeded("new device key", 32)) },
+  seeded("new device slot iv", 12),
 );
 const storedKeys = (slots: StoredKeys["slots"], bundleBytes = bundle): StoredKeys => ({
   userId,
@@ -899,13 +859,9 @@ const storedKeys = (slots: StoredKeys["slots"], bundleBytes = bundle): StoredKey
   slots,
 });
 // Listed out of slot ID order: the encoding sorts them.
-const previousKeys = storedKeys([
-  storedSlot(deviceSlot),
-  storedSlot(recoverySlot),
-  storedSlot(prfSlot, credentialId),
-]);
+const previousKeys = storedKeys([storedSlot(deviceSlot), storedSlot(prfSlot, credentialId)]);
 const nextKeys = storedKeys([
-  storedSlot(newRecoverySlot),
+  storedSlot(newDeviceSlot),
   storedSlot(deviceSlot),
   storedSlot(prfSlot, credentialId),
 ]);
@@ -952,7 +908,7 @@ write("keys-bundle-updates.json", {
     },
     {
       name: "wrong-previous",
-      previous: keysJson(storedKeys(previousKeys.slots.slice(0, 2))),
+      previous: keysJson(storedKeys(previousKeys.slots.slice(0, 1))),
       error: "authentication-failed",
     },
     {
@@ -991,13 +947,84 @@ write("keys-bundle-updates.json", {
     { name: "no-slots", keys: keysJson(storedKeys([])) },
     {
       name: "duplicate-slot-ids",
-      keys: keysJson(storedKeys([storedSlot(recoverySlot), storedSlot(recoverySlot)])),
+      keys: keysJson(storedKeys([storedSlot(deviceSlot), storedSlot(deviceSlot)])),
     },
     {
-      name: "credential-on-recovery-slot",
-      keys: keysJson(storedKeys([storedSlot(recoverySlot, credentialId)])),
+      name: "credential-on-device-slot",
+      keys: keysJson(storedKeys([storedSlot(deviceSlot, credentialId)])),
+    },
+    {
+      // Recovery-code slots were withdrawn in 1.4.
+      name: "withdrawn-recovery-kind",
+      keys: {
+        ...keysJson(storedKeys([storedSlot(deviceSlot)])),
+        slots: [{ ...keysJson(storedKeys([storedSlot(deviceSlot)])).slots[0], kind: "recovery" }],
+      },
     },
     { name: "passkey-without-credential", keys: keysJson(storedKeys([storedSlot(prfSlot)])) },
     { name: "empty-bundle", keys: keysJson(storedKeys(nextKeys.slots, new Uint8Array())) },
+  ],
+});
+
+// Device approval (§11.6, 1.4): the new device's ephemeral key, the trusted device's nonce, the
+// commitment, the verification code and the bundle key sealed to the new device.
+
+const approvalRequestId = "0190f8a5-3000-7000-8000-000000000001";
+// Keys already published in keys-epochs.json (its recipient and epoch 1), so that no new
+// private-key strings reach the vectors (secret scanners flag each new one).
+const approvalPrivateKey = seeded("wrap recipient", 32);
+const approvalPublicKey = publicKeyOf(approvalPrivateKey);
+const approvalNonce = seeded("approval nonce", 32);
+const approvalIkm = seeded("ephemeral approval", 32);
+const approvalSealed = await sealApproval(
+  approvalPublicKey,
+  bundleKey,
+  approvalRequestId,
+  approvalIkm,
+);
+const otherApprovalKey = publicKeyOf(seeded("epoch private key 1", 32));
+write("keys-device-approval.json", {
+  description:
+    "YGG1 device approval (specs/ygg1 §11.6, §16): commitment, verification code and the sealed bundle key. Negative vectors open `sealed` with the listed overrides; `codes` give the code another key or nonce yields.",
+  userId,
+  requestId: approvalRequestId,
+  bundleKey: toHex(bundleKey),
+  privateKey: toHex(approvalPrivateKey),
+  publicKey: toHex(approvalPublicKey),
+  commitment: toHex(await approvalCommitment(userId, approvalRequestId, approvalPublicKey)),
+  nonce: toHex(approvalNonce),
+  code: await approvalCode(userId, approvalRequestId, approvalPublicKey, approvalNonce),
+  ephemeralIkm: toHex(approvalIkm),
+  sealed: toHex(approvalSealed),
+  codes: [
+    {
+      name: "other-public-key",
+      publicKey: toHex(otherApprovalKey),
+      code: await approvalCode(userId, approvalRequestId, otherApprovalKey, approvalNonce),
+    },
+    {
+      name: "other-nonce",
+      nonce: toHex(seeded("other approval nonce", 32)),
+      code: await approvalCode(
+        userId,
+        approvalRequestId,
+        approvalPublicKey,
+        seeded("other approval nonce", 32),
+      ),
+    },
+  ],
+  negative: [
+    {
+      name: "other-request",
+      requestId: "0190f8a5-3000-7000-8000-000000000002",
+      error: "authentication-failed",
+    },
+    {
+      name: "other-recipient",
+      privateKey: toHex(seeded("epoch private key 1", 32)),
+      error: "authentication-failed",
+    },
+    { name: "tampered", sealed: toHex(flip(approvalSealed, 50)), error: "authentication-failed" },
+    { name: "truncated", sealed: toHex(approvalSealed.subarray(0, 79)), error: "malformed" },
   ],
 });

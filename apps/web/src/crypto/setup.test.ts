@@ -79,16 +79,16 @@ describe("drafts", () => {
     expect(Object.keys(raw as object).sort()).toEqual(["enc", "id", "userId"]);
     expect(new TextDecoder().decode((raw as { enc: Uint8Array }).enc)).not.toContain("Glioma");
 
-    // A new identity of the same account (after a reset) reads nothing.
-    const other = worker();
-    await other.startSetup(bundle.userId);
-    await other.finishSetup({ trustDevice: false, recovery: true });
-    expect(await other.loadDraft("manifest", projectId)).toBeNull();
-
     await keys.lock();
     expect((await rejection(keys.loadDraft("manifest", projectId))).code).toBe("locked");
     await keys.unlock(bundle, { kind: "device" });
     expect(await keys.loadDraft("manifest", projectId)).toBe(text);
+
+    // A new identity of the same account (after starting over) reads nothing.
+    const other = worker();
+    await other.startOver(bundle.userId);
+    expect(await other.loadDraft("manifest", projectId)).toBeNull();
+
     await keys.deleteDraft("manifest", projectId);
     expect(await keys.loadDraft("manifest", projectId)).toBeNull();
   });

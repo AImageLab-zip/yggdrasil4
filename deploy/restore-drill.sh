@@ -13,8 +13,8 @@
 #     objects, and starts everything again.
 #  5. Checks: no object under exports/; after `ygg-admin sweep-exports`, the export made in step
 #     1 is expired and purged, and its link answers 410 instead of redirecting to a missing
-#     archive; the member signs in on the restored instance, unlocks with their recovery code and
-#     opens the photo (pixels checked) and the annotation (phase `after`).
+#     archive; the member signs in on the restored instance with a browser that holds their
+#     device key and opens the photo (pixels checked) and the annotation (phase `after`).
 #
 #   deploy/restore-drill.sh                  # needs Docker, pnpm install and Playwright's Chromium
 #   YGG_SMOKE_BUILD=0 deploy/restore-drill.sh   # use the yggdrasil-*:local images as they are

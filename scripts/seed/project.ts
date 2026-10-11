@@ -1,7 +1,8 @@
 /**
  * What the development scripts share: the API and worker they run, the seeded accounts (signed in
- * with codes from Mailpit, keys unlocked with the recovery codes in `.seed/users.json`), and an
- * admin's client of one project that replays its log and signs records on its head.
+ * with codes from Mailpit, keys unlocked with the device keys in `.seed/users.json`, which a
+ * browser can hold as its own: `apps/web/e2e/helpers.ts`'s `holdDeviceKey`), and an admin's
+ * client of one project that replays its log and signs records on its head.
  */
 import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +10,6 @@ import {
   createKeyBundle,
   type EpochKey,
   generateIdentity,
-  generateRecoveryCode,
   type Identity,
   type LogRecord,
   type LogState,
@@ -22,7 +22,7 @@ import {
 import { fromBase64, ok, type Schemas, Session, toBase64 } from "./client.ts";
 
 const root = new URL("../..", import.meta.url).pathname;
-/** Where recovery codes and server logs go; the E2E suite seeds its own database into another. */
+/** Where device keys and server logs go; the E2E suite seeds its own database into another. */
 export const SEED_DIR = process.env.YGG_SEED_DIR ?? `${root}.seed`;
 export const USERS_FILE = `${SEED_DIR}/users.json`;
 /** The web app's origin, which the API's `Origin` check and links use; another stack's app URL
@@ -44,7 +44,16 @@ export const serverEnv = {
   YGG_LOG_LEVEL: "WARNING",
 };
 
-export type StoredUsers = Record<string, { userId: string; recoveryCode: string }>;
+/**
+ * The seeded accounts: each one's device slot and the raw bytes of its device key (base64), the
+ * key a trusted browser keeps non-extractable in IndexedDB (specs/ygg1 §11.2). Development data.
+ */
+export type StoredUsers = Record<string, { userId: string; deviceSlot: string; deviceKey: string }>;
+
+/** A device key from its raw bytes, as a browser holds it: AES-GCM-256, non-extractable. */
+export function importDeviceKey(raw: Uint8Array): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", raw.slice(), "AES-GCM", false, ["encrypt", "decrypt"]);
+}
 
 export interface Person {
   readonly email: string;
@@ -117,7 +126,7 @@ function writeUsers(users: StoredUsers): void {
 }
 
 /**
- * Signs `email` in and returns its identity: unlocked with the stored recovery code, or set up on
+ * Signs `email` in and returns its identity: unlocked with the stored device key, or set up on
  * first use when `create` is true.
  */
 export async function person(
@@ -131,10 +140,10 @@ export async function person(
   const stored = await session.api.GET("/v1/me/keys");
   if (stored.data) {
     const saved = users[email];
-    const slot = stored.data.slots.find((s) => s.kind === "recovery");
+    const slot = stored.data.slots.find((s) => s.kind === "device" && s.id === saved?.deviceSlot);
     if (!saved || !slot) {
       throw new Error(
-        `${email} has keys but ${USERS_FILE} has no recovery code for them; ` +
+        `${email} has keys but ${USERS_FILE} has no device key for them; ` +
           "reset the development database (`make dev-down`, remove its volume, `make dev-up`)",
       );
     }
@@ -153,18 +162,19 @@ export async function person(
         })),
       },
       slot.id,
-      { kind: "recovery", code: saved.recoveryCode },
+      { kind: "device", key: await importDeviceKey(fromBase64(saved.deviceKey)) },
     );
     return { email, session, userId: me.id, identity: unlocked.identity };
   }
   if (!create) throw new Error(`${email} has no keys yet; run \`make seed\` first`);
   const identity = generateIdentity();
-  const recoveryCode = generateRecoveryCode();
-  users[email] = { userId: me.id, recoveryCode };
-  writeUsers(users); // Before the keys exist on the server, so the code is never lost.
+  const raw = crypto.getRandomValues(new Uint8Array(32));
   const { bundle } = await createKeyBundle(identity, me.id, [
-    { kind: "recovery", code: recoveryCode },
+    { kind: "device", key: await importDeviceKey(raw) },
   ]);
+  const deviceSlot = bundle.slots[0]?.id ?? "";
+  users[email] = { userId: me.id, deviceSlot, deviceKey: toBase64(raw) };
+  writeUsers(users); // Before the keys exist on the server, so the key is never lost.
   ok(
     await session.api.PUT("/v1/me/keys", {
       body: {

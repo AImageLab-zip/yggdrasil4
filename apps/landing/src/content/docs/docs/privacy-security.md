@@ -26,8 +26,9 @@ The upload screen shows what was removed from each file before you confirm. Pati
 
 - Each project has its own key. Its private half exists only on members' devices: it is wrapped to each member's public key and unwrapped in the browser.
 - Each file and each annotation has its own key, derived from or sealed to the project key. Files are encrypted in 64 KiB chunks, so viewers download and decrypt only what they show.
-- Your own keys are generated in your browser. The server keeps them only inside an encrypted bundle that your passkey, a trusted device or your 24-word recovery code opens.
-- Signing in takes an email code; unlocking data takes a passkey, a trusted device or the recovery code. A stolen mailbox gives an attacker an empty account.
+- Your own keys are generated in your browser at your first sign-in, and that browser becomes a trusted device. The server keeps them only inside an encrypted bundle that a trusted device or your passkey opens.
+- Signing in takes an email code and nothing else; unlocking data takes a trusted device or a passkey. A new browser is approved from a trusted one: you compare a 6-digit code on both screens. A stolen mailbox gives an attacker an empty account.
+- If you lose every trusted device and passkey, you start over with new keys. Your project admins share each project with them only after comparing a safety code with you, and your other sessions and your email address are told that your keys were replaced.
 - In the browser, private keys live in one isolated worker, and decrypted data stays in memory: it is never written to disk caches or browser storage unencrypted. Work in progress that autosaves on the device (answers, shapes, mask strokes, review reasons) is encrypted under the project key first.
 - All primitives come from audited libraries (libsodium, WebCrypto, HPKE as in RFC 9180). The container format, YGG1, is [published with test vectors](/docs/specs/).
 
@@ -65,9 +66,10 @@ Clinical values, pseudonyms, descriptions, images, annotation content and proces
 - **First contact** with a project or a member's key is trust on first use, and the server can tell which browsers are on first contact. Safety codes let people verify keys and the project's history out of band.
 - **A trusted device** unlocks the keys for anyone who can use that browser profile. Locking only clears the keys from memory; remove the device, or never trust shared computers. Script running in the app on that profile (an injected script, a malicious dependency) could copy the keys for good.
 - **Invitees' email addresses** are in the project's signed history, which every member and processor reads.
-- **A new recovery code keeps the same keys.** Copies of the encrypted keys made before still open with the old code; if an old code may be compromised, ask the operator for a key reset instead.
+- **The email code alone can start over.** Whoever takes over your mailbox can give your account new keys. They open nothing until an admin of each project compares a safety code with you, so never confirm a safety code you did not see yourself, and tell your admins if you get a notice you did not expect.
+- **An approved device gets your keys.** Approve only your own devices, and only when both screens show the same code.
 - **Export archives are not encrypted.** Until it expires, an archive on the server can be read by whoever holds its link (and its code, when the link has one), by the operator, and by anyone with access to the server's storage.
-- **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. Projects need at least two admins, and members should keep their recovery codes.
+- **Lost keys mean lost data.** If every admin of a project loses access to their keys, nobody can recover the data, including the operator. Projects need at least two admins, and members should keep a second trusted device or a passkey.
 
 ## Reporting a vulnerability
 

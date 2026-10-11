@@ -5,7 +5,13 @@ import { validate } from "@yggdrasil/specs";
 import { type StubHeader, stubFile } from "../src/upload/stub/stub.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject, openRowMeta } from "./fresh.ts";
-import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithDevice,
+  signInWithOtp,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 // Uploads go through the stub ingest (src/upload/stub/, enabled in this suite's web server) into
 // a fresh project, so the seed project's counts stay as other specs expect them.
@@ -104,7 +110,7 @@ test("uploads stub files through the ingest seam, resumes, and keeps real IDs lo
   );
 
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   await expect(page.getByRole("heading", { name: "Upload data" })).toBeVisible();
@@ -348,9 +354,8 @@ test("a Lock during an upload ends its ingest workers; after unlocking the files
     writeFileSync(path, stubFile(header, bytes));
     return path;
   });
-  const { email, recoveryCode } = project.admin;
-  await signInWithOtp(page, email);
-  await unlockWithRecoveryCode(page, recoveryCode);
+  const { email, device } = project.admin;
+  await signInWithDevice(page, email, device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-upload"]').click();
   await choose(page, "upload-choose-files", paths);
@@ -399,9 +404,7 @@ test("a Lock during an upload ends its ingest workers; after unlocking the files
   holdPart = false;
   releaseHeld();
 
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await expect(page.locator('[data-guide="upload-notice"]')).toContainText(
     "Locking the keys stopped this upload",
   );

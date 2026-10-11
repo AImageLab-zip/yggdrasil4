@@ -106,6 +106,21 @@ export async function saveBundle(
   queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
 }
 
+/**
+ * Replaces the stored identity with `next`, a new one (`POST /v1/me/keys/start-over`), for a
+ * person who lost every way to unlock `previous`, and caches it.
+ */
+export async function saveStartOver(
+  queryClient: QueryClient,
+  previous: StoredBundle,
+  next: StoredBundle,
+): Promise<void> {
+  const { previous: _previous, signature: _signature, ...keys } = toApi(next);
+  const body = { ...keys, previous: previous.updatedAt ?? "" };
+  const stored = unwrap(await api.POST("/v1/me/keys/start-over", { body }));
+  queryClient.setQueryData(keysQuery(next.userId).queryKey, fromApi(next.userId, stored));
+}
+
 /** The latest bundle from the server, for slot changes. */
 export async function latestBundle(
   queryClient: QueryClient,
@@ -213,7 +228,7 @@ async function lockNow(queryClient: QueryClient, reason: LockReason): Promise<vo
   // A worker that was never started holds nothing.
   if (worker) await worker.lock();
   queryClient.removeQueries({ queryKey: KEYED });
-  // Mutations keep their variables and results, a recovery code among them (review finding L9).
+  // Mutations keep their variables and results, which may be secrets (review finding L9).
   queryClient.getMutationCache().clear();
   setKeyStatus(queryClient, { unlocked: false });
 }

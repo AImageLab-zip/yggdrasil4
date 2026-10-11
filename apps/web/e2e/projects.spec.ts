@@ -2,14 +2,13 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { niftiVolume, photoPng } from "@yggdrasil/scripts/synthetic";
 import { validate } from "@yggdrasil/specs";
 import { expectNoViolations } from "./axe.ts";
-import { operatorSql, setUpKeys, signInWithOtp, uniqueEmail } from "./helpers.ts";
+import { operatorSql, setUpKeys, signInWithOtp, uniqueEmail, unlockHere } from "./helpers.ts";
 import {
   ADA,
   BRUNO,
   CHIARA,
   clearAdaAnnotations,
   inviteToSeed,
-  recoveryCode,
   SEED_SLUG,
   SEED_TITLE,
   signInSeeded,
@@ -616,10 +615,8 @@ test("Chiara's worklist is Bologna's only, her photo displays; on a phone the pa
 const SHAPE_TASKS = ["landmarks", "lesion-box", "lesion-outline"];
 
 /** Unlocks the keys again on the page that asks (a reload, a new tab), without trusting it. */
-async function unlockAgain(page: Page, email: string): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode(email));
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+async function unlockAgain(page: Page, _email: string): Promise<void> {
+  await unlockHere(page);
 }
 
 /** Opens the seed's CT series in the workspace. */

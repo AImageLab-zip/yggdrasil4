@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { ok } from "../../../scripts/seed/client.ts";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "../e2e/helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
 const MANIFEST = JSON.stringify({
@@ -86,7 +86,7 @@ test("an admin exports through the UI; the link downloads signed out; revoking s
   const page = await context.newPage();
   const violations = recordCspViolations(page);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.getByRole("link", { name: project.title }).click();
   await page.locator('[data-guide="project-export"]').click();
 

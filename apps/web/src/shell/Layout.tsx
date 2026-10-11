@@ -16,6 +16,7 @@ import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { meQuery, signOut } from "../auth/session.ts";
 import { keyStatusQuery, lockKeys } from "../crypto/keys.ts";
 import { GuideButton, GuideOffer } from "../guides/GuideContext.tsx";
+import { KeysReplacedNotice, useKeysReplaced } from "../keys/KeysReplaced.tsx";
 import { AboutButton } from "./AboutDialog.tsx";
 import { DevelopedBy, InstitutionName } from "./Credit.tsx";
 import { LegalLinks } from "./LegalLinks.tsx";
@@ -106,6 +107,7 @@ export function Layout() {
   const intl = useIntl();
   const { data: keyStatus } = useQuery(keyStatusQuery);
   const { data: me } = useQuery(meQuery);
+  const keysReplaced = useKeysReplaced();
   const immersive = useMatches({
     select: (matches) => matches.some((match) => match.staticData.immersive),
   });
@@ -146,6 +148,7 @@ export function Layout() {
         <AccountMenu />
       </header>
       <main id="content" className="flex-1 px-4 py-6">
+        {keysReplaced && <KeysReplacedNotice key={keysReplaced} at={keysReplaced} />}
         <Outlet />
       </main>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-2">

@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import {
   type DicomFixture,
   dicomMatrix,
@@ -169,7 +169,7 @@ test("every decode path, with and without ImageDecoder, under the strict CSP and
 
   await test.step("upload every fixture through the real ingest", async () => {
     await signInWithOtp(page, project.admin.email);
-    await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+    await unlockWithDeviceKey(page, project.admin.device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     const chooser = page.waitForEvent("filechooser");
@@ -206,7 +206,7 @@ test("every decode path, with and without ImageDecoder, under the strict CSP and
 
   const workspace = async (target: Page) => {
     await target.goto("/");
-    await unlockWithRecoveryCode(target, project.admin.recoveryCode);
+    await unlockWithDeviceKey(target, project.admin.device);
     await target.getByRole("link", { name: project.title }).click();
     await target.locator('[data-guide="project-workspace"]').click();
     await expect(target.locator('[data-guide="worklist-tree"]')).toBeVisible();

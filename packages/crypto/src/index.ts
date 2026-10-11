@@ -1,4 +1,13 @@
 export {
+  APPROVAL_NONCE_BYTES,
+  APPROVAL_PURPOSE,
+  approvalCode,
+  approvalCommitment,
+  checkApprovalCommitment,
+  openApproval,
+  sealApproval,
+} from "./approval.ts";
+export {
   type AssetHeader,
   type AssetParams,
   CHUNK_SIZE,
@@ -32,9 +41,9 @@ export {
 export {
   addSlot,
   createKeyBundle,
-  generateRecoveryCode,
   type KeyBundle,
   type KeySlot,
+  openBundle,
   PRF_INPUT,
   removeSlot,
   type SlotKind,

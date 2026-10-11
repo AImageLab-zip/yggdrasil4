@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from datetime import datetime
 from email.utils import parseaddr
 from typing import Annotated
 
@@ -87,9 +88,28 @@ class Me(ApiModel):
     """The identity keys and key bundle are set."""
     key_generation: int
     """Identities this account has had; it grows when keys are set after a reset."""
+    keys_replaced_at: datetime | None = None
+    """When the account's keys were replaced (started over elsewhere, or reset by an operator)
+    since this session began: the app shows a notice. Null otherwise, and in the session that
+    started over."""
 
     @classmethod
-    def of(cls, user: User, *, passkey_required: bool) -> Me:
+    def of(
+        cls,
+        user: User,
+        *,
+        passkey_required: bool,
+        session_id: uuid.UUID | None = None,
+        session_started: datetime | None = None,
+    ) -> Me:
+        replaced = user.keys_replaced_at
+        if (
+            replaced is None
+            or session_started is None
+            or replaced <= session_started
+            or user.keys_replaced_session == session_id
+        ):
+            replaced = None
         return cls(
             id=user.id,
             email=user.email,
@@ -97,4 +117,5 @@ class Me(ApiModel):
             passkey_required=passkey_required,
             has_keys=user.x25519_public is not None,
             key_generation=user.key_generation,
+            keys_replaced_at=replaced,
         )

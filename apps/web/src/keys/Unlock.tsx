@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RpcError } from "@yggdrasil/plugin-api/rpc";
-import { Button, TextField } from "@yggdrasil/ui";
-import { KeyRound, MonitorSmartphone } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { Form } from "react-aria-components";
+import { Button } from "@yggdrasil/ui";
+import { KeyRound, MonitorSmartphone, QrCode } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
 import {
   type KeyStatus,
@@ -18,6 +17,8 @@ import type { UnlockMethod } from "../crypto/service.ts";
 import { errorMessage } from "../errors.ts";
 import { usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
+import { AskApproval } from "./AskApproval.tsx";
+import { StartOver } from "./StartOver.tsx";
 
 const messages = defineMessages({
   title: { id: "unlock.title", defaultMessage: "Unlock your keys" },
@@ -28,25 +29,24 @@ const messages = defineMessages({
   unlocking: { id: "unlock.unlocking", defaultMessage: "Unlocking…" },
   withDevice: { id: "unlock.withDevice", defaultMessage: "Unlock with this device" },
   withPasskey: { id: "unlock.withPasskey", defaultMessage: "Unlock with passkey" },
-  recoveryLabel: { id: "unlock.recoveryLabel", defaultMessage: "Recovery code" },
-  recoveryDescription: {
-    id: "unlock.recoveryDescription",
-    defaultMessage: "The 24 words you wrote down, separated by spaces.",
+  otherDeviceTitle: { id: "unlock.otherDeviceTitle", defaultMessage: "Use another device" },
+  otherDeviceText: {
+    id: "unlock.otherDeviceText",
+    defaultMessage:
+      "A device where your keys are unlocked can approve this one: it shows the same verification code as this browser.",
   },
-  withRecovery: { id: "unlock.withRecovery", defaultMessage: "Unlock with recovery code" },
-  wrongRecovery: { id: "unlock.wrongRecovery", defaultMessage: "Wrong recovery code." },
-  invalidRecovery: {
-    id: "unlock.invalidRecovery",
-    defaultMessage: "Not a valid recovery code. Enter all 24 words in order.",
+  withOtherDevice: {
+    id: "unlock.withOtherDevice",
+    defaultMessage: "Approve from another device",
   },
   passkeyCannotUnlock: {
     id: "unlock.passkeyCannotUnlock",
-    defaultMessage: "This passkey does not unlock your keys. Try another one or the recovery code.",
+    defaultMessage: "This passkey does not unlock your keys. Try another one or another device.",
   },
   deviceFailed: {
     id: "unlock.deviceFailed",
     defaultMessage:
-      "This device's key did not unlock your keys. It is kept; use a passkey or your recovery code, and forget this device only if it stays so.",
+      "This device's key did not unlock your keys. It is kept; use a passkey or another device, and forget this device only if it stays so.",
   },
   deviceStale: {
     id: "unlock.deviceStale",
@@ -64,16 +64,16 @@ const messages = defineMessages({
   notNow: { id: "unlock.notNow", defaultMessage: "Not now" },
 });
 
-/** Unlocks the key bundle: this device's key, a passkey, or the recovery code. */
+/**
+ * Unlocks the key bundle: this device's key, a passkey, or another device's approval
+ * (specs/ygg1 §11.6); a person who has none of them starts over.
+ */
 export function Unlock({ bundle }: { bundle: StoredBundle }) {
   usePageGuide(TOURS.unlock);
   const intl = useIntl();
   const queryClient = useQueryClient();
   const { userId } = bundle;
-  const [code, setCode] = useState("");
-  // The recovery code reaches the worker through this ref, never as mutation variables, which
-  // the mutation cache would keep (review finding L9).
-  const typedCode = useRef("");
+  const [asking, setAsking] = useState(false);
   const [trustOffer, setTrustOffer] = useState<KeyStatus>();
   const [auto, setAuto] = useState(mayAutoUnlock());
   const autoStarted = useRef(false);
@@ -88,10 +88,9 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
   const passkeySlots = bundle.slots.flatMap((slot) =>
     slot.kind === "passkey-prf" && slot.credentialId ? [slot.credentialId] : [],
   );
-  const hasRecovery = bundle.slots.some((slot) => slot.kind === "recovery");
 
   const unlocked = (status: KeyStatus, method: UnlockMethod["kind"]) => {
-    // After a passkey or the recovery code, offer to skip both next time.
+    // After a passkey, offer to skip it next time.
     if (method !== "device" && !hasDevice) setTrustOffer(status);
     else setKeyStatus(queryClient, status);
   };
@@ -100,17 +99,9 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
       if (kind === "passkey" && !(await evaluatePasskey(passkeySlots))) {
         throw new RpcError("no-matching-slot", "the passkey gave no PRF output");
       }
-      let method: UnlockMethod;
-      if (kind === "recovery") {
-        method = { kind, code: typedCode.current };
-        typedCode.current = "";
-      } else method = { kind };
-      return keyWorker().unlock(bundle, method);
+      return keyWorker().unlock(bundle, { kind });
     },
-    onSuccess: (status, kind) => {
-      if (kind === "recovery") setCode("");
-      unlocked(status, kind);
-    },
+    onSuccess: (status, kind) => unlocked(status, kind),
     onError: (_, kind) => {
       if (kind === "device") void deviceSlot.refetch();
     },
@@ -150,24 +141,12 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
     })();
   });
 
-  const onRecovery = (event: FormEvent) => {
-    event.preventDefault();
-    typedCode.current = code;
-    unlock.mutate("recovery");
-  };
-
   const deviceFailed = unlock.isError && unlock.variables === "device";
   const failure = (() => {
     if (!unlock.isError) return null;
     const error = unlock.error;
     const method = unlock.variables;
     if (error instanceof RpcError) {
-      if (method === "recovery" && error.code === "authentication-failed") {
-        return intl.formatMessage(messages.wrongRecovery);
-      }
-      if (method === "recovery" && error.code === "invalid-argument") {
-        return intl.formatMessage(messages.invalidRecovery);
-      }
       if (method === "passkey") return intl.formatMessage(messages.passkeyCannotUnlock);
       if (method === "device") return intl.formatMessage(messages.deviceFailed);
     }
@@ -241,30 +220,28 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
           </Button>
         )}
       </div>
-      {hasRecovery && (
-        <Form onSubmit={onRecovery} className="flex flex-col gap-3 border-t border-line pt-4">
-          <TextField
-            label={intl.formatMessage(messages.recoveryLabel)}
-            description={intl.formatMessage(messages.recoveryDescription)}
-            value={code}
-            onChange={setCode}
-            autoComplete="off"
-            spellCheck="false"
-            isRequired
-            mono
-            data-guide="unlock-recovery-code"
-          />
-          <div>
+      <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
+        <h2 className="text-base font-semibold">
+          <FormattedMessage {...messages.otherDeviceTitle} />
+        </h2>
+        {asking ? (
+          <AskApproval bundle={bundle} onCancel={() => setAsking(false)} />
+        ) : (
+          <>
+            <p className="text-sm text-fg-muted">
+              <FormattedMessage {...messages.otherDeviceText} />
+            </p>
             <Button
-              type="submit"
-              isPending={unlock.isPending && unlock.variables === "recovery"}
-              data-guide="unlock-recovery"
+              variant={hasDevice || passkeySlots.length > 0 ? "secondary" : "primary"}
+              onPress={() => setAsking(true)}
+              data-guide="unlock-other-device"
             >
-              <FormattedMessage {...messages.withRecovery} />
+              <QrCode aria-hidden />
+              <FormattedMessage {...messages.withOtherDevice} />
             </Button>
-          </div>
-        </Form>
-      )}
+          </>
+        )}
+      </div>
       <p role="alert" className="text-xs text-error-fg empty:hidden">
         {failure}
       </p>
@@ -288,6 +265,7 @@ export function Unlock({ bundle }: { bundle: StoredBundle }) {
           </p>
         </div>
       )}
+      {!asking && <StartOver bundle={bundle} />}
     </Panel>
   );
 }

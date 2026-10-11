@@ -37,7 +37,8 @@
     "react": "catalog:",
     "react-aria-components": "catalog:",
     "react-dom": "catalog:",
-    "react-intl": "catalog:"
+    "react-intl": "catalog:",
+    "uqr": "catalog:"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

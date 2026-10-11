@@ -221,11 +221,12 @@ const pageTours = defineMessages({
   "guide.security.slots": {
     id: "guide.security.slots",
     defaultMessage:
-      "The ways your keys can be unlocked: passkeys, trusted devices and the recovery code.",
+      "The ways your keys can be unlocked: passkeys and trusted devices. Add a passkey to unlock on any device that has it.",
   },
-  "guide.security.recovery": {
-    id: "guide.security.recovery",
-    defaultMessage: "Make a new recovery code if the old one may have been seen.",
+  "guide.security.approve": {
+    id: "guide.security.approve",
+    defaultMessage:
+      "A new browser of yours asks for your keys: type its code here, or scan its QR code, and compare the verification codes.",
   },
   "guide.signIn.email": {
     id: "guide.signIn.email",
@@ -264,9 +265,15 @@ const pageTours = defineMessages({
     id: "guide.unlock.passkey",
     defaultMessage: "Unlock with your passkey.",
   },
-  "guide.unlock.recovery": {
-    id: "guide.unlock.recovery",
-    defaultMessage: "Or with your recovery code, if you have no passkey at hand.",
+  "guide.unlock.otherDevice": {
+    id: "guide.unlock.otherDevice",
+    defaultMessage:
+      "Or let a device where your keys are unlocked approve this one, after you compare a code on both.",
+  },
+  "guide.unlock.startOver": {
+    id: "guide.unlock.startOver",
+    defaultMessage:
+      "Lost every device and passkey? Start over with new keys; project admins share each project again after comparing a safety code with you.",
   },
   "guide.unlock.trust": {
     id: "guide.unlock.trust",
@@ -275,20 +282,8 @@ const pageTours = defineMessages({
   },
   "guide.keySetup.setup": {
     id: "guide.keySetup.setup",
-    defaultMessage: "Your keys are made in this browser and never leave it in readable form.",
-  },
-  "guide.keySetup.passkey": {
-    id: "guide.keySetup.passkey",
-    defaultMessage: "A passkey with the PRF extension unlocks your keys.",
-  },
-  "guide.keySetup.device": {
-    id: "guide.keySetup.device",
-    defaultMessage: "Or trust this device to unlock them.",
-  },
-  "guide.keySetup.recovery": {
-    id: "guide.keySetup.recovery",
     defaultMessage:
-      "The recovery code unlocks your keys when nothing else can. Write it down and keep it offline.",
+      "Your keys are made in this browser, which then unlocks them. They never leave it in readable form.",
   },
   "guide.console.projects.table": {
     id: "guide.console.projects.table",

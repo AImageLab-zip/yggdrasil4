@@ -187,6 +187,9 @@ const passkeysRoute = createRoute({
 const securityRoute = createRoute({
   getParentRoute: () => keysRoute,
   path: "security",
+  /** `approve`: the code of a device approval, from the new device's QR code (specs/ygg1 §11.6). */
+  validateSearch: (search: Record<string, unknown>): { approve?: string } =>
+    typeof search.approve === "string" ? { approve: search.approve.slice(0, 32) } : {},
   component: lazyRouteComponent(() => import("./pages/Security.tsx"), "SecurityPage"),
 });
 

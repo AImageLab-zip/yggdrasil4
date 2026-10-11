@@ -1,6 +1,6 @@
 # YGG1 encryption format
 
-Status: version 1.3 (G2 review round 1, contracts release 1.4.0), on version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
+Status: version 1.4 (WP-108, contracts release 1.5.0), on version 1.3 (G2 review round 1, contracts release 1.4.0), version 1.2 (G2 pre-review, contracts release 1.3.0), version 1.1 (WP-46, `specs-v1.1.0`) and version 1 frozen at gate G1 (`specs-v1.0.0`); contracts release 1.2.0 added small-object types (labelmap and review drafts, §10.5 and §10.6; the export types of §4) without changing any layout. Part 1 (§1–§9, WP-02) covers data encryption: object keys, the asset container, small objects and HPKE key sealing. Part 2 (§10–§16, WP-03) covers key management: identity keys, key bundles, project epochs and the wrap chain, the signed project log and safety codes.
 
 **Version 1.1** stops the operator from forging, moving or rolling back encrypted content, and binds a processor's keys and outputs to the real project (internal review findings M2 and H2). It adds, without changing any version 1 layout:
 
@@ -31,7 +31,12 @@ Jobs and exports get client-chosen IDs (§7) for this. The 1.1 types and purpose
 - clarified after the review's second round, text only (`docs/security/g2-review-2.md`): a full-project processor refuses any granted input (§6.3 step 2, R2-M1), and what the removal rule does not reject (§6.2, R2-L1);
 - notes, text only: what a project safety code checks and what it cannot (§14.2, §15.1, R1-M1), a key change does not rotate the epoch (§14.3, R1-L3), local stores keep kinds apart (§10.1, §10.2, R1-L11, R1-I2), and corrected byte counts (§1, §4, §6.1, §8, §13.1, R1-I7).
 
-What was written before stays readable: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
+**Version 1.4** (WP-108, owner decision of 11 October 2026) makes the email code the only thing a person needs to sign in, with nothing to write down:
+
+- **recovery codes are withdrawn** (§11.2, §11.3): the `recovery` slot kind, its slot key and the small-object type `key-slot-recovery` are gone, and an encoder of §11.5 MUST reject the kind. Keys unlock on trusted devices (`device` slots) and with passkeys; a person who lost both starts over with a new identity (§10), which project admins accept only after comparing a safety code (§14.3). This is the one change of 1.4 that is not additive: there is no compatibility path (no installation held real data; development databases are reset);
+- **device approval** (§11.6): a trusted device hands the bundle key to a new device of the same account through the server, after the person compares a 6-digit code on both, with the HPKE purpose `device-approval` (§6.1); the new device then adds its own device slot as a signed bundle update (§11.5).
+
+What was written before 1.4 stays readable, except bundles with recovery slots. What was written before 1.3 stays readable too: version 1 output signatures keep verifying (§6.2), and nothing of 1.0 to 1.2 changes meaning. Exports and jobs created before 1.3 carry no statement, so export workers and processors refuse them; they run again when created or triggered again, as unbound parameters did in 1.2. A log that uses one ID for two kinds no longer replays; honest clients draw invitation and processor IDs at random (§7), so only a server could have made one.
 
 Reference implementations: `packages/crypto` (TypeScript) and `yggdrasil_processor.crypto` in `sdk/python-processor` (Python). The Python SDK implements what a processor needs: all of part 1 (version 1.1 included), and from part 2 the signed log (§13–§14) with its trust anchors, epoch secrets and the wrap chain (§12); it also verifies bundle updates (§11.5) for the server. Test vectors: [`vectors/`](vectors), described in §9, §9.1 and §16.
 
@@ -53,7 +58,6 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | `HKDF` | HKDF-SHA256 (RFC 5869) with a 32-byte output; an empty salt means the RFC default | WebCrypto (TS), pyca `cryptography` (Python) |
 | `SIG` | Ed25519 (RFC 8032, pure), libsodium's strict verification | libsodium (TS), PyNaCl (Python) |
 | AES-GCM | AES-256-GCM with a 12-byte IV and a 16-byte tag, for device slots (§11.2) and the index cache (§10.3) | WebCrypto |
-| BIP39 | BIP-0039 English word list, 24 words for 256 bits of entropy, for recovery codes (§11.3) | `@scure/bip39` |
 
 Nothing else is used. Random bytes come from the platform CSPRNG (`randombytes_buf`, `crypto.getRandomValues`, `os.urandom`).
 
@@ -188,7 +192,6 @@ A = "YGG1" ‖ u8(len(type)) ‖ type ‖ objectId ‖ u32be(revision)
 | `bound-export-parameters` | an export's parameters since 1.2, bound to the export and its destination (§4.3) | the `id` of its `GrantedPayload` |
 | `export-link` | an export's download link token (and, for a protected link, its code on a second line), sealed for the project's admins (`specs/export/api-v1.md` §2) | the export ID |
 | `key-bundle` | a user's identity private keys (§11.1) | the user ID |
-| `key-slot-recovery` | a bundle key wrapped under a recovery-code slot key (§11.2) | the slot ID |
 | `key-slot-passkey-prf` | a bundle key wrapped under a passkey PRF slot key (§11.2) | the slot ID |
 | `key-slot-device` | the AAD of a device slot, which uses AES-GCM rather than the AEAD (§11.2) | the slot ID |
 | `trust-store` | a client's local trust state, under the trust-store key (§10.1) | the project ID for a project's log state, the user ID for state across projects |
@@ -302,6 +305,7 @@ info = "YGG1" ‖ u8(len(purpose)) ‖ purpose ‖ subjectId ‖ u32be(epoch) �
 | `epoch-chain` | the epoch private key `sk_e` (§12.4) | the next epoch's public key `pk_{e+1}` | the project ID | `e` |
 | `bound-object-key-grant` (1.1) | as `object-key-grant`, bound to the project's log root | the processor's X25519 key | the object ID | the object's epoch |
 | `bound-epoch-key` (1.1) | an epoch private key `sk_e` for a full-project processor, bound to the project's log root | the processor's X25519 key | the project ID | `e` |
+| `device-approval` (1.4) | a key bundle's bundle key `BK`, handed to a new device of the account (§11.6) | the new device's ephemeral X25519 key | the approval request ID | 1 |
 | `export-key-grant` (1.2) | an object key granted for one export: an input's key, or the key of the export's parameters (§4.3); bound to the project's log root and the export ID | the export worker's X25519 key | the object ID | the object's epoch |
 
 **Bound purposes (1.1).** For the two bound purposes, `info` ends with the project's log root (§14.1, 32 bytes):
@@ -435,7 +439,7 @@ Every user has an **identity**: an X25519 key pair for receiving keys (HPKE reci
 - **Identity secret:** `x25519 private key (32) ‖ ed25519 seed (32)`, 64 bytes. The Ed25519 key pair is derived from its seed as RFC 8032 specifies.
 - The Ed25519 key signs log records (§13), bundle updates (§11.5) and, since 1.3, export and job statements (§6.3, `"YGG1-EXPORT"` and `"YGG1-JOB"`), and nothing else. A processor's Ed25519 key signs its outputs (§6.2, `"YGG1-OUT"`) and nothing else. A future use MUST sign messages with a leading domain string different from `"YGG1-REC"`, `"YGG1-BUNDLE"`, `"YGG1-OUT"`, `"YGG1-EXPORT"` and `"YGG1-JOB"`, and none of them a prefix of another.
 
-A user who loses every way to unlock gets a new identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3).
+A user who loses every way to unlock gets a new identity: since 1.4 they start over themselves, signed in with an email code, or an operator resets the identity (spec §8 option D). Projects learn the new keys only through a confirmed key change (§14.3), in which an admin compares a safety code with the person: with the email code the only factor of sign-in, that comparison is what stops someone who took over the mailbox (§14.4).
 
 ### 10.1 Trust-store key
 
@@ -536,7 +540,6 @@ A slot is `(kind, slotId, wrapped)`: `slotId` is a UUIDv7 chosen by the client, 
 
 | Kind | Slot key | `wrapped` |
 | --- | --- | --- |
-| `recovery` | from a 24-word recovery code (§11.3) | `smallObject(key = slot key, plaintext = BK, type = "key-slot-recovery", objectId = slotId)` |
 | `passkey-prf` | from a WebAuthn PRF output (§11.3) | `smallObject(key = slot key, plaintext = BK, type = "key-slot-passkey-prf", objectId = slotId)` |
 | `device` | a non-extractable AES-GCM-256 `CryptoKey` kept by the client | `u8(1) ‖ iv ‖ AES-GCM(deviceKey, iv, A, BK)` |
 
@@ -544,9 +547,6 @@ For a device slot, `iv` is 12 random bytes and `A` is the small-object AAD of §
 
 ### 11.3 Slot keys
 
-- **Recovery code.** 24 words of the BIP-0039 English list, encoding 256 bits of entropy `E` with its 8-bit checksum. A reader lowercases the code and splits it on whitespace; an unknown word, a word count other than 24 or a bad checksum is `invalid-argument`. The slot key is
-  `HKDF(ikm = E, salt = empty, info = "YGG1 key-slot recovery" ‖ slotId)`.
-  The code carries 256 bits of entropy, so no password stretching is needed.
 - **Passkey PRF.** The client evaluates the WebAuthn PRF extension with the first input `"YGG1 passkey-prf"` (16 ASCII bytes) and gets a 32-byte output `P`. The slot key is
   `HKDF(ikm = P, salt = credentialId, info = "YGG1 key-slot passkey-prf" ‖ slotId)`,
   where `credentialId` is the raw credential ID (1 to 1023 bytes).
@@ -558,7 +558,7 @@ The server stores, per user, the public identity, the bundle, and per slot its k
 
 ### 11.5 Bundle updates
 
-Once an account has a public identity, a change to its bundle or slots (adding or removing a way to unlock, a new recovery code) is signed by the identity, so that a session alone (an email code) cannot replace or wipe them. The first bundle of an identity carries no signature: nothing is stored to sign with. Changing the public identity itself is not an update; it takes an identity reset (§10).
+Once an account has a public identity, a change to its bundle or slots (adding or removing a way to unlock, a device approved by another, §11.6) is signed by the identity, so that a session alone (an email code) cannot replace or wipe them. The first bundle of an identity carries no signature: nothing is stored to sign with. Changing the public identity itself is not an update; it takes an identity reset (§10).
 
 A set of keys `k` (the public identity, the bundle and its slots, as the server stores them) has a canonical encoding and a digest:
 
@@ -581,6 +581,23 @@ message = "YGG1-BUNDLE" ‖ u8(1) ‖ userId ‖ D(p) ‖ D(k)
 The server stores `k` only if `σ` verifies under the stored `ed25519` (`authentication-failed`), `D(p)` is the digest of what it stores at that moment and `k` keeps the stored public keys. Binding `D(p)` makes a signature good for one transition only: it cannot be replayed once the keys have changed, nor applied to keys the signer never saw. The message starts with a different domain string than a log record's (`"YGG1-REC"`, §13.1), so neither can stand for the other.
 
 Restored keys (note, 1.2; review finding G2-I4): "once the keys have changed" holds only while the stored keys never return to an earlier state. A server that puts back keys an update replaced (the reference server's `ygg-admin restore-keys`, or a database rollback) makes every update signed from those keys verify again, so whoever kept such an update can re-apply it. It re-applies a transition the identity signed, never a new one. Nothing in the format detects it; the reference server records each restore in the instance audit chain (`user.keys-restore`).
+
+### 11.6 Device approval (1.4)
+
+A device that cannot unlock (a new browser, no passkey) gets the bundle key from a trusted device of the same account. The server relays four messages and sees only public values and one HPKE ciphertext. Let `N` be the new device, `T` the trusted one, `userId` the account and `requestId` a UUIDv7 that `N` draws.
+
+1. `N` generates an ephemeral X25519 key pair `(skN, pkN)` and sends `requestId` with the **commitment**
+   `C = H("YGG1-APPROVE" ‖ u8(1) ‖ userId ‖ requestId ‖ pkN)`.
+   The server gives the request a short code to type and `N` shows it with a QR code of a link that carries it.
+2. `T` (unlocked, the person types the code or opens the link) reads `C` and only then draws a 32-byte **nonce** `r` and sends it.
+3. `N` reads `r` and only then reveals `pkN`.
+4. `T` reads `pkN` and MUST check it against `C` (`authentication-failed`). Both devices show the **verification code**
+   `u32be(H("YGG1-APPROVE" ‖ u8(2) ‖ userId ‖ requestId ‖ pkN ‖ r)[0..4]) mod 10⁶`, as six decimal digits with leading zeros.
+5. Only when the person confirms on `T` that both codes match, `T` sends
+   `wrapped = HPKE.seal(pkN, BK, purpose = "device-approval", subject = requestId, epoch = 1)` (§6.1).
+6. `N` opens `wrapped` with `skN` and opens the bundle with `BK` (§11.1, which checks the published identity). It creates its own `device` slot and stores it as a bundle update signed by the identity it now holds (§11.5), then forgets `skN`.
+
+The order is what makes six digits enough: a server that puts its own key `pkS` in place of `pkN` must commit to it before it sees `r`, and must choose the nonce it shows `N` before it sees `pkN`, so it cannot steer either device's code; two different keys show the same code with probability 10⁻⁶ per attempt. The person must compare the codes on both screens. The new device learns the bundle key, so it can open every copy of the bundle, as any slot can (§11.5, architecture §16); approving a device is giving it the identity.
 
 ## 12. Project epochs
 
@@ -724,7 +741,7 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 - **Automatic wraps.** An admin's client MAY sign a `member-key` record and wrap the current epoch key without asking only for a `pending` invitation whose invitee keys it has never seen before, in any project.
 - **Key changes.** Any other new key for a known person (an identity reset, keys a client has seen for someone else) needs an explicit confirmation by an admin who compared safety codes with that person out of band (since 1.2 the project safety code, §15.1). Only then does the client sign a `member-key` record (architecture §15, deviation 2).
 - Clients SHOULD show every key change they replay, naming the admin who signed it.
-- **Key changes do not rotate (note, 1.3; review finding R1-L3).** Only removals rotate the epoch (§12.5). After a `member-key` record replaces a member's keys, the old X25519 key still opens the stored wrap of the current epoch, so whoever holds the old keys (an identity is often reset because they were exposed: a lost trusted device, a leaked recovery code) keeps reading what is written until the next rotation. An admin's client that confirms a key change SHOULD offer to rotate the epoch at once and say why; the format does not require it, since a reset after a lost recovery code exposes nothing. Any admin may append an `epoch` record at any time.
+- **Key changes do not rotate (note, 1.3; review finding R1-L3).** Only removals rotate the epoch (§12.5). After a `member-key` record replaces a member's keys, the old X25519 key still opens the stored wrap of the current epoch, so whoever holds the old keys (an identity is often reset because they were exposed: a lost trusted device) keeps reading what is written until the next rotation. An admin's client that confirms a key change SHOULD offer to rotate the epoch at once and say why; the format does not require it, since a person who starts over after a cleared browser exposed nothing. Any admin may append an `epoch` record at any time.
 
 ### 14.4 Limits
 
@@ -732,6 +749,7 @@ Replay is all-or-nothing: on any error the replayer keeps the state it had befor
 - A new member trusts the log on first contact, so the server could show them a forged project with admins of its own, or a forged history that admits the real admins with their real keys. Comparing a project safety code (§15.1) with a known admin detects either, as it does the reverse; comparing identity safety codes detects only the first (G2-H1). Until the member compares one, the first contact is unchecked.
 - An admin can sign anything the log allows, including removing other admins.
 - The server can withhold the newest records. A client cannot detect that alone, but it never accepts a history that rewrites what it has already replayed.
+- Since 1.4 the email code alone signs a person in, and a signed-in person can start over with a new identity (§10), so whoever controls the mailbox (or the server, which runs the email sign-in) can give an account new keys at any time. They open nothing until an admin confirms the key change (§14.3) after comparing a safety code with the person out of band: the safety code is the second factor against an email takeover, and an admin who confirms without comparing it gives the project key to whoever holds the mailbox. The reference server also tells the account's other sessions and its email address whenever its keys are replaced.
 - An identity reset (§10, §11.5) gives the account a new identity, which opens none of the trust entries the old one sealed (§10.1): every project is a first contact again for that account, with the same limits as a new member's until it compares a project safety code (review finding G2-L6).
 - Processors keep no per-row revision state between jobs (the reference SDK persists only its trust pin), so each job is a first sight of every row's metadata revision: the server can serve them an older revision whose binding still holds (§4.1; G2-L6).
 - `invitation` records carry the invitee's email, so everyone who reads the log (every member and every processor) sees the email of every invitee. Version 1.1 keeps this (decided in WP-46): a salted hash would still be open to a dictionary search by anyone who holds the log, the server knows the emails anyway, and records already signed cannot be rewritten.
@@ -763,7 +781,8 @@ code = as in §15, from d
 
 Like the part 1 vectors (§9), these are generated by `packages/crypto/scripts/gen-key-vectors.ts`. The TypeScript implementation checks all of them. The Python SDK checks `keys-epochs.json` and `keys-log.json`, which cover what a processor does, and `keys-bundle-updates.json`, which the server verifies with it; it implements neither the bundles themselves nor safety codes (processors compare none, §14.2).
 
-- **`keys-bundles.json`:** a user ID, the identity secret and public keys, the bundle key, nonce and `bundle`, and one slot of each kind with its secret (`code`; `prfOutput` and `credentialId`; or the raw `deviceKey`), the derived `slotKey` where there is one, the `nonce` or `iv`, and `wrapped`. `negative[]` unlocks slot `slot` with overrides (`code`, `prfOutput`, `credentialId`, `deviceKey`, `wrapped`, `slotId`, `bundle`, `userId`, `publicKeys`) and expects `error`.
+- **`keys-bundles.json`:** a user ID, the identity secret and public keys, the bundle key, nonce and `bundle`, and one slot of each kind with its secret (`prfOutput` and `credentialId`, or the raw `deviceKey`), the derived `slotKey` where there is one, the `nonce` or `iv`, and `wrapped`. `negative[]` unlocks slot `slot` with overrides (`prfOutput`, `credentialId`, `deviceKey`, `wrapped`, `slotId`, `bundle`, `userId`, `publicKeys`) and expects `error`. Since 1.4 it has no recovery slot.
+- **`keys-device-approval.json` (1.4):** the approval of §11.6 for the bundle key of `keys-bundles.json`: `userId`, `requestId`, the new device's `privateKey` and `publicKey`, the `commitment`, the trusted device's `nonce`, the verification `code`, and `sealed` (fixed ephemeral key `ephemeralIkm`, as in `hpke.json`); `codes[]` the code another key or nonce gives; `negative[]` opens `sealed` with another request, recipient or bytes and expects `error`. Python checks the commitment and the HPKE part.
 - **`keys-epochs.json`:** a project ID, three epochs with their key pairs, `secret` and an object key derived from it, a recipient key pair, and the recipient's `wrap` of epoch 3 with its chain. HPKE ephemeral keys are fixed through `ephemeralIkm`, as in `hpke.json`. `negative[]` overrides `wrap`, `recipientPrivateKey`, `projectId` or `epochPublicKeys` (epoch → public key) and expects `error`.
 - **`keys-log.json`:** a project log of 18 records exercising every record type: `entries[]` with `record`, `signature`, `hash` and the decoded `fields` (bytes in hex, IDs as strings, an empty `id?` as `null`), and the `state` they replay to (the log state of §14.1; since 1.3 with `formerMembers` and the removed processor's `removedEpoch`). `negative[]` replays the first `prefix` entries and then `extra` (as a second batch when `incremental`, whose failure MUST leave the first state unchanged), optionally against a pinned `root`, and expects `error`; since 1.3 it includes an invitation, a member and a processor whose ID the log already used for another kind (R1-M2).
 - **`keys-bundle-updates.json`:** a user ID, the signer's identity (`signerSecret` and public keys), the stored keys `previous` and the new keys `next` (each with `x25519`, `ed25519`, `bundle` and `slots[]` of `kind`, `id`, `wrapped` and `credentialId` or `null`, listed in an order other than the canonical one), their `encoding` and `digest`, the `message` and the `signature`. `negative[]` verifies an update with overrides (`signerPublicKey`, `previous`, `next`, `userId`, `signature`) and expects `error`; `invalid[]` lists keys whose encoding MUST fail with `invalid-argument`.

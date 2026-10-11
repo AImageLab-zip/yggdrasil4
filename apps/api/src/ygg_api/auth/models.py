@@ -18,6 +18,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     String,
+    UniqueConstraint,
     func,
     true,
 )
@@ -33,7 +34,6 @@ class UserStatus(StrEnum):
 
 
 class SlotKind(StrEnum):
-    RECOVERY = "recovery"
     PASSKEY_PRF = "passkey-prf"
     DEVICE = "device"
 
@@ -82,6 +82,11 @@ class User(IdMixin, TimestampMixin, Base):
     """How many identities this account has had; an identity reset clears the keys and the
     next identity increments it."""
     keys_updated_at: Mapped[datetime | None] = _ts(nullable=True)
+    keys_replaced_at: Mapped[datetime | None] = _ts(nullable=True)
+    """When the account's identity was last replaced (started over, or reset by an operator): its
+    other sessions show a notice (WP-108)."""
+    keys_replaced_session: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    """The session that started over, which needs no notice; null after an operator's reset."""
 
     # Superadmins' console settings (WP-75).
     request_notices: Mapped[bool] = mapped_column(server_default=true(), default=True)
@@ -114,6 +119,36 @@ class KeySlot(Base):
     wrapped: Mapped[bytes] = mapped_column(LargeBinary)
     credential_id: Mapped[bytes | None] = mapped_column(LargeBinary)
     """Raw WebAuthn credential ID of a passkey-prf slot."""
+
+
+class DeviceApproval(Base):
+    """A new device's request for the bundle key from a trusted device of the same account
+    (specs/ygg1 §11.6). Public values and one HPKE ciphertext only; expired rows are deleted."""
+
+    __tablename__ = "device_approvals"
+    __table_args__ = (UniqueConstraint("user_id", "code"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    """The request ID the new device drew, bound into its commitment and the sealed key."""
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"))
+    """The new device's session: only it reveals its key."""
+    code: Mapped[str] = mapped_column(String(16))
+    """The short code the person types on the trusted device (or opens through the QR code)."""
+    commitment: Mapped[bytes] = mapped_column(LargeBinary)
+    nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The trusted device's nonce, sent after it read the commitment."""
+    approver_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sessions.id", ondelete="SET NULL")
+    )
+    public_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The new device's ephemeral X25519 key, revealed after the nonce."""
+    wrapped: Mapped[bytes | None] = mapped_column(LargeBinary)
+    """The bundle key sealed to ``public_key`` once the person confirmed the codes match."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = _ts()
 
 
 class KeyBundleVersion(IdMixin, Base):

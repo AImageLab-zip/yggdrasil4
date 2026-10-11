@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
 import { ctSeries, newUid } from "../../../scripts/seed/synthetic.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithDevice, unlockHere } from "./helpers.ts";
 
 // Ingest resume (WP-71): an upload stopped by a reload or a crashed tab is kept in the encrypted
 // draft store; picking the same files again continues it, with no new series and only the
@@ -39,13 +39,6 @@ const isStoragePut = (route: Route) => {
   const path = new URL(request.url()).pathname;
   return request.method() === "PUT" && path.includes("/a/") && !path.startsWith("/v1/");
 };
-
-/** Unlocks on the unlock screen of a new page load of the upload page. */
-async function unlockHere(page: Page, recoveryCode: string): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
-}
 
 async function choose(page: Page, paths: string[]): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
@@ -109,9 +102,8 @@ for (const how of ["reload", "crash"] as const) {
       },
     );
 
-    const { email, recoveryCode } = project.admin;
-    await signInWithOtp(page, email);
-    await unlockWithRecoveryCode(page, recoveryCode);
+    const { email, device } = project.admin;
+    await signInWithDevice(page, email, device);
     await page.getByRole("link", { name: project.title }).click();
     await page.locator('[data-guide="project-upload"]').click();
     await choose(page, paths);
@@ -148,7 +140,7 @@ for (const how of ["reload", "crash"] as const) {
     }
     for (const route of held) await route.abort().catch(() => {});
     stage = "after";
-    await unlockHere(next, recoveryCode);
+    await unlockHere(next);
     await expect(next.locator('[data-guide="upload-notice"]')).toContainText(
       "An upload to this project stopped before it was complete.",
     );
@@ -186,7 +178,7 @@ for (const how of ["reload", "crash"] as const) {
 
     // The kept upload is gone once complete.
     await next.reload();
-    await unlockHere(next, recoveryCode);
+    await unlockHere(next);
     await expect(next.locator('[data-guide="upload-choose-files"]')).toBeVisible();
     await expect(next.locator('[data-guide="upload-notice"]')).toHaveCount(0);
   });

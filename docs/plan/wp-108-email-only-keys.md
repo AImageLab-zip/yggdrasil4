@@ -1,6 +1,6 @@
 # WP-108 · Sign-in by email code only: no recovery codes, start over, device approval
 
-- **Status:** todo
+- **Status:** done-with-followups
 - **Phase:** 2, unified (owner, 11 October 2026; absorbs item 14, trusted-device approval)
 - **Depends on:** WP-79
 - **Spec:** §8 (keys and recovery), §9 (sign-in), §4; YGG1 §11 (key bundles and slots), §11.5 (bundle updates), §14 (trust); `docs/architecture.md` §4, §16, §17; `docs/security/threat-model.md`
@@ -40,4 +40,23 @@ Institutional SSO (dropped).
 
 ## Handoff notes
 
-(to fill in)
+**What exists now**
+
+- **Format (YGG1 1.4, contracts release 1.5.0):** the `recovery` slot kind and `key-slot-recovery` are withdrawn (§11.2, §11.3; the §11.5 encoders of both languages reject the kind); device approval is §11.6 with the HPKE purpose `device-approval` (§6.1). `packages/crypto/src/approval.ts` (`approvalCommitment`, `checkApprovalCommitment`, `approvalCode`, `sealApproval`, `openApproval`) and `openBundle` in `bundle.ts`. Vectors: `keys-bundles.json` without the recovery slot, `keys-bundle-updates.json` (a second device's slot; `invalid[]` gains `withdrawn-recovery-kind`), new `keys-device-approval.json` (TypeScript checks all of it; Python the commitment and the HPKE part, `test_crypto_keys.py`). `@scure/bip39` is gone from the workspace; `uqr` (QR encoding) is new in the web app.
+- **API:** migration 0029 (recovery slots deleted, `ck_key_slots_kind` without it, `users.keys_replaced_at` and `keys_replaced_session`, table `device_approvals`). `auth/approvals.py`: `POST /v1/me/device-approvals` (new device: client-chosen UUIDv7 ID and commitment; answers an 8-character Crockford base32 code; 10 minutes; at most 5 pending), `POST …/lookup` (by code), `GET …/{id}`, `POST …/{id}/nonce` (another session, once), `POST …/{id}/reveal` (the requesting session, after the nonce; the commitment is checked), `POST …/{id}/approve` (the session that sent the nonce, after the reveal), `DELETE …/{id}`; housekeeping deletes expired rows. `auth/keys.py`: `POST /v1/me/keys/start-over` (new identity with `previous`, unsigned; runs `reset_identity(…, started_over_in=session)`, which keeps the account's sessions). `reset_identity` now also deletes pending approvals, sets `keys_replaced_*` and queues `auth.send_keys_notice` (`auth/notices.py`) whenever an identity existed. `GET /v1/me` has `keysReplacedAt` for sessions that began before a replacement, except the one that started over. Authz sweep gates for the eight new operations (all `Gate.USER`).
+- **Web:** `keys/KeySetup.tsx` sets up without a prompt (worker `setUp`: device slot, plus a handed-over passkey output); `keys/Unlock.tsx` offers this device, a passkey, "Approve from another device" (`keys/AskApproval.tsx`, QR code `keys/QrCode.tsx` of `/security?approve=<code>`) and "I lost my keys: start over" (`keys/StartOver.tsx`); the Security page has "Approve a new device" (`keys/ApproveDevice.tsx`, the `approve` search parameter fills the code) and no recovery code; `keys/KeysReplaced.tsx` (polled in `shell/Layout.tsx`) shows the notice, locks the tab once per replacement and refetches the bundle; `KeyGate` treats keys of another identity as locked. Worker (`crypto/service.ts`): `setUp`, `startOver`, `askApproval`, `revealApproval`, `finishApproval`, `dropApproval`, `answerApproval`, `checkApproval`, `approve`; `startSetup`, `finishSetup`, `newRecoveryCode` and the `recovery` unlock method are gone. `RecoveryCode.tsx` is deleted. Tours `key-setup`, `unlock`, `security` rewritten.
+- **Tooling:** `.seed/users.json` holds `{ userId, deviceSlot, deviceKey }` per account (raw AES-GCM key, base64); `scripts/seed/project.ts` (`importDeviceKey`, `person`) unlocks with it. E2E: `Account.device`, `seededDevice`, and in `helpers.ts` `holdDeviceKey` (puts the key into the browser's `ygg-keys` store), `signInWithDevice`, `unlockWithDeviceKey`, `unlockHere` (after a page load or a Lock), `unlockAgain`, `approveDevice`; `setUpKeys` now just waits for the start page.
+
+**Deviations and decisions**
+
+- The QR code carries a link to the trusted device's Security page with the code, not raw key material: a phone's camera app opens it, so the app needs no scanner. Both paths (QR and typed code) use the same commit-then-nonce-then-reveal protocol and 6-digit comparison, so the server cannot steer the codes (§11.6).
+- Starting over keeps the account's other sessions (an operator's reset still ends them all), so the notice reaches them; the notice locks the old identity's keys in those tabs. The notice's per-browser state (locked once, dismissed) is a timestamp in localStorage.
+- Development data has no compatibility path: on an existing development database `make seed` stops with "reset the development database" when the accounts' keys do not match `.seed/users.json` (drop the `ygg` database or its volume, `make dev-up`, `make seed`). The user's play instance (`ygg_play`) was not touched.
+- `restore-keys` re-checked: it restores versions of the same identity only; starting over deletes the kept versions as a reset does.
+
+**Follow-ups**
+
+- The approval and the notice poll (1.5 s while waiting, 60 s for the notice); a push channel would be quicker but is not needed.
+- `make smoke` and `deploy/restore-drill.sh` were updated (device key instead of recovery code) but not run in this session.
+- The landing page's wording was updated in place; the redesign is WP-109.
+

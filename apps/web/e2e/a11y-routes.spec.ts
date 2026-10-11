@@ -17,11 +17,12 @@ import { expectNoViolations } from "./axe.ts";
 import { API_PORT, WEB_URL } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
 import {
+  holdDeviceKey,
   readOtp,
   signInAsSuperadmin,
   signInWithOtp,
   uniqueEmail,
-  unlockWithRecoveryCode,
+  unlockWithDeviceKey,
 } from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
@@ -122,7 +123,7 @@ test("axe on every member route, with content", async ({ page }) => {
     },
   );
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   const base = `/projects/${project.id}`;
 
   await visit(page, "/", page.getByRole("heading", { name: "Projects" }));
@@ -230,8 +231,10 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   test.setTimeout(180_000);
   const { project, sites } = await FreshProject.createActive("keyboard", MANIFEST, ["Modena"]);
   await project.createSeries(sites.get("Modena") ?? "", "KEY-001", "ct", "ygg.volume@1");
-  const { email, recoveryCode } = project.admin;
+  const { email, device } = project.admin;
 
+  // This browser holds the admin's device key, so the keys unlock without a step.
+  await holdDeviceKey(page, device);
   await page.goto("/sign-in");
   await tabTo(page, page.getByLabel("Email"));
   await page.keyboard.type(email);
@@ -243,17 +246,7 @@ test("keyboard only: sign in, unlock, open the workspace, answer and submit", as
   await page.keyboard.type(await readOtp(email, asked));
   await page.keyboard.press("Enter");
 
-  const recovery = page.getByRole("textbox", { name: "Recovery code" });
-  await expect(recovery).toBeVisible({ timeout: 20_000 });
-  await tabTo(page, recovery);
-  await page.keyboard.type(recoveryCode);
-  await tabTo(page, page.getByRole("button", { name: "Unlock with recovery code" }));
-  await page.keyboard.press("Enter");
-  const notNow = page.getByRole("button", { name: "Not now" });
-  await tabTo(page, notNow);
-  await page.keyboard.press("Enter");
-
-  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible({ timeout: 20_000 });
   await tabTo(page, page.getByRole("link", { name: project.title }));
   await page.keyboard.press("Enter");
   const workspace = page.locator('[data-guide="project-workspace"]');

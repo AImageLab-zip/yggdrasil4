@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { photoPng } from "@yggdrasil/scripts/synthetic";
 import { FreshProject } from "../e2e/fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "../e2e/helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "../e2e/helpers.ts";
 import { enableViewerHooks, viewerHook } from "../e2e/viewer.ts";
 import { recordCspViolations, smoke } from "./stack.ts";
 
@@ -27,10 +27,10 @@ test("a member signs in, uploads a photo and views it, under the production CSP"
   const file = testInfo.outputPath("lesion.png");
   writeFileSync(file, photoPng());
 
-  // Sign in with a code from the email, unlock with the recovery code and trust this browser
-  // (its device key unlocks again after a reload).
+  // Sign in with a code from the email on a browser that holds the admin's device key, which
+  // unlocks the keys (and again after a reload).
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   expect(new URL(page.url()).origin).toBe(new URL(smoke.appUrl).origin);
 
   // Upload: the real ingest worker de-identifies the PNG; the container goes to the S3 host.

@@ -27,7 +27,13 @@ import { ok } from "../../../scripts/seed/client.ts";
 import { expectNoViolations } from "./axe.ts";
 import { apiEnv, WEB_URL } from "./env.ts";
 import { Account, FreshProject } from "./fresh.ts";
-import { accountMenu, signInWithOtp, uniqueEmail, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithOtp,
+  uniqueEmail,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 import { instrumentPlaintext, leaks } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -167,7 +173,7 @@ async function signIn(browser: Browser, account: Account, instrument = false): P
   if (instrument) await context.addInitScript(instrumentPlaintext);
   const page = await context.newPage();
   await signInWithOtp(page, account.email);
-  await unlockWithRecoveryCode(page, account.recoveryCode);
+  await unlockWithDeviceKey(page, account.device);
   return page;
 }
 
@@ -613,9 +619,7 @@ test("export: annotators and viewers see nothing of it", async ({ browser }) => 
     await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
     await expect(page.locator('[data-guide="project-export"]')).toHaveCount(0);
     await page.goto(`/projects/${project.id}/export`);
-    await page.getByRole("textbox", { name: "Recovery code" }).fill(member.recoveryCode);
-    await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-    await page.getByRole("button", { name: "Not now" }).click();
+    await unlockHere(page);
     await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
     await expect(page.locator('[data-guide="export-page"]')).toHaveCount(0);
     await page.context().close();

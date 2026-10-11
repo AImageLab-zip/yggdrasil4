@@ -188,7 +188,7 @@ async def replay(http: httpx2.AsyncClient, url: str) -> LogState:
 
 
 async def set_keys(http: httpx2.AsyncClient, identity: Identity) -> None:
-    slot = {"id": str(uuid.uuid7()), "kind": "recovery", "wrapped": b64(b"wrapped")}
+    slot = {"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(b"wrapped")}
     body = {
         "x25519": b64(identity.x25519),
         "ed25519": b64(identity.ed25519),

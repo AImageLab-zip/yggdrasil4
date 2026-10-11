@@ -10,11 +10,12 @@ import {
   letters,
   NOTICE_SUBJECT,
   readMail,
+  setUpKeys,
   signInAsSuperadmin,
   signInWithOtp,
   submitRequest,
   uniqueEmail,
-  unlockWithRecoveryCode,
+  unlockWithDeviceKey,
 } from "./helpers.ts";
 
 // The superadmin console (WP-33): a superadmin signs in with a passkey and acts on fresh projects,
@@ -43,7 +44,7 @@ async function openProject(page: Page, title: string): Promise<void> {
 async function memberPage(browser: Browser, project: FreshProject): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}`);
   await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
   return page;
@@ -278,7 +279,7 @@ test("signing out all of a user's sessions ends them in their browser", async ({
   const email = createUser(uniqueEmail());
   const user = await (await browser.newContext()).newPage();
   await signInWithOtp(user, email);
-  await expect(user.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(user);
 
   await signInAsSuperadmin(page);
   await openUser(page, email);
@@ -295,7 +296,7 @@ test("signing out all of a user's sessions ends them in their browser", async ({
   await user.reload();
   await expect(user).toHaveURL(/\/sign-in/);
   await signInWithOtp(user, email);
-  await expect(user.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
+  await setUpKeys(user);
   await user.context().close();
 });
 

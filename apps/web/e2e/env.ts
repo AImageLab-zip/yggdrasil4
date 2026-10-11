@@ -60,5 +60,5 @@ export const EXPORT_WORKER_TOKEN =
     .exec(readFileSync(new URL("../../../deploy/dev.env", import.meta.url), "utf8"))?.[1]
     ?.trim() ?? "";
 
-/** Recovery codes of the accounts `make seed` creates in the E2E database (`seed.setup.ts`). */
+/** Device keys of the accounts `make seed` creates in the E2E database (`seed.setup.ts`). */
 export const SEED_DIR = new URL("../../../.seed/e2e", import.meta.url).pathname;

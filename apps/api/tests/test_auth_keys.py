@@ -30,7 +30,7 @@ def keys(**overrides: Any) -> dict[str, Any]:
         "ed25519": b64(os.urandom(32)),
         "bundle": b64(os.urandom(120)),
         "slots": [
-            {"id": str(uuid.uuid7()), "kind": "recovery", "wrapped": b64(os.urandom(72))},
+            {"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(os.urandom(61))},
             {"id": str(uuid.uuid7()), "kind": "device", "wrapped": b64(os.urandom(61))},
             {
                 "id": str(uuid.uuid7()),
@@ -322,7 +322,7 @@ async def test_restore_keys_brings_back_the_previous_keys(
     identity = Identity()
     await http.put("/v1/me/keys", json=identity_keys(identity))
     before = (await http.get("/v1/me/keys")).json()
-    lost = identity_keys(identity)  # a recovery code the person did not keep
+    lost = identity_keys(identity)  # a device the person lost
     assert (
         await http.put("/v1/me/keys", json=signed_change(identity, user_id, before, lost))
     ).status_code == 200

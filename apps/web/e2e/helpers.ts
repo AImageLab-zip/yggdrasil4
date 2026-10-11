@@ -220,61 +220,119 @@ export async function signInWithOtp(page: Page, email: string): Promise<void> {
 }
 
 /**
- * Unlocks the keys with a recovery code on the unlock screen, then trusts this browser (so a
- * reload unlocks again) or not, and waits for the start page.
+ * A device key as `.seed/users.json` and `Account` keep it: the account, its device slot and the
+ * raw AES-GCM key (base64) that a trusted browser holds non-extractable in IndexedDB.
  */
-export async function unlockWithRecoveryCode(
-  page: Page,
-  code: string,
-  { trust = false } = {},
-): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(code);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: trust ? "Trust this device" : "Not now" }).click();
+export interface DeviceKey {
+  readonly userId: string;
+  readonly deviceSlot: string;
+  readonly deviceKey: string;
+}
+
+/**
+ * Makes this browser a trusted device of `key`'s account: puts the device key into the crypto
+ * worker's IndexedDB store (`ygg-keys`, `device-keys`), as setup or an approval would have. Opens
+ * the sign-in page first when the page is not on the app's origin yet.
+ */
+export async function holdDeviceKey(page: Page, key: DeviceKey): Promise<void> {
+  if (!page.url().startsWith("http")) await page.goto("/sign-in");
+  await page.evaluate(async ({ userId, deviceSlot, deviceKey }) => {
+    const raw = Uint8Array.from(atob(deviceKey), (c) => c.charCodeAt(0));
+    const cryptoKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("ygg-keys", 1);
+      request.onupgradeneeded = () =>
+        request.result.createObjectStore("device-keys", { keyPath: "userId" });
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("device-keys", "readwrite");
+      tx.objectStore("device-keys").put({ userId, slotId: deviceSlot, key: cryptoKey });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, key);
+}
+
+/**
+ * Signs in on a browser that holds `key`, whose keys then unlock by themselves, and waits for the
+ * start page.
+ */
+export async function signInWithDevice(page: Page, email: string, key: DeviceKey): Promise<void> {
+  await holdDeviceKey(page, key);
+  await signInWithOtp(page, email);
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 }
 
 /**
- * Completes first-time key setup from the setup screen and waits for the start page. Returns the
- * recovery code.
+ * On the unlock screen of a browser that holds no device key: gives it `key` and reloads, so the
+ * keys unlock by themselves, and waits for the start page.
  */
-export async function setUpKeys(
-  page: Page,
-  { passkey = false, trustDevice = true } = {},
-): Promise<string> {
-  await expect(page.getByRole("heading", { name: "Set up your keys" })).toBeVisible();
-  if (passkey) {
-    await page.getByRole("button", { name: "Add a passkey" }).click();
-    await expect(page.getByText("This passkey unlocks your keys.")).toBeVisible();
-  }
-  if (!trustDevice) await page.getByText("Trust this device").click();
-  await expect(page.getByRole("checkbox", { name: "Trust this device" })).toBeChecked({
-    checked: trustDevice,
-  });
-  await page.getByRole("button", { name: "Continue" }).click();
-  const code = await writeDownRecoveryCode(page);
+export async function unlockWithDeviceKey(page: Page, key: DeviceKey): Promise<void> {
+  await holdDeviceKey(page, key);
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
-  return code;
 }
 
-/** Reads a recovery code that is shown, then confirms it with the words asked for. */
-export async function writeDownRecoveryCode(page: Page): Promise<string> {
-  const wordList = page.locator('[data-guide="recovery-word"]');
-  await expect(wordList).toHaveCount(24);
-  const words = await wordList.allTextContents();
-  await page.getByRole("button", { name: "I have written it down" }).click();
-  // Required labels end with a marker that is hidden from the accessible name.
-  const labelList = page.locator("label", { hasText: /^Word \d+\*?$/ });
-  await expect(labelList).toHaveCount(3);
-  const labels = await labelList.allTextContents();
-  for (const label of labels) {
-    const position = Number(/\d+/.exec(label)?.[0]);
-    await page
-      .getByRole("textbox", { name: `Word ${position}`, exact: true })
-      .fill(words[position - 1] ?? "");
-  }
-  await page.getByRole("button", { name: "Confirm" }).click();
-  return words.join(" ");
+/** After a manual lock, unlocks again with this browser's device key. */
+export async function unlockAgain(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Unlock with this device" }).click();
+}
+
+/**
+ * Unlocks this page if it asks: a page load unlocks by itself with the held device key, while a
+ * tab locked by hand (Lock, here or in another tab) waits for "Unlock with this device".
+ */
+export async function unlockHere(page: Page): Promise<void> {
+  const ask = page.getByRole("button", { name: "Unlock with this device" });
+  const screen = page.getByRole("heading", { name: "Unlock your keys" });
+  const unlocking = page.getByText("Unlocking…");
+  await expect
+    .poll(
+      async () =>
+        (await ask.isVisible()) || (!(await screen.isVisible()) && !(await unlocking.isVisible())),
+    )
+    .toBe(true);
+  if (await ask.isVisible()) await ask.click();
+}
+
+/**
+ * Approves `fresh`, a browser on its unlock screen, from `trusted`, a browser of the same account
+ * that holds its keys (specs/ygg1 §11.6): `fresh` shows a QR code, whose link `trusted` opens;
+ * both show the same verification code, and `trusted` confirms. Leaves `fresh` unlocked.
+ */
+export async function approveDevice(trusted: Page, fresh: Page): Promise<void> {
+  await fresh.getByRole("button", { name: "Approve from another device" }).click();
+  const qr = fresh.locator('[data-guide="ask-approval"] svg[data-url]');
+  await expect(qr).toBeVisible();
+  const link = (await qr.getAttribute("data-url")) ?? "";
+  expect(link).toMatch(/\/security\?approve=[0-9A-Z]{8}$/);
+  await trusted.goto(link);
+  const panel = trusted.locator('[data-guide="approve-device"]');
+  await expect(panel.getByRole("textbox", { name: "Code shown on the new device" })).toHaveValue(
+    link.slice(-8),
+  );
+  await panel.getByRole("button", { name: "Continue" }).click();
+  const theirs = fresh.locator('[data-guide="approval-verification"]');
+  await expect(theirs).toHaveText(/^\d{6}$/);
+  await expect(panel.locator('[data-guide="approve-device-verification"]')).toHaveText(
+    (await theirs.textContent()) ?? "",
+  );
+  await panel.getByRole("button", { name: "The codes match" }).click();
+  await expect(trusted.getByText("The new device can now unlock your keys")).toBeVisible();
+}
+
+/**
+ * First sign-in: the keys are set up without a prompt, trusted to this browser. Waits for the
+ * start page.
+ */
+export async function setUpKeys(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 }
 
 /** Opens the account menu and picks `item`. */

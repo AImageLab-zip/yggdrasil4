@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 
 // Edits after publishing (spec §6, §11; WP-16b): an admin edits the published manifest as the
 // next version's draft, sees its changes, and publishes it unless it orphans annotations. Labels,
@@ -93,7 +93,7 @@ test("published manifests are edited as the next version and checked for orphans
 
   const page = await (await browser.newContext()).newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   await openManifest(page, project);
 
   // Version 1 is shown read-only until an edit starts.
@@ -253,7 +253,7 @@ test("form answers block removals; code displays and unused task types are edita
 
   const page = await (await browser.newContext()).newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode, { trust: true });
+  await unlockWithDeviceKey(page, project.admin.device);
   await openManifest(page, project);
 
   // Removing a form option a patient answered is blocked with its count.

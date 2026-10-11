@@ -23,7 +23,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { API_PORT } from "./env.ts";
 import { type E2eDescriptor, FreshProject } from "./fresh.ts";
-import { run as runCommand, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { run as runCommand, signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const CT = process.env.YGG_TOTALSEG_CT;
@@ -39,11 +39,9 @@ const COLORS = ["#E5484D", "#30A46C", "#0091FF", "#FFB224", "#8E4EC6", "#12A594"
 test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
 test.skip(!CT, "set YGG_TOTALSEG_CT to a public CT volume (NIfTI)");
 
-async function visit(page: Page, project: FreshProject, path: string) {
+async function visit(page: Page, _project: FreshProject, path: string) {
   await page.goto(path);
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
 }
 
 test("TotalSegmentator on a real CT: run, show and accept its proposal", async ({
@@ -94,7 +92,7 @@ test("TotalSegmentator on a real CT: run, show and accept its proposal", async (
     "Modena",
   ]);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   const report: Record<string, unknown> = {
     ct: basename(CT ?? ""),
     image: IMAGE,

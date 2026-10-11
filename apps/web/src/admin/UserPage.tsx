@@ -126,7 +126,7 @@ const messages = defineMessages({
   resetWhen: {
     id: "admin.user.resetWhen",
     defaultMessage:
-      "Use this only for someone who lost every way to unlock their keys (passkeys, trusted devices and recovery code), after verifying who they are outside this app.",
+      "Use this only for someone who lost every way to unlock their keys (passkeys and trusted devices) and cannot start over themselves, after verifying who they are outside this app. People can also start over on their own unlock screen.",
   },
   resetKeys: {
     id: "admin.user.resetKeys",
@@ -136,7 +136,7 @@ const messages = defineMessages({
   resetSetup: {
     id: "admin.user.resetSetup",
     defaultMessage:
-      "At their next sign-in they set up new keys and write down a new recovery code.",
+      "At their next sign-in their browser sets up new keys. They and the account's email address are told the keys were replaced.",
   },
   resetSessions: {
     id: "admin.user.resetSessions",

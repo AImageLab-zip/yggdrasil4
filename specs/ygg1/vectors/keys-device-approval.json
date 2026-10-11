@@ -1,0 +1,47 @@
+{
+  "description": "YGG1 device approval (specs/ygg1 §11.6, §16): commitment, verification code and the sealed bundle key. Negative vectors open `sealed` with the listed overrides; `codes` give the code another key or nonce yields.",
+  "userId": "0190f8a5-0000-7000-8000-00000000a11c",
+  "requestId": "0190f8a5-3000-7000-8000-000000000001",
+  "bundleKey": "eeecf4fb2f1912f208ffe8a4bc845a473121e21387efb39318d1748e7652420c",
+  "privateKey": "4d126f5b60701b94161c95112b5c4440c5aa5f26b0cda1acb0b1c4770f93acd4",
+  "publicKey": "f445466585e154bdf570dc3e14aaf64839270fc047a29310f703f4882158647e",
+  "commitment": "ea278ea28182d87701401a5bd8933a546347d87f4744e14d603eaf4a9bcbdf51",
+  "nonce": "56a1d3f27b42c4a26f1cb8861f6ea1c602149435945cfe81949474ba539c1ab3",
+  "code": "978270",
+  "ephemeralIkm": "4268b678e33f6beda6c645d76b859c87134f8485c3d5a5a00cfb4c595532db68",
+  "sealed": "1f57c801a226d31b7f93d542bd644ae270c152a1545455af0c76b33a98f1992a0e4dc5bd480537256b5f944124699f8bca11cbd7bd406251f8016b8a2905cf546b0ac2e0e0895b9135351c965640c5de",
+  "codes": [
+    {
+      "name": "other-public-key",
+      "publicKey": "11d79bc6874d98e0a82e4f7b72aaa8f8744acda1da2bc030f844031ae544fb06",
+      "code": "879958"
+    },
+    {
+      "name": "other-nonce",
+      "nonce": "4be833138bdce80295d21859d710da7d5e971a32473ddeb4a67b22ce7e5fdc3d",
+      "code": "358415"
+    }
+  ],
+  "negative": [
+    {
+      "name": "other-request",
+      "requestId": "0190f8a5-3000-7000-8000-000000000002",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "other-recipient",
+      "privateKey": "d7600f3a5a16e8671ecd42dd29d649776381c0ef5363927fefb32c849836f75d",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "tampered",
+      "sealed": "1f57c801a226d31b7f93d542bd644ae270c152a1545455af0c76b33a98f1992a0e4dc5bd480537256b5f944124699f8bca11cad7bd406251f8016b8a2905cf546b0ac2e0e0895b9135351c965640c5de",
+      "error": "authentication-failed"
+    },
+    {
+      "name": "truncated",
+      "sealed": "1f57c801a226d31b7f93d542bd644ae270c152a1545455af0c76b33a98f1992a0e4dc5bd480537256b5f944124699f8bca11cbd7bd406251f8016b8a2905cf546b0ac2e0e0895b9135351c965640c5",
+      "error": "malformed"
+    }
+  ]
+}

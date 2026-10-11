@@ -26,7 +26,7 @@ deploy/secrets/
 .DS_Store
 *.log
 
-# Development seed output (recovery codes of the dev accounts)
+# Development seed output (device keys of the dev accounts)
 .seed/
 
 # Pinned DICOM standard sources downloaded by `make gen` (packages/deid)

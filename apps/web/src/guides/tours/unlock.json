@@ -18,10 +18,18 @@
       ]
     },
     {
-      "anchor": "unlock-recovery",
+      "anchor": "unlock-other-device",
       "body": [
         {
-          "message": "guide.unlock.recovery"
+          "message": "guide.unlock.otherDevice"
+        }
+      ]
+    },
+    {
+      "anchor": "start-over",
+      "body": [
+        {
+          "message": "guide.unlock.startOver"
         }
       ]
     },

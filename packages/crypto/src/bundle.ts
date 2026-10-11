@@ -1,5 +1,3 @@
-import { generateMnemonic, mnemonicToEntropy } from "@scure/bip39";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { ascii, concat, hkdf, requireLength } from "./bytes.ts";
 import {
   checkDeviceKey,
@@ -23,11 +21,10 @@ import { uuidToBytes, uuidv7 } from "./uuid.ts";
 
 // Key bundles and their unlock slots (specs/ygg1 §11).
 
-export type SlotKind = "recovery" | "passkey-prf" | "device";
+export type SlotKind = "passkey-prf" | "device";
 
 /** What unlocks a slot. */
 export type SlotSecret =
-  | { readonly kind: "recovery"; readonly code: string }
   | {
       readonly kind: "passkey-prf";
       /** The 32-byte WebAuthn PRF output for the input `PRF_INPUT`. */
@@ -63,37 +60,12 @@ export interface UnlockedBundle {
 /** The first WebAuthn PRF input (`prf.eval.first`) for passkey slots. */
 export const PRF_INPUT = ascii("YGG1 passkey-prf");
 
-const RECOVERY_WORDS = 24;
-
-/** A new 24-word recovery code (BIP39, English). */
-export function generateRecoveryCode(): string {
-  return generateMnemonic(wordlist, 256);
-}
-
-/** The 32 bytes of entropy of a recovery code; anything but 24 valid words is `invalid-argument`. */
-export function recoveryEntropy(code: string): Uint8Array {
-  const words = typeof code === "string" ? code.trim().toLowerCase().split(/\s+/) : [];
-  if (words.length !== RECOVERY_WORDS) throw invalidArgument("a recovery code has 24 words");
-  try {
-    return mnemonicToEntropy(words.join(" "), wordlist);
-  } catch {
-    throw invalidArgument("not a valid recovery code");
-  }
-}
-
-/** Slot key of a recovery or passkey slot (§11.3). */
+/** Slot key of a passkey slot (§11.3). */
 export function slotKey(
-  secret: Exclude<SlotSecret, { kind: "device" }>,
+  secret: Extract<SlotSecret, { kind: "passkey-prf" }>,
   slotId: string,
 ): Promise<Uint8Array> {
   const id = uuidToBytes(slotId);
-  if (secret.kind === "recovery") {
-    return hkdf(
-      recoveryEntropy(secret.code),
-      new Uint8Array(),
-      concat(ascii("YGG1 key-slot recovery"), id),
-    );
-  }
   requireLength(secret.prfOutput, KEY_BYTES, "PRF output");
   const { credentialId } = secret;
   if (
@@ -202,7 +174,15 @@ export async function unlockBundle(
 ): Promise<UnlockedBundle> {
   const slot = bundle.slots.find((s) => s.id === slotId);
   if (!slot) throw invalidArgument(`no slot ${slotId}`);
-  const bundleKey = await openSlot(slot, secret);
+  return openBundle(bundle, await openSlot(slot, secret));
+}
+
+/**
+ * Opens a bundle with its bundle key itself, as a device approved by another one receives it
+ * (§11.6), and checks that it holds the published identity.
+ */
+export function openBundle(bundle: KeyBundle, bundleKey: Uint8Array): UnlockedBundle {
+  requireLength(bundleKey, KEY_BYTES, "bundle key");
   const plaintext = openSmallObject(bundleKey, bundle.sealed, {
     type: "key-bundle",
     objectId: bundle.userId,

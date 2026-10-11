@@ -565,7 +565,7 @@ async def test_an_identity_reset_ends_sessions_and_waits_for_a_key(
             KeySlot(
                 user_id=setup.admin_id,
                 id=uuid.uuid7(),
-                kind=SlotKind.RECOVERY,
+                kind=SlotKind.DEVICE,
                 wrapped=b"wrapped",
             )
         )

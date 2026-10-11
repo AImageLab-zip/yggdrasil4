@@ -58,8 +58,7 @@ const DESCRIPTOR = {
 
 async function project() {
   const keys = worker();
-  await keys.startSetup(uuidv7());
-  const bundle = await keys.finishSetup({ trustDevice: true, recovery: true });
+  const bundle = await keys.setUp(uuidv7());
   const log = await ProjectLog.create(person());
   await log.admit(bundle);
   const epoch = createProjectEpoch();

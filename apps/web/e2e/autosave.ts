@@ -7,7 +7,13 @@
  */
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 import type { Account } from "./fresh.ts";
-import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithOtp,
+  unlockAgain,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 export const SCENARIOS = {
   a: "closing the page without beforeunload",
@@ -39,16 +45,14 @@ export function watchErrors(context: BrowserContext): string[] {
 /** Signs in, unlocks and opens the place. */
 export async function enter(page: Page, place: Place): Promise<void> {
   await signInWithOtp(page, place.account.email);
-  await unlockWithRecoveryCode(page, place.account.recoveryCode);
+  await unlockWithDeviceKey(page, place.account.device);
   await page.goto(place.path);
   await unlockInPlace(page, place);
 }
 
 /** Unlocks on the unlock screen a page shows in place (a new page load), then waits for it. */
 export async function unlockInPlace(page: Page, place: Place): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(place.account.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await place.ready(page);
 }
 
@@ -109,6 +113,7 @@ export async function interrupt(
     case "d": {
       await change(page);
       await accountMenu(page, place.account.email, "Lock");
+      await unlockAgain(page);
       await unlockInPlace(page, place);
       return page;
     }
@@ -134,10 +139,10 @@ export async function interrupt(
     case "g": {
       const second = await context.newPage();
       await second.goto("/");
-      await unlockWithRecoveryCode(second, place.account.recoveryCode);
+      await unlockWithDeviceKey(second, place.account.device);
       await change(page);
       await accountMenu(second, place.account.email, "Lock");
-      await expect(page.getByRole("textbox", { name: "Recovery code" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
       await second.close();
       await unlockInPlace(page, place);
       return page;

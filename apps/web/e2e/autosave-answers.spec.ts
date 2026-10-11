@@ -6,7 +6,13 @@
  */
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { FreshProject } from "./fresh.ts";
-import { accountMenu, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import {
+  accountMenu,
+  signInWithOtp,
+  unlockAgain,
+  unlockHere,
+  unlockWithDeviceKey,
+} from "./helpers.ts";
 
 const MANIFEST = JSON.stringify({
   manifestVersion: 1,
@@ -56,15 +62,13 @@ const field = (page: Page) =>
 /** Signs in, unlocks and opens the patient in the workspace. */
 async function enter(page: Page): Promise<void> {
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(`/projects/${project.id}/workspace?item=${patientId}`);
   await unlockInPlace(page);
 }
 
 async function unlockInPlace(page: Page): Promise<void> {
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await expect(field(page)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -87,6 +91,7 @@ test("(d) Lock keeps a typed answer", async ({ context, page }) => {
   await enter(page);
   await field(page).fill("kept across a Lock");
   await accountMenu(page, project.admin.email, "Lock");
+  await unlockAgain(page);
   await unlockInPlace(page);
   await answerIsBack(page, "kept across a Lock");
   expect(errors).toEqual([]);
@@ -121,10 +126,10 @@ test("(g) a Lock in a second tab keeps a typed answer", async ({ context, page }
   await enter(page);
   const second = await context.newPage();
   await second.goto("/");
-  await unlockWithRecoveryCode(second, project.admin.recoveryCode);
+  await unlockWithDeviceKey(second, project.admin.device);
   await field(page).fill("kept across a Lock elsewhere");
   await accountMenu(second, project.admin.email, "Lock");
-  await expect(page.getByRole("textbox", { name: "Recovery code" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unlock with this device" })).toBeVisible();
   await second.close();
   await unlockInPlace(page);
   await answerIsBack(page, "kept across a Lock elsewhere");

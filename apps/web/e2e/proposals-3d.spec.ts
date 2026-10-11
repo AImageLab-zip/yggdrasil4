@@ -15,7 +15,7 @@ import { ORIENTATION_PNG, orientationPng } from "../../../scripts/seed/synthetic
 import { type Place, unlockInPlace, watchErrors } from "./autosave.ts";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockWithDeviceKey } from "./helpers.ts";
 import { openSeries, type Point3, uploadPhantom, volumeLoaded } from "./phantom.ts";
 import { enableViewerHooks, LOCAL_SERVICES_ARGS, viewerHook, volumeHook } from "./viewer.ts";
 
@@ -124,10 +124,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
   await project.registerProcessor("detector", DESCRIPTOR);
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await uploadPhantom(page, project, testInfo, "BOX-001");
   await page.goto("/");
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   seriesId = await openSeries(page, project);
   await page.close();
   proposal = await project.proposeAnswer(
@@ -171,7 +171,7 @@ const ctPlace = (): Place => ({
 async function enter(page: Page, place: Place): Promise<void> {
   await page.addInitScript(enableViewerHooks);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await page.goto(place.path);
   await unlockInPlace(page, place);
 }

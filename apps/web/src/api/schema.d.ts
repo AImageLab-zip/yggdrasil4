@@ -786,6 +786,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/device-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Approval
+         * @description A new device asks a trusted device of the account for the keys (step 1).
+         */
+        post: operations["me_create_approval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/device-approvals/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Approval
+         * @description A trusted device finds the request whose code the person typed (or opened by QR code).
+         */
+        post: operations["me_lookup_approval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/device-approvals/{approval_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Approval
+         * @description The request as it stands, for either device to follow.
+         */
+        get: operations["me_get_approval"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Approval
+         * @description Cancel a request (either device), or delete it once the new device has its keys.
+         */
+        delete: operations["me_cancel_approval"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/device-approvals/{approval_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description The trusted device sends the sealed bundle key, once the person confirmed the codes
+         *     match (step 4).
+         */
+        post: operations["me_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/device-approvals/{approval_id}/nonce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Nonce
+         * @description The trusted device's nonce, once it has read the commitment (step 2).
+         */
+        post: operations["me_send_nonce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/device-approvals/{approval_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Key
+         * @description The new device reveals its public key, once it has the nonce (step 3).
+         */
+        post: operations["me_reveal_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/guides": {
         parameters: {
             query?: never;
@@ -873,6 +998,31 @@ export interface paths {
          */
         put: operations["me_put_keys"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/keys/start-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Over
+         * @description Replace the account's identity with a new one, for a person who lost every way to unlock
+         *     (no trusted device, no passkey, no device to approve this one): the email code that opened
+         *     this session is all it takes, so the server cannot tell the person from someone who took over
+         *     their mailbox. Their memberships wait for an admin to confirm the new keys after comparing a
+         *     safety code with them (`awaiting_key`); the account's other sessions stay signed in and show
+         *     a notice, and its address gets one (WP-108, specs/ygg1 §10, §14.4).
+         */
+        post: operations["me_start_over"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4011,6 +4161,82 @@ export interface components {
          * @enum {string}
          */
         Destination: "host" | "worker";
+        /** DeviceApproval */
+        DeviceApproval: {
+            /**
+             * Code
+             * @description Eight characters of Crockford's base32, shown as two groups of four.
+             */
+            code: string;
+            /** Commitment */
+            commitment: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mine
+             * @description This session created the request (the new device).
+             */
+            mine: boolean;
+            /** Nonce */
+            nonce: string | null;
+            /** Publickey */
+            publicKey: string | null;
+            /** Wrapped */
+            wrapped: string | null;
+        };
+        /** DeviceApprovalKey */
+        DeviceApprovalKey: {
+            /**
+             * Wrapped
+             * @description The bundle key sealed to the revealed key, purpose `device-approval` (specs/ygg1 §6.1).
+             */
+            wrapped: string;
+        };
+        /** DeviceApprovalLookup */
+        DeviceApprovalLookup: {
+            /**
+             * Code
+             * @description The short code the new device shows; case, spaces and dashes are ignored.
+             */
+            code: string;
+        };
+        /** DeviceApprovalNonce */
+        DeviceApprovalNonce: {
+            /** Nonce */
+            nonce: string;
+        };
+        /** DeviceApprovalRequest */
+        DeviceApprovalRequest: {
+            /**
+             * Commitment
+             * @description `H("YGG1-APPROVE" ‖ u8(1) ‖ userId ‖ requestId ‖ publicKey)` (specs/ygg1 §11.6).
+             */
+            commitment: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The request ID the new device drew; its commitment and the sealed key bind it.
+             */
+            id: string;
+        };
+        /** DeviceApprovalReveal */
+        DeviceApprovalReveal: {
+            /** Publickey */
+            publicKey: string;
+        };
         /** DeviceSession */
         DeviceSession: {
             /**
@@ -5644,6 +5870,13 @@ export interface components {
              * @description Identities this account has had; it grows when keys are set after a reset.
              */
             keyGeneration: number;
+            /**
+             * Keysreplacedat
+             * @description When the account's keys were replaced (started over elsewhere, or reset by an operator)
+             *     since this session began: the app shows a notice. Null otherwise, and in the session that
+             *     started over.
+             */
+            keysReplacedAt?: string | null;
             /**
              * Passkeyrequired
              * @description The session may only register a passkey: a superadmin signed in without one.
@@ -7347,7 +7580,7 @@ export interface components {
          * SlotKind
          * @enum {string}
          */
-        SlotKind: "recovery" | "passkey-prf" | "device";
+        SlotKind: "passkey-prf" | "device";
         /** SlotRequest */
         SlotRequest: {
             /** Assets */
@@ -7363,6 +7596,29 @@ export interface components {
             expiresAt: string;
             /** Slots */
             slots: components["schemas"]["ygg_api__data__assets__Slot"][];
+        };
+        /**
+         * StartOver
+         * @description A new identity and bundle for an account that lost every way to unlock its keys.
+         */
+        StartOver: {
+            /**
+             * Bundle
+             * @description The identity secret sealed under the bundle key (a `key-bundle` small object).
+             */
+            bundle: string;
+            /** Ed25519 */
+            ed25519: string;
+            /**
+             * Previous
+             * Format: date-time
+             * @description `updatedAt` of the stored keys being replaced (409 `keys-changed` when they changed).
+             */
+            previous: string;
+            /** Slots */
+            slots: components["schemas"]["Slot-Input"][];
+            /** X25519 */
+            x25519: string;
         };
         /** StatusChange */
         StatusChange: {
@@ -9539,6 +9795,300 @@ export interface operations {
             };
         };
     };
+    me_create_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_lookup_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApprovalLookup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_get_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_cancel_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApprovalKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_send_nonce: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApprovalNonce"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_reveal_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApprovalReveal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproval"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me_get_guides: {
         parameters: {
             query?: never;
@@ -9749,6 +10299,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["KeysIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredKeys"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    me_start_over: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartOver"];
             };
         };
         responses: {

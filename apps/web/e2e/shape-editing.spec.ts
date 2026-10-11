@@ -10,7 +10,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { expectNoViolations } from "./axe.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
 import { axialThroughCentre, openSeries, type Point3, uploadPhantom } from "./phantom.ts";
 import { drawnShapes, enableViewerHooks, LOCAL_SERVICES_ARGS, volumeHook } from "./viewer.ts";
 
@@ -76,7 +76,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
   ({ project } = await FreshProject.createActive("shape-editing", MANIFEST, ["Modena"]));
   const page = await browser.newPage();
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   await uploadPhantom(page, project, testInfo, "EDIT-001");
   await page.close();
 });
@@ -85,7 +85,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 async function open(page: Page): Promise<void> {
   await page.addInitScript(enableViewerHooks);
   await signInWithOtp(page, project.admin.email);
-  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  await unlockWithDeviceKey(page, project.admin.device);
   seriesId = await openSeries(page, project);
   await axialThroughCentre(page, seriesId);
 }
@@ -241,9 +241,7 @@ test("relabel a box, cut a hole in a polygon, move shapes by two clicks and by a
   const kept = await selectors();
   expect(kept).toHaveLength(2);
   await page.reload();
-  await page.getByRole("textbox", { name: "Recovery code" }).fill(project.admin.recoveryCode);
-  await page.getByRole("button", { name: "Unlock with recovery code" }).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await unlockHere(page);
   await expect(page.locator('[data-guide="volume-viewer"]')).toHaveAttribute(
     "data-loaded",
     "true",
