@@ -140,3 +140,59 @@ it("number keys pick, toggle and clear like the inputs (spec §12)", () => {
   expect(ordinal.count(twelve)).toBe(10);
   expect(ordinal.pick(twelve, undefined, 9)).toEqual({ level: "l9" });
 });
+
+describe("consensus (WP-81)", () => {
+  const scale = [
+    { id: "low", name: "Low" },
+    { id: "mid", name: "Mid" },
+    { id: "high", name: "High" },
+  ] as [Option, Option, ...Option[]];
+
+  it("takes the majority choice, or none on a tie", () => {
+    const vote = singleChoice.consensus;
+    const config = { options: options as [Option, Option, ...Option[]] };
+    expect(
+      vote?.(
+        [{ choice: "benign" }, { choice: "malignant" }, { choice: "benign" }],
+        "majority-vote",
+        config,
+      ),
+    ).toEqual({ choice: "benign" });
+    expect(vote?.([{ choice: "benign" }, { choice: "malignant" }], "majority-vote", config)).toBe(
+      undefined,
+    );
+    expect(vote?.([{ choice: "benign" }], "median", config)).toBeUndefined();
+  });
+
+  it("keeps the options most readers chose", () => {
+    const config = { options: options as [Option, Option, ...Option[]] };
+    expect(
+      multipleChoice.consensus?.(
+        [{ choices: ["benign", "unsure"] }, { choices: ["benign"] }, { choices: ["unsure"] }],
+        "majority-vote",
+        config,
+      ),
+    ).toEqual({ choices: ["benign", "unsure"] });
+  });
+
+  it("votes yes or no", () => {
+    expect(
+      yesNo.consensus?.([{ value: true }, { value: false }, { value: false }], "majority-vote", {}),
+    ).toEqual({ value: false });
+  });
+
+  it("takes the median level by rank", () => {
+    const config = { scale };
+    const of = (...levels: string[]) => levels.map((level) => ({ level }));
+    expect(ordinalScale.consensus?.(of("low", "high", "mid"), "median", config)).toEqual({
+      level: "mid",
+    });
+    expect(ordinalScale.consensus?.(of("low", "high"), "median", config)).toBeUndefined();
+    expect(ordinalScale.consensus?.(of("high", "high"), "median", config)).toEqual({
+      level: "high",
+    });
+    expect(ordinalScale.consensus?.(of("low", "low", "high"), "majority-vote", config)).toEqual({
+      level: "low",
+    });
+  });
+});

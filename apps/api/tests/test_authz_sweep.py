@@ -244,6 +244,9 @@ GATES: dict[str, GateSpec] = {
     "annotations_delete_annotation": P.ANNOTATIONS_WRITE,
     # Accepting needs annotations.review (the sample body accepts); submitting, writing.
     "annotations_set_status": P.ANNOTATIONS_REVIEW,
+    # Task assignments (WP-81): members read them; admins set them, as part of the manifest.
+    "annotations_list_assignments": P.PROJECT_READ,
+    "annotations_set_assignment": P.MANIFEST_EDIT,
     "processors_list_processors": P.PROJECT_READ,
     "processors_get_processor": P.PROJECT_READ,
     "processors_register": P.PROCESSORS_MANAGE,

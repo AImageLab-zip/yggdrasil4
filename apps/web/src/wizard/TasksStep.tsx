@@ -2,7 +2,8 @@
  * Step 5, annotation tasks (spec §6, §11 step 5): a type from the catalog bound to a level and,
  * at the series and asset levels, to a modality entry whose descriptor lists the type (region
  * tasks name the geometry or segmentation task they refine); the type's config editor; required,
- * readers, review workflow, auto-accept, show-if; and the task's written guideline.
+ * readers, how items are assigned, independent opinions and the consensus rule (WP-81), review
+ * workflow, auto-accept, show-if; and the task's written guideline.
  *
  * A task's type can change (WP-62) until annotations use it: then the server's rule 6 refuses
  * it, and the type select of a published task with live annotations is disabled.
@@ -69,6 +70,20 @@ const messages = defineMessages({
     defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
   },
   review: { id: "wizard.tasks.review", defaultMessage: "Review" },
+  assignment: { id: "wizard.tasks.assignment", defaultMessage: "Who annotates" },
+  assignmentText: {
+    id: "wizard.tasks.assignmentText",
+    defaultMessage: "Assigned members are chosen on the Members page once the task is published.",
+  },
+  consensus: { id: "wizard.tasks.consensus", defaultMessage: "Consensus" },
+  consensusText: {
+    id: "wizard.tasks.consensusText",
+    defaultMessage: "A derived answer; the readers' own answers are kept.",
+  },
+  independent: {
+    id: "wizard.tasks.independent",
+    defaultMessage: "Independent readers: hide the others' answers until a reader submits",
+  },
   autoAccept: {
     id: "wizard.tasks.autoAccept",
     defaultMessage: "Accept processor outputs without review",
@@ -112,6 +127,20 @@ const reviewMessages = defineMessages({
   adjudicator: { id: "wizard.review.workflow.adjudicator", defaultMessage: "Adjudicator" },
 });
 
+const assignmentMessages = defineMessages({
+  open: { id: "wizard.tasks.assignment.open", defaultMessage: "Any annotator" },
+  assigned: { id: "wizard.tasks.assignment.assigned", defaultMessage: "Assigned members" },
+});
+
+const consensusMessages = defineMessages({
+  default: { id: "wizard.tasks.consensus.default", defaultMessage: "The type's rule" },
+  "majority-vote": { id: "wizard.tasks.consensus.majority", defaultMessage: "Majority vote" },
+  median: { id: "wizard.tasks.consensus.median", defaultMessage: "Median" },
+  mean: { id: "wizard.tasks.consensus.mean", defaultMessage: "Mean" },
+  staple: { id: "wizard.tasks.consensus.staple", defaultMessage: "STAPLE (masks)" },
+  adjudicator: { id: "wizard.tasks.consensus.adjudicator", defaultMessage: "Adjudicator's pick" },
+});
+
 const LEVELS: readonly TaskLevel[] = ["patient", "study", "series", "asset", "region"];
 
 /** How deep a level's targets are: a region is drawn on a series or an image. */
@@ -123,6 +152,9 @@ const DEPTH: Readonly<Record<TaskLevel, number>> = {
   region: 4,
 };
 const REVIEWS = ["none", "reviewer", "adjudicator"] as const;
+const ASSIGNMENTS = ["open", "assigned"] as const;
+/** `default` stands for no `consensus` in the manifest: the annotation type's own rule. */
+const CONSENSUS = ["default", "majority-vote", "median", "mean", "staple", "adjudicator"] as const;
 
 /** Types the catalog offers, in registration order. */
 const TYPES = registry.annotationTypes().map((type) => ({ ref: pluginRef(type), type }));
@@ -427,6 +459,50 @@ function TaskFields({
             </SelectItem>
           ))}
         </Select>
+        <Select
+          label={intl.formatMessage(messages.assignment)}
+          description={
+            task.assignment === "assigned" ? intl.formatMessage(messages.assignmentText) : undefined
+          }
+          value={task.assignment ?? "open"}
+          onChange={(key) =>
+            key !== null &&
+            update((t) => {
+              if (key === "assigned") t.assignment = "assigned";
+              else delete t.assignment;
+            })
+          }
+          className="min-w-40"
+          data-guide="task-assignment"
+        >
+          {ASSIGNMENTS.map((assignment) => (
+            <SelectItem key={assignment} id={assignment}>
+              {intl.formatMessage(assignmentMessages[assignment])}
+            </SelectItem>
+          ))}
+        </Select>
+        {(task.readers ?? 1) > 1 && (
+          <Select
+            label={intl.formatMessage(messages.consensus)}
+            description={intl.formatMessage(messages.consensusText)}
+            value={task.consensus ?? "default"}
+            onChange={(key) =>
+              key !== null &&
+              update((t) => {
+                if (key === "default") delete t.consensus;
+                else t.consensus = key as NonNullable<DraftTask["consensus"]>;
+              })
+            }
+            className="min-w-40"
+            data-guide="task-consensus"
+          >
+            {CONSENSUS.map((rule) => (
+              <SelectItem key={rule} id={rule}>
+                {intl.formatMessage(consensusMessages[rule])}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <RequiredField
@@ -447,6 +523,20 @@ function TaskFields({
         >
           <FormattedMessage {...messages.autoAccept} />
         </Checkbox>
+        {(task.readers ?? 1) > 1 && (
+          <Checkbox
+            isSelected={task.independent !== false}
+            onChange={(on) =>
+              update((t) => {
+                if (on) delete t.independent;
+                else t.independent = false;
+              })
+            }
+            data-guide="task-independent"
+          >
+            <FormattedMessage {...messages.independent} />
+          </Checkbox>
+        )}
       </div>
       <ShowIfField
         value={task.showIf}

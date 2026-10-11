@@ -192,6 +192,20 @@
           "default": 1
         },
         "review": { "enum": ["none", "reviewer", "adjudicator"], "default": "none" },
+        "assignment": {
+          "description": "Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).",
+          "enum": ["open", "assigned"],
+          "default": "open"
+        },
+        "independent": {
+          "description": "Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.",
+          "type": "boolean",
+          "default": true
+        },
+        "consensus": {
+          "description": "How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.",
+          "$ref": "urn:ygg:schema:common:1#/$defs/consensusRule"
+        },
         "autoAccept": {
           "description": "Processor outputs for this task start as `accepted` instead of `proposal`.",
           "type": "boolean",

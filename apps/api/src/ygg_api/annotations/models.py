@@ -15,6 +15,11 @@ body and the selector.
 One live annotation per task, target and reader (user or processor): partial unique indexes.
 Geometry types are the exception: each of their annotations is one shape, and a reader draws as
 many as the target needs (`tasks.SEVERAL`).
+
+A **consensus** (WP-81, `consensus` set to its rule) is an annotation a reviewer derives from
+several readers' annotations of one task and target, which its revisions name in
+`derived_from`. It is no reader's: the reader indexes leave it out, and a task and target have
+at most one live consensus (geometry types again excepted: one per picked shape).
 """
 
 import uuid
@@ -62,6 +67,16 @@ class TargetKind(StrEnum):
     """Region-level tasks target the annotations of another task."""
 
 
+class ConsensusRule(StrEnum):
+    """`urn:ygg:schema:common:1#/$defs/consensusRule`."""
+
+    MAJORITY_VOTE = "majority-vote"
+    MEDIAN = "median"
+    MEAN = "mean"
+    STAPLE = "staple"
+    ADJUDICATOR = "adjudicator"
+
+
 class Method(StrEnum):
     MANUAL = "manual"
     SEMI_AUTOMATIC = "semi-automatic"
@@ -88,6 +103,10 @@ class Annotation(ScopedRow, Base):
             "(author_user_id IS NULL) <> (author_processor IS NULL)", name="one_author"
         ),
         CheckConstraint("revision >= 1", name="revision"),
+        CheckConstraint(
+            "consensus IS NULL OR author_user_id IS NOT NULL", name="consensus_by_member"
+        ),
+        one_of("consensus", ConsensusRule),
         _hierarchy_link("patient_id", "patients"),
         _hierarchy_link("study_id", "studies"),
         _hierarchy_link("series_id", "series"),
@@ -99,7 +118,8 @@ class Annotation(ScopedRow, Base):
             "author_user_id",
             unique=True,
             postgresql_where=text(
-                f"deleted_at IS NULL AND author_user_id IS NOT NULL AND {SINGLE_PREDICATE}"
+                "deleted_at IS NULL AND author_user_id IS NOT NULL AND consensus IS NULL"
+                f" AND {SINGLE_PREDICATE}"
             ),
         ),
         Index(
@@ -110,6 +130,15 @@ class Annotation(ScopedRow, Base):
             unique=True,
             postgresql_where=text(
                 f"deleted_at IS NULL AND author_processor IS NOT NULL AND {SINGLE_PREDICATE}"
+            ),
+        ),
+        Index(
+            "uq_annotations_consensus",
+            "task_id",
+            "target_id",
+            unique=True,
+            postgresql_where=text(
+                f"deleted_at IS NULL AND consensus IS NOT NULL AND {SINGLE_PREDICATE}"
             ),
         ),
         Index("ix_annotations_project_id_updated_at_id", "project_id", "updated_at", "id"),
@@ -139,6 +168,9 @@ class Annotation(ScopedRow, Base):
     review_reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     """The reviewer's reason, an `EncryptedText` (small-object type `audit-reason`), which the
     review's audit event carries too."""
+    consensus: Mapped[str | None] = mapped_column(String(32))
+    """For a consensus (WP-81): the rule it was derived with (`ConsensusRule`); null for a
+    reader's annotation."""
 
 
 class AnnotationRevision(Base):

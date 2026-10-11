@@ -19,6 +19,20 @@ export type {
   TextLookup,
 } from "./annotation-type.ts";
 export { itemGuidelines, specsSchema } from "./annotation-type.ts";
+export {
+  CONSENSUS_RULES,
+  type ConsensusRule,
+  isConsensusRule,
+  majorityMask,
+  majoritySubset,
+  majorityVote,
+  mean,
+  median,
+  type StapleOptions,
+  type StapleResult,
+  staple,
+  stapleMask,
+} from "./consensus.ts";
 export { ingestClient, serveIngest } from "./ingest.ts";
 export { type PluginRuleProblem, pluginRuleProblems } from "./manifest-rules.ts";
 export type {

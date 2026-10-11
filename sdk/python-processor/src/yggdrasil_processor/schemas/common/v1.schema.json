@@ -42,6 +42,11 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[1-9][0-9]{0,8}$(?!\\n)"
     },
+    "consensusRule": {
+      "title": "ConsensusRule",
+      "description": "How several readers' annotations of one task and target combine into a consensus: `majority-vote` (each choice, option or voxel label by most readers; ties go to no answer), `median` and `mean` (numbers), `staple` (masks: STAPLE, per label), `adjudicator` (a reviewer picks one annotation).",
+      "enum": ["majority-vote", "median", "mean", "staple", "adjudicator"]
+    },
     "semver": {
       "title": "SemVer",
       "description": "Semantic version, for example `2.4.1` or `1.0.0-rc.1`.",

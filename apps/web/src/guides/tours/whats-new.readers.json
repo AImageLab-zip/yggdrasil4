@@ -1,0 +1,16 @@
+{
+  "id": "whats-new.readers",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.readers.opinions"
+        },
+        {
+          "message": "guide.whatsNew.readers.consensus"
+        }
+      ]
+    }
+  ]
+}

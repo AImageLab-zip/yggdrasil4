@@ -115,6 +115,10 @@ TASKS: list[dict[str, Any]] = [
         "autoAccept": True,
     },
 ]
+for _task in TASKS:
+    # These tests predate independent opinions (WP-81, `test_multi_annotator.py`): every reader
+    # sees the others' annotations, as before.
+    _task["independent"] = False
 TYPES = {task["id"]: task["type"] for task in TASKS}
 ENVELOPE = "urn:ygg:schema:annotation:envelope:1"
 

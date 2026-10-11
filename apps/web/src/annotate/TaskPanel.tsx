@@ -78,6 +78,7 @@ const messages = defineMessages({
   mode: { id: "tasks.mode", defaultMessage: "Mode" },
   annotate: { id: "tasks.annotate", defaultMessage: "Annotate" },
   review: { id: "tasks.review", defaultMessage: "Review" },
+  opinions: { id: "tasks.opinions", defaultMessage: "Opinions" },
   next: { id: "tasks.next", defaultMessage: "Next item" },
   queueEmpty: { id: "tasks.queueEmpty", defaultMessage: "Nothing left in your queue." },
   queueEmptyNext: {
@@ -312,6 +313,9 @@ export function TaskPanel({
   const writable = project.status === "active";
   const canWrite = writable && permissions.includes("annotations.write");
   const canReview = writable && permissions.includes("annotations.review");
+  // Members who do not review see the readers' opinions of a task with several readers (WP-81):
+  // an annotator those of the items they submitted, a viewer all (the server decides).
+  const seesOpinions = (manifest?.tasks ?? []).some((task) => (task.readers ?? 1) > 1);
   const patientId = opened.patient?.id;
   const series = opened.series;
   const assets = useQuery({
@@ -388,7 +392,8 @@ export function TaskPanel({
     const shapeRefs: ShapeRef[] = [];
     for (const opened of annotations.data ?? []) {
       const actor = opened.row.provenance.actor;
-      if (actor.kind !== "user" || actor.id !== userId) continue;
+      // A consensus a reviewer wrote is no reading of theirs (WP-81).
+      if (actor.kind !== "user" || actor.id !== userId || opened.row.consensus) continue;
       const taskId = opened.row.task.split("@")[0] ?? "";
       const targetId = opened.row.target.id;
       if (shapeTasks.has(taskId)) {
@@ -824,7 +829,12 @@ export function TaskPanel({
     const numbers = new Map<string, number>();
     for (const { row } of annotations.data ?? []) {
       const actor = row.provenance.actor;
-      if (actor.kind === "user" && actor.id !== userId && !numbers.has(actor.id)) {
+      if (
+        actor.kind === "user" &&
+        actor.id !== userId &&
+        !row.consensus &&
+        !numbers.has(actor.id)
+      ) {
         numbers.set(actor.id, numbers.size + 1);
       }
     }
@@ -901,6 +911,8 @@ export function TaskPanel({
         reviews={reviews}
         labelmaps={labelmaps}
         regionTasks={regionTasksFor}
+        manifestVersion={manifest.manifestVersion}
+        onRecorded={refresh}
       />
     ));
   } else {
@@ -966,7 +978,7 @@ export function TaskPanel({
       {canWrite && <DeviceDraftsNotice device={session.device} />}
       <UnsavedDrafts entries={unsaved} />
       <div className="flex flex-wrap items-end justify-between gap-2">
-        {canReview && (
+        {(canReview || seesOpinions) && (
           <ToggleButtonGroup
             label={intl.formatMessage(messages.mode)}
             selectionMode="single"
@@ -981,8 +993,8 @@ export function TaskPanel({
             <ToggleButton id="annotate">
               <FormattedMessage {...messages.annotate} />
             </ToggleButton>
-            <ToggleButton id="review">
-              <FormattedMessage {...messages.review} />
+            <ToggleButton id="review" data-guide="task-mode-review">
+              <FormattedMessage {...(canReview ? messages.review : messages.opinions)} />
             </ToggleButton>
           </ToggleButtonGroup>
         )}

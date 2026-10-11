@@ -34,6 +34,14 @@
       ]
     },
     {
+      "anchor": "task-assignment",
+      "body": [
+        {
+          "message": "guide.setup.tasks.assignment"
+        }
+      ]
+    },
+    {
       "anchor": "add-task",
       "body": [
         {

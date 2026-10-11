@@ -354,6 +354,8 @@ def annotation_document(
             "provenance": envelope["provenance"],
         }
     )
+    if consensus := envelope.get("consensus"):
+        document["consensus"] = consensus
     if assets:
         document["assets"] = [{"id": key, "path": assets[key]} for key in sorted(assets)]
     return document

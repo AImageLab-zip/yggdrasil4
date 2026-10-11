@@ -10,6 +10,13 @@
   `proposal`, `accepted` or `rejected` → `accepted` or `rejected`, with an optional reason;
 - **delete** (`annotations.write`, the author): anything but `accepted`.
 
+**Several readers** (WP-81): each reader keeps their own annotation. A **consensus** (`consensus`
+set to its rule) is created by a reviewer from readers' annotations of one task and target,
+which `provenance.derivedFrom` names; any reviewer revises, submits or deletes it. A task whose
+manifest entry says `assignment: "assigned"` takes new annotations only from its assignees
+(`assignments`), and an `independent` task's opinions stay hidden from other annotators until
+they submit their own (`independence`).
+
 Processors' outputs (`proposal`, or `accepted` when the task auto-accepts) come through
 ``service.insert_processor_result`` (WP-29b). An accepted annotation is final for its author.
 Every write locks the project row, checks the current epoch, stays in the writer's site and is
@@ -27,8 +34,14 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
-from ygg_api.annotations import service, tasks
-from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus, Method
+from ygg_api.annotations import assignments, independence, service, tasks
+from ygg_api.annotations.models import (
+    Annotation,
+    AnnotationRevision,
+    AnnotationStatus,
+    ConsensusRule,
+    Method,
+)
 from ygg_api.annotations.service import (
     Author,
     Content,
@@ -89,6 +102,9 @@ class AnnotationIn(ApiModel):
     """Revision 1's payload."""
     assets: References = Field(default_factory=list)
     """Derived assets the body references, filed under the target's series."""
+    consensus: ConsensusRule | None = None
+    """Creates a consensus with this rule (reviewers): `provenance.derivedFrom` names the
+    readers' annotations of the same task and target it combines."""
 
 
 class RevisionIn(ApiModel):
@@ -185,6 +201,8 @@ class AnnotationOut(RevisionOut):
     """The current status."""
     created: datetime
     """When revision 1 was written."""
+    consensus: Annotated[ConsensusRule | None, Field(exclude_if=_is_none)] = None
+    """The rule of a consensus (WP-81); absent on readers' annotations."""
     review: Review | None
     """The latest acceptance or rejection of the current revision."""
     updated_at: datetime
@@ -256,6 +274,7 @@ def annotation_out(row: Annotation, current: AnnotationRevision) -> AnnotationOu
             "series_id": row.series_id,
             "asset_id": row.asset_id,
             "created": _utc(row.created_at),
+            "consensus": ConsensusRule(row.consensus) if row.consensus else None,
             "review": review,
             "updated_at": row.updated_at,
             "deleted_at": row.deleted_at,
@@ -307,9 +326,39 @@ def _members_derive(payload: Payload) -> None:
         )
 
 
-def _author_only(row: Annotation, auth: CurrentAuth) -> None:
+def _author_only(row: Annotation, auth: CurrentAuth, access: ProjectAccess) -> None:
+    """Only the author changes an annotation; any reviewer changes a consensus."""
+    if row.consensus is not None:
+        if Permission.ANNOTATIONS_REVIEW not in access.permissions:
+            raise ProblemError(403, "not-reviewer", "Only reviewers change a consensus.")
+        return
     if row.author_user_id != auth.user.id:
         raise ProblemError(403, "not-author", "Only the author changes this annotation.")
+
+
+async def _check_assigned(
+    db: AsyncSession, access: ProjectAccess, task_id: str, user_id: uuid.UUID
+) -> None:
+    project = access.project
+    document = await tasks.manifest(db, project.id, project.manifest_version or 0)
+    task = tasks.tasks_of(document).get(task_id)
+    if task is not None and not await assignments.may_annotate(db, project.id, task, user_id):
+        raise ProblemError(
+            403, "not-assigned", "Only the members assigned to this task annotate it."
+        )
+
+
+async def _visible(
+    db: AsyncSession, access: ProjectAccess, auth: CurrentAuth, annotation_id: uuid.UUID
+) -> Annotation:
+    """An annotation the caller may see, independence included (404 otherwise)."""
+    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
+    condition = await independence.visible_to(db, access, auth.user.id)
+    if condition is not None and not await db.scalar(
+        select(Annotation.id).where(Annotation.id == row.id, condition)
+    ):
+        raise ProblemError(404, "not-found", "No such annotation.")
+    return row
 
 
 def _at_revision(row: Annotation, revision: int) -> None:
@@ -347,8 +396,12 @@ router = APIRouter(prefix="/projects/{project_id}/annotations", tags=["annotatio
 async def create_annotation(
     body: AnnotationIn, response: Response, access: Annotator, auth: CurrentAuth, db: Session
 ) -> AnnotationOut:
-    """Create an annotation with its first revision; a retry returns it (200)."""
+    """Create an annotation with its first revision; a retry returns it (200). A consensus
+    (`consensus`) needs `annotations.review`; another annotation of a task only its assignees
+    annotate, an assignment."""
     _members_derive(body.payload)
+    if body.consensus is not None:
+        access.demand(Permission.ANNOTATIONS_REVIEW)
     found = await db.get(Annotation, body.id)
     if found is not None:
         first = await db.get(AnnotationRevision, (found.id, 1))
@@ -361,12 +414,15 @@ async def create_annotation(
             or (found.target_kind, found.target_id) != (body.target.kind, body.target.id)
             or first is None
             or first.payload != body.payload.enc
+            or found.consensus != body.consensus
         ):
             # One answer whatever project or site holds the ID (as `rows.existing`).
             raise ProblemError(409, "id-taken", "Another object uses this ID.")
         response.status_code = 200
         return await _out(db, found)
-    _, version = tasks.parse_ref(body.task)
+    task_id, version = tasks.parse_ref(body.task)
+    if body.consensus is None:
+        await _check_assigned(db, access, task_id, auth.user.id)
     row, _ = await service.insert(
         db,
         _scope(access),
@@ -376,6 +432,7 @@ async def create_annotation(
         target=body.target,
         author=Author(user_id=auth.user.id),
         content=_content(body, version),
+        consensus=body.consensus,
     )
     await _record(db, audit.AuditAction.ANNOTATION_CREATE, auth, row)
     await db.commit()
@@ -396,10 +453,10 @@ async def revise_annotation(
     auth: CurrentAuth,
     db: Session,
 ) -> AnnotationOut:
-    """Append a revision; old revisions never change. Only the author revises, and not once
-    the annotation is accepted."""
-    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
-    _author_only(row, auth)
+    """Append a revision; old revisions never change. Only the author revises (any reviewer, a
+    consensus), and not once the annotation is accepted."""
+    row = await _visible(db, access, auth, annotation_id)
+    _author_only(row, auth, access)
     _members_derive(body.payload)
     if body.revision == row.revision:
         newest = await db.get_one(AnnotationRevision, (row.id, row.revision))
@@ -419,6 +476,10 @@ async def revise_annotation(
     await service.check_task(db, access.project, body.task, row.type, target, placement)
     await service.check_assets(db, scope, placement, body.assets)
     await service.check_derived_from(db, scope, body.provenance.derived_from)
+    if row.consensus is not None:
+        await service.check_consensus_inputs(
+            db, scope, row.task_id, target, body.provenance.derived_from
+        )
     content = _content(body, version)
     db.add(service.revision_row(row, body.revision, content, Author(user_id=auth.user.id)))
     row.revision = body.revision
@@ -445,10 +506,10 @@ async def set_status(
         else Permission.ANNOTATIONS_REVIEW
     )
     access = await require(db, auth.user, permission, project_id, lock=True)
-    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
+    row = await _visible(db, access, auth, annotation_id)
     _at_revision(row, body.revision)
     if body.status is AnnotationStatus.SUBMITTED:
-        _author_only(row, auth)
+        _author_only(row, auth, access)
         if row.status is AnnotationStatus.SUBMITTED:
             return await _out(db, row)  # A retry.
         if row.status is not AnnotationStatus.DRAFT:
@@ -487,8 +548,8 @@ async def delete_annotation(
     annotation_id: uuid.UUID, access: Annotator, auth: CurrentAuth, db: Session
 ) -> Response:
     """Tombstone an annotation that is not accepted, with the region annotations on it."""
-    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
-    _author_only(row, auth)
+    row = await _visible(db, access, auth, annotation_id)
+    _author_only(row, auth, access)
     if row.status is AnnotationStatus.ACCEPTED:
         raise ProblemError(409, "annotation-accepted", "An accepted annotation is final.")
     await service.tombstone(db, Annotation.id == row.id)
@@ -503,6 +564,7 @@ async def delete_annotation(
 @router.get("")
 async def list_annotations(
     access: Reader,
+    auth: CurrentAuth,
     db: Session,
     updated_since: UpdatedSince,
     target_id: Annotated[uuid.UUID | None, Query(alias="targetId")] = None,
@@ -513,8 +575,11 @@ async def list_annotations(
     limit: Limit = 500,
 ) -> AnnotationPage:
     """The annotations the caller may see at their current revision, in `(updatedAt, id)`
-    order, optionally of one target, patient, series or task."""
+    order, optionally of one target, patient, series or task. An annotator sees the others'
+    annotations of an independent task on a target once they have submitted their own there."""
     query = scoped(Annotation, access)
+    if (condition := await independence.visible_to(db, access, auth.user.id)) is not None:
+        query = query.where(condition)
     if target_id is not None:
         query = query.where(Annotation.target_id == target_id)
     if patient_id is not None:
@@ -529,18 +594,18 @@ async def list_annotations(
 
 
 @router.get("/{annotation_id}")
-async def get_annotation(annotation_id: uuid.UUID, access: Reader, db: Session) -> AnnotationOut:
-    return await _out(
-        db, await get_visible(db, Annotation, access, annotation_id, what="annotation")
-    )
+async def get_annotation(
+    annotation_id: uuid.UUID, access: Reader, auth: CurrentAuth, db: Session
+) -> AnnotationOut:
+    return await _out(db, await _visible(db, access, auth, annotation_id))
 
 
 @router.get("/{annotation_id}/revisions")
 async def list_revisions(
-    annotation_id: uuid.UUID, access: Reader, db: Session
+    annotation_id: uuid.UUID, access: Reader, auth: CurrentAuth, db: Session
 ) -> list[RevisionOut]:
     """Every revision, oldest first."""
-    row = await get_visible(db, Annotation, access, annotation_id, what="annotation")
+    row = await _visible(db, access, auth, annotation_id)
     revisions = await db.scalars(
         select(AnnotationRevision)
         .where(AnnotationRevision.annotation_id == row.id)

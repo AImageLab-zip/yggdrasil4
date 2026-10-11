@@ -42,6 +42,7 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { TaskAssignments } from "../annotate/Assignments.tsx";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { KEYED, keyWorker } from "../crypto/keys.ts";
@@ -1160,6 +1161,7 @@ export function MembersPanel({ project }: { project: Project }) {
         </p>
       )}
       {current && <MembersTable project={project} members={current} keys={keys.data} />}
+      {current && <TaskAssignments project={project} members={current} />}
       <KeyChanges projectId={projectId} keys={keys.data} />
     </>
   );

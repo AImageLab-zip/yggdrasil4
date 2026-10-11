@@ -43,3 +43,25 @@ describe("free text", () => {
     expect(textValue.conditionValue?.({ text: "x" })).toBe("x");
   });
 });
+
+describe("consensus (WP-81)", () => {
+  const of = (...values: number[]) => values.map((value) => ({ value }));
+
+  it("takes the median, the mean or the majority of numbers", () => {
+    const config = {};
+    expect(numberValue.consensus?.(of(3, 1, 10), "median", config)).toEqual({ value: 3 });
+    expect(numberValue.consensus?.(of(3, 1, 11), "mean", config)).toEqual({ value: 5 });
+    expect(numberValue.consensus?.(of(2, 2, 7), "majority-vote", config)).toEqual({ value: 2 });
+    expect(numberValue.consensus?.(of(2, 7), "majority-vote", config)).toBeUndefined();
+    expect(numberValue.consensus?.(of(2, 7), "staple", config)).toBeUndefined();
+  });
+
+  it("keeps integer tasks integral", () => {
+    expect(numberValue.consensus?.(of(2, 3), "median", { integer: true })).toEqual({ value: 3 });
+    expect(numberValue.consensus?.(of(-2, -3), "mean", { integer: true })).toEqual({ value: -3 });
+  });
+
+  it("has no rule for free text", () => {
+    expect(textValue.consensus).toBeUndefined();
+  });
+});

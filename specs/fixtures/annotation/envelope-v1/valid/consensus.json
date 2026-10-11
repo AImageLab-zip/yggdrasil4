@@ -1,0 +1,19 @@
+{
+  "id": "0192f0c4-0009-7a51-9b3e-5c2a1f0e0009",
+  "task": "grade@2",
+  "type": "ygg.classification.single@1",
+  "target": { "kind": "patient", "id": "0192f0c4-0004-7a51-9b3e-5c2a1f0e0004" },
+  "provenance": {
+    "actor": { "kind": "user", "id": "0192f0c4-0007-7a51-9b3e-5c2a1f0e0007" },
+    "method": "automatic",
+    "derivedFrom": [
+      "0192f0c4-0001-7a51-9b3e-5c2a1f0e0001",
+      "0192f0c4-0002-7a51-9b3e-5c2a1f0e0002",
+      "0192f0c4-0003-7a51-9b3e-5c2a1f0e0003"
+    ]
+  },
+  "status": "submitted",
+  "revision": 1,
+  "created": "2026-10-03T10:12:00Z",
+  "consensus": "majority-vote"
+}

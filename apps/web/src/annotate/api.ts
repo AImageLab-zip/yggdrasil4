@@ -7,7 +7,7 @@
  */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { uuidv7 } from "@yggdrasil/crypto";
-import type { AnnotationPayload } from "@yggdrasil/specs";
+import type { AnnotationPayload, ConsensusRule } from "@yggdrasil/specs";
 import { ApiError, api, type Schemas, unwrap } from "../api/client.ts";
 import { KEYED, keyWorker, toBase64 } from "../crypto/keys.ts";
 import type { EncryptedPayload } from "../crypto/service.ts";
@@ -128,6 +128,7 @@ export function taskIdOf(task: string): string {
 export function isMine(row: Annotation, userId: string, taskId: string, target: Target): boolean {
   return (
     row.deletedAt === null &&
+    !row.consensus &&
     row.provenance.actor.kind === "user" &&
     row.provenance.actor.id === userId &&
     row.target.kind === target.kind &&
@@ -261,8 +262,12 @@ export interface WriteInput {
   readonly status: "draft" | "submitted";
   /** Derived assets the body references (a labelmap's mask). */
   readonly assets?: readonly string[];
-  /** Annotations it was made from (an edited processor proposal). */
+  /** Annotations it was made from (an edited processor proposal, a consensus's inputs). */
   readonly derivedFrom?: readonly string[];
+  /** How it was made: by hand (the default), or computed (a consensus by a rule). */
+  readonly method?: "manual" | "automatic";
+  /** Writes a consensus with this rule (reviewers, WP-81); `derivedFrom` names its inputs. */
+  readonly consensus?: ConsensusRule;
   /** Sent so that it outlives the page (the tab is being hidden; bodies up to 64 KiB). */
   readonly keepalive?: boolean;
 }
@@ -283,9 +288,13 @@ export async function createAnnotation(
           type: input.type,
           target: input.target,
           status: input.status,
-          provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
+          provenance: {
+            method: input.method ?? "manual",
+            derivedFrom: [...(input.derivedFrom ?? [])],
+          },
           payload: await sealPayload(projectId, input, 1),
           assets: [...(input.assets ?? [])],
+          ...(input.consensus && { consensus: input.consensus }),
         },
       }),
     ),
@@ -296,7 +305,7 @@ export async function createAnnotation(
 export async function reviseAnnotation(
   queryClient: QueryClient,
   projectId: string,
-  input: Omit<WriteInput, "type"> & { readonly revision: number },
+  input: Omit<WriteInput, "type" | "consensus"> & { readonly revision: number },
 ): Promise<OpenedAnnotation> {
   const row = await sealed(queryClient, projectId, async () =>
     unwrap(
@@ -307,7 +316,10 @@ export async function reviseAnnotation(
           revision: input.revision,
           task: input.task,
           status: input.status,
-          provenance: { method: "manual", derivedFrom: [...(input.derivedFrom ?? [])] },
+          provenance: {
+            method: input.method ?? "manual",
+            derivedFrom: [...(input.derivedFrom ?? [])],
+          },
           payload: await sealPayload(projectId, input, input.revision),
           assets: [...(input.assets ?? [])],
         },

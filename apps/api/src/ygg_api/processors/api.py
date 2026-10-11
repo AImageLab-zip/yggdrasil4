@@ -31,7 +31,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ygg_api import audit
 from ygg_api.annotations import tasks
-from ygg_api.annotations.models import Annotation, AnnotationRevision, AnnotationStatus
+from ygg_api.annotations.models import (
+    Annotation,
+    AnnotationRevision,
+    AnnotationStatus,
+    ConsensusRule,
+)
 from ygg_api.annotations.routes import Provenance, provenance
 from ygg_api.annotations.service import Target as AnnotationTarget
 from ygg_api.auth.sessions import AppSettings
@@ -304,6 +309,8 @@ class Envelope(ApiModel):
     revision: int
     created: datetime
     modified: datetime
+    consensus: Annotated[ConsensusRule | None, Field(exclude_if=is_none)] = None
+    """The rule of a consensus (WP-81); absent on readers' annotations."""
 
 
 def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
@@ -319,6 +326,7 @@ def envelope(annotation: Annotation, revision: AnnotationRevision) -> Envelope:
         revision=revision.revision,
         created=utc(annotation.created_at),
         modified=utc(revision.created_at),
+        consensus=ConsensusRule(annotation.consensus) if annotation.consensus else None,
     )
 
 

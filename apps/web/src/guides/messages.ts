@@ -92,6 +92,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Members with their roles and states. New members get the project key once an admin shares it.",
   },
+  "guide.members.assignments": {
+    id: "guide.members.assignments",
+    defaultMessage:
+      "Tasks that only assigned members annotate: tick who annotates each one. Changes apply at once.",
+  },
   "guide.members.confirm": {
     id: "guide.members.confirm",
     defaultMessage:
@@ -468,6 +473,11 @@ const pageTours = defineMessages({
     id: "guide.setup.tasks.workflow",
     defaultMessage: "Readers per item, review and whether the task is required.",
   },
+  "guide.setup.tasks.assignment": {
+    id: "guide.setup.tasks.assignment",
+    defaultMessage:
+      "With several readers, each keeps their own answer. Choose who annotates, whether readers see each other's answers before submitting, and how the consensus is computed.",
+  },
   "guide.setup.tasks.add": {
     id: "guide.setup.tasks.add",
     defaultMessage: "Add a task from the annotation-type catalog.",
@@ -572,6 +582,16 @@ const pageTours = defineMessages({
   "guide.whatsNew.catalog.institution": {
     id: "guide.whatsNew.catalog.institution",
     defaultMessage: "The header names the institution that runs this installation.",
+  },
+  "guide.whatsNew.readers.opinions": {
+    id: "guide.whatsNew.readers.opinions",
+    defaultMessage:
+      "Tasks can ask several readers per item. Each reader's answer is kept; readers see the others' only after submitting their own.",
+  },
+  "guide.whatsNew.readers.consensus": {
+    id: "guide.whatsNew.readers.consensus",
+    defaultMessage:
+      "Reviewers record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
   },
 });
 
@@ -687,6 +707,11 @@ const generated = defineMessages({
   "guide.workspace.review": {
     id: "guide.workspace.review",
     defaultMessage: "Review shows the submitted answers of every reader, to accept or reject.",
+  },
+  "guide.workspace.opinions": {
+    id: "guide.workspace.opinions",
+    defaultMessage:
+      "Tasks with several readers list every reader's answer here, each in its reader's colour, with their consensus.",
   },
   "guide.workspace.focus": {
     id: "guide.workspace.focus",

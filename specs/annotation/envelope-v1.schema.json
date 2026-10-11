@@ -33,6 +33,10 @@
     "modified": {
       "description": "When this revision was written.",
       "$ref": "urn:ygg:schema:common:1#/$defs/timestamp"
+    },
+    "consensus": {
+      "description": "Present on a consensus: an annotation a reviewer derived from several readers' annotations of the same task and target (named in `provenance.derivedFrom`) with this rule. It never replaces them, and it counts as no reader.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/consensusRule"
     }
   },
   "additionalProperties": false,

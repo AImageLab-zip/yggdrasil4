@@ -97,6 +97,7 @@ class AuditAction(StrEnum):
     ANNOTATION_ACCEPT = "annotation.accept"
     ANNOTATION_REJECT = "annotation.reject"
     ANNOTATION_DELETE = "annotation.delete"
+    TASK_ASSIGN = "task.assign"
     PROCESSOR_REGISTER = "processor.register"
     PROCESSOR_WRAP = "processor.wrap"
     PROCESSOR_TOKEN = "processor.token"  # noqa: S105 (an action name)

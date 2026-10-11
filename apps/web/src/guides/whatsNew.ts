@@ -18,4 +18,6 @@ export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "phase-1b", tour: TOURS["whats-new.phase-1b"] },
   // WP-79: the installation's processor catalog and its institution's name.
   { id: "catalog", tour: TOURS["whats-new.catalog"] },
+  // WP-81: several readers per item, independent opinions and consensus.
+  { id: "readers", tour: TOURS["whats-new.readers"] },
 ];

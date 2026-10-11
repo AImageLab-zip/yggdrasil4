@@ -1,4 +1,5 @@
 import {
+  type ConsensusRule,
   type DocumentSchemaId,
   type Name,
   type SchemaTypes,
@@ -50,8 +51,21 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * focus is inside the field; a task panel binds them to its active task.
    */
   readonly numberKeys?: NumberKeys<Body, Config>;
-  /** How several readers' annotations combine, for example `majority-vote`, `median`, `staple`. */
+  /**
+   * How several readers' annotations combine by default (a task's `consensus` overrides it):
+   * `majority-vote`, `median`, `mean`, `staple`, or `none` (only an adjudicator's pick).
+   */
   readonly aggregation: string;
+  /**
+   * The consensus of readers' bodies by `rule` (WP-81), or undefined when they have none (a tie,
+   * or a rule the type does not support). Types whose bodies the host combines (masks) and those
+   * with no consensus but an adjudicator's pick leave it out.
+   */
+  readonly consensus?: (
+    bodies: readonly Body[],
+    rule: ConsensusRule,
+    config: Config,
+  ) => Body | undefined;
   /** Form control or drawing tool (WP-13b, WP-27, WP-28). */
   readonly input?: ComponentType<InputProps<Body, Config>>;
   /** Wizard editor for the task config (WP-13b, WP-16). */

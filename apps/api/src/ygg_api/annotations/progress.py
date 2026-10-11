@@ -7,7 +7,8 @@ ordinal and ID, series ID, asset ID, a patient before its studies and a study be
 The next item is the first target of a required task that lacks the caller's annotation of that
 task and still needs readers (fewer users with live annotations than the task's `readers`). Tasks
 with a show-if condition are left out: their conditions read encrypted answers, so only clients
-know whether they apply.
+know whether they apply. A task only assigned members annotate (`assignment: "assigned"`) is
+offered to them alone. Consensus annotations (WP-81) are no reader's: no count includes them.
 
 **Region-level tasks** (WP-56) annotate what a reader draws: a required one is open work on each
 of the caller's own live annotations of its `regionOf` task that lacks the caller's answer, and
@@ -28,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.types import Uuid
 
-from ygg_api.annotations import tasks
+from ygg_api.annotations import assignments, tasks
 from ygg_api.annotations.models import Annotation, AnnotationStatus, TargetKind
 from ygg_api.annotations.service import Scope, Target, in_scope
 from ygg_api.auth.sessions import CurrentAuth
@@ -173,7 +174,11 @@ def parents_of(task: tasks.Json, scope: Scope) -> Select[Any]:
             ),
         )
         .join(Study, Study.id == parent.study_id)
-        .where(parent.task_id == task["regionOf"], parent.author_user_id.is_not(None)),
+        .where(
+            parent.task_id == task["regionOf"],
+            parent.author_user_id.is_not(None),
+            parent.consensus.is_(None),
+        ),
         parent,
         scope,
     )
@@ -208,7 +213,9 @@ async def progress(
     within ``site`` (or every site), and those of ``user_id``."""
     scope = Scope(project, site)
     document = await tasks.manifest(db, project.id, project.manifest_version or 0)
-    live = in_scope(select(Annotation.task_id, Annotation.status, func.count()), Annotation, scope)
+    live = in_scope(
+        select(Annotation.task_id, Annotation.status, func.count()), Annotation, scope
+    ).where(Annotation.consensus.is_(None))
     by_status: dict[str, dict[str, int]] = {}
     for task_id, status, count in await db.execute(
         live.group_by(Annotation.task_id, Annotation.status)
@@ -239,7 +246,11 @@ async def progress(
         # Readers, not annotations: a reader may draw several shapes on one target.
         done = (
             in_scope(select(Annotation.target_id), Annotation, scope)
-            .where(Annotation.task_id == task["id"], Annotation.status.in_(DONE))
+            .where(
+                Annotation.task_id == task["id"],
+                Annotation.status.in_(DONE),
+                Annotation.consensus.is_(None),
+            )
             .group_by(Annotation.target_id)
             .having(func.count(func.distinct(READER)) >= readers)
         )
@@ -313,7 +324,16 @@ async def next_item(
         if best is None or found_key < best[0]:
             best = (found_key, kind, on)
 
+    assigned: set[str] = set()
     for task in tasks.tasks_of(document).values():
+        if assignments.assigned_task(task) and await assignments.may_annotate(
+            db, project.id, task, user_id
+        ):
+            assigned.add(task["id"])
+
+    for task in tasks.tasks_of(document).values():
+        if assignments.assigned_task(task) and task["id"] not in assigned:
+            continue
         if queued_region(task):
             found_region = await _next_region(db, task, scope, user_id, after)
             if found_region is not None:
@@ -330,6 +350,7 @@ async def next_item(
             Annotation.task_id == task["id"],
             Annotation.target_id == candidates.c.target,
             Annotation.deleted_at.is_(None),
+            Annotation.consensus.is_(None),
         )
         readers = (
             select(func.count(func.distinct(Annotation.author_user_id)))
@@ -380,6 +401,7 @@ async def _next_region(
             Annotation.target_id == parents.c.target,
             Annotation.author_user_id == user_id,
             Annotation.deleted_at.is_(None),
+            Annotation.consensus.is_(None),
         ),
     )
     if after is not None:

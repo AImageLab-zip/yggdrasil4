@@ -39,6 +39,7 @@ import unlock from "./tours/unlock.json";
 import whatsNewCatalog from "./tours/whats-new.catalog.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
 import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
+import whatsNewReaders from "./tours/whats-new.readers.json";
 
 /** Every built-in tour, by ID. */
 export const TOURS = {
@@ -77,6 +78,7 @@ export const TOURS = {
   "whats-new.guides": whatsNewGuides as Tour,
   "whats-new.catalog": whatsNewCatalog as Tour,
   "whats-new.phase-1b": whatsNewPhase1b as Tour,
+  "whats-new.readers": whatsNewReaders as Tour,
 } as const satisfies Record<string, Tour>;
 
 export type TourId = keyof typeof TOURS;

@@ -5,6 +5,10 @@
  * it is typed (it survives Cancel and reloads), and a verdict that cannot be sent now waits on the
  * device and is retried (`reviews.ts`, WP-52). A shape's or mask's region-level answers (WP-56)
  * are listed under it, each with its own Accept and Reject.
+ *
+ * A task with several readers (WP-81) lists each reader's opinion with that reader's colour (the
+ * one the viewers draw their shapes and masks in), then its consensus (`ConsensusCard`); an
+ * annotator who is no reviewer sees the same, read-only, once the server shows them the others'.
  */
 import { useQuery } from "@tanstack/react-query";
 import type { PluginRegistry } from "@yggdrasil/plugin-api";
@@ -17,6 +21,15 @@ import { FieldRenderer } from "../fields/FieldRenderer.tsx";
 import { useProposerName } from "../processors/names.tsx";
 import { asText, openedQuery } from "../projects/data.ts";
 import type { OpenedAnnotation } from "./api.ts";
+import { ConsensusCard, OpinionPick } from "./ConsensusCard.tsx";
+import {
+  consensusOf,
+  isConsensus,
+  opinionsOf,
+  readerColours,
+  readerKey,
+  ruleOf,
+} from "./consensus.ts";
 import type { WorkspaceLabelmaps } from "./labelmaps.ts";
 import type { ReviewDrafts, Verdict } from "./reviews.ts";
 import { statusMessages, statusTones } from "./status.ts";
@@ -49,6 +62,7 @@ const messages = defineMessages({
   },
   showMask: { id: "review.showMask", defaultMessage: "Show in the viewer" },
   regions: { id: "review.regions", defaultMessage: "Region tasks" },
+  gone: { id: "review.gone", defaultMessage: "a deleted annotation" },
 });
 
 const readerLabel = defineMessage<{ n: number }>({
@@ -122,6 +136,15 @@ export interface ReviewSectionProps {
   labelmaps?: WorkspaceLabelmaps;
   /** The region-level tasks of a geometry or labelmap task, whose answers show under its items. */
   regionTasks?: (taskId: string) => readonly Task[];
+  /** The manifest version on screen, which a consensus is written under. */
+  manifestVersion: number;
+  /** Called after a consensus was written (the page refreshes its lists). */
+  onRecorded?: () => void;
+}
+
+/** Whether a task asks for several readers' opinions on an item. */
+export function multiReader(task: Task): boolean {
+  return (task.readers ?? 1) > 1;
 }
 
 /** The reviewable annotations of `tasks` on `targetId`, task by task in their order. */
@@ -137,7 +160,8 @@ function reviewable(
           row.deletedAt === null &&
           row.target.id === targetId &&
           row.task.split("@")[0] === task.id &&
-          REVIEWABLE.has(row.status),
+          REVIEWABLE.has(row.status) &&
+          !isConsensus(row),
       )
       .map((item) => ({ item, task })),
   );
@@ -251,10 +275,18 @@ export function ReviewSection({
   reviews,
   labelmaps,
   regionTasks = () => [],
+  manifestVersion,
+  onRecorded = () => {},
 }: ReviewSectionProps) {
   const intl = useIntl();
   const [pending, setPending] = useState<PendingVerdict | null>(null);
   const items = reviewable(annotations, section.tasks, section.target.id);
+  const colours = readerColours(annotations);
+  const consensusTasks = section.tasks.filter(
+    (task) =>
+      !registry.annotationType(task.type)?.shape &&
+      (multiReader(task) || consensusOf(annotations, task.id, section.target.id)),
+  );
 
   const proposer = useProposerName();
   const author = (item: OpenedAnnotation): string => {
@@ -265,6 +297,37 @@ export function ReviewSection({
       emails.get(actor.id) ?? intl.formatMessage(readerLabel, { n: readers.get(actor.id) ?? 0 })
     );
   };
+
+  const authorOf = (id: string): string => {
+    const found = annotations.find(({ row }) => row.id === id);
+    return found ? author(found) : intl.formatMessage(messages.gone);
+  };
+
+  const verdicts = (item: OpenedAnnotation, task: Task): ReactNode => (
+    <>
+      <ExistingReason projectId={projectId} item={item} />
+      <VerdictState reviews={reviews} id={item.row.id} />
+      {canReview && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            isDisabled={item.row.status === "accepted" || item.body === undefined}
+            onPress={() => setPending({ item, task, verdict: "accepted" })}
+            data-guide="review-accept"
+          >
+            <FormattedMessage {...messages.accept} />
+          </Button>
+          <Button
+            isDisabled={item.row.status === "rejected"}
+            onPress={() => setPending({ item, task, verdict: "rejected" })}
+            data-guide="review-reject"
+          >
+            <FormattedMessage {...messages.reject} />
+          </Button>
+        </div>
+      )}
+    </>
+  );
 
   const article = (item: OpenedAnnotation, task: Task, region?: boolean): ReactNode => {
     // The answers of the region-level tasks on this shape or mask.
@@ -279,6 +342,14 @@ export function ReviewSection({
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">{taskName(task)}</span>
           <span className="text-fg-muted">·</span>
+          {!region && multiReader(task) && (
+            <span
+              aria-hidden
+              className="size-3 shrink-0 rounded-full border border-line"
+              style={{ backgroundColor: colours.get(readerKey(item.row)) }}
+              data-guide="review-reader-colour"
+            />
+          )}
           <span className="min-w-0 truncate" data-guide="review-author">
             {author(item)}
           </span>
@@ -311,26 +382,17 @@ export function ReviewSection({
             <FormattedMessage {...messages.showMask} />
           </ToggleButton>
         )}
-        <ExistingReason projectId={projectId} item={item} />
-        <VerdictState reviews={reviews} id={item.row.id} />
-        {canReview && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              isDisabled={item.row.status === "accepted" || item.body === undefined}
-              onPress={() => setPending({ item, task, verdict: "accepted" })}
-              data-guide="review-accept"
-            >
-              <FormattedMessage {...messages.accept} />
-            </Button>
-            <Button
-              isDisabled={item.row.status === "rejected"}
-              onPress={() => setPending({ item, task, verdict: "rejected" })}
-              data-guide="review-reject"
-            >
-              <FormattedMessage {...messages.reject} />
-            </Button>
-          </div>
+        {verdicts(item, task)}
+        {canReview && !region && consensusTasks.includes(task) && (
+          <OpinionPick
+            projectId={projectId}
+            task={task}
+            taskRef={`${task.id}@${manifestVersion}`}
+            item={item}
+            consensus={consensusOf(annotations, task.id, section.target.id)}
+            labelmaps={labelmaps}
+            onRecorded={onRecorded}
+          />
         )}
         {regions.length > 0 && (
           <section
@@ -354,7 +416,7 @@ export function ReviewSection({
       data-guide={`review-section-${section.level}`}
     >
       <h3 className="text-sm font-semibold">{heading}</h3>
-      {items.length === 0 && (
+      {items.length === 0 && consensusTasks.length === 0 && (
         <EmptyState
           size="compact"
           title={<FormattedMessage {...messages.nothing} />}
@@ -362,7 +424,27 @@ export function ReviewSection({
           data-guide="review-empty"
         />
       )}
-      {items.map(({ item, task }) => article(item, task))}
+      {section.tasks.map((task) => [
+        ...items.filter((entry) => entry.task === task).map(({ item }) => article(item, task)),
+        consensusTasks.includes(task) ? (
+          <ConsensusCard
+            key={`consensus-${task.id}`}
+            projectId={projectId}
+            task={task}
+            taskRef={`${task.id}@${manifestVersion}`}
+            target={section.target}
+            rule={ruleOf(task, registry.annotationType(task.type))}
+            opinions={opinionsOf(annotations, task.id, section.target.id)}
+            consensus={consensusOf(annotations, task.id, section.target.id)}
+            registry={registry}
+            canReview={canReview}
+            authorOf={authorOf}
+            labelmaps={labelmaps}
+            review={(item) => verdicts(item, task)}
+            onRecorded={onRecorded}
+          />
+        ) : null,
+      ])}
       {pending && (
         <VerdictDialog
           pending={pending}

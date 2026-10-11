@@ -5,7 +5,7 @@
  * ID renames that follow every reference to the renamed item.
  */
 import type { TaskLevel } from "@yggdrasil/plugin-api";
-import type { Condition, Name, Text } from "@yggdrasil/specs";
+import type { Condition, ConsensusRule, Name, Text } from "@yggdrasil/specs";
 import { useCallback } from "react";
 import { editManifest, parseManifest } from "./manifest.ts";
 import type { WizardState } from "./parts.tsx";
@@ -49,6 +49,10 @@ export interface DraftTask extends DraftField {
   readers?: number;
   review?: "none" | "reviewer" | "adjudicator";
   autoAccept?: boolean;
+  /** Multiple annotators (WP-81). */
+  assignment?: "open" | "assigned";
+  independent?: boolean;
+  consensus?: ConsensusRule;
 }
 
 /** A processor entry (spec §10): its descriptor, keys and token come with its registration. */
@@ -102,6 +106,8 @@ function tidy(draft: Draft): void {
     if (task.readers === 1) delete task.readers;
     if (task.review === "none") delete task.review;
     if (task.autoAccept === false) delete task.autoAccept;
+    if (task.assignment === "open") delete task.assignment;
+    if (task.independent === true) delete task.independent;
   }
   for (const processor of draft.processors ?? []) {
     if (processor.outputs?.length === 0) delete processor.outputs;

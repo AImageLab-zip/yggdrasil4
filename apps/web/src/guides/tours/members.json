@@ -34,6 +34,14 @@
       ]
     },
     {
+      "anchor": "assignments",
+      "body": [
+        {
+          "message": "guide.members.assignments"
+        }
+      ]
+    },
+    {
       "anchor": "two-admins",
       "body": [
         {

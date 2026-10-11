@@ -259,7 +259,10 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...(canWrite
       ? step("next-item", [message("workspace.next", { key: NEXT_KEY.toUpperCase() })])
       : []),
-    ...step("task-mode", [message("workspace.review")]),
+    ...step("task-mode", [
+      message("workspace.review"),
+      ...(tasks.some((task) => (task.readers ?? 1) > 1) ? [message("workspace.opinions")] : []),
+    ]),
     ...step("focus-mode", [message("workspace.focus")]),
     ...step("guide-button", [message("workspace.guide")]),
   ];

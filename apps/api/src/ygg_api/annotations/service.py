@@ -30,6 +30,7 @@ from ygg_api.annotations.models import (
     Annotation,
     AnnotationRevision,
     AnnotationStatus,
+    ConsensusRule,
     Method,
     TargetKind,
 )
@@ -322,10 +323,43 @@ class Author:
     processor_version: str | None = None
 
 
-async def check_reader_free(
-    db: AsyncSession, task_id: str, type_: str, target: Target, author: Author
+async def check_consensus_inputs(
+    db: AsyncSession, scope: Scope, task_id: str, target: Target, ids: Sequence[uuid.UUID]
 ) -> None:
-    """One live annotation per task, target and reader, except for shapes (`tasks.several`)."""
+    """A consensus names the readers' annotations it was derived from (WP-81): at least one, each
+    a live annotation of the same task and target that is neither a draft nor a consensus."""
+    pointer = "/body/provenance/derivedFrom"
+    if not ids:
+        raise _bad(pointer, "consensus-inputs", "A consensus names the annotations it combines.")
+    query = select(Annotation.id).where(
+        Annotation.project_id == scope.project.id,
+        Annotation.id.in_(ids),
+        Annotation.task_id == task_id,
+        Annotation.target_id == target.id,
+        Annotation.deleted_at.is_(None),
+        Annotation.consensus.is_(None),
+        Annotation.status != AnnotationStatus.DRAFT,
+    )
+    known = set(await db.scalars(query))
+    for index, annotation_id in enumerate(ids):
+        if annotation_id not in known:
+            raise _bad(
+                f"{pointer}/{index}",
+                "consensus-inputs",
+                "A consensus combines live, non-draft readers' annotations of its task and target.",
+            )
+
+
+async def check_reader_free(
+    db: AsyncSession,
+    task_id: str,
+    type_: str,
+    target: Target,
+    author: Author,
+    consensus: ConsensusRule | None = None,
+) -> None:
+    """One live annotation per task, target and reader, except for shapes (`tasks.several`); and
+    one live consensus per task and target, which belongs to no reader."""
     if tasks.several(type_):
         return
     query = select(func.count()).where(
@@ -333,6 +367,13 @@ async def check_reader_free(
         Annotation.target_id == target.id,
         Annotation.deleted_at.is_(None),
     )
+    if consensus is not None:
+        if await db.scalar(query.where(Annotation.consensus.is_not(None))):
+            raise ProblemError(
+                409, "consensus-exists", "This task already has a consensus here: revise it."
+            )
+        return
+    query = query.where(Annotation.consensus.is_(None))
     if author.user_id is not None:
         query = query.where(Annotation.author_user_id == author.user_id)
     else:
@@ -391,8 +432,10 @@ async def insert(
     target: Target,
     author: Author,
     content: Content,
+    consensus: ConsensusRule | None = None,
 ) -> tuple[Annotation, tasks.Json]:
-    """Check and add a new annotation with its first revision (flushed, not committed).
+    """Check and add a new annotation with its first revision (flushed, not committed); with
+    ``consensus``, a consensus of the readers' annotations ``content`` derives it from.
 
     Returns the row and its task. The caller has checked that the ID is new.
     """
@@ -401,7 +444,9 @@ async def insert(
     task = await check_task(db, scope.project, task_ref, type_, target, placement)
     await check_assets(db, scope, placement, content.assets)
     await check_derived_from(db, scope, content.derived_from)
-    await check_reader_free(db, task["id"], type_, target, author)
+    if consensus is not None:
+        await check_consensus_inputs(db, scope, task["id"], target, content.derived_from)
+    await check_reader_free(db, task["id"], type_, target, author, consensus)
     row = Annotation(
         id=annotation_id,
         project_id=scope.project.id,
@@ -418,6 +463,7 @@ async def insert(
         author_processor=author.processor,
         status=content.status,
         revision=1,
+        consensus=consensus,
     )
     db.add(row)
     await db.flush()

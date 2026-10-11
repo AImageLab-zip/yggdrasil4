@@ -1,4 +1,11 @@
-import { type AnnotationTypePlugin, type PayloadProblem, specsSchema } from "@yggdrasil/plugin-api";
+import {
+  type AnnotationTypePlugin,
+  majorityVote,
+  mean,
+  median,
+  type PayloadProblem,
+  specsSchema,
+} from "@yggdrasil/plugin-api";
 import type {
   ValueNumberBody,
   ValueNumberConfig,
@@ -36,6 +43,20 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
   },
   conditionValue: (body) => body.value,
   aggregation: "median",
+  consensus: (bodies, rule, config) => {
+    const values = bodies.map((body) => body.value);
+    const value =
+      rule === "median"
+        ? median(values)
+        : rule === "mean"
+          ? mean(values)
+          : rule === "majority-vote"
+            ? majorityVote(values)
+            : undefined;
+    if (value === undefined) return undefined;
+    // An integer task keeps integers: a median of two or a mean rounds half away from zero.
+    return { value: config.integer ? Math.sign(value) * Math.round(Math.abs(value)) : value };
+  },
   input: NumberInput,
   configEditor: NumberEditor,
 };

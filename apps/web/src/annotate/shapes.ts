@@ -24,6 +24,7 @@ import {
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { defineMessage, useIntl } from "react-intl";
 import type { OpenedAnnotation } from "./api.ts";
+import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import { isRegionField, missingRegions, regionParents, slotAnswers } from "./regions.ts";
 import { type AnnotationSession, editable, type SlotState } from "./session.ts";
 import { newShapeInfo, regionTasksOf } from "./tasks.ts";
@@ -233,6 +234,8 @@ export function useWorkspaceShapes({
         ...(drawing && pending.has(key) && { pending: true }),
       });
     }
+    // In review, a task's several readers' shapes show each in its reader's colour (WP-81).
+    const colours = readerColours(annotations ?? []);
     for (const opened of annotations ?? []) {
       const { row, payload } = opened;
       if (held.has(row.id) || row.deletedAt !== null) continue;
@@ -240,7 +243,7 @@ export function useWorkspaceShapes({
       const selector = selectorOf(payload);
       if (!entry || !selector) continue;
       const actor = row.provenance.actor;
-      const own = actor.kind === "user" && actor.id === userId;
+      const own = actor.kind === "user" && actor.id === userId && !isConsensus(row);
       // Processors' proposals show while annotating too, until the reader takes one over or a
       // reviewer rejects it (WP-60); they open only with their processor's signature.
       const proposal = actor.kind === "processor";
@@ -250,12 +253,13 @@ export function useWorkspaceShapes({
           own || (review && row.status !== "draft");
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
+      const byReader = review && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
       list.push({
         key: `saved|${row.id}`,
         taskId: entry.task.id,
         target: row.target as Target,
         selector,
-        color: label.color,
+        color: (byReader && colours.get(readerKey(row))) || label.color,
         label: label.name,
         editable: false,
         own,

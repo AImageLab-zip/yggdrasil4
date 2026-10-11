@@ -41,6 +41,10 @@ export type PluginId = string;
  */
 export type TaskRef = string;
 /**
+ * How several readers' annotations of one task and target combine into a consensus: `majority-vote` (each choice, option or voxel label by most readers; ties go to no answer), `median` and `mean` (numbers), `staple` (masks: STAPLE, per label), `adjudicator` (a reviewer picks one annotation).
+ */
+export type ConsensusRule = "majority-vote" | "median" | "mean" | "staple" | "adjudicator";
+/**
  * Semantic version, for example `2.4.1` or `1.0.0-rc.1`.
  */
 export type SemVer = string;
@@ -143,6 +147,10 @@ export interface AnnotationEnvelope {
    * When this revision was written.
    */
   modified?: Timestamp;
+  /**
+   * Present on a consensus: an annotation a reviewer derived from several readers' annotations of the same task and target (named in `provenance.derivedFrom`) with this rule. It never replaces them, and it counts as no reader.
+   */
+  consensus?: ConsensusRule;
 }
 /**
  * What an annotation or a job is about. Region-level annotations target another annotation.
@@ -1137,6 +1145,18 @@ export interface Task {
    */
   readers?: number;
   review?: "none" | "reviewer" | "adjudicator";
+  /**
+   * Who annotates the task's items: `open`, any annotator until an item has `readers` annotators; `assigned`, only the members an admin assigned to the task (each still until the item has `readers`).
+   */
+  assignment?: "open" | "assigned";
+  /**
+   * Annotators see the others' annotations of this task on an item only once they have submitted their own there, so that opinions stay independent. Reviewers, admins and members who do not annotate see them all.
+   */
+  independent?: boolean;
+  /**
+   * How the consensus of several readers' annotations is computed (a derived annotation naming its inputs, never replacing them). Absent: the annotation type's rule (`majority-vote` for choices, `median` for numbers, `staple` for masks). `adjudicator`: a reviewer picks one annotation.
+   */
+  consensus?: ConsensusRule;
   /**
    * Processor outputs for this task start as `accepted` instead of `proposal`.
    */

@@ -1,6 +1,8 @@
 import {
   type AnnotationTypePlugin,
   itemGuidelines,
+  majoritySubset,
+  majorityVote,
   type PayloadProblem,
   specsSchema,
 } from "@yggdrasil/plugin-api";
@@ -49,6 +51,11 @@ export const singleChoice: AnnotationTypePlugin<
   references: { defined: (config) => ids(config.options), used: (body) => [body.choice] },
   guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
+  consensus: (bodies, rule) => {
+    if (rule !== "majority-vote") return undefined;
+    const choice = majorityVote(bodies.map((body) => body.choice));
+    return choice === undefined ? undefined : { choice };
+  },
   numberKeys: singleKeys,
   input: SingleChoiceInput,
   configEditor: SingleChoiceEditor,
@@ -81,6 +88,11 @@ export const multipleChoice: AnnotationTypePlugin<
   references: { defined: (config) => ids(config.options), used: (body) => body.choices },
   guidelines: itemGuidelines("options"),
   aggregation: "majority-vote",
+  // Each option chosen by more than half of the readers.
+  consensus: (bodies, rule) =>
+    rule === "majority-vote" && bodies.length > 0
+      ? { choices: majoritySubset(bodies.map((body) => body.choices)) }
+      : undefined,
   numberKeys: multiKeys,
   input: MultipleChoiceInput,
   configEditor: MultipleChoiceEditor,
@@ -97,6 +109,11 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
   selector,
   conditionValue: (body) => body.value,
   aggregation: "majority-vote",
+  consensus: (bodies, rule) => {
+    if (rule !== "majority-vote") return undefined;
+    const value = majorityVote(bodies.map((body) => body.value));
+    return value === undefined ? undefined : { value };
+  },
   numberKeys: booleanKeys,
   input: YesNoInput,
 };
@@ -118,6 +135,24 @@ export const ordinalScale: AnnotationTypePlugin<
   references: { defined: (config) => ids(config.scale), used: (body) => [body.level] },
   guidelines: itemGuidelines("scale"),
   aggregation: "median",
+  // The median level by rank; an even count whose middle levels differ has none.
+  consensus: (bodies, rule, config) => {
+    if (rule === "majority-vote") {
+      const level = majorityVote(bodies.map((body) => body.level));
+      return level === undefined ? undefined : { level };
+    }
+    if (rule !== "median") return undefined;
+    const ranks = bodies
+      .map((body) => config.scale.findIndex((option) => option.id === body.level))
+      .filter((rank) => rank >= 0)
+      .sort((a, b) => a - b);
+    if (ranks.length === 0) return undefined;
+    const middle = Math.floor(ranks.length / 2);
+    const rank = ranks[middle] as number;
+    if (ranks.length % 2 === 0 && ranks[middle - 1] !== rank) return undefined;
+    const level = config.scale[rank]?.id;
+    return level === undefined ? undefined : { level };
+  },
   numberKeys: ordinalKeys,
   input: OrdinalScaleInput,
   configEditor: OrdinalScaleEditor,

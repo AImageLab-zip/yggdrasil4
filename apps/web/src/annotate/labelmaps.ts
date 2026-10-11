@@ -60,6 +60,7 @@ import { uploadAssets } from "../upload/client.ts";
 import { isTransient } from "../upload/retry.ts";
 import { sealAssetSource } from "../upload/sealing.ts";
 import { isProblem, type OpenedAnnotation, type Target } from "./api.ts";
+import { isConsensus, readerColours, readerKey } from "./consensus.ts";
 import {
   decodeLabelmapDraft,
   encodeLabelmapDraft,
@@ -1134,6 +1135,8 @@ export function useWorkspaceLabelmaps({
         own: true,
       });
     }
+    // A task's several readers' masks show each in its reader's colour (WP-81).
+    const colours = readerColours(annotations ?? []);
     for (const { row, body, payload } of annotations ?? []) {
       if (!shown.has(row.id) || held.has(row.id) || row.deletedAt !== null) continue;
       const on = geometryOf(row.target);
@@ -1143,6 +1146,10 @@ export function useWorkspaceLabelmaps({
       const loaded = store.mask(entry.type.labelmap.mask(body as never), seriesId, on);
       const actor = row.provenance.actor;
       const selector = payload?.selector;
+      const readerColour =
+        (entry.task.readers ?? 1) > 1 && !isConsensus(row)
+          ? colours.get(readerKey(row))
+          : undefined;
       list.push({
         key: `saved|${row.id}`,
         seriesId,
@@ -1153,12 +1160,12 @@ export function useWorkspaceLabelmaps({
           const known = entry.labels.find(({ id }) => id === label);
           return {
             value,
-            color: known?.color ?? "#9a9a9a",
+            color: readerColour ?? known?.color ?? "#9a9a9a",
             label: known ? nameOf(known.name) : label,
           };
         }),
         editable: false,
-        own: actor.kind === "user" && actor.id === userId,
+        own: actor.kind === "user" && actor.id === userId && !isConsensus(row),
       });
     }
     return list;

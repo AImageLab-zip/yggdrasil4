@@ -1035,6 +1035,10 @@ test("guides: first-run offers, the project's role, and the workspace tour in th
   // The workspace's tour is generated from the manifest and covers the tasks on screen.
   await page.getByRole("link", { name: "Projects" }).click();
   await openCtSeries(page);
+  // The tour covers the tasks on screen: wait for the panel to decrypt and show them.
+  await expect(page.locator('[data-guide="task-section-series"]')).toBeVisible({
+    timeout: 30_000,
+  });
   await page.locator('[data-guide="workspace-top-bar"] [data-guide="guide-button"]').click();
   const steps = await walkGuide(page);
   const texts = steps.map((step) => step.text);

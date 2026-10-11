@@ -428,6 +428,7 @@ def test_classification_and_value_tables(exported: dict[str, Any]) -> None:
             assert row["series"] == series[n] and row["study"] and row["patient"]
             assert row["reader_kind"] == "user"
             assert row["reader"] == envelope["provenance"]["actor"]["id"]
+            assert row["consensus"] is None and row["derived_from"] is None
             assert row["status"] == "accepted" and row["revision"] == 1
             assert {key: row[key] for key in answers[n]} == answers[n], task
     assert "tables/tasks/mask.csv" not in files  # labelmaps have files of their own
@@ -639,3 +640,33 @@ def test_restrict_checks_the_geometry() -> None:
     # A gzip member of fixed bytes on every platform and Python: mtime 0, OS 255.
     assert result.data[:10] == b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"
     assert not math.isnan(result.geometry.spacing[0])
+
+
+def test_a_consensus_document_names_its_rule_and_inputs() -> None:
+    from yggdrasil_processor.export.native import annotation_document
+
+    inputs = [str(uuid7()), str(uuid7())]
+    envelope = {
+        "id": str(uuid7()),
+        "task": "grade@2",
+        "type": "ygg.classification.single@1",
+        "target": {"kind": "patient", "id": str(uuid7())},
+        "provenance": {
+            "actor": {"kind": "user", "id": str(uuid7())},
+            "method": "automatic",
+            "derivedFrom": inputs,
+        },
+        "status": "submitted",
+        "revision": 1,
+        "created": "2026-10-11T10:00:00Z",
+        "consensus": "majority-vote",
+    }
+    document = annotation_document(
+        envelope, {"body": {"choice": "high"}}, target_path=None, assets={}
+    )
+    assert document["consensus"] == "majority-vote"
+    assert document["provenance"]["derivedFrom"] == inputs
+    reader = annotation_document(
+        {**envelope, "consensus": None}, {"body": {}}, target_path=None, assets={}
+    )
+    assert "consensus" not in reader
