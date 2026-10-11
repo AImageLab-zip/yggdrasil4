@@ -118,12 +118,10 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 
 ## Phase 3 — Ecosystem and 1.0
 
-**Unified into Phase 2** (owner, 11 October 2026): SSO is WP-102, the plugin catalog WP-103, the DICOMweb and FHIR gateway WP-104, snapshot DOIs WP-105. What stays here: the Helm chart and the 1.0 release, deferred with the other release work until the platform is feature complete.
+**Unified into Phase 2** (owner, 11 October 2026): the plugin API and plugin catalog are WP-103. **Dropped** (owner, 11 October 2026): institutional SSO, the DICOMweb and FHIR gateway, and DOIs for snapshots. What stays here: the Helm chart and the 1.0 release, deferred with the other release work until the platform is feature complete.
 
 - Plugin catalog and a community processor catalog (each installation's own catalog is Phase 2 item 21; running AImageLab's processors on its GPUs is a custom request per project).
-- Institutional SSO (OIDC/SAML) replacing the OTP step only.
 - Helm chart for Kubernetes.
-- Zenodo DOIs for snapshots; read-only DICOMweb and FHIR ImagingStudy through a local key-holding gateway.
 - 1.0 release.
 
 ## Still open in the spec (§18)

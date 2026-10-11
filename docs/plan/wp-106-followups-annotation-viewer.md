@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 2, unified (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest, [later-phases.md](later-phases.md))
-- **Depends on:** WP-105
+- **Depends on:** WP-103
 - **Spec:** the sections this topic touches (read [later-phases.md](later-phases.md), after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest, first)
 
 ## Goal

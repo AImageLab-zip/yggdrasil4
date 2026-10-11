@@ -2,7 +2,7 @@
 
 - **Status:** todo
 - **Phase:** 2, unified (Phase 3 list: plugin catalog, [later-phases.md](later-phases.md))
-- **Depends on:** WP-102
+- **Depends on:** WP-101
 - **Spec:** the sections this topic touches (read [later-phases.md](later-phases.md), Phase 3 list: plugin catalog, first)
 
 ## Goal
