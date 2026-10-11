@@ -1,0 +1,31 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "spacing",
+    "area": {
+      "value": 120,
+      "unit": "mm2"
+    },
+    "volume": {
+      "value": 480,
+      "unit": "mm3"
+    },
+    "mean": {
+      "value": 40,
+      "unit": "HU"
+    },
+    "sd": {
+      "value": 2,
+      "unit": "HU"
+    },
+    "min": {
+      "value": 35,
+      "unit": "HU"
+    },
+    "max": {
+      "value": 44,
+      "unit": "HU"
+    },
+    "samples": 240
+  }
+}

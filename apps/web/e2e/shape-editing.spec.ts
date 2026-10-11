@@ -252,7 +252,7 @@ test("relabel a box, cut a hole in a polygon, move shapes by two clicks and by a
   // And on the server: the box is a cyst, the polygon has its hole.
   const rows = await project.annotations(seriesId);
   const of = (task: string) => rows.filter(({ row }) => row.task === `${task}@1`);
-  expect(of("extent").map(({ payload }) => (payload as { body: unknown }).body)).toEqual([
+  expect(of("extent").map(({ payload }) => (payload as { body: unknown }).body)).toMatchObject([
     { label: "cyst" },
   ]);
   const polygon = of("outline")[0]?.payload as unknown as {

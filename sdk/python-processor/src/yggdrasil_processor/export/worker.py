@@ -1078,7 +1078,7 @@ class _Export:
         type_ref = type_ref or (str(first["type"]) if first else "")
         geometry = type_ref.startswith("ygg.geometry.")
         if geometry:
-            answers = list(tables.GEOMETRY_COLUMNS)
+            answers = list(tables.GEOMETRY_COLUMNS) + tables.measurement_columns(type_ref)
             names = self.option_names(plan, task_id, "labels")
         else:
             answers = tables.answer_columns(
@@ -1110,12 +1110,15 @@ class _Export:
                 }
                 if geometry:
                     series = row["series"] if target_kind == "series" else None
-                    values = tables.geometry_values(
-                        record["body"],
-                        record["selector"],
-                        plan.geometries.get(series) if series else None,
-                        names,
-                    )
+                    values = {
+                        **tables.geometry_values(
+                            record["body"],
+                            record["selector"],
+                            plan.geometries.get(series) if series else None,
+                            names,
+                        ),
+                        **tables.measurement_values(record["body"], type_ref),
+                    }
                 else:
                     values = tables.answer_values(None, type_ref, config, record["body"], names)
                 yield {**row, **tables.finish_values(values, answers)}

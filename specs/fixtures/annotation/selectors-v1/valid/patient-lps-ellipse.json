@@ -1,0 +1,9 @@
+{
+  "space": "patient-LPS",
+  "frameOfReference": "series",
+  "geometry": {
+    "type": "Ellipse",
+    "center": [0, 0, 12],
+    "axes": [[14.1, 14.1, 0], [-7.1, 7.1, 0]]
+  }
+}

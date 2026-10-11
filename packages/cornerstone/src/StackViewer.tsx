@@ -30,6 +30,7 @@ import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-rea
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
+import { Calibration } from "./Calibration.tsx";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
@@ -375,6 +376,23 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             size: [data.dimensions[0], data.dimensions[1]],
           };
         },
+        // Images with a pixel spacing measure in millimetres; pictures in pixels (WP-83).
+        millimetres: () => {
+          const image = images[viewport.getCurrentImageIdIndex()];
+          const asset = assets.find(({ id }) => id === image?.assetId);
+          return Boolean(asset?.meta.dicom?.pixelSpacing);
+        },
+        values: () => {
+          const data = viewport.getImageData();
+          if (!data) return null;
+          return {
+            unit: modality === "CT" ? "HU" : "1",
+            pixels: {
+              frame: pixelFrame(data.origin, data.direction, data.spacing),
+              at: (column, row) => pixelValue(viewport.getCornerstoneImage(), [column, row]),
+            },
+          };
+        },
       });
       setSampler(
         () => (pixel: readonly [number, number]) =>
@@ -619,6 +637,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       />
       <ImageLabelmapOverlay view={shapeView} seriesId={target.id} sample={sampler} />
       <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
+      <Calibration view={shapeView} seriesId={target.id} controls={controls} />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {ready && <Overlays overlay={overlay} />}
       {ready && loadFailed && (

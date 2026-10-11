@@ -1,11 +1,37 @@
-import { type AnnotationTypePlugin, itemGuidelines, specsSchema } from "@yggdrasil/plugin-api";
+import {
+  type AnnotationTypePlugin,
+  type GeometryType,
+  itemGuidelines,
+  type PayloadProblem,
+  type ShapeKind,
+  specsSchema,
+} from "@yggdrasil/plugin-api";
 import type {
+  GeometryAngleBody,
+  GeometryAngleConfig,
+  GeometryBidirectionalBody,
+  GeometryBidirectionalConfig,
   GeometryBoxBody,
   GeometryBoxConfig,
+  GeometryCobbBody,
+  GeometryCobbConfig,
+  GeometryEllipseBody,
+  GeometryEllipseConfig,
+  GeometryFreehandBody,
+  GeometryFreehandConfig,
+  GeometryLineBody,
+  GeometryLineConfig,
+  GeometryOrientedBoxBody,
+  GeometryOrientedBoxConfig,
   GeometryPointBody,
   GeometryPointConfig,
   GeometryPolygonBody,
   GeometryPolygonConfig,
+  GeometryPolylineBody,
+  GeometryPolylineConfig,
+  GeometryProbeBody,
+  GeometryProbeConfig,
+  Measurements,
   Name,
 } from "@yggdrasil/specs";
 import { LabelInput } from "./LabelInput.tsx";
@@ -14,13 +40,46 @@ import { LabelsConfigEditor } from "./LabelsEditor.tsx";
 export { LabelInput } from "./LabelInput.tsx";
 export { LabelsConfigEditor, LabelsEditor, type LabelsEditorProps } from "./LabelsEditor.tsx";
 
-/** How a labelled shape is drawn: one label per annotation, coloured as its config says. */
-const drawn = (geometry: "Point" | "Box" | "Polygon") => ({
+/**
+ * How a labelled shape is drawn: one label per annotation, coloured as its config says, with what
+ * the viewer measured on it (WP-83). `positions` checks the lines of a `LineString` (its
+ * positions) or `MultiLineString` (each line's, and how many lines).
+ */
+const drawn = (
+  geometry: GeometryType,
+  kind?: ShapeKind,
+  positions?: { readonly lines?: number; readonly each?: number },
+) => ({
   geometry,
+  ...(kind !== undefined && { kind }),
   labels: (config: { labels: readonly { id: string; name: Name; color: string }[] }) =>
     config.labels.map(({ id, name, color }) => ({ id, name, color })),
-  body: (label: string) => ({ label }),
+  body: (label: string, measurements?: Measurements) => ({
+    label,
+    ...(measurements !== undefined && { measurements }),
+  }),
   label: (body: { label: string }) => body.label,
+  measurements: (body: { measurements?: Measurements }) => body.measurements,
+  ...(positions !== undefined && {
+    checkGeometry: (shape: { readonly type: string }): PayloadProblem[] => {
+      const coordinates = (shape as { coordinates?: unknown }).coordinates;
+      if (!Array.isArray(coordinates)) return [];
+      const lines: unknown[][] =
+        shape.type === "MultiLineString" ? (coordinates as unknown[][]) : [coordinates];
+      const problems: PayloadProblem[] = [];
+      if (positions.lines !== undefined && lines.length !== positions.lines) {
+        problems.push({ pointer: "/coordinates", code: "line-count" });
+      }
+      lines.forEach((line, index) => {
+        if (positions.each !== undefined && line.length !== positions.each) {
+          const pointer =
+            shape.type === "MultiLineString" ? `/coordinates/${index}` : "/coordinates";
+          problems.push({ pointer, code: "position-count" });
+        }
+      });
+      return problems;
+    },
+  }),
 });
 
 /**
@@ -79,4 +138,142 @@ export const polygon: AnnotationTypePlugin<GeometryPolygonBody, GeometryPolygonC
   guidelines: itemGuidelines("labels"),
 };
 
-export const geometryTypes = [point, box, polygon] as const;
+/** `ygg.geometry.line@1`: labelled lines, measured by their length (WP-83). */
+export const line: AnnotationTypePlugin<GeometryLineBody, GeometryLineConfig> = {
+  ...labelled,
+  id: "ygg.geometry.line",
+  name: "Line",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.line:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.line:config:1"),
+  selector: { required: true, geometry: "LineString" },
+  shape: drawn("LineString", "line", { each: 2 }),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.polyline@1`: labelled open polylines, measured by their length. */
+export const polyline: AnnotationTypePlugin<GeometryPolylineBody, GeometryPolylineConfig> = {
+  ...labelled,
+  id: "ygg.geometry.polyline",
+  name: "Polyline",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.polyline:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.polyline:config:1"),
+  selector: { required: true, geometry: "LineString" },
+  shape: drawn("LineString", "polyline"),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.angle@1`: the angle at a vertex between two segments (three positions). */
+export const angle: AnnotationTypePlugin<GeometryAngleBody, GeometryAngleConfig> = {
+  ...labelled,
+  id: "ygg.geometry.angle",
+  name: "Angle",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.angle:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.angle:config:1"),
+  selector: { required: true, geometry: "LineString" },
+  shape: drawn("LineString", "angle", { each: 3 }),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.cobb@1`: the angle between two lines (Cobb angle). */
+export const cobb: AnnotationTypePlugin<GeometryCobbBody, GeometryCobbConfig> = {
+  ...labelled,
+  id: "ygg.geometry.cobb",
+  name: "Cobb angle",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.cobb:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.cobb:config:1"),
+  selector: { required: true, geometry: "MultiLineString" },
+  shape: drawn("MultiLineString", "cobb", { lines: 2, each: 2 }),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.bidirectional@1`: a long axis and the short axis perpendicular to it. */
+export const bidirectional: AnnotationTypePlugin<
+  GeometryBidirectionalBody,
+  GeometryBidirectionalConfig
+> = {
+  ...labelled,
+  id: "ygg.geometry.bidirectional",
+  name: "Bidirectional",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.bidirectional:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.bidirectional:config:1"),
+  selector: { required: true, geometry: "MultiLineString" },
+  shape: drawn("MultiLineString", "bidirectional", { lines: 2, each: 2 }),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.ellipse@1`: labelled ellipses with their area and ROI statistics. */
+export const ellipse: AnnotationTypePlugin<GeometryEllipseBody, GeometryEllipseConfig> = {
+  ...labelled,
+  id: "ygg.geometry.ellipse",
+  name: "Ellipse",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.ellipse:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.ellipse:config:1"),
+  selector: { required: true, geometry: "Ellipse" },
+  shape: drawn("Ellipse", "ellipse"),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.freehand@1`: outlines drawn freehand, with their area and ROI statistics. */
+export const freehand: AnnotationTypePlugin<GeometryFreehandBody, GeometryFreehandConfig> = {
+  ...labelled,
+  id: "ygg.geometry.freehand",
+  name: "Freehand",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.freehand:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.freehand:config:1"),
+  selector: { required: true, geometry: "Polygon" },
+  shape: drawn("Polygon", "freehand"),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.probe@1`: the image value at a point (HU on CT). */
+export const probe: AnnotationTypePlugin<GeometryProbeBody, GeometryProbeConfig> = {
+  ...labelled,
+  id: "ygg.geometry.probe",
+  name: "Probe",
+  body: specsSchema("urn:ygg:schema:types:ygg.geometry.probe:body:1"),
+  config: specsSchema("urn:ygg:schema:types:ygg.geometry.probe:config:1"),
+  selector: { required: true, geometry: "Point" },
+  shape: drawn("Point", "probe"),
+  guidelines: itemGuidelines("labels"),
+};
+
+/** `ygg.geometry.oriented-box@1`: rectangles (or cuboids) at any orientation. */
+export const orientedBox: AnnotationTypePlugin<GeometryOrientedBoxBody, GeometryOrientedBoxConfig> =
+  {
+    ...labelled,
+    id: "ygg.geometry.oriented-box",
+    name: "Oriented box",
+    body: specsSchema("urn:ygg:schema:types:ygg.geometry.oriented-box:body:1"),
+    config: specsSchema("urn:ygg:schema:types:ygg.geometry.oriented-box:config:1"),
+    selector: { required: true, geometry: "OrientedBox" },
+    shape: drawn("OrientedBox", "oriented-box"),
+    guidelines: itemGuidelines("labels"),
+  };
+
+export const geometryTypes = [
+  point,
+  box,
+  polygon,
+  line,
+  polyline,
+  angle,
+  cobb,
+  bidirectional,
+  ellipse,
+  freehand,
+  probe,
+  orientedBox,
+] as const;
+
+/** The types WP-83 added: measurements and the remaining shapes. */
+export const measurementTypes = [
+  line,
+  polyline,
+  angle,
+  cobb,
+  bidirectional,
+  ellipse,
+  freehand,
+  probe,
+  orientedBox,
+] as const;

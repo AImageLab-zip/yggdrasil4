@@ -3,6 +3,7 @@
  * per level, series and image ones per modality entry, form tasks answerable (the answers are not
  * kept), drawn tasks with their labels and key, guideline cards.
  */
+import { shapeKind } from "@yggdrasil/plugin-api";
 import type { Task } from "@yggdrasil/specs";
 import { Badge } from "@yggdrasil/ui";
 import { useState } from "react";
@@ -101,7 +102,7 @@ function DrawnTask({ task }: { task: DraftTask }) {
   } catch {
     labels = [];
   }
-  const key = type?.shape ? TOOL_KEYS[type.shape.geometry] : MODE_KEYS.brush;
+  const key = type?.shape ? TOOL_KEYS[shapeKind(type.shape)] : MODE_KEYS.brush;
   return (
     <div className="flex flex-col gap-1.5">
       <p className="flex items-center gap-2 text-sm font-medium">

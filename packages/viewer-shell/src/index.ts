@@ -38,6 +38,7 @@ export {
   type ShownLabelmap,
   useLabelmapLayer,
 } from "./labelmaps.ts";
+export { measurementText, quantityText } from "./measurements.ts";
 export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
 export {
   type DrawingTool,
@@ -47,6 +48,7 @@ export {
   ShapeLayerContext,
   ShapePlacers,
   type ShapeSketch,
+  type SketchGeometry,
   useShapeLayer,
 } from "./shapes.ts";
 export {

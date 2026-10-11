@@ -2,10 +2,27 @@
  * The task panel's keys (spec §12: a key for every tool), shared with the in-page guides that
  * name them (`guides/generate.ts`).
  */
+import type { ShapeKind } from "@yggdrasil/plugin-api";
 import type { BrushMode } from "@yggdrasil/viewer-shell";
 
-/** Arming the drawing tool of the first geometry task on screen with that geometry. */
-export const TOOL_KEYS = { Point: "p", Box: "o", Polygon: "g" } as const;
+/** Arming the drawing tool of the first geometry task on screen of that kind (WP-83: by kind). */
+export const TOOL_KEYS: Readonly<Record<ShapeKind, string>> = {
+  point: "p",
+  box: "o",
+  polygon: "g",
+  line: "d",
+  polyline: "shift+d",
+  angle: "k",
+  cobb: "shift+k",
+  bidirectional: "j",
+  ellipse: "y",
+  freehand: "v",
+  probe: "u",
+  "oriented-box": "shift+o",
+};
+
+/** The kinds in the order their keys are listed. */
+export const TOOL_KINDS = Object.keys(TOOL_KEYS) as ShapeKind[];
 
 /** Arming the hole tool on the selected polygon (WP-59). */
 export const HOLE_KEY = "shift+g";

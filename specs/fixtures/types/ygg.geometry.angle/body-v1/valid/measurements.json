@@ -1,0 +1,9 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "angle": {
+      "value": 37.4,
+      "unit": "deg"
+    }
+  }
+}

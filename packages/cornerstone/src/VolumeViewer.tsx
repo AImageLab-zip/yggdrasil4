@@ -782,6 +782,7 @@ function VolumeViews({
       setStatus({ kind: "ready", modality: volume.modality });
       // Annotations lie on the series' geometry: volume 0's when it holds several (§7).
       const geometry = canonical === undefined ? volume.geometry : canonical;
+      const shown = { modality: volume.modality, volumeId: volume.volumeId };
       setShapeViews(
         new Map(
           [...viewports].map(([key, viewport]): [string, ShapeView] => [
@@ -792,6 +793,14 @@ function VolumeViews({
               image: () => null,
               patient: true,
               volume: () => geometry,
+              // Probes and ROI statistics read the volume shown, every smallest spacing (WP-83).
+              values: () => ({
+                unit: shown.modality === "CT" ? "HU" : "1",
+                world: {
+                  at: (world: Vec3) => sampleVolume(shown.volumeId, world),
+                  step: Math.min(...(geometry?.spacing ?? [1])),
+                },
+              }),
               half: () => {
                 // A volume dropped from the cache (the keys locked) leaves the viewport no data
                 // while React still renders the overlays once more.
@@ -811,17 +820,7 @@ function VolumeViews({
       );
       exposeVolume(target.id, rendering ? new Map([...viewports, ["3d", rendering]]) : viewports);
       const { volumeId } = volume;
-      setSampler(() => (world: Vec3) => {
-        const loaded = cache.getVolume(volumeId);
-        if (!loaded?.imageData) return undefined;
-        const [i = -1, j = -1, k = -1] = utilities.transformWorldToIndex(loaded.imageData, [
-          ...world,
-        ] as Types.Point3) as number[];
-        const [I, J, K] = loaded.dimensions;
-        if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) return undefined;
-        const value = loaded.voxelManager?.getAtIJK(i, j, k);
-        return typeof value === "number" ? value : undefined;
-      });
+      setSampler(() => (world: Vec3) => sampleVolume(volumeId, world));
       labelmapLayer.current?.geometry(target.id, geometry);
       void volume.loaded.then(() => {
         if (!closed) setComplete(true);
@@ -1285,4 +1284,17 @@ function Note({ children, alert = false }: { children: string; alert?: boolean }
       </p>
     </div>
   );
+}
+
+/** The value of the voxel of a cached volume at a world position, if it lies inside. */
+function sampleVolume(volumeId: string, world: Vec3): number | undefined {
+  const loaded = cache.getVolume(volumeId);
+  if (!loaded?.imageData) return undefined;
+  const [i = -1, j = -1, k = -1] = utilities.transformWorldToIndex(loaded.imageData, [
+    ...world,
+  ] as Types.Point3) as number[];
+  const [I, J, K] = loaded.dimensions;
+  if (i < 0 || j < 0 || k < 0 || i >= I || j >= J || k >= K) return undefined;
+  const value = loaded.voxelManager?.getAtIJK(i, j, k);
+  return typeof value === "number" ? value : undefined;
 }

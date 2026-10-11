@@ -1,0 +1,9 @@
+{
+  "space": "pixel",
+  "frame": 2,
+  "geometry": {
+    "type": "Ellipse",
+    "center": [64, 64],
+    "axes": [[20, 0], [0, 10]]
+  }
+}

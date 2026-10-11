@@ -221,7 +221,8 @@ export interface Sketch {
   readonly taskId: string;
   readonly target: Target;
   readonly labelId: string;
-  readonly geometry: "Box" | "Polygon";
+  /** `Line`: an open line's points (a polyline, an angle, a Cobb angle; WP-83). */
+  readonly geometry: "Box" | "Polygon" | "Line";
   readonly points: readonly (readonly [number, number, number])[];
   /** A hole being cut into this shape (its slot key) rather than a new shape (WP-59). */
   readonly hole?: string;
@@ -254,7 +255,7 @@ function decodeSketch(id: string, value: Record<string, unknown>): Sketch | null
     typeof target?.id !== "string" ||
     typeof target.kind !== "string" ||
     typeof value.label !== "string" ||
-    (value.geometry !== "Box" && value.geometry !== "Polygon") ||
+    (value.geometry !== "Box" && value.geometry !== "Polygon" && value.geometry !== "Line") ||
     !Array.isArray(points) ||
     points.length === 0 ||
     !points.every(isPoint) ||

@@ -29,7 +29,8 @@ describe("built-in plugins", () => {
       "ygg.image2d",
       "ygg.forms",
     ]);
-    expect(registry.annotationTypes()).toHaveLength(10);
+    // WP-83 added nine geometry types (measurements and the remaining shapes).
+    expect(registry.annotationTypes()).toHaveLength(19);
     // Every type has an editor or needs none (boolean), so the wizard can configure it.
     const editorless = registry.annotationTypes().filter((type) => !type.configEditor);
     expect(editorless.map((type) => type.id)).toEqual(["ygg.classification.boolean"]);

@@ -60,19 +60,37 @@ import s56 from "../../types/ygg.classification.ordinal/body-v1.schema.json" wit
 import s57 from "../../types/ygg.classification.ordinal/config-v1.schema.json" with { type: "json" };
 import s58 from "../../types/ygg.classification.single/body-v1.schema.json" with { type: "json" };
 import s59 from "../../types/ygg.classification.single/config-v1.schema.json" with { type: "json" };
-import s60 from "../../types/ygg.geometry.box/body-v1.schema.json" with { type: "json" };
-import s61 from "../../types/ygg.geometry.box/config-v1.schema.json" with { type: "json" };
-import s62 from "../../types/ygg.geometry.point/body-v1.schema.json" with { type: "json" };
-import s63 from "../../types/ygg.geometry.point/config-v1.schema.json" with { type: "json" };
-import s64 from "../../types/ygg.geometry.polygon/body-v1.schema.json" with { type: "json" };
-import s65 from "../../types/ygg.geometry.polygon/config-v1.schema.json" with { type: "json" };
-import s66 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
-import s67 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
-import s68 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
-import s69 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
-import s70 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
-import s71 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
-import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryBoxBody, GeometryBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
+import s60 from "../../types/ygg.geometry.angle/body-v1.schema.json" with { type: "json" };
+import s61 from "../../types/ygg.geometry.angle/config-v1.schema.json" with { type: "json" };
+import s62 from "../../types/ygg.geometry.bidirectional/body-v1.schema.json" with { type: "json" };
+import s63 from "../../types/ygg.geometry.bidirectional/config-v1.schema.json" with { type: "json" };
+import s64 from "../../types/ygg.geometry.box/body-v1.schema.json" with { type: "json" };
+import s65 from "../../types/ygg.geometry.box/config-v1.schema.json" with { type: "json" };
+import s66 from "../../types/ygg.geometry.cobb/body-v1.schema.json" with { type: "json" };
+import s67 from "../../types/ygg.geometry.cobb/config-v1.schema.json" with { type: "json" };
+import s68 from "../../types/ygg.geometry.ellipse/body-v1.schema.json" with { type: "json" };
+import s69 from "../../types/ygg.geometry.ellipse/config-v1.schema.json" with { type: "json" };
+import s70 from "../../types/ygg.geometry.freehand/body-v1.schema.json" with { type: "json" };
+import s71 from "../../types/ygg.geometry.freehand/config-v1.schema.json" with { type: "json" };
+import s72 from "../../types/ygg.geometry.line/body-v1.schema.json" with { type: "json" };
+import s73 from "../../types/ygg.geometry.line/config-v1.schema.json" with { type: "json" };
+import s74 from "../../types/ygg.geometry.oriented-box/body-v1.schema.json" with { type: "json" };
+import s75 from "../../types/ygg.geometry.oriented-box/config-v1.schema.json" with { type: "json" };
+import s76 from "../../types/ygg.geometry.point/body-v1.schema.json" with { type: "json" };
+import s77 from "../../types/ygg.geometry.point/config-v1.schema.json" with { type: "json" };
+import s78 from "../../types/ygg.geometry.polygon/body-v1.schema.json" with { type: "json" };
+import s79 from "../../types/ygg.geometry.polygon/config-v1.schema.json" with { type: "json" };
+import s80 from "../../types/ygg.geometry.polyline/body-v1.schema.json" with { type: "json" };
+import s81 from "../../types/ygg.geometry.polyline/config-v1.schema.json" with { type: "json" };
+import s82 from "../../types/ygg.geometry.probe/body-v1.schema.json" with { type: "json" };
+import s83 from "../../types/ygg.geometry.probe/config-v1.schema.json" with { type: "json" };
+import s84 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
+import s85 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
+import s86 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
+import s87 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
+import s88 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
+import s89 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
+import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryAngleBody, GeometryAngleConfig, GeometryBidirectionalBody, GeometryBidirectionalConfig, GeometryBoxBody, GeometryBoxConfig, GeometryCobbBody, GeometryCobbConfig, GeometryEllipseBody, GeometryEllipseConfig, GeometryFreehandBody, GeometryFreehandConfig, GeometryLineBody, GeometryLineConfig, GeometryOrientedBoxBody, GeometryOrientedBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, GeometryPolylineBody, GeometryPolylineConfig, GeometryProbeBody, GeometryProbeConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
 
 /** Every schema, keyed by `$id`. */
 export const schemas = {
@@ -136,18 +154,36 @@ export const schemas = {
   "urn:ygg:schema:types:ygg.classification.ordinal:config:1": s57,
   "urn:ygg:schema:types:ygg.classification.single:body:1": s58,
   "urn:ygg:schema:types:ygg.classification.single:config:1": s59,
-  "urn:ygg:schema:types:ygg.geometry.box:body:1": s60,
-  "urn:ygg:schema:types:ygg.geometry.box:config:1": s61,
-  "urn:ygg:schema:types:ygg.geometry.point:body:1": s62,
-  "urn:ygg:schema:types:ygg.geometry.point:config:1": s63,
-  "urn:ygg:schema:types:ygg.geometry.polygon:body:1": s64,
-  "urn:ygg:schema:types:ygg.geometry.polygon:config:1": s65,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s66,
-  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s67,
-  "urn:ygg:schema:types:ygg.value.number:body:1": s68,
-  "urn:ygg:schema:types:ygg.value.number:config:1": s69,
-  "urn:ygg:schema:types:ygg.value.text:body:1": s70,
-  "urn:ygg:schema:types:ygg.value.text:config:1": s71,
+  "urn:ygg:schema:types:ygg.geometry.angle:body:1": s60,
+  "urn:ygg:schema:types:ygg.geometry.angle:config:1": s61,
+  "urn:ygg:schema:types:ygg.geometry.bidirectional:body:1": s62,
+  "urn:ygg:schema:types:ygg.geometry.bidirectional:config:1": s63,
+  "urn:ygg:schema:types:ygg.geometry.box:body:1": s64,
+  "urn:ygg:schema:types:ygg.geometry.box:config:1": s65,
+  "urn:ygg:schema:types:ygg.geometry.cobb:body:1": s66,
+  "urn:ygg:schema:types:ygg.geometry.cobb:config:1": s67,
+  "urn:ygg:schema:types:ygg.geometry.ellipse:body:1": s68,
+  "urn:ygg:schema:types:ygg.geometry.ellipse:config:1": s69,
+  "urn:ygg:schema:types:ygg.geometry.freehand:body:1": s70,
+  "urn:ygg:schema:types:ygg.geometry.freehand:config:1": s71,
+  "urn:ygg:schema:types:ygg.geometry.line:body:1": s72,
+  "urn:ygg:schema:types:ygg.geometry.line:config:1": s73,
+  "urn:ygg:schema:types:ygg.geometry.oriented-box:body:1": s74,
+  "urn:ygg:schema:types:ygg.geometry.oriented-box:config:1": s75,
+  "urn:ygg:schema:types:ygg.geometry.point:body:1": s76,
+  "urn:ygg:schema:types:ygg.geometry.point:config:1": s77,
+  "urn:ygg:schema:types:ygg.geometry.polygon:body:1": s78,
+  "urn:ygg:schema:types:ygg.geometry.polygon:config:1": s79,
+  "urn:ygg:schema:types:ygg.geometry.polyline:body:1": s80,
+  "urn:ygg:schema:types:ygg.geometry.polyline:config:1": s81,
+  "urn:ygg:schema:types:ygg.geometry.probe:body:1": s82,
+  "urn:ygg:schema:types:ygg.geometry.probe:config:1": s83,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s84,
+  "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s85,
+  "urn:ygg:schema:types:ygg.value.number:body:1": s86,
+  "urn:ygg:schema:types:ygg.value.number:config:1": s87,
+  "urn:ygg:schema:types:ygg.value.text:body:1": s88,
+  "urn:ygg:schema:types:ygg.value.text:config:1": s89,
 } as const;
 
 export type SchemaId = keyof typeof schemas;
@@ -213,12 +249,30 @@ export interface SchemaTypes {
   "urn:ygg:schema:types:ygg.classification.ordinal:config:1": ClassificationOrdinalConfig;
   "urn:ygg:schema:types:ygg.classification.single:body:1": ClassificationSingleBody;
   "urn:ygg:schema:types:ygg.classification.single:config:1": ClassificationSingleConfig;
+  "urn:ygg:schema:types:ygg.geometry.angle:body:1": GeometryAngleBody;
+  "urn:ygg:schema:types:ygg.geometry.angle:config:1": GeometryAngleConfig;
+  "urn:ygg:schema:types:ygg.geometry.bidirectional:body:1": GeometryBidirectionalBody;
+  "urn:ygg:schema:types:ygg.geometry.bidirectional:config:1": GeometryBidirectionalConfig;
   "urn:ygg:schema:types:ygg.geometry.box:body:1": GeometryBoxBody;
   "urn:ygg:schema:types:ygg.geometry.box:config:1": GeometryBoxConfig;
+  "urn:ygg:schema:types:ygg.geometry.cobb:body:1": GeometryCobbBody;
+  "urn:ygg:schema:types:ygg.geometry.cobb:config:1": GeometryCobbConfig;
+  "urn:ygg:schema:types:ygg.geometry.ellipse:body:1": GeometryEllipseBody;
+  "urn:ygg:schema:types:ygg.geometry.ellipse:config:1": GeometryEllipseConfig;
+  "urn:ygg:schema:types:ygg.geometry.freehand:body:1": GeometryFreehandBody;
+  "urn:ygg:schema:types:ygg.geometry.freehand:config:1": GeometryFreehandConfig;
+  "urn:ygg:schema:types:ygg.geometry.line:body:1": GeometryLineBody;
+  "urn:ygg:schema:types:ygg.geometry.line:config:1": GeometryLineConfig;
+  "urn:ygg:schema:types:ygg.geometry.oriented-box:body:1": GeometryOrientedBoxBody;
+  "urn:ygg:schema:types:ygg.geometry.oriented-box:config:1": GeometryOrientedBoxConfig;
   "urn:ygg:schema:types:ygg.geometry.point:body:1": GeometryPointBody;
   "urn:ygg:schema:types:ygg.geometry.point:config:1": GeometryPointConfig;
   "urn:ygg:schema:types:ygg.geometry.polygon:body:1": GeometryPolygonBody;
   "urn:ygg:schema:types:ygg.geometry.polygon:config:1": GeometryPolygonConfig;
+  "urn:ygg:schema:types:ygg.geometry.polyline:body:1": GeometryPolylineBody;
+  "urn:ygg:schema:types:ygg.geometry.polyline:config:1": GeometryPolylineConfig;
+  "urn:ygg:schema:types:ygg.geometry.probe:body:1": GeometryProbeBody;
+  "urn:ygg:schema:types:ygg.geometry.probe:config:1": GeometryProbeConfig;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": SegmentationLabelmapBody;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": SegmentationLabelmapConfig;
   "urn:ygg:schema:types:ygg.value.number:body:1": ValueNumberBody;

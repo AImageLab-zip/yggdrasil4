@@ -1,0 +1,14 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "spacing",
+    "area": {
+      "value": 600,
+      "unit": "mm2"
+    },
+    "volume": {
+      "value": 3000,
+      "unit": "mm3"
+    }
+  }
+}

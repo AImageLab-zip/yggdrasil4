@@ -1,0 +1,9 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "diameter": {
+      "value": 4,
+      "unit": "mm"
+    }
+  }
+}

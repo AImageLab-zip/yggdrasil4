@@ -1,0 +1,9 @@
+{
+  "space": "voxel",
+  "frameOfReference": "series",
+  "geometry": {
+    "type": "OrientedBox",
+    "center": [50, 50, 20],
+    "axes": [[10, 10, 0], [-5, 5, 0], [0, 0, 4]]
+  }
+}

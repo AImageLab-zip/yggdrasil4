@@ -66,7 +66,7 @@ Status: **has** (Yggdrasil 4 covers it), **planned** (a Phase 2 item of [later-p
 - **P6** Panoramic reconstruction from CBCT: arch spline (annotated or proposed), curved MPR, MIP and ray-sum renderings, exported as pictures.
 - **P7** Picture editing (crop, mirror, rotate) stored as a transform, so shapes follow and the encrypted original is untouched.
 - **P8** Spline smoothing of polygons (tension spline).
-- **P9** Measurements: bidirectional, probe, ROI statistics, Cobb angle, with values stored in the annotation; known-length calibration of pictures.
+- **P9** Measurements: bidirectional, probe, ROI statistics, Cobb angle, with values stored in the annotation; known-length calibration of pictures. Done in WP-83.
 - **P10** Dental helpers: an FDI tooth grid for label selection, manifest templates for the maxillofacial tasks (tooth outlines, IOS landmarks, occlusion), and the AImageLab dental models as "Made by AImageLab" processors (Phase 2 item 21).
 - **P11** A reading checklist panel per task (report template), and its export.
 - **P12** MIP and attenuated MIP render modes; labelmaps in the 3D view.

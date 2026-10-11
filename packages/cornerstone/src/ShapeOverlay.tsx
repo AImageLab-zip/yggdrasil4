@@ -25,9 +25,10 @@
  * screen through the viewport's own `worldToCanvas`, and nothing but the workspace holds shapes.
  */
 import { Enums, type Types } from "@cornerstonejs/core";
-import type { ViewerAsset } from "@yggdrasil/plugin-api";
-import type { Selector, Target, VolumeGeometry } from "@yggdrasil/specs";
+import { DEFAULT_KINDS, type ShapeKind, type ViewerAsset } from "@yggdrasil/plugin-api";
+import type { Measurements, Selector, Target, VolumeGeometry } from "@yggdrasil/specs";
 import {
+  measurementText,
   type Shape,
   type ShapeLayer,
   type ShapeSketch,
@@ -37,6 +38,16 @@ import {
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { defineMessages, useIntl } from "react-intl";
 import { add, dot, norm, scaled, sub, type Vec3 } from "./geometry.ts";
+import {
+  measure,
+  measureAll,
+  pictureScale,
+  type Scale,
+  SPACING,
+  type ValueSource,
+  worldShape,
+} from "./measure.ts";
+import { drawAxes, drawBidirectional, drawLine, drawLines, selectorCoords } from "./shapeKinds.ts";
 import {
   boxesAligned,
   type DrawSpace,
@@ -148,6 +159,67 @@ export interface ShapeView {
   readonly patient: boolean;
   /** The series' canonical geometry, which voxel selectors need; none for pictures. */
   readonly volume?: () => VolumeGeometry | null;
+  /**
+   * Whether world units are millimetres here (WP-83): patient space or an image with a pixel
+   * spacing. Pictures measure in pixels, or through their calibration. True when absent.
+   */
+  readonly millimetres?: () => boolean;
+  /** Where probes and ROI statistics read image values (WP-83); none when it cannot. */
+  readonly values?: () => ValueSource | null;
+}
+
+/** The gesture a shape kind is drawn with. */
+type Gesture = "click" | "span" | "polygon" | "line";
+
+/** How each kind is drawn: a click, two points (drag or two clicks), a polygon, or an open line. */
+export function gestureOf(kind: ShapeKind): Gesture {
+  switch (kind) {
+    case "point":
+    case "probe":
+      return "click";
+    case "polygon":
+    case "freehand":
+      return "polygon";
+    case "polyline":
+    case "angle":
+    case "cobb":
+      return "line";
+    default:
+      return "span";
+  }
+}
+
+/** The points an open line of a kind takes before it is finished on its own (polylines: none). */
+const LINE_POINTS: Partial<Record<ShapeKind, number>> = { angle: 3, cobb: 4 };
+
+/** The selector of a two-point gesture from `from` to `to`. */
+function spanSelector(
+  kind: ShapeKind,
+  space: DrawSpace,
+  plane: ViewPlane,
+  from: Vec3,
+  to: Vec3,
+): Selector {
+  switch (kind) {
+    case "ellipse":
+      return drawAxes(space, plane, "Ellipse", from, to);
+    case "oriented-box":
+      return drawAxes(space, plane, "OrientedBox", from, to);
+    case "line":
+      return drawLine(space, [from, to]);
+    case "bidirectional":
+      return drawBidirectional(space, plane, from, to);
+    default:
+      return drawBox(space, plane, from, to);
+  }
+}
+
+/** The selector of an open line's points (a polyline, an angle, a Cobb angle's two lines). */
+function lineSelector(kind: ShapeKind, space: DrawSpace, vertices: readonly Vec3[]): Selector {
+  if (kind === "cobb") {
+    return drawLines(space, [vertices.slice(0, 2), vertices.slice(2, 4)]);
+  }
+  return drawLine(space, vertices);
 }
 
 /** The shape key handlers of one view: drawing keys, and the keyboard's edits. */
@@ -278,13 +350,15 @@ interface Visible {
 
 type Draft =
   | {
+      /** Two points: a box's corners, a line's or an ellipse's (WP-83). */
       readonly kind: "box";
       readonly from: Vec3;
       readonly to: Vec3;
       /** Started by a click: the next click sets the opposite corner (no drag needed). */
       readonly pending?: boolean;
     }
-  | { readonly kind: "polygon"; readonly vertices: readonly Vec3[]; readonly hover?: Vec3 };
+  | { readonly kind: "polygon"; readonly vertices: readonly Vec3[]; readonly hover?: Vec3 }
+  | { readonly kind: "line"; readonly vertices: readonly Vec3[]; readonly hover?: Vec3 };
 
 interface Drag {
   readonly key: string;
@@ -362,7 +436,7 @@ function drawingIn(
   } else {
     drawing = { ok: false, reason: "noSpace" };
   }
-  if (drawing.ok && tool.geometry === "Box" && !boxesAligned(drawing.space, plane)) {
+  if (drawing.ok && tool.kind === "box" && !boxesAligned(drawing.space, plane)) {
     return { ok: false, reason: "noBoxes" };
   }
   return drawing;
@@ -433,6 +507,8 @@ function Overlay({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [holeRefused, setHoleRefused] = useState(false);
+  /** A freehand outline being dragged (world points), drawn until the button goes up. */
+  const [trail, setTrail] = useState<readonly Vec3[] | null>(null);
   const element = view.viewport.element;
 
   // Redraw whenever the viewport does: the camera, the slice or the image changed.
@@ -450,7 +526,7 @@ function Overlay({
   if (plane) {
     for (const shape of seriesShapes(layer.shapes, seriesId, assets)) {
       const selector = drag?.key === shape.key ? (dragged(drag) ?? shape.selector) : shape.selector;
-      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets), volume);
+      const shown = viewShape(selector, plane, pixelsFor(shape, image, assets), volume, shape.kind);
       // A cross-section shows the shape; it is edited in a view its axes line up with.
       if (shown)
         visible.push({ shape: shown.fixed ? { ...shape, editable: false } : shape, view: shown });
@@ -472,11 +548,15 @@ function Overlay({
   const first = active?.points[0];
   const draft: Draft | null = boxDrag
     ? { kind: "box", from: boxDrag.from, to: boxDrag.to }
-    : active?.geometry === "Box" && first
-      ? { kind: "box", from: vec(first), to: hover ?? vec(first), pending: true }
-      : active?.geometry === "Polygon"
-        ? { kind: "polygon", vertices: active.points.map(vec), hover: hover ?? undefined }
-        : null;
+    : trail
+      ? { kind: "polygon", vertices: trail }
+      : active?.geometry === "Box" && first
+        ? { kind: "box", from: vec(first), to: hover ?? vec(first), pending: true }
+        : active?.geometry === "Polygon"
+          ? { kind: "polygon", vertices: active.points.map(vec), hover: hover ?? undefined }
+          : active?.geometry === "Line"
+            ? { kind: "line", vertices: active.points.map(vec), hover: hover ?? undefined }
+            : null;
   /** The selected shape, as this view shows it, when the reader may edit it now. */
   const editable =
     !armed && !draft
@@ -496,9 +576,86 @@ function Overlay({
   };
   const canvasWorld = (x: number, y: number): Vec3 => vec(view.viewport.canvasToWorld([x, y]));
 
+  /**
+   * What `selector` measures as a shape of `kind` on `target` in this view (WP-83): lengths in
+   * millimetres, or in pixels on a picture without calibration; image values where the view
+   * reads them. Undefined for kinds that measure nothing (points).
+   */
+  const measured = (
+    selector: Selector,
+    kind: ShapeKind,
+    target: Target,
+    values = true,
+  ): Measurements | undefined => {
+    if (kind === "point") return undefined;
+    const now = planeOf(view);
+    const shown = view.image();
+    const pixels =
+      selector.space === "pixel" && shown && (selector.frame ?? 0) === shown.frame
+        ? shown.pixels
+        : null;
+    const coords = selectorCoords(selector, pixels, view.volume?.() ?? null);
+    const shape = coords && worldShape(selector, coords);
+    if (!now || !shape) return undefined;
+    let scale: Scale = SPACING;
+    if (selector.space === "pixel" && view.millimetres?.() === false) {
+      const assetId = target.kind === "asset" ? target.id : shown?.assetId;
+      scale = pictureScale(
+        assetId === undefined ? undefined : layer.calibration?.(assetId, selector.frame ?? 0),
+      );
+    }
+    const source = values ? (view.values?.() ?? null) : null;
+    const result = source
+      ? measureAll(kind, shape, scale, source, now)
+      : measure(kind, shape, scale);
+    return Object.keys(result).length > 0 ? result : undefined;
+  };
+  const kindOf = (shape: Shape): ShapeKind =>
+    shape.kind ?? DEFAULT_KINDS[shape.selector.geometry?.type ?? "Point"];
+  /** Saves a shape's new selector, measured again. */
+  const changeShape = (shape: Shape, selector: Selector) =>
+    layer.change(shape.key, selector, measured(selector, kindOf(shape), shape.target));
+
   // The latest values for the native listeners and key handlers below.
-  const current = useRef({ armed, draft, layer, toCanvas, worldAt, editable, pick, canvasWorld });
-  current.current = { armed, draft, layer, toCanvas, worldAt, editable, pick, canvasWorld };
+  const current = useRef({
+    armed,
+    draft,
+    layer,
+    toCanvas,
+    worldAt,
+    editable,
+    pick,
+    canvasWorld,
+    measured,
+    changeShape,
+  });
+  current.current = {
+    armed,
+    draft,
+    layer,
+    toCanvas,
+    worldAt,
+    editable,
+    pick,
+    canvasWorld,
+    measured,
+    changeShape,
+  };
+
+  // A new calibration of the image on screen measures the reader's shapes on it again (WP-83).
+  const calibration = image ? layer.calibration?.(image.assetId, image.frame) : undefined;
+  const calibrated = useRef<{ key: string; value: number | undefined } | null>(null);
+  useEffect(() => {
+    const key = image ? `${image.assetId}|${image.frame}` : "";
+    const before = calibrated.current;
+    calibrated.current = { key, value: calibration };
+    if (!before || before.key !== key || before.value === calibration) return;
+    for (const { shape } of visible) {
+      if (shape.own && shape.editable && shape.selector.space === "pixel") {
+        changeShape(shape, shape.selector);
+      }
+    }
+  });
 
   // A pick ends when its shape is no longer the selected, editable one here.
   useEffect(() => {
@@ -523,15 +680,34 @@ function Overlay({
       return;
     }
     setHover(null);
-    shapes.add(now.target, drawPolygon(now.space, vertices));
+    const selector = drawPolygon(now.space, vertices);
+    const kind = shapes.tool?.kind ?? "polygon";
+    shapes.add(now.target, selector, current.current.measured(selector, kind, now.target));
+  };
+
+  /** Adds the armed tool's shape `selector`, measured. */
+  const addShape = (selector: Selector) => {
+    const { armed: now, layer: shapes, measured: measure } = current.current;
+    if (!now || !shapes.tool) return;
+    shapes.add(now.target, selector, measure(selector, shapes.tool.kind, now.target));
+  };
+
+  /** Finishes an open line (a polyline needs two points, an angle three, a Cobb angle four). */
+  const finishLine = (vertices: readonly Vec3[]) => {
+    const { armed: now, layer: shapes } = current.current;
+    const kind = shapes.tool?.kind;
+    if (!now || !kind) return;
+    if (vertices.length < (LINE_POINTS[kind] ?? 2)) return;
+    setHover(null);
+    addShape(lineSelector(kind, now.space, vertices));
   };
 
   /** Moves the picked handle to a clicked world position. */
   const putPicked = (world: Vec3): boolean => {
-    const { pick: now, editable: item, layer: shapes } = current.current;
+    const { pick: now, editable: item, changeShape: change } = current.current;
     if (!now || !item) return false;
     setPicked(null);
-    shapes.change(item.shape.key, moveTo(item.view, now.handle, world));
+    change(item.shape, moveTo(item.view, now.handle, world));
     return true;
   };
 
@@ -564,19 +740,37 @@ function Overlay({
       return true;
     }
     const [x, y] = [width / 2, height / 2];
-    const { geometry } = shapes.tool;
+    const { kind } = shapes.tool;
+    const half = side / 2;
+    const gesture = gestureOf(kind);
     const selector =
-      geometry === "Point"
+      gesture === "click"
         ? drawPoint(now.space, at(x, y))
-        : geometry === "Box"
-          ? drawBox(
+        : gesture === "span"
+          ? spanSelector(
+              kind,
               now.space,
               plane,
-              at(x - side / 2, y - side / 2),
-              at(x + side / 2, y + side / 2),
+              at(x - half, kind === "line" || kind === "bidirectional" ? y : y - half),
+              at(x + half, kind === "line" || kind === "bidirectional" ? y : y + half),
             )
-          : drawPolygon(now.space, square(x, y, side));
-    shapes.add(now.target, selector);
+          : gesture === "line"
+            ? lineSelector(
+                kind,
+                now.space,
+                kind === "cobb"
+                  ? [
+                      at(x - half, y - half / 2),
+                      at(x + half, y - half / 2),
+                      at(x - half, y + half / 2),
+                      at(x + half, y + half),
+                    ]
+                  : kind === "angle"
+                    ? [at(x + half, y), at(x, y), at(x, y - half)]
+                    : [at(x - half, y + half / 2), at(x, y - half / 2), at(x + half, y + half / 2)],
+              )
+            : drawPolygon(now.space, square(x, y, side));
+    shapes.add(now.target, selector, current.current.measured(selector, kind, now.target));
     // The new shape is selected: with the tool down, arrow keys move it.
     shapes.disarm();
     return true;
@@ -587,43 +781,48 @@ function Overlay({
     finish: () => {
       const now = current.current.draft;
       if (now?.kind === "polygon") finishPolygon(now.vertices);
+      if (now?.kind === "line") finishLine(now.vertices);
     },
     cancel: () => {
       const { armed: now, draft: inProgress, layer: shapes } = current.current;
       setBoxDrag(null);
       setHover(null);
+      setTrail(null);
       if (now && inProgress) {
-        shapes.sketch(now.target, inProgress.kind === "box" ? "Box" : "Polygon", null);
+        const geometry =
+          inProgress.kind === "box" ? "Box" : inProgress.kind === "line" ? "Line" : "Polygon";
+        shapes.sketch(now.target, geometry, null);
       }
     },
     back: () => {
       const { armed: now, draft: inProgress, layer: shapes } = current.current;
-      if (!now || inProgress?.kind !== "polygon") return;
-      shapes.sketch(now.target, "Polygon", inProgress.vertices.slice(0, -1));
+      if (!now || (inProgress?.kind !== "polygon" && inProgress?.kind !== "line")) return;
+      shapes.sketch(
+        now.target,
+        inProgress.kind === "line" ? "Line" : "Polygon",
+        inProgress.vertices.slice(0, -1),
+      );
     },
     place: () => place(),
     picking: () => current.current.pick !== null,
     release: () => setPicked(null),
     nudge: (dx, dy) => {
-      const { editable: item, pick: now, layer: shapes, toCanvas: project } = current.current;
+      const { editable: item, pick: now, changeShape: change, toCanvas: project } = current.current;
       if (!item) return;
       const target = now?.handle ?? "centre";
       const from =
         target === "centre" ? item.view.centre : (item.view.handles[target] ?? item.view.centre);
       const [x, y] = project(from);
       const at = current.current.canvasWorld;
-      shapes.change(
-        item.shape.key,
-        nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y))),
-      );
+      change(item.shape, nudgeShape(item.view, target, sub(at(x + dx, y + dy), at(x, y))));
     },
     removePicked: () => {
-      const { editable: item, pick: now, layer: shapes } = current.current;
+      const { editable: item, pick: now, changeShape: change } = current.current;
       if (!item || !now || now.handle === "centre") return false;
       // A box's corner cannot go, nor a vertex its ring needs: nothing is removed.
       const rest = item.view.removeVertex(now.handle);
       setPicked(null);
-      if (rest) shapes.change(item.shape.key, rest);
+      if (rest) change(item.shape, rest);
       return true;
     },
     cycle: (step) => {
@@ -650,36 +849,64 @@ function Overlay({
     let pressed: { start: [number, number]; from: Vec3 } | null = null;
     /** A finger's press that places a vertex or a corner when it lifts. */
     let tap: { start: [number, number]; from: Vec3; event: PointerEvent } | null = null;
+    /** A freehand outline being dragged, in world points (WP-83). */
+    let stroke: Vec3[] | null = null;
+    let strokeEnd: [number, number] = [0, 0];
     const touches = new Set<number>();
     let gesture = false;
-    /** A polygon's vertex or a box's second corner at `world`; false if the press does neither. */
+    const gestureNow = (): Gesture | undefined => {
+      const { armed: now, layer: shapes } = current.current;
+      if (!now) return undefined;
+      return now.hole ? "polygon" : shapes.tool ? gestureOf(shapes.tool.kind) : undefined;
+    };
+    /** A vertex, a point of an open line or a span's second point at `world`; false if none. */
     const place = (world: Vec3, start: [number, number], event: PointerEvent): boolean => {
       const { armed: now, draft: inProgress, layer: shapes, toCanvas: project } = current.current;
       if (!now) return false;
-      const geometry = now.hole ? "Polygon" : shapes.tool?.geometry;
-      if (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending) {
-        // The second click of a box drawn without dragging: its opposite corner.
+      const kind = gestureNow();
+      if (kind === "span" && inProgress?.kind === "box" && inProgress.pending) {
+        // The second click of a shape drawn without dragging: its opposite corner or end.
         const [x, y] = project(inProgress.from);
         const plane = planeOf(view);
         if (Math.hypot(x - start[0], y - start[1]) < dragPx(event) || !plane) return true;
         setHover(null);
-        shapes.add(now.target, drawBox(now.space, plane, inProgress.from, world));
+        addShape(
+          spanSelector(shapes.tool?.kind ?? "box", now.space, plane, inProgress.from, world),
+        );
         return true;
       }
-      if (geometry === "Polygon") {
+      const near = (point: Vec3 | undefined, px: number) => {
+        if (!point) return false;
+        const [x, y] = project(point);
+        return Math.hypot(x - start[0], y - start[1]) <= px;
+      };
+      if (kind === "polygon") {
         const vertices = inProgress?.kind === "polygon" ? inProgress.vertices : [];
         const first = vertices[0];
-        const near = (point: Vec3 | undefined, px: number) => {
-          if (!point) return false;
-          const [x, y] = project(point);
-          return Math.hypot(x - start[0], y - start[1]) <= px;
-        };
         if (vertices.length >= 3 && near(first, closePx(event))) {
           finishPolygon(vertices);
           return true;
         }
         if (near(vertices.at(-1), dragPx(event))) return true;
         shapes.sketch(now.target, "Polygon", [...vertices, world]);
+        return true;
+      }
+      if (kind === "line") {
+        const vertices = inProgress?.kind === "line" ? inProgress.vertices : [];
+        // A polyline ends with a click on its last point (or Enter, or a double click).
+        if (near(vertices.at(-1), closePx(event))) {
+          if (vertices.length >= 2 && LINE_POINTS[shapes.tool?.kind ?? "polyline"] === undefined) {
+            finishLine(vertices);
+          }
+          return true;
+        }
+        const next = [...vertices, world];
+        const needed = LINE_POINTS[shapes.tool?.kind ?? "polyline"];
+        if (needed !== undefined && next.length >= needed) {
+          finishLine(next);
+          return true;
+        }
+        shapes.sketch(now.target, "Line", next);
         return true;
       }
       return false;
@@ -692,6 +919,8 @@ function Overlay({
           gesture = true;
           tap = null;
           pressed = null;
+          stroke = null;
+          setTrail(null);
           setBoxDrag(null);
           return;
         }
@@ -715,21 +944,42 @@ function Overlay({
       element.setPointerCapture?.(event.pointerId);
       const world = current.current.worldAt(event);
       const start = canvasPoint(event);
-      const geometry = now.hole ? "Polygon" : shapes.tool?.geometry;
+      const kind = gestureNow();
+      if (shapes.tool?.kind === "freehand" && !now.hole) {
+        // Freehand: a drag draws the outline; a click places a vertex, as for polygons.
+        pressed = { start, from: world };
+        stroke = [world];
+        strokeEnd = start;
+        return;
+      }
       const placing =
-        geometry === "Polygon" ||
-        (geometry === "Box" && inProgress?.kind === "box" && inProgress.pending);
+        kind === "polygon" ||
+        kind === "line" ||
+        (kind === "span" && inProgress?.kind === "box" && inProgress.pending);
       if (placing) {
         if (event.pointerType === "touch") tap = { start, from: world, event };
         else place(world, start, event);
         return;
       }
       pressed = { start, from: world };
-      if (geometry === "Box") setBoxDrag({ from: world, to: world });
+      if (kind === "span") setBoxDrag({ from: world, to: world });
     };
     const move = (event: PointerEvent) => {
       if (event.isPrimary === false || gesture) return;
       const { draft: inProgress } = current.current;
+      if (stroke && pressed) {
+        const point = canvasPoint(event);
+        if (Math.hypot(point[0] - strokeEnd[0], point[1] - strokeEnd[1]) >= DRAG_PX) {
+          stroke = [...stroke, current.current.worldAt(event)];
+          strokeEnd = point;
+          if (
+            Math.hypot(point[0] - pressed.start[0], point[1] - pressed.start[1]) >= dragPx(event)
+          ) {
+            setTrail(stroke);
+          }
+        }
+        return;
+      }
       if (inProgress?.kind === "box" && pressed) {
         setBoxDrag({ from: inProgress.from, to: current.current.worldAt(event) });
       } else if (inProgress && event.pointerType !== "touch") {
@@ -746,6 +996,8 @@ function Overlay({
         // A press the browser took over (a system gesture) places nothing.
         tap = null;
         pressed = null;
+        stroke = null;
+        setTrail(null);
         setBoxDrag(null);
         return;
       }
@@ -765,26 +1017,37 @@ function Overlay({
       event.stopPropagation();
       const end = canvasPoint(event);
       const far = Math.hypot(end[0] - start[0], end[1] - start[1]) >= dragPx(event);
-      if (shapes.tool?.geometry === "Point") {
-        shapes.add(now.target, drawPoint(now.space, from));
-      } else if (shapes.tool?.geometry === "Box") {
+      if (stroke) {
+        const outline = stroke;
+        stroke = null;
+        setTrail(null);
+        if (far && outline.length >= 3) finishPolygon(outline);
+        else place(from, start, event);
+        return;
+      }
+      const kind = shapes.tool?.kind;
+      if (kind && gestureOf(kind) === "click") {
+        addShape(drawPoint(now.space, from));
+      } else if (kind && gestureOf(kind) === "span") {
         const plane = planeOf(view);
         setBoxDrag(null);
         if (!far) {
-          // A click starts a box whose opposite corner the next click sets (WCAG 2.5.7).
+          // A click starts a shape whose other corner or end the next click sets (WCAG 2.5.7).
           shapes.sketch(now.target, "Box", [from]);
           return;
         }
-        if (plane)
-          shapes.add(now.target, drawBox(now.space, plane, from, current.current.worldAt(event)));
+        if (plane) {
+          addShape(spanSelector(kind, now.space, plane, from, current.current.worldAt(event)));
+        }
       }
     };
-    // A double click closes a polygon (its first press added the last vertex).
+    // A double click closes a polygon (its first press added the last vertex) or ends a polyline.
     const double = () => {
       const { draft: inProgress } = current.current;
       if (inProgress?.kind === "polygon" && inProgress.vertices.length >= 3) {
         finishPolygon(inProgress.vertices);
       }
+      if (inProgress?.kind === "line") finishLine(inProgress.vertices);
     };
     element.addEventListener("pointerdown", down, { capture: true });
     element.addEventListener("pointermove", move);
@@ -806,6 +1069,7 @@ function Overlay({
     setBoxDrag(null);
     setHover(null);
     setPicked(null);
+    setTrail(null);
   }, [toolKey]);
 
   /** Starts dragging a shape, or one of its handles; with a handle picked, puts it here. */
@@ -850,7 +1114,9 @@ function Overlay({
     const selector = dragged(drag);
     if (drag.moved && selector) {
       setPicked(null);
-      layer.change(drag.key, selector);
+      const shape = visible.find((item) => item.shape.key === drag.key)?.shape;
+      if (shape) changeShape(shape, selector);
+      else layer.change(drag.key, selector);
       return;
     }
     // A click on a handle (or on a selected point) picks it; on the picked one, drops it.
@@ -880,10 +1146,35 @@ function Overlay({
   const points = (ring: readonly Vec3[]) => ring.map((p) => toCanvas(p).join(",")).join(" ");
   const testing = globalThis.__yggViewers !== undefined;
   /** A shape in progress as drawn: a box's outline, a polygon's path and vertices. */
-  const previewOf = (shape: Draft, color: string): ReactNode => {
+  const previewOf = (shape: Draft, color: string, kind?: ShapeKind): ReactNode => {
     if (shape.kind === "box") {
       if (!plane) return null;
+      if (kind === "line" || kind === "bidirectional") {
+        return (
+          <polyline
+            points={points([shape.from, shape.to])}
+            fill="none"
+            stroke={color}
+            strokeDasharray="4 3"
+          />
+        );
+      }
       const corners = boxCorners(shape.from, shape.to, plane);
+      if (kind === "ellipse") {
+        const [x0, y0] = toCanvas(shape.from);
+        const [x1, y1] = toCanvas(shape.to);
+        return (
+          <ellipse
+            cx={(x0 + x1) / 2}
+            cy={(y0 + y1) / 2}
+            rx={Math.abs(x1 - x0) / 2}
+            ry={Math.abs(y1 - y0) / 2}
+            fill="none"
+            stroke={color}
+            strokeDasharray="4 3"
+          />
+        );
+      }
       return <polygon points={points(corners)} fill="none" stroke={color} strokeDasharray="4 3" />;
     }
     const path = shape.hover ? [...shape.vertices, shape.hover] : shape.vertices;
@@ -903,9 +1194,10 @@ function Overlay({
     : [];
   const preview: ReactNode = (
     <>
-      {boxDrag && previewOf(draft as Draft, layer.tool?.color ?? "#ffffff")}
+      {(boxDrag || trail) &&
+        previewOf(draft as Draft, layer.tool?.color ?? "#ffffff", layer.tool?.kind)}
       {sketches.map((sketch) => {
-        const own = sketch === active && !boxDrag;
+        const own = sketch === active && !boxDrag && !trail;
         const shape: Draft =
           own && draft
             ? draft
@@ -916,7 +1208,9 @@ function Overlay({
                   to: vec(sketch.points[0] ?? [0, 0, 0]),
                   pending: true,
                 }
-              : { kind: "polygon", vertices: sketch.points.map(vec) };
+              : sketch.geometry === "Line"
+                ? { kind: "line", vertices: sketch.points.map(vec) }
+                : { kind: "polygon", vertices: sketch.points.map(vec) };
         return (
           <g
             key={sketch.key}
@@ -927,7 +1221,7 @@ function Overlay({
             opacity={own ? 1 : 0.7}
           >
             <title>{sketch.label}</title>
-            {previewOf(shape, sketch.color)}
+            {previewOf(shape, sketch.color, own ? layer.tool?.kind : undefined)}
             {sketch.geometry === "Box" && (
               <circle
                 cx={toCanvas(vec(sketch.points[0] ?? [0, 0, 0]))[0]}
@@ -972,6 +1266,10 @@ function Overlay({
               data-key={shape.key}
               data-task={shape.taskId}
               data-geometry={item.view.geometry}
+              data-kind={shape.kind}
+              data-measurements={
+                testing && shape.measurements ? JSON.stringify(shape.measurements) : undefined
+              }
               data-label={shape.label}
               data-selected={selected || undefined}
               data-pending={shape.pending || undefined}
@@ -983,7 +1281,31 @@ function Overlay({
               data-selector={testing ? JSON.stringify(shape.selector) : undefined}
             >
               <title>{shape.label}</title>
-              {item.view.geometry === "Point" ? (
+              {item.view.open ? (
+                <>
+                  <path
+                    // A wide transparent stroke takes the presses a thin line would miss.
+                    d={item.view.rings.map((r) => `M${points(r).replaceAll(" ", "L")}`).join("")}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={12}
+                    style={{ pointerEvents: live ? "stroke" : "none", cursor: "move" }}
+                    onPointerDown={press(item, undefined)}
+                  />
+                  <path
+                    d={item.view.rings.map((r) => `M${points(r).replaceAll(" ", "L")}`).join("")}
+                    fill="none"
+                    stroke={shape.color}
+                    strokeWidth={width}
+                    strokeDasharray={dash}
+                    style={{ pointerEvents: "none" }}
+                  />
+                  {item.view.handles.map((point, i) => {
+                    const [x, y] = toCanvas(point);
+                    return <circle key={i} cx={x} cy={y} r={2.5} fill={shape.color} />;
+                  })}
+                </>
+              ) : item.view.geometry === "Point" ? (
                 <circle
                   cx={toCanvas(ring[0] ?? [0, 0, 0])[0]}
                   cy={toCanvas(ring[0] ?? [0, 0, 0])[1]}
@@ -1011,6 +1333,27 @@ function Overlay({
                 />
               )}
               {shape.pending && <PendingMark at={item.view.rings.flat().map(toCanvas)} />}
+              <Caption
+                at={
+                  item.view.handles.length > 0
+                    ? item.view.handles.map(toCanvas)
+                    : item.view.rings.flat().map(toCanvas)
+                }
+                text={measurementText(
+                  intl,
+                  kindOf(shape),
+                  drag?.key === shape.key && drag.moved
+                    ? measured(
+                        item.view === drag.view
+                          ? (dragged(drag) ?? shape.selector)
+                          : shape.selector,
+                        kindOf(shape),
+                        shape.target,
+                        false,
+                      )
+                    : shape.measurements,
+                )}
+              />
               {handles &&
                 item.view.handles.map((point, i) => {
                   const [x, y] = toCanvas(point);
@@ -1073,6 +1416,27 @@ function Overlay({
         </p>
       )}
     </>
+  );
+}
+
+/** A shape's measurements, written right of its rightmost point (WP-83). */
+function Caption({ at, text }: { at: readonly [number, number][]; text: string }) {
+  if (text === "" || at.length === 0) return null;
+  const right = at.reduce((best, point) => (point[0] > best[0] ? point : best));
+  return (
+    <text
+      x={right[0] + 8}
+      y={right[1] - 6}
+      fill="white"
+      stroke="black"
+      strokeWidth={3}
+      paintOrder="stroke"
+      fontSize={12}
+      data-guide="shape-measurement"
+      style={{ pointerEvents: "none" }}
+    >
+      {text}
+    </text>
   );
 }
 

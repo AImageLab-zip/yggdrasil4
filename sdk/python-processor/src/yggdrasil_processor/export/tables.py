@@ -212,8 +212,19 @@ def _positions(shape: Mapping[str, Any]) -> Any:
         return shape.get("coordinates")
     if kind == "Box":
         return [shape.get("min"), shape.get("max")]
-    if kind == "Polygon":
+    if kind in ("Polygon", "LineString", "MultiLineString"):
         return shape.get("coordinates")
+    if kind in ("Ellipse", "OrientedBox"):
+        # Its centre, then the end of each axis (positions, so they convert like any other).
+        center = shape.get("center")
+        axes = shape.get("axes")
+        if not isinstance(center, list) or not isinstance(axes, list):
+            return None
+        return [center] + [
+            [c + a for c, a in zip(center, axis, strict=False)]
+            for axis in axes
+            if isinstance(axis, list)
+        ]
     return None
 
 
@@ -237,7 +248,54 @@ GEOMETRY_COLUMNS = [
 """A shape's columns: ``coordinates`` in volume coordinates (voxel indices of the series'
 canonical geometry, or pixels of a 2D asset), ``lps`` the same positions in patient millimetres
 when the series' geometry is known. A point is ``[x, y(, z)]``, a box ``[min, max]``, a polygon
-its rings."""
+its rings, a line its positions, a set of lines its lines, an ellipse or oriented box its centre
+then the end of each axis."""
+
+MEASURED: dict[str, tuple[str, ...]] = {
+    "ygg.geometry.probe": ("value",),
+    "ygg.geometry.line": ("length",),
+    "ygg.geometry.polyline": ("length",),
+    "ygg.geometry.angle": ("angle",),
+    "ygg.geometry.cobb": ("angle",),
+    "ygg.geometry.bidirectional": ("longAxis", "shortAxis"),
+    "ygg.geometry.box": ("area", "perimeter", "volume", "mean", "sd", "min", "max"),
+    "ygg.geometry.polygon": ("area", "perimeter", "mean", "sd", "min", "max"),
+    "ygg.geometry.freehand": ("area", "perimeter", "mean", "sd", "min", "max"),
+    "ygg.geometry.ellipse": ("area", "perimeter", "mean", "sd", "min", "max"),
+    "ygg.geometry.oriented-box": ("area", "perimeter", "volume", "mean", "sd", "min", "max"),
+}
+"""The measurements (WP-83, ``common/v1`` ``Measurements``) a geometry type's table lists, by
+type ID; ``ygg.geometry.point`` measures nothing."""
+
+_STATISTICS = ("mean", "sd", "min", "max")
+
+
+def measurement_columns(type_ref: str) -> list[Column]:
+    """A geometry type's measurement columns: ``scale`` when it measures lengths, each quantity
+    and its ``.unit``, and ``samples`` when it reads image values inside its outline."""
+    quantities = MEASURED.get(type_ref.partition("@")[0], ())
+    columns: list[Column] = []
+    if any(q not in ("angle", "value", *_STATISTICS) for q in quantities):
+        columns.append(Column("scale", "string"))
+    for quantity in quantities:
+        columns += [Column(quantity, "number"), Column(f"{quantity}.unit", "string")]
+    if any(q in _STATISTICS for q in quantities):
+        columns.append(Column("samples", "integer"))
+    return columns
+
+
+def measurement_values(body: Mapping[str, Any] | None, type_ref: str) -> dict[str, Any]:
+    """The measurements a body keeps, as :func:`measurement_columns` lists them."""
+    measured = body.get("measurements") if body else None
+    if not isinstance(measured, Mapping):
+        return {}
+    out: dict[str, Any] = {"scale": measured.get("scale"), "samples": measured.get("samples")}
+    for quantity in MEASURED.get(type_ref.partition("@")[0], ()):
+        value = measured.get(quantity)
+        if isinstance(value, Mapping):
+            out[quantity] = value.get("value")
+            out[f"{quantity}.unit"] = value.get("unit")
+    return out
 
 
 def geometry_values(

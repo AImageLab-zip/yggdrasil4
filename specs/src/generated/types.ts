@@ -12,13 +12,15 @@ export type Uuid = string;
  * Where inside its target an annotation sits (spec §6). Coordinates are continuous and integer values are pixel or voxel centres; specs/geometry/volume-v1.md defines the spaces. Selectors travel in the encrypted payload.
  */
 export type Selector = PixelSelector | VoxelSelector | PatientLpsSelector;
-export type Geometry2D = Point2D | Box2D | Polygon2D;
+export type Geometry2D =
+  Point2D | Box2D | Polygon2D | LineString2D | MultiLineString2D | Ellipse2D | OrientedBox2D;
 /**
  * @minItems 2
  * @maxItems 2
  */
 export type Position2D = [number, number];
-export type Geometry3D = Point3D | Box3D | Polygon3D;
+export type Geometry3D =
+  Point3D | Box3D | Polygon3D | LineString3D | MultiLineString3D | Ellipse3D | OrientedBox3D;
 /**
  * @minItems 3
  * @maxItems 3
@@ -239,6 +241,53 @@ export interface Polygon2D {
   ];
 }
 /**
+ * GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).
+ */
+export interface LineString2D {
+  type: "LineString";
+  /**
+   * @minItems 2
+   */
+  coordinates: [Position2D, Position2D, ...Position2D[]];
+}
+/**
+ * GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).
+ */
+export interface MultiLineString2D {
+  type: "MultiLineString";
+  /**
+   * @minItems 1
+   */
+  coordinates: [
+    [Position2D, Position2D, ...Position2D[]],
+    ...[Position2D, Position2D, ...Position2D[]][]
+  ];
+}
+/**
+ * Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other). Not a GeoJSON type.
+ */
+export interface Ellipse2D {
+  type: "Ellipse";
+  center: Position2D;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  axes: [Position2D, Position2D];
+}
+/**
+ * Rectangle at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other). Not a GeoJSON type.
+ */
+export interface OrientedBox2D {
+  type: "OrientedBox";
+  center: Position2D;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  axes: [Position2D, Position2D];
+}
+/**
  * 3D index coordinates `[i, j, k]` in the canonical volume geometry of the target series. Without geometry (a labelmap, for example) the selector designates the whole volume.
  */
 export interface VoxelSelector {
@@ -270,6 +319,53 @@ export interface Polygon3D {
     [Position3D, Position3D, Position3D, Position3D, ...Position3D[]],
     ...[Position3D, Position3D, Position3D, Position3D, ...Position3D[]][]
   ];
+}
+/**
+ * GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).
+ */
+export interface LineString3D {
+  type: "LineString";
+  /**
+   * @minItems 2
+   */
+  coordinates: [Position3D, Position3D, ...Position3D[]];
+}
+/**
+ * GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).
+ */
+export interface MultiLineString3D {
+  type: "MultiLineString";
+  /**
+   * @minItems 1
+   */
+  coordinates: [
+    [Position3D, Position3D, ...Position3D[]],
+    ...[Position3D, Position3D, ...Position3D[]][]
+  ];
+}
+/**
+ * Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other, which span its plane). Not a GeoJSON type.
+ */
+export interface Ellipse3D {
+  type: "Ellipse";
+  center: Position3D;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  axes: [Position3D, Position3D];
+}
+/**
+ * Rectangle or cuboid at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other); two axes make a flat rectangle in their plane, three a cuboid. Not a GeoJSON type.
+ */
+export interface OrientedBox3D {
+  type: "OrientedBox";
+  center: Position3D;
+  /**
+   * @minItems 2
+   * @maxItems 3
+   */
+  axes: [Position3D, Position3D] | [Position3D, Position3D, Position3D];
 }
 /**
  * 3D patient coordinates `[x, y, z]` in millimetres, LPS axes.
@@ -322,6 +418,32 @@ export interface Label {
   color: Color;
   code?: OntologyCode;
   guideline?: Text;
+}
+/**
+ * A measured value with its unit: `mm`, `mm2` and `mm3` (lengths, areas and volumes in millimetres), `px` and `px2` (in pixels, on images without a scale), `deg` (angles), `HU` (CT values) or `1` (other image values, without a unit).
+ */
+export interface Quantity {
+  value: number;
+  unit: "mm" | "mm2" | "mm3" | "px" | "px2" | "deg" | "HU" | "1";
+}
+/**
+ * What the reader's client measured on a shape when it was drawn or last edited, kept in the body so that tables, processors and other readers see the values the reader saw (spec §6). `scale` says where lengths come from: `spacing` (patient millimetres, or the image's pixel spacing), `calibration` (the image's known-length calibration, `data/entity-meta-v1`) or `pixels` (no scale; lengths and areas in pixels). Lengths: `length` (a line or polyline), `perimeter`, `longAxis` and `shortAxis` (a bidirectional measurement); `area`, `volume`; `angle` (degrees); image values: `value` (a probe), `mean`, `sd` (population standard deviation), `min`, `max` over the `samples` pixels or voxels whose centres lie inside the shape.
+ */
+export interface Measurements {
+  scale?: "spacing" | "calibration" | "pixels";
+  length?: Quantity;
+  perimeter?: Quantity;
+  longAxis?: Quantity;
+  shortAxis?: Quantity;
+  area?: Quantity;
+  volume?: Quantity;
+  angle?: Quantity;
+  value?: Quantity;
+  mean?: Quantity;
+  sd?: Quantity;
+  min?: Quantity;
+  max?: Quantity;
+  samples?: number;
 }
 export interface ConditionEq {
   op: "eq";
@@ -459,6 +581,12 @@ export interface SeriesMeta {
    * @maxItems 4096
    */
   volumes?: [VolumeKey, VolumeKey, ...VolumeKey[]];
+  /**
+   * Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).
+   *
+   * @maxItems 4096
+   */
+  calibrations?: Calibration[];
 }
 /**
  * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).
@@ -487,6 +615,20 @@ export interface VolumeKey {
    * The volume's index along the fourth dimension of the series' one NIfTI file, from 0.
    */
   index?: number;
+}
+/**
+ * A picture's scale, from a line of known length drawn on it: `mmPerPixel` millimetres per pixel along rows and columns alike (square pixels assumed), from `line` (two pixel positions `[x, y]`) and its `length` in millimetres, with `mmPerPixel` = `length` / the line's length in pixels.
+ */
+export interface Calibration {
+  asset: Uuid;
+  frame?: number;
+  mmPerPixel: number;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  line?: [[number, number], [number, number]];
+  length?: number;
 }
 /**
  * Asset metadata is immutable: it shares the content's key.
@@ -2409,6 +2551,38 @@ export interface ClassificationSingleConfig {
   options: [Option, Option, ...Option[]];
 }
 /**
+ * Annotation body of `ygg.geometry.angle@1`, carried in the encrypted payload. Angles between two segments sharing a vertex, each with a label.
+ */
+export interface GeometryAngleBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `LineString` geometry of three positions, the vertex in the middle.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.angle@1`. Angles between two segments sharing a vertex, each with a label.
+ */
+export interface GeometryAngleConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.bidirectional@1`, carried in the encrypted payload. Bidirectional measurements (a lesion's longest diameter and the longest diameter perpendicular to it), each with a label.
+ */
+export interface GeometryBidirectionalBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `MultiLineString` geometry: the long axis, then the short axis, two positions each.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.bidirectional@1`. Bidirectional measurements (a lesion's longest diameter and the longest diameter perpendicular to it), each with a label.
+ */
+export interface GeometryBidirectionalConfig {
+  labels: Labels;
+}
+/**
  * Annotation body of `ygg.geometry.box@1`, carried in the encrypted payload. Axis-aligned boxes, each with a label.
  */
 export interface GeometryBoxBody {
@@ -2416,11 +2590,92 @@ export interface GeometryBoxBody {
    * ID of the label. The rectangle or cuboid travels in the encrypted payload's selector as a `Box` geometry.
    */
   label: LocalId;
+  measurements?: Measurements;
 }
 /**
  * Task configuration of `ygg.geometry.box@1`. Axis-aligned boxes, each with a label.
  */
 export interface GeometryBoxConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.cobb@1`, carried in the encrypted payload. Cobb angles: the angle between two lines (for example along two vertebral endplates), each with a label.
+ */
+export interface GeometryCobbBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `MultiLineString` geometry of two lines of two positions.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.cobb@1`. Cobb angles: the angle between two lines (for example along two vertebral endplates), each with a label.
+ */
+export interface GeometryCobbConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.ellipse@1`, carried in the encrypted payload. Ellipses measured by their area and image values (ROI statistics), each with a label.
+ */
+export interface GeometryEllipseBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as an `Ellipse` geometry.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.ellipse@1`. Ellipses measured by their area and image values (ROI statistics), each with a label.
+ */
+export interface GeometryEllipseConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.freehand@1`, carried in the encrypted payload. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.
+ */
+export interface GeometryFreehandBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `Polygon` geometry.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.freehand@1`. Outlines drawn freehand, measured by their area and image values (ROI statistics), each with a label.
+ */
+export interface GeometryFreehandConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.line@1`, carried in the encrypted payload. Lines measured by their length, each with a label.
+ */
+export interface GeometryLineBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `LineString` geometry of two positions.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.line@1`. Lines measured by their length, each with a label.
+ */
+export interface GeometryLineConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.oriented-box@1`, carried in the encrypted payload. Rectangles or cuboids at any orientation, each with a label.
+ */
+export interface GeometryOrientedBoxBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as an `OrientedBox` geometry.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.oriented-box@1`. Rectangles or cuboids at any orientation, each with a label.
+ */
+export interface GeometryOrientedBoxConfig {
   labels: Labels;
 }
 /**
@@ -2431,6 +2686,7 @@ export interface GeometryPointBody {
    * ID of the label. The position travels in the encrypted payload's selector as a `Point` geometry.
    */
   label: LocalId;
+  measurements?: Measurements;
 }
 /**
  * Task configuration of `ygg.geometry.point@1`. Points or landmarks, each with a label.
@@ -2446,11 +2702,44 @@ export interface GeometryPolygonBody {
    * ID of the label. The outline travels in the encrypted payload's selector as a `Polygon` geometry.
    */
   label: LocalId;
+  measurements?: Measurements;
 }
 /**
  * Task configuration of `ygg.geometry.polygon@1`. Polygons, each with a label.
  */
 export interface GeometryPolygonConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.polyline@1`, carried in the encrypted payload. Open polylines measured by their length, each with a label.
+ */
+export interface GeometryPolylineBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `LineString` geometry.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.polyline@1`. Open polylines measured by their length, each with a label.
+ */
+export interface GeometryPolylineConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.geometry.probe@1`, carried in the encrypted payload. Probes reading the image value at a point (HU on CT), each with a label.
+ */
+export interface GeometryProbeBody {
+  /**
+   * ID of the label. The shape travels in the encrypted payload's selector as a `Point` geometry.
+   */
+  label: LocalId;
+  measurements?: Measurements;
+}
+/**
+ * Task configuration of `ygg.geometry.probe@1`. Probes reading the image value at a point (HU on CT), each with a label.
+ */
+export interface GeometryProbeConfig {
   labels: Labels;
 }
 /**

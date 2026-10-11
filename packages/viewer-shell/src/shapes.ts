@@ -4,8 +4,8 @@
  * their autosave and undo; a viewer only converts between the screen and selectors, so the shell
  * stays free of rendering libraries and of the API.
  */
-import type { GeometryType } from "@yggdrasil/plugin-api";
-import type { Selector, Target } from "@yggdrasil/specs";
+import type { GeometryType, ShapeKind } from "@yggdrasil/plugin-api";
+import type { Measurements, Selector, Target } from "@yggdrasil/specs";
 import { createContext, useContext } from "react";
 
 /** One shape to draw: a geometry annotation, or one the reader is drawing. */
@@ -29,6 +29,10 @@ export interface Shape {
   readonly pending?: boolean;
   /** A processor's proposal (dashed, read-only), which the reader may take over (WP-60). */
   readonly proposal?: boolean;
+  /** How it is edited and measured (WP-83); its geometry's default kind when absent. */
+  readonly kind?: ShapeKind;
+  /** What was measured on it, as its body keeps it (WP-83). */
+  readonly measurements?: Measurements;
 }
 
 /**
@@ -40,7 +44,12 @@ export interface ShapeSketch {
   readonly key: string;
   readonly taskId: string;
   readonly target: Target;
-  readonly geometry: "Box" | "Polygon";
+  /**
+   * `Box`: the first point of a two-point gesture (a box's corner, a line's or an ellipse's
+   * start); `Polygon`: a polygon's or freehand outline's vertices; `Line`: an open line's points
+   * (a polyline, an angle, a Cobb angle; WP-83).
+   */
+  readonly geometry: SketchGeometry;
   readonly points: readonly (readonly [number, number, number])[];
   readonly color: string;
   readonly label: string;
@@ -48,10 +57,14 @@ export interface ShapeSketch {
   readonly hole?: string;
 }
 
+export type SketchGeometry = "Box" | "Polygon" | "Line";
+
 /** The drawing tool the reader armed: a task and one of its labels. */
 export interface DrawingTool {
   readonly taskId: string;
   readonly geometry: GeometryType;
+  /** The gesture and measurements of the task's type (WP-83). */
+  readonly kind: ShapeKind;
   /** Whether new shapes go on the series (`series`) or the image drawn on (`asset`). */
   readonly level: "series" | "asset";
   readonly labelId: string;
@@ -106,10 +119,13 @@ export interface ShapeLayer {
     geometry: ShapeSketch["geometry"],
     points: readonly (readonly [number, number, number])[] | null,
   ): void;
-  /** The reader drew a shape with the armed tool (finishing its shape in progress, if any). */
-  add(target: Target, selector: Selector): void;
-  /** The reader finished moving or reshaping a shape. */
-  change(key: string, selector: Selector): void;
+  /**
+   * The reader drew a shape with the armed tool (finishing its shape in progress, if any), and
+   * what the viewer measured on it.
+   */
+  add(target: Target, selector: Selector, measurements?: Measurements): void;
+  /** The reader finished moving or reshaping a shape (measured again). */
+  change(key: string, selector: Selector, measurements?: Measurements): void;
   /** The reader cut a hole into polygon `key` with the hole tool: `selector` has the new ring. */
   cut(key: string, selector: Selector): void;
   remove(key: string): void;
@@ -121,6 +137,22 @@ export interface ShapeLayer {
   readonly image?: string;
   /** The viewer of the open series shows another image (asset ID). */
   onImage?(seriesId: string, assetId: string): void;
+  /**
+   * A picture's known-length calibration (WP-83): millimetres per pixel of frame `frame` of
+   * asset `assetId`, if it has one. Measurements on pictures without one stay in pixels.
+   */
+  calibration?(assetId: string, frame: number): number | undefined;
+  /**
+   * Sets (`length` in millimetres of the pixel line `line`) or removes (`null`) an image's
+   * calibration; absent when the reader may not (it changes every reader's measurements).
+   */
+  calibrate?(
+    seriesId: string,
+    assetId: string,
+    frame: number,
+    line: readonly (readonly [number, number])[],
+    length: number | null,
+  ): Promise<void>;
 }
 
 export const ShapeLayerContext = createContext<ShapeLayer | null>(null);

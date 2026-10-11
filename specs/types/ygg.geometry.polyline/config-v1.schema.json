@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.polyline:config:1",
+  "title": "GeometryPolylineConfig",
+  "description": "Task configuration of `ygg.geometry.polyline@1`. Open polylines measured by their length, each with a label.",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

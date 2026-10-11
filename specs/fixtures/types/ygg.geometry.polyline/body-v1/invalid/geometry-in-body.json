@@ -1,0 +1,4 @@
+{
+  "label": "lesion",
+  "geometry": { "type": "Point", "coordinates": [1, 2] }
+}

@@ -114,7 +114,9 @@ export async function interrupt(
       await change(page);
       await accountMenu(page, place.account.email, "Lock");
       await unlockAgain(page);
-      await unlockInPlace(page, place);
+      // The click unlocks: asking again would race the unlock screen leaving (under load, a second
+      // click waited for a button that was gone).
+      await place.ready(page);
       return page;
     }
     case "e": {

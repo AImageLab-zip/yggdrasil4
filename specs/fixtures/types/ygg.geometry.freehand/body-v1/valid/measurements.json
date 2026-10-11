@@ -1,0 +1,31 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "pixels",
+    "area": {
+      "value": 1520,
+      "unit": "px2"
+    },
+    "perimeter": {
+      "value": 151.3,
+      "unit": "px"
+    },
+    "mean": {
+      "value": 128.4,
+      "unit": "1"
+    },
+    "sd": {
+      "value": 20.1,
+      "unit": "1"
+    },
+    "min": {
+      "value": 80,
+      "unit": "1"
+    },
+    "max": {
+      "value": 201,
+      "unit": "1"
+    },
+    "samples": 1520
+  }
+}

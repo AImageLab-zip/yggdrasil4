@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { type NextItem, patientAnnotationsQuery, progressQuery } from "../annotate/api.ts";
 import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
+import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
@@ -475,6 +476,8 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const [undo] = useState(() => new UndoStack());
   const permissions = project.membership?.permissions ?? [];
   const canWrite = project.status === "active" && permissions.includes("annotations.write");
+  // A picture's calibration changes every reader's measurements: uploaders and admins set it.
+  const canCalibrate = project.status === "active" && permissions.includes("data.upload");
   // The guide covers the zones and the tasks on screen, in the project's own words.
   const tourOptions = useTourOptions();
   const tour = useMemo(
@@ -514,6 +517,7 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   // each image keeps its history while the item is open.
   useEffect(() => undo.use(followsViewer ? (asset ?? "") : ""), [undo, followsViewer, asset]);
   const openPath = useMemo(() => pathOf(open), [open]);
+  const queryClient = useQueryClient();
   const shapes = useWorkspaceShapes({
     session,
     manifest,
@@ -527,6 +531,20 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
     onImage,
     undo,
     path: openPath,
+    calibration: (assetId, frame) => calibrationOf(series?.meta, assetId, frame),
+    ...(series &&
+      canCalibrate && {
+        calibrate: async (seriesId, assetId, frame, line, length) => {
+          if (seriesId !== series.id) return;
+          try {
+            await storeCalibration(project.id, series, assetId, frame, line, length);
+          } finally {
+            await queryClient.invalidateQueries({
+              queryKey: projectIndexQuery(project.id).queryKey,
+            });
+          }
+        },
+      }),
   });
   // Labelmaps: the reader's masks on the open series (painted in the volume viewer) and its images.
   const labelmaps = useWorkspaceLabelmaps({
@@ -544,7 +562,6 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   });
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
-  const queryClient = useQueryClient();
   const runSync = () => {
     if (!manifest || !canWrite) return;
     void sync

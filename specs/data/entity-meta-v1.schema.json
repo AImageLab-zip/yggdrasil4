@@ -90,6 +90,12 @@
           "minItems": 2,
           "maxItems": 4096,
           "items": { "$ref": "#/$defs/volumeKey" }
+        },
+        "calibrations": {
+          "description": "Known-length calibrations of the series' images that have no pixel spacing (pictures, secondary captures): one per image (asset and frame), which every measurement on that image uses (spec §6; WP-83).",
+          "type": "array",
+          "maxItems": 4096,
+          "items": { "$ref": "#/$defs/calibration" }
         }
       },
       "additionalProperties": false
@@ -216,6 +222,25 @@
           "minimum": 1,
           "maximum": 8
         }
+      },
+      "additionalProperties": false
+    },
+    "calibration": {
+      "title": "Calibration",
+      "description": "A picture's scale, from a line of known length drawn on it: `mmPerPixel` millimetres per pixel along rows and columns alike (square pixels assumed), from `line` (two pixel positions `[x, y]`) and its `length` in millimetres, with `mmPerPixel` = `length` / the line's length in pixels.",
+      "type": "object",
+      "required": ["asset", "mmPerPixel"],
+      "properties": {
+        "asset": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "frame": { "type": "integer", "minimum": 0, "default": 0 },
+        "mmPerPixel": { "type": "number", "exclusiveMinimum": 0 },
+        "line": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+        },
+        "length": { "type": "number", "exclusiveMinimum": 0 }
       },
       "additionalProperties": false
     },

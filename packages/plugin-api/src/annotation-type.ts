@@ -1,6 +1,7 @@
 import {
   type ConsensusRule,
   type DocumentSchemaId,
+  type Measurements,
   type Name,
   type SchemaTypes,
   type Selector,
@@ -14,7 +15,43 @@ import type { ComponentType } from "react";
 export type TaskLevel = Task["level"];
 
 /** A selector geometry type (`specs/annotation/selectors-v1`). */
-export type GeometryType = "Point" | "Box" | "Polygon";
+export type GeometryType =
+  | "Point"
+  | "Box"
+  | "Polygon"
+  | "LineString"
+  | "MultiLineString"
+  | "Ellipse"
+  | "OrientedBox";
+
+/**
+ * How a shape type is drawn and measured (WP-83): the gesture its tool takes and the quantities it
+ * reports. Several kinds share a geometry (a probe is a point, a freehand outline a polygon).
+ */
+export type ShapeKind =
+  | "point"
+  | "probe"
+  | "box"
+  | "polygon"
+  | "freehand"
+  | "line"
+  | "polyline"
+  | "angle"
+  | "cobb"
+  | "bidirectional"
+  | "ellipse"
+  | "oriented-box";
+
+/** The drawing kind of a geometry when a type names none. */
+export const DEFAULT_KINDS: Readonly<Record<GeometryType, ShapeKind>> = {
+  Point: "point",
+  Box: "box",
+  Polygon: "polygon",
+  LineString: "polyline",
+  MultiLineString: "cobb",
+  Ellipse: "ellipse",
+  OrientedBox: "oriented-box",
+};
 
 /** The value a show-if condition compares (`specs/README.md`, Show-if conditions). */
 export type ConditionValue = string | number | boolean | readonly string[];
@@ -197,14 +234,31 @@ export interface LabelmapSegmentRef {
 
 /** How a shape type's annotations are drawn and labelled. */
 export interface ShapeTool<Body, Config> {
-  /** The selector geometry each annotation carries; it picks the drawing tool. */
+  /** The selector geometry each annotation carries. */
   readonly geometry: GeometryType;
+  /** The drawing gesture and the measurements (WP-83); the geometry's default when absent. */
+  readonly kind?: ShapeKind;
   /** The labels a shape may carry, in config order, with their colours (`#RRGGBB`). */
   readonly labels: (config: Config) => readonly ShapeLabel[];
-  /** The body of a new shape with label `label` (a label ID). */
-  readonly body: (label: string) => Body;
+  /**
+   * The body of a new shape with label `label` (a label ID) and, for types that measure, what the
+   * viewer measured on it (`common/v1` `Measurements`).
+   */
+  readonly body: (label: string, measurements?: Measurements) => Body;
   /** The label ID of a body. */
   readonly label: (body: Body) => string;
+  /** The measurements a body holds, for types that measure. */
+  readonly measurements?: (body: Body) => Measurements | undefined;
+  /**
+   * Checks of the selector's geometry beyond the schema (the number of positions a line, an
+   * angle or a Cobb angle has), as payload problems with pointers into the geometry.
+   */
+  readonly checkGeometry?: (geometry: { readonly type: string }) => readonly PayloadProblem[];
+}
+
+/** The drawing kind of a shape type. */
+export function shapeKind(shape: { readonly geometry: GeometryType; readonly kind?: ShapeKind }) {
+  return shape.kind ?? DEFAULT_KINDS[shape.geometry];
 }
 
 export interface ShapeLabel {

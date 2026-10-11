@@ -1,0 +1,8 @@
+{
+  "space": "pixel",
+  "geometry": {
+    "type": "OrientedBox",
+    "center": [50, 50],
+    "axes": [[10, 10], [-5, 5]]
+  }
+}

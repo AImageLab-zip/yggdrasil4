@@ -1,0 +1,14 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "spacing",
+    "longAxis": {
+      "value": 31.2,
+      "unit": "mm"
+    },
+    "shortAxis": {
+      "value": 18.7,
+      "unit": "mm"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "length": {
+      "value": 4,
+      "unit": "cm"
+    }
+  }
+}

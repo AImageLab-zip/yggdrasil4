@@ -1,0 +1,9 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "value": {
+      "value": -998,
+      "unit": "HU"
+    }
+  }
+}

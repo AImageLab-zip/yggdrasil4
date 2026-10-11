@@ -1,0 +1,10 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "spacing",
+    "length": {
+      "value": 42.5,
+      "unit": "mm"
+    }
+  }
+}

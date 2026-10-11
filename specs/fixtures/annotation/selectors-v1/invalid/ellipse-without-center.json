@@ -1,0 +1,7 @@
+{
+  "space": "pixel",
+  "geometry": {
+    "type": "Ellipse",
+    "axes": [[20, 0], [0, 10]]
+  }
+}

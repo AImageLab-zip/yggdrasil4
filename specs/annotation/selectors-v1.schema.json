@@ -75,7 +75,11 @@
       "oneOf": [
         { "$ref": "#/$defs/point2d" },
         { "$ref": "#/$defs/box2d" },
-        { "$ref": "#/$defs/polygon2d" }
+        { "$ref": "#/$defs/polygon2d" },
+        { "$ref": "#/$defs/lineString2d" },
+        { "$ref": "#/$defs/multiLineString2d" },
+        { "$ref": "#/$defs/ellipse2d" },
+        { "$ref": "#/$defs/orientedBox2d" }
       ]
     },
     "geometry3d": {
@@ -83,7 +87,11 @@
       "oneOf": [
         { "$ref": "#/$defs/point3d" },
         { "$ref": "#/$defs/box3d" },
-        { "$ref": "#/$defs/polygon3d" }
+        { "$ref": "#/$defs/polygon3d" },
+        { "$ref": "#/$defs/lineString3d" },
+        { "$ref": "#/$defs/multiLineString3d" },
+        { "$ref": "#/$defs/ellipse3d" },
+        { "$ref": "#/$defs/orientedBox3d" }
       ]
     },
     "point2d": {
@@ -156,6 +164,126 @@
           "type": "array",
           "minItems": 1,
           "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/position3d" } }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lineString2d": {
+      "title": "LineString2D",
+      "description": "GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "LineString" },
+        "coordinates": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/position2d" } }
+      },
+      "additionalProperties": false
+    },
+    "multiLineString2d": {
+      "title": "MultiLineString2D",
+      "description": "GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "MultiLineString" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/position2d" } }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ellipse2d": {
+      "title": "Ellipse2D",
+      "description": "Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other). Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "center", "axes"],
+      "properties": {
+        "type": { "const": "Ellipse" },
+        "center": { "$ref": "#/$defs/position2d" },
+        "axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/position2d" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "orientedBox2d": {
+      "title": "OrientedBox2D",
+      "description": "Rectangle at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other). Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "center", "axes"],
+      "properties": {
+        "type": { "const": "OrientedBox" },
+        "center": { "$ref": "#/$defs/position2d" },
+        "axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/position2d" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "lineString3d": {
+      "title": "LineString3D",
+      "description": "GeoJSON-style open polyline: two or more positions in order (a line, a polyline, or an angle's three points with the vertex in the middle).",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "LineString" },
+        "coordinates": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/position3d" } }
+      },
+      "additionalProperties": false
+    },
+    "multiLineString3d": {
+      "title": "MultiLineString3D",
+      "description": "GeoJSON-style set of open polylines, each of two or more positions (a Cobb angle's two lines; a bidirectional measurement's long axis, then its short axis).",
+      "type": "object",
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "MultiLineString" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/position3d" } }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ellipse3d": {
+      "title": "Ellipse3D",
+      "description": "Ellipse from its `center` and its two semi-axes (`axes`: offsets from the centre to the ellipse, perpendicular to each other, which span its plane). Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "center", "axes"],
+      "properties": {
+        "type": { "const": "Ellipse" },
+        "center": { "$ref": "#/$defs/position3d" },
+        "axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/position3d" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "orientedBox3d": {
+      "title": "OrientedBox3D",
+      "description": "Rectangle or cuboid at any orientation, from its `center` and its half-extents (`axes`: offsets from the centre to the middle of a side, perpendicular to each other); two axes make a flat rectangle in their plane, three a cuboid. Not a GeoJSON type.",
+      "type": "object",
+      "required": ["type", "center", "axes"],
+      "properties": {
+        "type": { "const": "OrientedBox" },
+        "center": { "$ref": "#/$defs/position3d" },
+        "axes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/position3d" }
         }
       },
       "additionalProperties": false

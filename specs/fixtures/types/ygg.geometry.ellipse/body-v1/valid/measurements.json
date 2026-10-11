@@ -1,0 +1,31 @@
+{
+  "label": "lesion",
+  "measurements": {
+    "scale": "spacing",
+    "area": {
+      "value": 314.2,
+      "unit": "mm2"
+    },
+    "perimeter": {
+      "value": 62.8,
+      "unit": "mm"
+    },
+    "mean": {
+      "value": 41.2,
+      "unit": "HU"
+    },
+    "sd": {
+      "value": 12.9,
+      "unit": "HU"
+    },
+    "min": {
+      "value": -3,
+      "unit": "HU"
+    },
+    "max": {
+      "value": 88,
+      "unit": "HU"
+    },
+    "samples": 412
+  }
+}

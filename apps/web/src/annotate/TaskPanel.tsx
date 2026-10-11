@@ -6,7 +6,7 @@
  * completion. Digits pick the options of the active task.
  */
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PluginRegistry } from "@yggdrasil/plugin-api";
+import { type PluginRegistry, type ShapeKind, shapeKind } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task } from "@yggdrasil/specs";
 import {
   Button,
@@ -39,7 +39,7 @@ import {
 } from "./api.ts";
 import { serverAnnotation } from "./backend.ts";
 import { DeviceDraftsNotice } from "./DeviceDraftsNotice.tsx";
-import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "./keys.ts";
+import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS, TOOL_KINDS } from "./keys.ts";
 import { BRUSH_SIZES, labelmapSelector, type WorkspaceLabelmaps } from "./labelmaps.ts";
 import { ReviewSection } from "./ReviewSection.tsx";
 import { isRegionField, regionParents, slotAnswers } from "./regions.ts";
@@ -119,9 +119,18 @@ const modeMessages = defineMessages({
 });
 
 const toolMessages = defineMessages({
-  Point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
-  Box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
-  Polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
+  point: { id: "tasks.tool.point", defaultMessage: "Point tool" },
+  box: { id: "tasks.tool.box", defaultMessage: "Box tool" },
+  polygon: { id: "tasks.tool.polygon", defaultMessage: "Polygon tool" },
+  line: { id: "tasks.tool.line", defaultMessage: "Line tool" },
+  polyline: { id: "tasks.tool.polyline", defaultMessage: "Polyline tool" },
+  angle: { id: "tasks.tool.angle", defaultMessage: "Angle tool" },
+  cobb: { id: "tasks.tool.cobb", defaultMessage: "Cobb angle tool" },
+  bidirectional: { id: "tasks.tool.bidirectional", defaultMessage: "Bidirectional tool" },
+  ellipse: { id: "tasks.tool.ellipse", defaultMessage: "Ellipse tool" },
+  freehand: { id: "tasks.tool.freehand", defaultMessage: "Freehand tool" },
+  probe: { id: "tasks.tool.probe", defaultMessage: "Probe tool" },
+  "oriented-box": { id: "tasks.tool.orientedBox", defaultMessage: "Oriented box tool" },
   hole: { id: "tasks.tool.hole", defaultMessage: "Cut a hole in the selected polygon" },
 });
 
@@ -548,25 +557,26 @@ export function TaskPanel({
 
   // Tool keys arm a geometry task of their kind: the armed one, else the first on screen. Pressed
   // again, they put the tool down.
-  const toolTask = (geometry: keyof typeof TOOL_KEYS) => {
-    const ofKind = shapeTargets.filter(
-      ({ task }) => shapeTasks.get(task.id)?.type.shape.geometry === geometry,
-    );
+  const kindOf = (taskId: string) => {
+    const shape = shapeTasks.get(taskId)?.type.shape;
+    return shape ? shapeKind(shape) : undefined;
+  };
+  const toolTask = (kind: ShapeKind) => {
+    const ofKind = shapeTargets.filter(({ task }) => kindOf(task.id) === kind);
     return ofKind.find(({ task }) => task.id === shapes.tool?.taskId) ?? ofKind[0];
   };
   const toolKeys = new Map<string, string>();
   for (const { task } of shapeTargets) {
-    const geometry = shapeTasks.get(task.id)?.type.shape.geometry;
-    if (geometry && toolTask(geometry)?.task.id === task.id)
-      toolKeys.set(task.id, TOOL_KEYS[geometry]);
+    const kind = kindOf(task.id);
+    if (kind && toolTask(kind)?.task.id === task.id) toolKeys.set(task.id, TOOL_KEYS[kind]);
   }
-  const toolShortcut = (geometry: keyof typeof TOOL_KEYS) => {
-    const target = drawing ? toolTask(geometry) : undefined;
+  const toolShortcut = (kind: ShapeKind) => {
+    const target = drawing ? toolTask(kind) : undefined;
     if (!target) return null;
     return {
-      id: `tasks.tool-${geometry.toLowerCase()}`,
-      keys: TOOL_KEYS[geometry],
-      label: intl.formatMessage(toolMessages[geometry]),
+      id: `tasks.tool-${kind}`,
+      keys: TOOL_KEYS[kind],
+      label: intl.formatMessage(toolMessages[kind]),
       group: intl.formatMessage(messages.drawingGroup),
       run: () => {
         if (shapes.tool?.taskId === target.task.id) shapes.disarm();
@@ -577,9 +587,10 @@ export function TaskPanel({
       },
     };
   };
-  useShortcut(toolShortcut("Point"));
-  useShortcut(toolShortcut("Box"));
-  useShortcut(toolShortcut("Polygon"));
+  // One hook per kind, always in the same order.
+  for (const kind of TOOL_KINDS) {
+    useShortcut(toolShortcut(kind));
+  }
   // Shift+G cuts a hole in the selected polygon of the reader's (again: puts the tool down).
   const holeTarget = (() => {
     const key = shapes.layer.selected;

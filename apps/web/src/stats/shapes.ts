@@ -23,6 +23,13 @@ const MAX_SLICES = 1024;
 /** The planes a selector's shape lies in, with the shape on each; none for points. */
 export function planesOf(selector: Selector): [string, Flat][] {
   const geometry = selector.geometry;
+  if (geometry?.type === "Ellipse" || geometry?.type === "OrientedBox") {
+    // Compared as the polygon of their outline (WP-83); lines have no area, like points.
+    return planesOf({
+      ...selector,
+      geometry: { type: "Polygon", coordinates: [outlineOf(geometry)] },
+    } as unknown as Selector);
+  }
   if (!geometry || geometry.type === "Point") return [];
   if (selector.space === "pixel") {
     const plane = `pixel:${selector.frame ?? 0}`;
@@ -68,6 +75,25 @@ export function planesOf(selector: Selector): [string, Flat][] {
     return [[`${space}:${axis}:${first[axis]}`, { kind: "polygon", rings: flat }]];
   }
   return [];
+}
+
+/** An ellipse's (64 points) or an oriented box's outline, closed, in its selector's space. */
+function outlineOf(geometry: {
+  readonly type: "Ellipse" | "OrientedBox";
+  readonly center: readonly number[];
+  readonly axes: readonly (readonly number[])[];
+}): number[][] {
+  const { center } = geometry;
+  const [a = [], b = []] = geometry.axes;
+  const at = (s: number, t: number) => center.map((c, i) => c + s * (a[i] ?? 0) + t * (b[i] ?? 0));
+  const ring =
+    geometry.type === "OrientedBox"
+      ? [at(1, 1), at(-1, 1), at(-1, -1), at(1, -1)]
+      : Array.from({ length: 64 }, (_, i) => {
+          const angle = (2 * Math.PI * i) / 64;
+          return at(Math.cos(angle), Math.sin(angle));
+        });
+  return [...ring, ring[0] ?? []];
 }
 
 function inside(shape: Flat, x: number, y: number): boolean {

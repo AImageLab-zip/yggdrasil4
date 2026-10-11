@@ -670,3 +670,54 @@ def test_a_consensus_document_names_its_rule_and_inputs() -> None:
         {**envelope, "consensus": None}, {"body": {}}, target_path=None, assets={}
     )
     assert "consensus" not in reader
+
+
+def test_measurement_columns_and_new_shapes() -> None:
+    """WP-83: measurement shapes list their geometry and the values their bodies keep."""
+    from yggdrasil_processor.export import tables
+
+    names = [c.name for c in tables.measurement_columns("ygg.geometry.line@1")]
+    assert names == ["scale", "length", "length.unit"]
+    assert [c.name for c in tables.measurement_columns("ygg.geometry.angle@1")] == [
+        "angle",
+        "angle.unit",
+    ]
+    assert tables.measurement_columns("ygg.geometry.point@1") == []
+    assert [c.name for c in tables.measurement_columns("ygg.geometry.ellipse@1")][-1] == "samples"
+    body = {
+        "label": "lesion",
+        "measurements": {
+            "scale": "calibration",
+            "area": {"value": 314.2, "unit": "mm2"},
+            "mean": {"value": 41.5, "unit": "1"},
+            "samples": 400,
+        },
+    }
+    values = tables.measurement_values(body, "ygg.geometry.ellipse@1")
+    assert values["scale"] == "calibration" and values["samples"] == 400
+    assert (values["area"], values["area.unit"]) == (314.2, "mm2")
+    assert "perimeter" not in values
+    ellipse = tables.geometry_values(
+        body,
+        {
+            "space": "pixel",
+            "geometry": {"type": "Ellipse", "center": [10, 20], "axes": [[5, 0], [0, 2]]},
+        },
+        None,
+        {"lesion": "Lesion"},
+    )
+    assert ellipse["shape"] == "Ellipse"
+    assert ellipse["coordinates"] == [[10, 20], [15, 20], [10, 22]]
+    lines = tables.geometry_values(
+        {"label": "lesion"},
+        {
+            "space": "pixel",
+            "geometry": {
+                "type": "MultiLineString",
+                "coordinates": [[[0, 0], [9, 0]], [[4, -2], [4, 2]]],
+            },
+        },
+        None,
+        {},
+    )
+    assert lines["coordinates"] == [[[0, 0], [9, 0]], [[4, -2], [4, 2]]]

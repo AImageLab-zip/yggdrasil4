@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.bidirectional:body:1",
+  "title": "GeometryBidirectionalBody",
+  "description": "Annotation body of `ygg.geometry.bidirectional@1`, carried in the encrypted payload. Bidirectional measurements (a lesion's longest diameter and the longest diameter perpendicular to it), each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The shape travels in the encrypted payload's selector as a `MultiLineString` geometry: the long axis, then the short axis, two positions each.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    },
+    "measurements": { "$ref": "urn:ygg:schema:common:1#/$defs/measurements" }
+  },
+  "additionalProperties": false
+}

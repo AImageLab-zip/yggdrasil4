@@ -51,7 +51,12 @@ export function validatePayload<Body, Config>(
         code: "selector-geometry",
       });
     }
-    if (geometry) problems.push(...geometryProblems(geometry, "/selector/geometry"));
+    if (geometry) {
+      problems.push(...geometryProblems(geometry, "/selector/geometry"));
+      for (const problem of type.shape?.checkGeometry?.(geometry) ?? []) {
+        problems.push({ ...problem, pointer: `/selector/geometry${problem.pointer}` });
+      }
+    }
   }
 
   return problems.length > 0
@@ -67,7 +72,10 @@ function schemaProblems(errors: readonly ErrorObject[], prefix = ""): PayloadPro
   }));
 }
 
-/** Rule 3: boxes run from `min` to `max`, polygon rings are closed and 3D polygons planar. */
+/**
+ * Rule 3: boxes run from `min` to `max`, polygon rings are closed and 3D polygons planar; an
+ * ellipse's or oriented box's axes are perpendicular and not zero, and a 3D ellipse is flat.
+ */
 export function geometryProblems(
   geometry: Geometry2D | Geometry3D,
   pointer = "",
@@ -90,6 +98,22 @@ export function geometryProblems(
     });
     if (rings[0]?.[0]?.length === 3 && !planar(rings.flat())) {
       problems.push({ pointer: `${pointer}/coordinates`, code: "polygon-not-planar" });
+    }
+  } else if (geometry.type === "Ellipse" || geometry.type === "OrientedBox") {
+    const axes: readonly (readonly number[])[] = geometry.axes;
+    const vectors = axes.map((axis) => minus(axis, []));
+    if (vectors.some((axis) => norm(axis) === 0)) {
+      problems.push({ pointer: `${pointer}/axes`, code: "axis-zero" });
+    } else {
+      for (let i = 0; i < vectors.length; i++) {
+        for (let j = i + 1; j < vectors.length; j++) {
+          const a = vectors[i] as Vector;
+          const b = vectors[j] as Vector;
+          if (Math.abs(dot(a, b)) > 1e-6 * norm(a) * norm(b)) {
+            problems.push({ pointer: `${pointer}/axes/${j}`, code: "axes-not-perpendicular" });
+          }
+        }
+      }
     }
   }
   return problems;

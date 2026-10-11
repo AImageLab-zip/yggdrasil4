@@ -210,7 +210,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [109](wp-109-landing-redesign.md) | Landing page redesign | 108 | M | done-with-followups |
 | [81](wp-81-multi-annotator.md) | Multiple annotators per item (item 5) | 109 | L | done-with-followups |
 | [82](wp-82-statistics.md) | Dataset and annotation statistics page (item 23) | 81 | M | done-with-followups |
-| [83](wp-83-measurements.md) | Measurements, remaining geometry and calibration (item 13, item 20) | 81 | L | todo |
+| [83](wp-83-measurements.md) | Measurements, remaining geometry and calibration (item 13, item 20) | 81 | L | done-with-followups |
 | [84](wp-84-ontology-relations.md) | Ontology terms, relations and attachments (item 13) | 83 | M | todo |
 | [85](wp-85-photo-transforms.md) | Photo editing: crop, mirror, rotate (item 20) | 83 | S | todo |
 | [86](wp-86-interactive-processors.md) | Interactive processors (click-to-segment) (item 24) | 79 | L | todo |

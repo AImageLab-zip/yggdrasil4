@@ -4,6 +4,7 @@
  * with their status, to select, relabel, cut a hole in (polygons) or delete them. The shapes
  * themselves are drawn in the viewer; "Place in the view" draws the armed one without a pointer.
  */
+import { shapeKind } from "@yggdrasil/plugin-api";
 import type { Name, Task } from "@yggdrasil/specs";
 import {
   Badge,
@@ -17,12 +18,13 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@yggdrasil/ui";
+import { measurementText } from "@yggdrasil/viewer-shell";
 import { Crosshair, Scissors, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { defineMessage, defineMessages, type IntlShape, useIntl } from "react-intl";
 import type { AnnotationSession, SlotState } from "./session.ts";
 import { editable } from "./session.ts";
-import { labelOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
+import { labelOf, measurementsOf, type ShapeTask, type WorkspaceShapes } from "./shapes.ts";
 import { statusMessages, statusTones } from "./status.ts";
 
 const messages = defineMessages({
@@ -195,6 +197,11 @@ export function ShapeTaskField({
             const status = state.server?.status;
             const isSelected = selected === key;
             const pending = canWrite && shapes.pending.has(key);
+            const measured = measurementText(
+              intl,
+              shapeKind(entry.type.shape),
+              measurementsOf(entry, state.value),
+            );
             return (
               <li
                 key={key}
@@ -221,6 +228,14 @@ export function ShapeTaskField({
                       style={{ backgroundColor: label?.color }}
                     />
                     <span className="truncate">{name}</span>
+                    {measured && (
+                      <span
+                        className="ms-auto shrink-0 font-mono text-xs text-fg-muted"
+                        data-guide="shape-measurement"
+                      >
+                        {measured}
+                      </span>
+                    )}
                   </button>
                   {pending && (
                     <Badge tone="warn" data-guide="shape-pending">

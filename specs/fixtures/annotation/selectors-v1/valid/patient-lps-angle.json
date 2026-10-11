@@ -1,0 +1,8 @@
+{
+  "space": "patient-LPS",
+  "frameOfReference": "series",
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[0, 10, 5], [0, 0, 5], [10, 0, 5]]
+  }
+}

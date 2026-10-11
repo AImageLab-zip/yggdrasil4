@@ -5,7 +5,7 @@
  * guidelines as values or as paragraphs of their own. Pure functions, so the wizard previews them
  * and tests snapshot them for the starter templates.
  */
-import type { PluginRegistry, TextLookup } from "@yggdrasil/plugin-api";
+import { type PluginRegistry, shapeKind, type TextLookup } from "@yggdrasil/plugin-api";
 import type { Manifest, Name, Task, Text, Tour, TourStep, TourText } from "@yggdrasil/specs";
 import { HOLE_KEY, INTERPOLATE_KEY, MODE_KEYS, NEXT_KEY, TOOL_KEYS } from "../annotate/keys.ts";
 
@@ -81,10 +81,11 @@ export function taskSteps(
       item.guideline,
     ]),
   );
-  const key = (value: string | undefined) => (value ? value.toUpperCase() : "none");
+  const key = (value: string | undefined) => (value ? keyText(value) : "none");
 
   if (type?.shape) {
     const geometry = type.shape.geometry.toLowerCase();
+    const kind = shapeKind(type.shape);
     const shape = type.shape;
     const labels = attempt(() => shape.labels(task.config), []);
     return labels
@@ -92,7 +93,7 @@ export function taskSteps(
         step(
           `shape-label-${label.id}`,
           [
-            message(`task.${geometry}`, {
+            message(`task.${kind === "oriented-box" ? "orientedBox" : kind}`, {
               label: nameOf(text, label.name, label.id),
               key: key(index === 0 ? keys.tool : undefined),
             }),
@@ -111,13 +112,7 @@ export function taskSteps(
               [
                 message("task.shapeEdit"),
                 ...(geometry === "polygon"
-                  ? [
-                      message("task.hole", {
-                        key: HOLE_KEY.split("+")
-                          .map((part) => (part === "shift" ? "Shift" : part.toUpperCase()))
-                          .join("+"),
-                      }),
-                    ]
+                  ? [message("task.hole", { key: keyText(HOLE_KEY) })]
                   : []),
               ],
               { within, title },
@@ -229,11 +224,11 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
   const perTask = tasks.flatMap((task) => {
     if (task.level === "region") return [];
     const type = registry.annotationType(task.type);
-    const geometry = type?.shape?.geometry;
+    const kind = type?.shape ? shapeKind(type.shape) : undefined;
     let tool: string | undefined;
-    if (geometry && !toolTaken.has(geometry)) {
-      toolTaken.add(geometry);
-      tool = TOOL_KEYS[geometry];
+    if (kind && !toolTaken.has(kind)) {
+      toolTaken.add(kind);
+      tool = TOOL_KEYS[kind];
     }
     // The brush keys reach the first labelmap task, on a volume or on an image.
     const painted = !!type?.labelmap;
@@ -333,4 +328,12 @@ export function projectRoleStep(role: string | undefined): TourStep {
     anchor: "project-role",
     body: [message("project.role", { role: role ?? "other" })],
   };
+}
+
+/** A key as the guides write it: `G`, `Shift+D`. */
+function keyText(value: string): string {
+  return value
+    .split("+")
+    .map((part) => (part === "shift" ? "Shift" : part.toUpperCase()))
+    .join("+");
 }

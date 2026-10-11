@@ -1,0 +1,8 @@
+{
+  "space": "voxel",
+  "frameOfReference": "series",
+  "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [[[10, 20, 7], [50, 20, 7]], [[30, 10, 7], [30, 30, 7]]]
+  }
+}

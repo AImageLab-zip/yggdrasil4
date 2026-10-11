@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.angle:body:1",
+  "title": "GeometryAngleBody",
+  "description": "Annotation body of `ygg.geometry.angle@1`, carried in the encrypted payload. Angles between two segments sharing a vertex, each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The shape travels in the encrypted payload's selector as a `LineString` geometry of three positions, the vertex in the middle.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    },
+    "measurements": { "$ref": "urn:ygg:schema:common:1#/$defs/measurements" }
+  },
+  "additionalProperties": false
+}

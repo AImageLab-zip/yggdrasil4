@@ -175,6 +175,39 @@
       "minItems": 1,
       "items": { "$ref": "#/$defs/label" }
     },
+    "quantity": {
+      "title": "Quantity",
+      "description": "A measured value with its unit: `mm`, `mm2` and `mm3` (lengths, areas and volumes in millimetres), `px` and `px2` (in pixels, on images without a scale), `deg` (angles), `HU` (CT values) or `1` (other image values, without a unit).",
+      "type": "object",
+      "required": ["value", "unit"],
+      "properties": {
+        "value": { "type": "number" },
+        "unit": { "enum": ["mm", "mm2", "mm3", "px", "px2", "deg", "HU", "1"] }
+      },
+      "additionalProperties": false
+    },
+    "measurements": {
+      "title": "Measurements",
+      "description": "What the reader's client measured on a shape when it was drawn or last edited, kept in the body so that tables, processors and other readers see the values the reader saw (spec §6). `scale` says where lengths come from: `spacing` (patient millimetres, or the image's pixel spacing), `calibration` (the image's known-length calibration, `data/entity-meta-v1`) or `pixels` (no scale; lengths and areas in pixels). Lengths: `length` (a line or polyline), `perimeter`, `longAxis` and `shortAxis` (a bidirectional measurement); `area`, `volume`; `angle` (degrees); image values: `value` (a probe), `mean`, `sd` (population standard deviation), `min`, `max` over the `samples` pixels or voxels whose centres lie inside the shape.",
+      "type": "object",
+      "properties": {
+        "scale": { "enum": ["spacing", "calibration", "pixels"] },
+        "length": { "$ref": "#/$defs/quantity" },
+        "perimeter": { "$ref": "#/$defs/quantity" },
+        "longAxis": { "$ref": "#/$defs/quantity" },
+        "shortAxis": { "$ref": "#/$defs/quantity" },
+        "area": { "$ref": "#/$defs/quantity" },
+        "volume": { "$ref": "#/$defs/quantity" },
+        "angle": { "$ref": "#/$defs/quantity" },
+        "value": { "$ref": "#/$defs/quantity" },
+        "mean": { "$ref": "#/$defs/quantity" },
+        "sd": { "$ref": "#/$defs/quantity" },
+        "min": { "$ref": "#/$defs/quantity" },
+        "max": { "$ref": "#/$defs/quantity" },
+        "samples": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
     "scalar": { "title": "Scalar", "type": ["string", "number", "boolean"] },
     "condition": {
       "title": "Condition",

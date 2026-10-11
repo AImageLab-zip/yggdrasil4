@@ -6,13 +6,22 @@
  * deleting go on the undo stack.
  */
 import { uuidv7 } from "@yggdrasil/crypto";
-import type {
-  AnnotationTypePlugin,
-  PluginRegistry,
-  ShapeLabel,
-  TargetPath,
+import {
+  type AnnotationTypePlugin,
+  type PluginRegistry,
+  type ShapeLabel,
+  shapeKind,
+  type TargetPath,
 } from "@yggdrasil/plugin-api";
-import type { AnnotationPayload, Manifest, Name, Selector, Target, Task } from "@yggdrasil/specs";
+import type {
+  AnnotationPayload,
+  Manifest,
+  Measurements,
+  Name,
+  Selector,
+  Target,
+  Task,
+} from "@yggdrasil/specs";
 import {
   type DrawingTool,
   type Shape,
@@ -102,6 +111,16 @@ export function labelOf(entry: ShapeTask, value: unknown): string | undefined {
   return body ? entry.type.shape.label(body as never) : undefined;
 }
 
+/** What a shape slot's value measured (WP-83), for types that measure. */
+export function measurementsOf(entry: ShapeTask, value: unknown): Measurements | undefined {
+  const body = (value as AnnotationPayload | undefined)?.body;
+  return body ? entry.type.shape.measurements?.(body as never) : undefined;
+}
+
+/** A body of `entry`'s type with label `label` and `measurements`. */
+const bodyWith = (entry: ShapeTask, label: string, measurements: Measurements | undefined) =>
+  entry.type.shape.body(label, measurements);
+
 export interface WorkspaceShapes {
   readonly layer: ShapeLayer;
   readonly tool: ArmedTool | null;
@@ -146,6 +165,10 @@ export interface ShapesOptions {
   readonly undo: UndoStack;
   /** The open item's path, for the show-if conditions of region-level tasks. */
   readonly path?: TargetPath;
+  /** A picture's calibration (mm per pixel), from its series' metadata (WP-83). */
+  readonly calibration?: (assetId: string, frame: number) => number | undefined;
+  /** Sets or removes a calibration; absent when the reader may not (no upload permission). */
+  readonly calibrate?: ShapeLayer["calibrate"];
 }
 
 export function useWorkspaceShapes({
@@ -161,6 +184,8 @@ export function useWorkspaceShapes({
   onImage,
   undo,
   path,
+  calibration,
+  calibrate,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -222,6 +247,7 @@ export function useWorkspaceShapes({
       const selector = selectorOf(state.value);
       if (!entry || !selector) continue;
       const label = labelInfo(entry, labelOf(entry, state.value));
+      const measurements = measurementsOf(entry, state.value);
       list.push({
         key,
         taskId: entry.task.id,
@@ -231,6 +257,8 @@ export function useWorkspaceShapes({
         label: label.name,
         editable: drawing && editable(state),
         own: true,
+        kind: shapeKind(entry.type.shape),
+        ...(measurements && { measurements }),
         ...(drawing && pending.has(key) && { pending: true }),
       });
     }
@@ -254,7 +282,10 @@ export function useWorkspaceShapes({
       if (!shown) continue;
       const label = labelInfo(entry, labelOf(entry, payload));
       const byReader = review && (entry.task.readers ?? 1) > 1 && !isConsensus(row);
+      const measurements = measurementsOf(entry, payload);
       list.push({
+        kind: shapeKind(entry.type.shape),
+        ...(measurements && { measurements }),
         key: `saved|${row.id}`,
         taskId: entry.task.id,
         target: row.target as Target,
@@ -373,6 +404,7 @@ export function useWorkspaceShapes({
     return {
       taskId: tool.taskId,
       geometry: tool.hole !== undefined ? "Polygon" : entry.type.shape.geometry,
+      kind: tool.hole !== undefined ? "polygon" : shapeKind(entry.type.shape),
       level,
       labelId: tool.labelId,
       color: label.color,
@@ -427,10 +459,10 @@ export function useWorkspaceShapes({
         ...(tool.hole !== undefined && { hole: tool.hole }),
       });
     },
-    add: (target, selector) => {
+    add: (target, selector, measurements) => {
       const entry = tool && tasks.get(tool.taskId);
       if (!manifest || !entry || !tool) return;
-      const payload = { body: entry.type.shape.body(tool.labelId), selector };
+      const payload = { body: bodyWith(entry, tool.labelId, measurements), selector };
       // Finishing the shape in progress: the shape takes its annotation ID (and device draft).
       const current = sketchOf(tool.taskId);
       const id = current && current.target.id === target.id ? current.id : uuidv7();
@@ -452,10 +484,18 @@ export function useWorkspaceShapes({
           redraw(handle, newShapeInfo(manifest, entry.task, target, key), payload, regions),
       });
     },
-    change: (key, selector) =>
+    change: (key, selector, measurements) =>
       edit(
         key,
-        (before) => ({ ...before, selector }),
+        (before) => {
+          const state = session.get(key);
+          const entry = state && tasks.get(state.info.taskId);
+          const label = entry && labelOf(entry, before);
+          // Measured again with the new outline (types that measure).
+          return entry?.type.shape.measurements && label !== undefined
+            ? { ...before, selector, body: bodyWith(entry, label, measurements) }
+            : { ...before, selector };
+        },
         (state) => intl.formatMessage(changeMessage, { label: labelText(state) }),
       ),
     cut: (key, selector) => {
@@ -475,6 +515,8 @@ export function useWorkspaceShapes({
     placers,
     image,
     onImage,
+    ...(calibration && { calibration }),
+    ...(calibrate && drawing && { calibrate }),
   };
 
   return {
@@ -496,7 +538,10 @@ export function useWorkspaceShapes({
       if (labelOf(entry, state.value) === labelId) return;
       edit(
         key,
-        (before) => ({ ...before, body: entry.type.shape.body(labelId) }),
+        (before) => ({
+          ...before,
+          body: bodyWith(entry, labelId, measurementsOf(entry, before)),
+        }),
         () => intl.formatMessage(relabelMessage, { label: labelInfo(entry, labelId).name }),
       );
     },

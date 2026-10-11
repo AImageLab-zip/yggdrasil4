@@ -8,7 +8,7 @@
  * pixel) through the image's {@link PixelFrame}, `patient-LPS` (millimetres), which is the
  * viewports' world space, and `voxel` (a series' indices, through its canonical geometry).
  */
-import type { GeometryType, ViewerAsset } from "@yggdrasil/plugin-api";
+import type { GeometryType, ShapeKind, ViewerAsset } from "@yggdrasil/plugin-api";
 import type {
   Geometry3D,
   PatientLpsSelector,
@@ -19,6 +19,7 @@ import type {
   VolumeGeometry,
 } from "@yggdrasil/specs";
 import { add, dot, indexToWorld, norm, scaled, sub, type Vec3, worldToIndex } from "./geometry.ts";
+import { isKindGeometry, kindShape, lpsCoords, pixelCoords, voxelCoords } from "./shapeKinds.ts";
 
 export type Vec2 = readonly [number, number];
 
@@ -72,6 +73,8 @@ export interface ViewShape {
   withHole(ring: readonly Vec3[]): Selector | undefined;
   /** Shown but not edited in this view: an oblique cross-section of a box (no handles). */
   readonly fixed?: boolean;
+  /** The rings are open lines (lines, polylines, angles; WP-83), drawn without closing them. */
+  readonly open?: boolean;
 }
 
 /** A handle of a shape: a vertex or corner (its index), or the centre (the whole shape). */
@@ -254,24 +257,46 @@ export function viewShape(
   plane: ViewPlane,
   pixels: PixelFrame | null,
   volume: VolumeGeometry | null = null,
+  kind?: ShapeKind,
 ): ViewShape | undefined {
+  const geometry = selector.geometry;
+  if (geometry && isKindGeometry(geometry)) {
+    if (selector.space === "pixel") {
+      return pixels
+        ? kindShape(geometry, kind, plane, pixelCoords(selector.frame ?? 0, pixels))
+        : undefined;
+    }
+    if (selector.space === "voxel") {
+      return volume ? kindShape(geometry, kind, plane, voxelCoords(volume)) : undefined;
+    }
+    return kindShape(geometry, kind, plane, lpsCoords(selector.frameOfReference));
+  }
   if (selector.space === "pixel") {
     return pixels && selector.geometry
-      ? pixelShape(selector.geometry, selector.frame ?? 0, pixels)
+      ? pixelShape(selector.geometry as PlainGeometry2D, selector.frame ?? 0, pixels)
       : undefined;
   }
   if (!selector.geometry) return undefined;
   if (selector.space === "voxel") {
-    return volume ? spaceShape(selector.geometry, plane, voxelSpace(volume)) : undefined;
+    return volume
+      ? spaceShape(selector.geometry as PlainGeometry3D, plane, voxelSpace(volume))
+      : undefined;
   }
-  return spaceShape(selector.geometry, plane, lpsSpace(selector.frameOfReference));
+  return spaceShape(
+    selector.geometry as PlainGeometry3D,
+    plane,
+    lpsSpace(selector.frameOfReference),
+  );
 }
 
-function pixelShape(
-  geometry: NonNullable<PixelSelector["geometry"]>,
-  frame: number,
-  pixels: PixelFrame,
-): ViewShape {
+/** The geometries of WP-27 (points, boxes, polygons), which this module draws itself. */
+type PlainGeometry2D = Extract<
+  NonNullable<PixelSelector["geometry"]>,
+  { type: "Point" | "Box" | "Polygon" }
+>;
+type PlainGeometry3D = Extract<Geometry3D, { type: "Point" | "Box" | "Polygon" }>;
+
+function pixelShape(geometry: PlainGeometry2D, frame: number, pixels: PixelFrame): ViewShape {
   const world = (p: Vec2) => pixels.toWorld(p);
   const local = (w: Vec3): Vec2 => pixels.fromWorld(w);
   const shift = (from: Vec3, to: Vec3) => {
@@ -410,7 +435,7 @@ interface Space3 {
   fromWorld(world: Vec3): Vec3;
   /** The world offset of one unit along each axis of the space. */
   readonly axes: readonly [Vec3, Vec3, Vec3];
-  make(geometry: Geometry3D): Selector;
+  make(geometry: PlainGeometry3D): Selector;
 }
 
 const IDENTITY: readonly [Vec3, Vec3, Vec3] = [
@@ -448,7 +473,11 @@ const position = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]];
  * on every slice it spans, as a rectangle where the plane is perpendicular to one of its axes and
  * otherwise as its cross-section (shown, not edited: `fixed`); a polygon in its own plane.
  */
-function spaceShape(geometry: Geometry3D, plane: ViewPlane, space: Space3): ViewShape | undefined {
+function spaceShape(
+  geometry: PlainGeometry3D,
+  plane: ViewPlane,
+  space: Space3,
+): ViewShape | undefined {
   const { make, toWorld, fromWorld } = space;
   /** The offset from `from` to `to` (world) in the space's coordinates. */
   const offset = (from: Vec3, to: Vec3) => sub(fromWorld(to), fromWorld(from));

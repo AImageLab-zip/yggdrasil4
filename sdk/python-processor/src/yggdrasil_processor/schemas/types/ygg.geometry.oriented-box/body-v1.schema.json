@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.geometry.oriented-box:body:1",
+  "title": "GeometryOrientedBoxBody",
+  "description": "Annotation body of `ygg.geometry.oriented-box@1`, carried in the encrypted payload. Rectangles or cuboids at any orientation, each with a label.",
+  "type": "object",
+  "required": ["label"],
+  "properties": {
+    "label": {
+      "description": "ID of the label. The shape travels in the encrypted payload's selector as an `OrientedBox` geometry.",
+      "$ref": "urn:ygg:schema:common:1#/$defs/localId"
+    },
+    "measurements": { "$ref": "urn:ygg:schema:common:1#/$defs/measurements" }
+  },
+  "additionalProperties": false
+}

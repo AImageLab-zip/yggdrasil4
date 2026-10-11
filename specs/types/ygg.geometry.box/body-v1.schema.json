@@ -9,7 +9,8 @@
     "label": {
       "description": "ID of the label. The rectangle or cuboid travels in the encrypted payload's selector as a `Box` geometry.",
       "$ref": "urn:ygg:schema:common:1#/$defs/localId"
-    }
+    },
+    "measurements": { "$ref": "urn:ygg:schema:common:1#/$defs/measurements" }
   },
   "additionalProperties": false
 }

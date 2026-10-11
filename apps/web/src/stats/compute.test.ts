@@ -312,3 +312,46 @@ describe("masks", () => {
     });
   });
 });
+
+describe("WP-83 shapes in the overlap", () => {
+  it("compares an oriented box and an ellipse by their outlines; lines have no area", () => {
+    const box = planesOf({
+      space: "pixel",
+      geometry: {
+        type: "OrientedBox",
+        center: [5, 5],
+        axes: [
+          [5, 0],
+          [0, 5],
+        ],
+      },
+    });
+    expect(box).toHaveLength(1);
+    expect(box[0]?.[1]).toMatchObject({ kind: "polygon" });
+    const ellipse = planesOf({
+      space: "patient-LPS",
+      frameOfReference: "series",
+      geometry: {
+        type: "Ellipse",
+        center: [0, 0, 4],
+        axes: [
+          [3, 0, 0],
+          [0, 2, 0],
+        ],
+      },
+    });
+    expect(ellipse[0]?.[0]).toBe("lps:series:2:4");
+    expect(
+      planesOf({
+        space: "pixel",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [0, 0],
+            [1, 1],
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+});

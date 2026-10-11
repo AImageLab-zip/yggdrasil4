@@ -153,13 +153,13 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
       return { options: [empty("option-1")] };
     case "ygg.classification.ordinal@1":
       return { scale: [empty("1"), empty("2")] };
-    case "ygg.geometry.point@1":
-    case "ygg.geometry.box@1":
-    case "ygg.geometry.polygon@1":
     case "ygg.segmentation.labelmap@1":
       return { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] };
     default:
-      return undefined;
+      // Every geometry type's config is a list of labels (WP-83 added nine).
+      return type.startsWith("ygg.geometry.")
+        ? { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] }
+        : undefined;
   }
 }
 

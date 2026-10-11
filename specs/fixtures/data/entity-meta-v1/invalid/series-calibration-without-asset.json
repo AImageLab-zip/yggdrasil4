@@ -1,0 +1,8 @@
+{
+  "kind": "series",
+  "calibrations": [
+    {
+      "mmPerPixel": 0.2
+    }
+  ]
+}

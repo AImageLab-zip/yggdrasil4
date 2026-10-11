@@ -76,6 +76,7 @@ function mount(layer: ShapeLayer) {
 const polygonTool = {
   taskId: "outline",
   geometry: "Polygon" as const,
+  kind: "polygon" as const,
   level: "series" as const,
   labelId: "lesion",
   color: "#0091FF",
@@ -379,7 +380,7 @@ describe("ShapeOverlay, edits without dragging (WP-59)", () => {
   it("places the armed shape at the centre of the view", () => {
     const add = vi.fn();
     const disarm = vi.fn();
-    const pointTool = { ...polygonTool, geometry: "Point" as const };
+    const pointTool = { ...polygonTool, geometry: "Point" as const, kind: "point" as const };
     const element = document.createElement("div");
     Object.defineProperty(element, "clientWidth", { value: 200 });
     Object.defineProperty(element, "clientHeight", { value: 100 });
@@ -395,11 +396,15 @@ describe("ShapeOverlay, edits without dragging (WP-59)", () => {
     act(() => {
       expect(drafts.place()).toBe(true);
     });
-    expect(add).toHaveBeenCalledWith(series, {
-      space: "patient-LPS",
-      frameOfReference: "series",
-      geometry: { type: "Point", coordinates: [100, 50, 0] },
-    });
+    expect(add).toHaveBeenCalledWith(
+      series,
+      {
+        space: "patient-LPS",
+        frameOfReference: "series",
+        geometry: { type: "Point", coordinates: [100, 50, 0] },
+      },
+      undefined,
+    );
     expect(disarm).toHaveBeenCalled();
   });
 });

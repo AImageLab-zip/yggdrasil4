@@ -680,6 +680,51 @@ const generated = defineMessages({
     defaultMessage:
       "{key, select, none {Pick {label}, then click its corners on the image and close it on the first one or with Enter.} other {Pick {label}, then click its corners on the image and close it on the first one or with Enter ({key}).}}",
   },
+  "guide.task.line": {
+    id: "guide.task.line",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag along what you measure, or click both ends. Its length shows beside it.} other {Pick {label}, then drag along what you measure, or click both ends. Its length shows beside it. Key: {key}.}}",
+  },
+  "guide.task.polyline": {
+    id: "guide.task.polyline",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click its points; click the last one again, double-click or press Enter to finish. Its length shows beside it.} other {Pick {label}, then click its points; click the last one again, double-click or press Enter to finish. Its length shows beside it. Key: {key}.}}",
+  },
+  "guide.task.angle": {
+    id: "guide.task.angle",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click three points: one end, the vertex, the other end. The angle shows beside it.} other {Pick {label}, then click three points: one end, the vertex, the other end. The angle shows beside it. Key: {key}.}}",
+  },
+  "guide.task.cobb": {
+    id: "guide.task.cobb",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click both ends of the first line, then both ends of the second. The angle between them shows beside it.} other {Pick {label}, then click both ends of the first line, then both ends of the second. The angle between them shows beside it. Key: {key}.}}",
+  },
+  "guide.task.bidirectional": {
+    id: "guide.task.bidirectional",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag the longest diameter; drag the short axis ends to fit. Both lengths show beside it.} other {Pick {label}, then drag the longest diameter; drag the short axis ends to fit. Both lengths show beside it. Key: {key}.}}",
+  },
+  "guide.task.ellipse": {
+    id: "guide.task.ellipse",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag the ellipse's box on the image, or click two opposite corners. Its handles turn and stretch it; its area and mean value show beside it.} other {Pick {label}, then drag the ellipse's box on the image, or click two opposite corners. Its handles turn and stretch it; its area and mean value show beside it. Key: {key}.}}",
+  },
+  "guide.task.freehand": {
+    id: "guide.task.freehand",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag its outline on the image, or click its corners. Its area and mean value show beside it.} other {Pick {label}, then drag its outline on the image, or click its corners. Its area and mean value show beside it. Key: {key}.}}",
+  },
+  "guide.task.probe": {
+    id: "guide.task.probe",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then click the image: the value under it shows beside it.} other {Pick {label}, then click the image: the value under it shows beside it. Key: {key}.}}",
+  },
+  "guide.task.orientedBox": {
+    id: "guide.task.orientedBox",
+    defaultMessage:
+      "{key, select, none {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it.} other {Pick {label}, then drag a box on the image, or click two opposite corners; its side handles turn and stretch it. Key: {key}.}}",
+  },
   "guide.task.shapeEdit": {
     id: "guide.task.shapeEdit",
     defaultMessage:

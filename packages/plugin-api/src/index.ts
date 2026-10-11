@@ -16,12 +16,13 @@ export type {
   References,
   SchemaCheck,
   SelectorRule,
+  ShapeKind,
   ShapeLabel,
   ShapeTool,
   TaskLevel,
   TextLookup,
 } from "./annotation-type.ts";
-export { itemGuidelines, specsSchema } from "./annotation-type.ts";
+export { DEFAULT_KINDS, itemGuidelines, shapeKind, specsSchema } from "./annotation-type.ts";
 export {
   CONSENSUS_RULES,
   type ConsensusRule,

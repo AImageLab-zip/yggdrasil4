@@ -1,0 +1,7 @@
+{
+  "space": "pixel",
+  "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [[[10, 10], [60, 20]], [[12, 80], [62, 70]]]
+  }
+}
