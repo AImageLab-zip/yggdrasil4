@@ -33,6 +33,7 @@ import { useWorkspaceShapes } from "../annotate/shapes.ts";
 import { DraftSync } from "../annotate/sync.ts";
 import { type PanelMode, TaskPanel } from "../annotate/TaskPanel.tsx";
 import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
+import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
 import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
@@ -538,6 +539,21 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
           if (seriesId !== series.id) return;
           try {
             await storeCalibration(project.id, series, assetId, frame, line, length);
+          } finally {
+            await queryClient.invalidateQueries({
+              queryKey: projectIndexQuery(project.id).queryKey,
+            });
+          }
+        },
+      }),
+    // A picture's display transform changes what every reader sees: uploaders and admins set it.
+    transform: (assetId, frame) => transformOf(series?.meta, assetId, frame),
+    ...(series &&
+      canCalibrate && {
+        setTransform: async (seriesId, assetId, frame, transform) => {
+          if (seriesId !== series.id) return;
+          try {
+            await storeTransform(project.id, series, assetId, frame, transform);
           } finally {
             await queryClient.invalidateQueries({
               queryKey: projectIndexQuery(project.id).queryKey,

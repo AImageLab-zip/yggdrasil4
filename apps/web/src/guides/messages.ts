@@ -806,6 +806,11 @@ const generated = defineMessages({
     defaultMessage:
       "The open item's images. Tools and layouts are in the toolbar; ? lists every key.",
   },
+  "guide.workspace.picture": {
+    id: "guide.workspace.picture",
+    defaultMessage:
+      "Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
+  },
   "guide.workspace.tasks": {
     id: "guide.workspace.tasks",
     defaultMessage:

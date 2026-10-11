@@ -43,6 +43,7 @@ export { COMPACT_QUERY, useMediaQuery } from "./media.ts";
 export {
   type DrawingTool,
   geometryOf,
+  type PictureTransform,
   type Shape,
   type ShapeLayer,
   ShapeLayerContext,

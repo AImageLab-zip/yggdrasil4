@@ -96,6 +96,12 @@
           "type": "array",
           "maxItems": 4096,
           "items": { "$ref": "#/$defs/calibration" }
+        },
+        "transforms": {
+          "description": "Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).",
+          "type": "array",
+          "maxItems": 4096,
+          "items": { "$ref": "#/$defs/displayTransform" }
         }
       },
       "additionalProperties": false
@@ -241,6 +247,30 @@
           "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
         },
         "length": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "displayTransform": {
+      "title": "DisplayTransform",
+      "description": "How a picture is shown, applied in this order to the image as displayed upright (its EXIF orientation applied): `mirror` flips it left to right; `rotation` turns it clockwise by that many degrees about its centre, onto the smallest axis-aligned canvas that holds the turned image; `crop` keeps a rectangle of that canvas, in its pixels from its top-left corner (`x` right, `y` down). The stored pixels are unchanged; shapes and masks keep the original image's coordinates and follow the transform on screen.",
+      "type": "object",
+      "required": ["asset"],
+      "properties": {
+        "asset": { "$ref": "urn:ygg:schema:common:1#/$defs/uuid" },
+        "frame": { "type": "integer", "minimum": 0, "default": 0 },
+        "mirror": { "type": "boolean", "default": false },
+        "rotation": { "type": "number", "minimum": 0, "exclusiveMaximum": 360, "default": 0 },
+        "crop": {
+          "type": "object",
+          "required": ["x", "y", "width", "height"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0 },
+            "y": { "type": "number", "minimum": 0 },
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "height": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": false
     },

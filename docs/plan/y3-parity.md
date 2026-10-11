@@ -24,7 +24,7 @@ Status: **has** (Yggdrasil 4 covers it), **planned** (a Phase 2 item of [later-p
 | Confocal laser endomicroscopy (TIFF, SVS in the slide viewer) | none | gap: P5 (was Phase 3 in spec §5) |
 | Audio voice captions | none | planned: item 1 |
 | Panoramic reconstructed from a CBCT (arch fit, curved MPR, MIP or ray sum) | none | gap: P6 |
-| Photo editing (crop, mirror, rotate; shapes follow) | EXIF orientation only | gap: P7 |
+| Photo editing (crop, mirror, rotate; shapes follow) | display transform in the series metadata (WP-85) | has |
 
 ## Annotation types and tools
 
@@ -64,7 +64,7 @@ Status: **has** (Yggdrasil 4 covers it), **planned** (a Phase 2 item of [later-p
 - **P4** Video: AVI at ingest, overlapping typed region layers, NPZ mask export (with item 8).
 - **P5** Slides: NDPI and MRXS, flat JPEG/PNG to pyramidal TIFF, confocal endomicroscopy in the slide viewer (with item 7).
 - **P6** Panoramic reconstruction from CBCT: arch spline (annotated or proposed), curved MPR, MIP and ray-sum renderings, exported as pictures.
-- **P7** Picture editing (crop, mirror, rotate) stored as a transform, so shapes follow and the encrypted original is untouched.
+- **P7** Picture editing (crop, mirror, rotate) stored as a transform, so shapes follow and the encrypted original is untouched. Done in WP-85.
 - **P8** Spline smoothing of polygons (tension spline).
 - **P9** Measurements: bidirectional, probe, ROI statistics, Cobb angle, with values stored in the annotation; known-length calibration of pictures. Done in WP-83.
 - **P10** Dental helpers: an FDI tooth grid for label selection, manifest templates for the maxillofacial tasks (tooth outlines, IOS landmarks, occlusion), and the AImageLab dental models as "Made by AImageLab" processors (Phase 2 item 21).

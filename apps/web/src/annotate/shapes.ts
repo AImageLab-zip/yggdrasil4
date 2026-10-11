@@ -169,6 +169,10 @@ export interface ShapesOptions {
   readonly calibration?: (assetId: string, frame: number) => number | undefined;
   /** Sets or removes a calibration; absent when the reader may not (no upload permission). */
   readonly calibrate?: ShapeLayer["calibrate"];
+  /** A picture's display transform, from its series' metadata (WP-85). */
+  readonly transform?: ShapeLayer["transform"];
+  /** Sets or removes a display transform; absent when the reader may not (no upload permission). */
+  readonly setTransform?: ShapeLayer["setTransform"];
 }
 
 export function useWorkspaceShapes({
@@ -186,6 +190,8 @@ export function useWorkspaceShapes({
   path,
   calibration,
   calibrate,
+  transform,
+  setTransform,
 }: ShapesOptions): WorkspaceShapes {
   const intl = useIntl();
   const [tool, setTool] = useState<ArmedTool | null>(null);
@@ -517,6 +523,8 @@ export function useWorkspaceShapes({
     onImage,
     ...(calibration && { calibration }),
     ...(calibrate && drawing && { calibrate }),
+    ...(transform && { transform }),
+    ...(setTransform && { setTransform }),
   };
 
   return {

@@ -5,7 +5,7 @@
  * stays free of rendering libraries and of the API.
  */
 import type { GeometryType, ShapeKind } from "@yggdrasil/plugin-api";
-import type { Measurements, Selector, Target } from "@yggdrasil/specs";
+import type { DisplayTransform, Measurements, Selector, Target } from "@yggdrasil/specs";
 import { createContext, useContext } from "react";
 
 /** One shape to draw: a geometry annotation, or one the reader is drawing. */
@@ -153,7 +153,25 @@ export interface ShapeLayer {
     line: readonly (readonly [number, number])[],
     length: number | null,
   ): Promise<void>;
+  /**
+   * A picture's display transform (WP-85): crop, mirror and rotation of frame `frame` of asset
+   * `assetId`, which viewers apply to the camera. Shapes stay in the stored image's coordinates.
+   */
+  transform?(assetId: string, frame: number): PictureTransform | undefined;
+  /**
+   * Sets (or removes, `null`) an image's display transform; absent when the reader may not (it
+   * changes what every reader sees).
+   */
+  setTransform?(
+    seriesId: string,
+    assetId: string,
+    frame: number,
+    transform: PictureTransform | null,
+  ): Promise<void>;
 }
+
+/** What a picture's display transform holds besides the image it belongs to. */
+export type PictureTransform = Omit<DisplayTransform, "asset" | "frame">;
 
 export const ShapeLayerContext = createContext<ShapeLayer | null>(null);
 

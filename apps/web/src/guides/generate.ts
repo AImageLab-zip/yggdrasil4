@@ -254,6 +254,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     }),
     ...step("workspace-worklist", [message("workspace.worklist")]),
     ...step("workspace-viewer", [message("workspace.viewer")]),
+    // Shown only on a picture, to members who may upload (WP-85).
+    ...step("stack-picture", [message("workspace.picture")]),
     ...step("workspace-task-panel", [
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),

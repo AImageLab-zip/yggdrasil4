@@ -3,8 +3,9 @@
  * slice by slice, radiographs) and PNG or JPEG pictures. Window/level with presets, pan, zoom
  * (nearest-neighbour sampling once image pixels are big), a magnifier loupe, a crosshair cursor,
  * a millimetre scale bar and patient-orientation letters. EXIF orientation turns the camera,
- * never the pixels, so image coordinates stay those of the stored file. 2D masks (asset-level
- * labelmaps) show over the image they lie on.
+ * never the pixels, so image coordinates stay those of the stored file; so does a picture's
+ * display transform (crop, mirror, rotation; WP-85), from which point the viewer sets the camera
+ * itself (`transform.ts`). 2D masks (asset-level labelmaps) show over the image they lie on.
  *
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
@@ -20,6 +21,7 @@ import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
+  type PictureTransform,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
@@ -27,7 +29,7 @@ import {
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
 import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button as RACButton, ToggleButtonGroup } from "react-aria-components";
 import { defineMessage, defineMessages, useIntl } from "react-intl";
 import { Calibration } from "./Calibration.tsx";
@@ -35,6 +37,7 @@ import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
 import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
+import { CropMask, PictureTools } from "./PictureTransform.tsx";
 import {
   Drafts,
   ShapeKeys,
@@ -59,6 +62,7 @@ import {
   windowPresets,
 } from "./stack.ts";
 import { exposeViewer } from "./testHooks.ts";
+import { displayMap, fittedCamera, isIdentity } from "./transform.ts";
 
 const messages = defineMessages({
   group: { id: "stackViewer.group", defaultMessage: "Image viewer" },
@@ -162,6 +166,29 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   /** The workspace's shapes as of the last render, for Cornerstone's event handlers. */
   const layerRef = useRef(layer);
   layerRef.current = layer;
+  /** A transform shown instead of the stored one (the whole picture while cropping, WP-85). */
+  const [preview, setPreview] = useState<PictureTransform | null>(null);
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  /** Shows the current image as its orientation and transform say (again, with `true`). */
+  const presentRef = useRef<(again?: boolean) => void>(() => {});
+  /** Whether the viewer has set the camera for a transform: it keeps doing so from then on. */
+  const customRef = useRef(false);
+  const orientationOf = useCallback(
+    (assetId: string) => assets.find(({ id }) => id === assetId)?.meta.image?.orientation ?? 1,
+    [assets],
+  );
+  /** The transform shown on an image: the preview, else the stored one; none on patient images. */
+  const placedSeries = assets.every(
+    ({ meta }) => meta.dicom?.imagePositionPatient && meta.dicom.imageOrientationPatient,
+  );
+  const transformOf = useCallback(
+    (assetId: string, frame: number): PictureTransform | undefined =>
+      placedSeries
+        ? undefined
+        : (previewRef.current ?? layerRef.current?.transform?.(assetId, frame)),
+    [placedSeries],
+  );
 
   const unsupportedAsset = assets.find(({ meta }) => !SUPPORTED.has(meta.mediaType));
 
@@ -237,15 +264,56 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       });
       toolGroup.setToolActive("StackScroll", { bindings: [{ mouseButton: MouseBindings.Wheel }] });
 
-      /** EXIF orientation of the current image, as a camera turn, when it changes. */
+      /**
+       * EXIF orientation of the current image, as a camera turn, when it changes. Once a picture
+       * has a display transform (WP-85), the viewer sets the whole camera itself, for every image
+       * it shows from then on (Cornerstone re-applies its own presentation on each new image).
+       */
       let presented: number | undefined;
-      const present = () => {
-        const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId ?? "";
+      let shown: string | undefined;
+      customRef.current = false;
+      const present = (again = false) => {
+        const image = images[viewport.getCurrentImageIdIndex()];
+        const assetId = image?.assetId ?? "";
+        const frame = image?.frame ? image.frame - 1 : 0;
         const orientation = orientations.get(assetId) ?? 1;
-        if (orientation === presented) return;
-        presented = orientation;
-        viewport.setViewPresentation(exifPresentation(orientation));
+        const transform = transformOf(assetId, frame);
+        if (!customRef.current && isIdentity(transform)) {
+          if (orientation === presented) return;
+          presented = orientation;
+          viewport.setViewPresentation(exifPresentation(orientation));
+          return;
+        }
+        const key = `${assetId}|${frame}|${orientation}|${JSON.stringify(transform ?? {})}`;
+        if (customRef.current && !again && key === shown) return;
+        const data = viewport.getImageData();
+        if (!data) return;
+        customRef.current = true;
+        shown = key;
+        const map = displayMap(transform, [data.dimensions[0], data.dimensions[1]], orientation);
+        const fitted = fittedCamera(
+          map,
+          pixelFrame(data.origin, data.direction, data.spacing),
+          host.clientWidth / Math.max(1, host.clientHeight),
+        );
+        const camera = viewport.getCamera();
+        const [p = [0, 0, 1], f = [0, 0, 0]] = [camera.position, camera.focalPoint];
+        const distance = Math.hypot(p[0] - f[0], p[1] - f[1], p[2] - f[2]) || 1;
+        const [n, focal] = [fitted.viewPlaneNormal, fitted.focalPoint];
+        viewport.setCamera({
+          viewUp: [...fitted.viewUp],
+          viewPlaneNormal: [...n],
+          focalPoint: [...focal],
+          position: [
+            focal[0] + n[0] * distance,
+            focal[1] + n[1] * distance,
+            focal[2] + n[2] * distance,
+          ],
+          parallelScale: fitted.parallelScale,
+        });
+        viewport.render();
       };
+      presentRef.current = present;
       const update = () => {
         const index = viewport.getCurrentImageIdIndex();
         const camera = viewport.getCamera();
@@ -311,7 +379,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       let followed: number | undefined;
       let joined: ReturnType<NonNullable<typeof link>["join"]> | undefined;
       listen(host, Enums.Events.STACK_NEW_IMAGE, () => {
-        present();
+        present(true);
         update();
         publish();
         const index = viewport.getCurrentImageIdIndex();
@@ -328,7 +396,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
       await viewport.setStack(imageIds, Math.floor((imageIds.length - 1) / 2));
       if (closed) return;
-      present();
+      present(true);
       viewport.render();
       const modality = metaData.get(
         Enums.MetadataModules.GENERAL_SERIES,
@@ -361,9 +429,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         half: () => half,
         volume: () => volume,
         // Positions and orientations make world space the patient's; pictures have neither.
-        patient: assets.every(
-          ({ meta }) => meta.dicom?.imagePositionPatient && meta.dicom.imageOrientationPatient,
-        ),
+        patient: placedSeries,
         image: () => {
           const image = images[viewport.getCurrentImageIdIndex()];
           const data = viewport.getImageData();
@@ -407,6 +473,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
 
     return () => {
       closed = true;
+      presentRef.current = () => {};
       leave();
       setShapeView(null);
       setSampler(null);
@@ -426,11 +493,20 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         }
       });
     };
-  }, [target.id, assets, read, unsupportedAsset, link]);
+  }, [target.id, assets, read, unsupportedAsset, link, placedSeries, transformOf]);
 
   const ready = status.kind === "ready";
   // In a hanging protocol, only the active cell's viewer has the toolbar and the keys.
   const controls = ready && active;
+
+  // A picture's transform changed (stored, or the crop preview): show it (WP-85).
+  const onScreen = stackImages(assets)[overlay.index];
+  const transformKey = onScreen
+    ? JSON.stringify(transformOf(onScreen.assetId, onScreen.frame ? onScreen.frame - 1 : 0) ?? {})
+    : "";
+  useEffect(() => {
+    if (ready) presentRef.current();
+  }, [ready, transformKey, preview]);
 
   // The workspace asks for an image of the open series (the task panel's choice): show it.
   const requested = assets.some(({ id }) => id === layer?.image) ? layer?.image : undefined;
@@ -498,8 +574,12 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     change(
       intl.formatMessage(messages.reset),
       (viewport) => {
-        viewport.resetCamera();
         viewport.resetProperties();
+        if (customRef.current) {
+          presentRef.current(true);
+          return;
+        }
+        viewport.resetCamera();
         const assetId = stackImages(assets)[viewport.getCurrentImageIdIndex()]?.assetId;
         const orientation = assets.find(({ id }) => id === assetId)?.meta.image?.orientation;
         viewport.setViewPresentation(exifPresentation(orientation));
@@ -635,9 +715,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         className="absolute inset-0 [&_canvas]:cursor-crosshair"
         data-guide="stack-canvas"
       />
+      <CropMask view={shapeView} transformOf={transformOf} orientation={orientationOf} />{" "}
       <ImageLabelmapOverlay view={shapeView} seriesId={target.id} sample={sampler} />
       <ShapeOverlay view={shapeView} seriesId={target.id} assets={assets} drafts={drafts} />
       <Calibration view={shapeView} seriesId={target.id} controls={controls} />
+      <PictureTools
+        view={shapeView}
+        seriesId={target.id}
+        controls={controls}
+        orientation={orientationOf}
+        onPreview={setPreview}
+      />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
       {ready && <Overlays overlay={overlay} />}
       {ready && loadFailed && (

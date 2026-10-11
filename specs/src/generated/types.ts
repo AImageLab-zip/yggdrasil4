@@ -587,6 +587,12 @@ export interface SeriesMeta {
    * @maxItems 4096
    */
   calibrations?: Calibration[];
+  /**
+   * Display transforms of the series' pictures (crop, mirror, rotation): one per image (asset and frame), which viewers apply when they show it. The stored image is never changed, and annotations stay in its pixel coordinates (spec §6; WP-85).
+   *
+   * @maxItems 4096
+   */
+  transforms?: DisplayTransform[];
 }
 /**
  * What the instances of one volume of a series share and the other volumes' do not (the values of the DICOM asset structure they all have), or the volume's index along the fourth dimension of the series' NIfTI file (volume-v1.md §7).
@@ -629,6 +635,21 @@ export interface Calibration {
    */
   line?: [[number, number], [number, number]];
   length?: number;
+}
+/**
+ * How a picture is shown, applied in this order to the image as displayed upright (its EXIF orientation applied): `mirror` flips it left to right; `rotation` turns it clockwise by that many degrees about its centre, onto the smallest axis-aligned canvas that holds the turned image; `crop` keeps a rectangle of that canvas, in its pixels from its top-left corner (`x` right, `y` down). The stored pixels are unchanged; shapes and masks keep the original image's coordinates and follow the transform on screen.
+ */
+export interface DisplayTransform {
+  asset: Uuid;
+  frame?: number;
+  mirror?: boolean;
+  rotation?: number;
+  crop?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
 }
 /**
  * Asset metadata is immutable: it shares the content's key.
