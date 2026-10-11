@@ -1,0 +1,85 @@
+{
+  "id": "statistics",
+  "steps": [
+    {
+      "anchor": "stats-page",
+      "body": [
+        {
+          "message": "guide.statistics.page"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-filters",
+      "body": [
+        {
+          "message": "guide.statistics.filters"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-partial",
+      "body": [
+        {
+          "message": "guide.statistics.partial"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-dataset",
+      "body": [
+        {
+          "message": "guide.statistics.dataset"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-task-progress",
+      "body": [
+        {
+          "message": "guide.statistics.progress"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-agreement",
+      "body": [
+        {
+          "message": "guide.statistics.agreement"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-pairs",
+      "body": [
+        {
+          "message": "guide.statistics.pairs"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-readers",
+      "body": [
+        {
+          "message": "guide.statistics.readers"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-distribution",
+      "body": [
+        {
+          "message": "guide.statistics.distribution"
+        }
+      ]
+    },
+    {
+      "anchor": "stats-masks",
+      "body": [
+        {
+          "message": "guide.statistics.masks"
+        }
+      ]
+    }
+  ]
+}

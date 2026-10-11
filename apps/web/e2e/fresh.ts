@@ -495,17 +495,21 @@ export class FreshProject {
     return { patient, study, series };
   }
 
-  /** A submitted annotation by the admin of `task` (`id@version`) with `payload` on `target`. */
+  /**
+   * A submitted annotation of `task` (`id@version`) with `payload` on `target`, by the admin or
+   * by member `by` (admitted first).
+   */
   async annotate(
     task: string,
     type: string,
     target: { kind: "patient" | "study" | "series" | "asset"; id: string },
     payload: unknown,
     assets: readonly string[] = [],
+    by: Account = this.admin,
   ): Promise<string> {
     const id = uuidv7();
     ok(
-      await this.admin.session.api.POST("/v1/projects/{project_id}/annotations", {
+      await by.session.api.POST("/v1/projects/{project_id}/annotations", {
         params: this.params,
         body: {
           id,

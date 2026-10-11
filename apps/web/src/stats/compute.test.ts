@@ -1,0 +1,314 @@
+import type { Selector } from "@yggdrasil/specs";
+import { describe, expect, it } from "vitest";
+import {
+  computeStats,
+  type DatasetRows,
+  type StatsInput,
+  type StatsOpinion,
+  type StatsTask,
+} from "./compute.ts";
+import { cohenKappa } from "./metrics.ts";
+import { planesOf, shapeOverlap } from "./shapes.ts";
+
+const dataset: DatasetRows = {
+  patients: [
+    { id: "p1", site: "mo" },
+    { id: "p2", site: "mo" },
+    { id: "p3", site: "bo" },
+  ],
+  studies: [
+    { id: "s1", patient: "p1", site: "mo", timepoint: "baseline" },
+    { id: "s2", patient: "p2", site: "mo", timepoint: "follow-up" },
+    { id: "s3", patient: "p3", site: "bo" },
+  ],
+  series: [
+    { id: "x1", study: "s1", patient: "p1", site: "mo", modality: "ct", images: 100 },
+    { id: "x2", study: "s2", patient: "p2", site: "mo", modality: "mr", images: 20 },
+    { id: "x3", study: "s3", patient: "p3", site: "bo", modality: "ct", images: 50 },
+  ],
+};
+
+const grade: StatsTask = {
+  id: "grade",
+  level: "patient",
+  readers: 2,
+  kind: "nominal",
+  categories: ["low", "high"],
+  rule: "majority-vote",
+};
+
+let n = 0;
+function opinion(task: string, target: string, reader: string, extra: Partial<StatsOpinion>) {
+  n += 1;
+  return {
+    id: `a${n}`,
+    task,
+    target,
+    reader,
+    consensus: false,
+    done: true,
+    site: dataset.patients.find((p) => p.id === target)?.site ?? "mo",
+    series: null,
+    date: Date.UTC(2026, 9, 1),
+    ...extra,
+  } satisfies StatsOpinion;
+}
+
+describe("dataset figures", () => {
+  it("counts patients, studies, series and images by site, modality and timepoint", () => {
+    const input: StatsInput = { tasks: [], opinions: [], dataset, masks: [] };
+    const { dataset: figures } = computeStats(input, {});
+    expect(figures).toMatchObject({ patients: 3, studies: 3, series: 3, images: 170 });
+    expect(figures.bySite.find((c) => c.key === "mo")).toMatchObject({
+      patients: 2,
+      studies: 2,
+      series: 2,
+      images: 120,
+    });
+    expect(figures.byModality.find((c) => c.key === "ct")).toMatchObject({
+      patients: 2,
+      series: 2,
+      images: 150,
+    });
+    expect(figures.byTimepoint.find((c) => c.key === "")).toMatchObject({ studies: 1, series: 1 });
+  });
+
+  it("filters by site and modality", () => {
+    const input: StatsInput = { tasks: [], opinions: [], dataset, masks: [] };
+    expect(computeStats(input, { site: "bo" }).dataset).toMatchObject({
+      patients: 1,
+      series: 1,
+      images: 50,
+    });
+    expect(computeStats(input, { modality: "mr" }).dataset).toMatchObject({
+      patients: 1,
+      studies: 1,
+      series: 1,
+      images: 20,
+    });
+  });
+});
+
+describe("answers", () => {
+  const answers = [
+    ["p1", "low", "low"],
+    ["p2", "high", "high"],
+    ["p3", "high", "low"],
+  ] as const;
+  const opinions = answers.flatMap(([target, a, b]) => [
+    opinion("grade", target, "ann", { value: a }),
+    opinion("grade", target, "bob", { value: b }),
+  ]);
+
+  it("gives pairs, group figures, progress and each reader's figures", () => {
+    const { tasks } = computeStats({ tasks: [grade], opinions, dataset, masks: [] }, {});
+    const stats = tasks[0];
+    expect(stats).toMatchObject({ targets: 3, completed: 3, opinions: 6, shared: 3 });
+    const kappa = cohenKappa(["low", "high", "high"], ["low", "high", "low"]);
+    const pair = stats?.pairs[0];
+    expect(pair).toMatchObject({ a: "ann", b: "bob" });
+    expect(pair?.figures.find((f) => f.measure === "cohen")).toEqual({
+      measure: "cohen",
+      value: kappa,
+      items: 3,
+    });
+    expect(pair?.figures.find((f) => f.measure === "percent")?.value).toBeCloseTo(2 / 3, 12);
+    expect(stats?.group.map((f) => f.measure)).toEqual(["fleiss", "alpha-nominal"]);
+    expect(stats?.readers.find((r) => r.reader === "ann")).toMatchObject({
+      items: 3,
+      distribution: { low: 1, high: 2 },
+    });
+    expect(stats?.distribution).toEqual([
+      { category: "low", count: 3 },
+      { category: "high", count: 3 },
+    ]);
+  });
+
+  it("compares readers with the recorded consensus, else the rule's", () => {
+    const consensus = opinion("grade", "p3", "", { value: "high", consensus: true });
+    const { tasks } = computeStats(
+      { tasks: [grade], opinions: [...opinions, consensus], dataset, masks: [] },
+      {},
+    );
+    const ann = tasks[0]?.readers.find((r) => r.reader === "ann");
+    // p1 and p2 agree (their own consensus); p3's recorded consensus is "high": ann agrees on all.
+    expect(ann?.withConsensus.find((f) => f.measure === "percent")).toEqual({
+      measure: "percent",
+      value: 1,
+      items: 3,
+    });
+    const bob = tasks[0]?.readers.find((r) => r.reader === "bob");
+    expect(bob?.withConsensus.find((f) => f.measure === "percent")?.value).toBeCloseTo(2 / 3, 12);
+  });
+
+  it("applies the reader, date and task filters", () => {
+    const late = opinion("grade", "p1", "cyd", { value: "low", date: Date.UTC(2026, 9, 9) });
+    const input = { tasks: [grade], opinions: [...opinions, late], dataset, masks: [] };
+    const result = computeStats(input, { reader: "cyd" });
+    expect(result.tasks[0]?.readers.map((r) => r.reader)).toEqual(["cyd"]);
+    expect(result.tasks[0]?.pairs.every((p) => p.a === "cyd" || p.b === "cyd")).toBe(true);
+    const before = computeStats(input, { to: Date.UTC(2026, 9, 1) });
+    expect(before.readers).toEqual(["ann", "bob"]);
+    expect(computeStats(input, { from: Date.UTC(2026, 9, 9) }).readers).toEqual(["cyd"]);
+    expect(computeStats(input, { task: "other" }).tasks).toEqual([]);
+  });
+
+  it("splits a multiple choice into one yes/no unit per option", () => {
+    const multi: StatsTask = { ...grade, id: "signs", kind: "set", categories: ["a", "b"] };
+    const sets = [
+      opinion("signs", "p1", "ann", { value: ["a"] }),
+      opinion("signs", "p1", "bob", { value: ["a", "b"] }),
+    ];
+    const { tasks } = computeStats({ tasks: [multi], opinions: sets, dataset, masks: [] }, {});
+    expect(tasks[0]?.pairs[0]?.figures.find((f) => f.measure === "percent")).toEqual({
+      measure: "percent",
+      value: 0.5,
+      items: 2,
+    });
+    expect(tasks[0]?.distribution).toEqual([
+      { category: "a", count: 2 },
+      { category: "b", count: 1 },
+    ]);
+  });
+
+  it("uses ICC(2,1) when the same readers rate every item, else ICC(1,1)", () => {
+    const size: StatsTask = {
+      ...grade,
+      id: "size",
+      kind: "interval",
+      categories: [],
+      rule: "median",
+    };
+    const values = [
+      opinion("size", "p1", "ann", { value: 10 }),
+      opinion("size", "p1", "bob", { value: 11 }),
+      opinion("size", "p2", "ann", { value: 20 }),
+      opinion("size", "p2", "bob", { value: 19 }),
+      opinion("size", "p3", "ann", { value: 30 }),
+      opinion("size", "p3", "bob", { value: 32 }),
+    ];
+    const complete = computeStats({ tasks: [size], opinions: values, dataset, masks: [] }, {});
+    expect(complete.tasks[0]?.group[0]?.measure).toBe("icc2");
+    expect(complete.tasks[0]?.group[0]?.value).toBeGreaterThan(0.95);
+    expect(complete.tasks[0]?.readers[0]?.median).toBe(20);
+    const mixed = [...values, opinion("size", "p3", "cyd", { value: 31 })];
+    expect(
+      computeStats({ tasks: [size], opinions: mixed, dataset, masks: [] }, {}).tasks[0]?.group[0]
+        ?.measure,
+    ).toBe("icc1");
+  });
+});
+
+describe("shapes", () => {
+  const box = (min: [number, number], max: [number, number]): Selector => ({
+    space: "pixel",
+    geometry: { type: "Box", min, max },
+  });
+
+  it("measures the overlap of boxes and polygons by area", () => {
+    const overlap = shapeOverlap([box([0, 0], [10, 10])], [box([5, 0], [15, 10])]);
+    expect(overlap.a).toBeCloseTo(100, 0);
+    expect(overlap.both).toBeCloseTo(50, 0);
+    const square: Selector = {
+      space: "pixel",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0],
+            [10, 0],
+            [10, 10],
+            [0, 10],
+            [0, 0],
+          ],
+        ],
+      },
+    };
+    const same = shapeOverlap([square], [box([0, 0], [10, 10])]);
+    expect(same.both / same.a).toBeCloseTo(1, 2);
+    // Different frames do not overlap.
+    const later: Selector = {
+      space: "pixel",
+      frame: 1,
+      geometry: { type: "Box", min: [0, 0], max: [10, 10] },
+    };
+    const other = shapeOverlap([box([0, 0], [10, 10])], [later]);
+    expect(other.both).toBe(0);
+  });
+
+  it("puts volume shapes on their slices", () => {
+    const flat: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [1, 1, 4], max: [5, 5, 4] },
+    };
+    expect(planesOf(flat).map(([plane]) => plane)).toEqual(["voxel:2:4"]);
+    const thick: Selector = {
+      space: "voxel",
+      frameOfReference: "series",
+      geometry: { type: "Box", min: [1, 1, 4], max: [5, 5, 6] },
+    };
+    expect(planesOf(thick).map(([plane]) => plane)).toEqual([
+      "voxel:2:4",
+      "voxel:2:5",
+      "voxel:2:6",
+    ]);
+    expect(planesOf({ space: "pixel", geometry: { type: "Point", coordinates: [1, 1] } })).toEqual(
+      [],
+    );
+  });
+
+  it("gives Dice and IoU per pair, a label one reader missed counting as no overlap", () => {
+    const shape: StatsTask = { ...grade, id: "box", level: "series", kind: "shape" };
+    const opinions = [
+      opinion("box", "x1", "ann", { shape: { label: "tumour", selector: box([0, 0], [10, 10]) } }),
+      opinion("box", "x1", "bob", { shape: { label: "tumour", selector: box([0, 0], [10, 10]) } }),
+      opinion("box", "x1", "bob", { shape: { label: "cyst", selector: box([20, 20], [30, 30]) } }),
+    ];
+    const { tasks } = computeStats({ tasks: [shape], opinions, dataset, masks: [] }, {});
+    const dice = tasks[0]?.pairs[0]?.figures.find((f) => f.measure === "dice");
+    expect(dice?.items).toBe(2);
+    expect(dice?.value).toBeCloseTo(0.5, 2);
+    expect(tasks[0]?.distribution.find((d) => d.category === "cyst")?.count).toBe(1);
+  });
+});
+
+describe("masks", () => {
+  it("averages the mask comparisons made, between readers and with the consensus", () => {
+    const seg: StatsTask = {
+      ...grade,
+      id: "seg",
+      level: "series",
+      kind: "mask",
+      categories: ["l"],
+    };
+    const opinions = [
+      opinion("seg", "x1", "ann", { labels: ["l"] }),
+      opinion("seg", "x1", "bob", { labels: ["l"] }),
+      opinion("seg", "x1", "", { labels: ["l"], consensus: true }),
+    ];
+    const masks = [
+      {
+        task: "seg",
+        target: "x1",
+        a: "ann",
+        b: "bob",
+        label: "l",
+        overlap: { a: 4, b: 4, both: 2 },
+      },
+      { task: "seg", target: "x1", a: "ann", b: "", label: "l", overlap: { a: 4, b: 4, both: 4 } },
+    ];
+    const before = computeStats({ tasks: [seg], opinions, dataset, masks: [] }, {});
+    expect(before.tasks[0]).toMatchObject({ maskTargets: 1, pairs: [] });
+    const { tasks } = computeStats({ tasks: [seg], opinions, dataset, masks }, {});
+    expect(tasks[0]?.group).toEqual([
+      { measure: "dice", value: 0.5, items: 1 },
+      { measure: "iou", value: 1 / 3, items: 1 },
+    ]);
+    expect(tasks[0]?.readers.find((r) => r.reader === "ann")?.withConsensus[0]).toEqual({
+      measure: "dice",
+      value: 1,
+      items: 1,
+    });
+  });
+});

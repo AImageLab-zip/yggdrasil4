@@ -66,6 +66,14 @@
       ]
     },
     {
+      "anchor": "project-statistics",
+      "body": [
+        {
+          "message": "guide.project.statistics"
+        }
+      ]
+    },
+    {
       "anchor": "project-export",
       "body": [
         {

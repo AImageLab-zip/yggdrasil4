@@ -57,6 +57,7 @@ export const numberValue: AnnotationTypePlugin<ValueNumberBody, ValueNumberConfi
     // An integer task keeps integers: a median of two or a mean rounds half away from zero.
     return { value: config.integer ? Math.sign(value) * Math.round(Math.abs(value)) : value };
   },
+  agreement: { scale: "interval", value: (body) => body.value },
   input: NumberInput,
   configEditor: NumberEditor,
 };

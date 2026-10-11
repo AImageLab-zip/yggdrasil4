@@ -196,3 +196,29 @@ describe("consensus (WP-81)", () => {
     });
   });
 });
+
+describe("agreement (WP-82)", () => {
+  const config = { options: options as [Option, Option, ...Option[]] };
+
+  it("gives each type's scale, value and categories", () => {
+    expect(singleChoice.agreement?.scale).toBe("nominal");
+    expect(singleChoice.agreement?.value({ choice: "benign" })).toBe("benign");
+    expect(singleChoice.agreement?.categories?.(config).map(({ id }) => id)).toEqual([
+      "benign",
+      "malignant",
+      "unsure",
+    ]);
+    expect(multipleChoice.agreement?.scale).toBe("set");
+    expect(multipleChoice.agreement?.value({ choices: ["benign", "unsure"] })).toEqual([
+      "benign",
+      "unsure",
+    ]);
+    expect(yesNo.agreement?.value({ value: true })).toBe("yes");
+    expect(yesNo.agreement?.value({ value: false })).toBe("no");
+    expect(yesNo.agreement?.categories?.({}).map(({ message }) => message?.defaultMessage)).toEqual(
+      ["Yes", "No"],
+    );
+    expect(ordinalScale.agreement?.scale).toBe("ordinal");
+    expect(ordinalScale.agreement?.value({ level: "mid" })).toBe("mid");
+  });
+});

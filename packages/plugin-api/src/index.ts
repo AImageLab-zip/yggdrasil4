@@ -1,4 +1,7 @@
 export type {
+  Agreement,
+  AgreementCategory,
+  AgreementScale,
   AnnotationTypePlugin,
   ConditionValue,
   ConfigEditorProps,

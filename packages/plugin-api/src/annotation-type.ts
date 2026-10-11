@@ -66,6 +66,12 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
     rule: ConsensusRule,
     config: Config,
   ) => Body | undefined;
+  /**
+   * How the statistics page compares readers' answers (WP-82): the scale of the answer and the
+   * value a body gives. Shapes and masks are compared by the host (Dice and IoU of their areas),
+   * so `shape` and `labelmap` types leave it out, as do types with no measure (free text).
+   */
+  readonly agreement?: Agreement<Body, Config>;
   /** Form control or drawing tool (WP-13b, WP-27, WP-28). */
   readonly input?: ComponentType<InputProps<Body, Config>>;
   /** Wizard editor for the task config (WP-13b, WP-16). */
@@ -93,6 +99,32 @@ export interface AnnotationTypePlugin<Body = unknown, Config = unknown> {
    * list no such items leave it out.
    */
   readonly guidelines?: Guidelines<Config>;
+}
+
+/**
+ * What a type's answers measure, for inter-reader agreement (WP-82):
+ *
+ * - `nominal`: one category (Cohen's and Fleiss' kappa, Krippendorff's alpha);
+ * - `ordinal`: one category of an ordered scale (also Krippendorff's ordinal alpha);
+ * - `interval`: a number (ICC, Krippendorff's interval alpha);
+ * - `set`: a subset of the categories, compared category by category as yes or no.
+ */
+export type AgreementScale = "nominal" | "ordinal" | "interval" | "set";
+
+/** A category an answer may take, in config order: a name, or a catalog message (yes, no). */
+export interface AgreementCategory {
+  readonly id: string;
+  readonly name?: Name;
+  /** A FormatJS message descriptor the host formats when the category has no `name`. */
+  readonly message?: { readonly id: string; readonly defaultMessage: string };
+}
+
+export interface Agreement<Body, Config> {
+  readonly scale: AgreementScale;
+  /** A category ID (`nominal`, `ordinal`), a number (`interval`) or category IDs (`set`). */
+  readonly value: (body: Body) => string | number | readonly string[];
+  /** The categories, in order (an ordinal scale's from lowest); none for `interval`. */
+  readonly categories?: (config: Config) => readonly AgreementCategory[];
 }
 
 /** An option, level or label of a task config, with its written guideline. */

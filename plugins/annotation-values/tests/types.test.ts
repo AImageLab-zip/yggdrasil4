@@ -65,3 +65,11 @@ describe("consensus (WP-81)", () => {
     expect(textValue.consensus).toBeUndefined();
   });
 });
+
+describe("agreement (WP-82)", () => {
+  it("compares numbers on an interval scale, free text not at all", () => {
+    expect(numberValue.agreement?.scale).toBe("interval");
+    expect(numberValue.agreement?.value({ value: 4.5 })).toBe(4.5);
+    expect(textValue.agreement).toBeUndefined();
+  });
+});

@@ -15,10 +15,12 @@ import type {
   ClassificationOrdinalConfig,
   ClassificationSingleBody,
   ClassificationSingleConfig,
+  Name,
 } from "@yggdrasil/specs";
 import { MultipleChoiceEditor, OrdinalScaleEditor, SingleChoiceEditor } from "./editors.tsx";
 import {
   MultipleChoiceInput,
+  messages,
   OrdinalScaleInput,
   SingleChoiceInput,
   YesNoInput,
@@ -30,6 +32,10 @@ const levels = ["patient", "study", "series", "asset", "region"] as const;
 const selector = { required: false };
 
 const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
+
+/** A config's options or levels as agreement categories. */
+const categories = (items: readonly { id: string; name: Name }[]) =>
+  items.map(({ id, name }) => ({ id, name }));
 
 const unknown = (ids: readonly { id: string }[], id: string, pointer: string, code: string) =>
   ids.some((option) => option.id === id) ? [] : [{ pointer, code }];
@@ -55,6 +61,11 @@ export const singleChoice: AnnotationTypePlugin<
     if (rule !== "majority-vote") return undefined;
     const choice = majorityVote(bodies.map((body) => body.choice));
     return choice === undefined ? undefined : { choice };
+  },
+  agreement: {
+    scale: "nominal",
+    value: (body) => body.choice,
+    categories: (config) => categories(config.options),
   },
   numberKeys: singleKeys,
   input: SingleChoiceInput,
@@ -93,6 +104,11 @@ export const multipleChoice: AnnotationTypePlugin<
     rule === "majority-vote" && bodies.length > 0
       ? { choices: majoritySubset(bodies.map((body) => body.choices)) }
       : undefined,
+  agreement: {
+    scale: "set",
+    value: (body) => body.choices,
+    categories: (config) => categories(config.options),
+  },
   numberKeys: multiKeys,
   input: MultipleChoiceInput,
   configEditor: MultipleChoiceEditor,
@@ -113,6 +129,14 @@ export const yesNo: AnnotationTypePlugin<ClassificationBooleanBody, Classificati
     if (rule !== "majority-vote") return undefined;
     const value = majorityVote(bodies.map((body) => body.value));
     return value === undefined ? undefined : { value };
+  },
+  agreement: {
+    scale: "nominal",
+    value: (body) => (body.value ? "yes" : "no"),
+    categories: () => [
+      { id: "yes", message: messages.yes },
+      { id: "no", message: messages.no },
+    ],
   },
   numberKeys: booleanKeys,
   input: YesNoInput,
@@ -152,6 +176,11 @@ export const ordinalScale: AnnotationTypePlugin<
     if (ranks.length % 2 === 0 && ranks[middle - 1] !== rank) return undefined;
     const level = config.scale[rank]?.id;
     return level === undefined ? undefined : { level };
+  },
+  agreement: {
+    scale: "ordinal",
+    value: (body) => body.level,
+    categories: (config) => categories(config.scale),
   },
   numberKeys: ordinalKeys,
   input: OrdinalScaleInput,

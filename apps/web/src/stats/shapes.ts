@@ -1,0 +1,152 @@
+/**
+ * Overlap of two readers' shapes (WP-82): each reader's boxes and polygons of one label on one
+ * target, as a union, compared by area. Shapes lie in planes (a frame of an image, a slice of a
+ * volume); each plane is sampled on a grid over both readers' shapes there, fine enough (256
+ * cells on its longer side) that the Dice and IoU it gives are within about a percent. Points
+ * have no area and are left out; a box spanning several slices counts on each whole slice.
+ */
+import type { Selector } from "@yggdrasil/specs";
+import type { Overlap } from "./metrics.ts";
+
+type Point = readonly [number, number];
+type Ring = readonly Point[];
+
+/** A shape flattened onto its plane: a rectangle, or polygon rings (outer ring, then holes). */
+type Flat =
+  | { readonly kind: "box"; readonly min: Point; readonly max: Point }
+  | { readonly kind: "polygon"; readonly rings: readonly Ring[] };
+
+const CELLS = 256;
+/** Slices a box spanning several is counted on, at most (a whole volume's box is unusual). */
+const MAX_SLICES = 1024;
+
+/** The planes a selector's shape lies in, with the shape on each; none for points. */
+export function planesOf(selector: Selector): [string, Flat][] {
+  const geometry = selector.geometry;
+  if (!geometry || geometry.type === "Point") return [];
+  if (selector.space === "pixel") {
+    const plane = `pixel:${selector.frame ?? 0}`;
+    if (geometry.type === "Box") {
+      const [minX, minY] = geometry.min as [number, number];
+      const [maxX, maxY] = geometry.max as [number, number];
+      return [[plane, { kind: "box", min: [minX, minY], max: [maxX, maxY] }]];
+    }
+    if (geometry.type === "Polygon") {
+      return [[plane, { kind: "polygon", rings: geometry.coordinates as unknown as Ring[] }]];
+    }
+    return [];
+  }
+  const space = selector.space === "voxel" ? "voxel" : `lps:${selector.frameOfReference}`;
+  if (geometry.type === "Box") {
+    const min = geometry.min as unknown as number[];
+    const max = geometry.max as unknown as number[];
+    // The flat axis of a box drawn on a slice, else slices along the last axis.
+    const flat = [0, 1, 2].find((axis) => min[axis] === max[axis]);
+    const axis = flat ?? 2;
+    const [u, v] = [0, 1, 2].filter((other) => other !== axis) as [number, number];
+    const rect: Flat = {
+      kind: "box",
+      min: [min[u] as number, min[v] as number],
+      max: [max[u] as number, max[v] as number],
+    };
+    if (flat !== undefined) return [[`${space}:${axis}:${min[axis]}`, rect]];
+    const first = Math.ceil(min[axis] as number);
+    const last = Math.min(Math.floor(max[axis] as number), first + MAX_SLICES - 1);
+    const planes: [string, Flat][] = [];
+    for (let slice = first; slice <= last; slice += 1)
+      planes.push([`${space}:${axis}:${slice}`, rect]);
+    return planes;
+  }
+  if (geometry.type === "Polygon") {
+    const rings = geometry.coordinates as unknown as (readonly number[])[][];
+    const first = rings[0]?.[0];
+    if (!first) return [];
+    const axis = [0, 1, 2].find((a) => rings.every((ring) => ring.every((p) => p[a] === first[a])));
+    if (axis === undefined) return [];
+    const [u, v] = [0, 1, 2].filter((other) => other !== axis) as [number, number];
+    const flat = rings.map((ring) => ring.map((p) => [p[u] as number, p[v] as number] as const));
+    return [[`${space}:${axis}:${first[axis]}`, { kind: "polygon", rings: flat }]];
+  }
+  return [];
+}
+
+function inside(shape: Flat, x: number, y: number): boolean {
+  if (shape.kind === "box") {
+    return x >= shape.min[0] && x <= shape.max[0] && y >= shape.min[1] && y <= shape.max[1];
+  }
+  // Even-odd rule over every ring: holes take their area back out.
+  let odd = false;
+  for (const ring of shape.rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const [xi, yi] = ring[i] as Point;
+      const [xj, yj] = ring[j] as Point;
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) odd = !odd;
+    }
+  }
+  return odd;
+}
+
+function bounds(shape: Flat): [number, number, number, number] {
+  if (shape.kind === "box") return [shape.min[0], shape.min[1], shape.max[0], shape.max[1]];
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const ring of shape.rings) {
+    for (const [x, y] of ring) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  return [x0, y0, x1, y1];
+}
+
+function byPlane(selectors: readonly Selector[]): Map<string, Flat[]> {
+  const planes = new Map<string, Flat[]>();
+  for (const selector of selectors) {
+    for (const [plane, shape] of planesOf(selector)) {
+      const list = planes.get(plane);
+      if (list) list.push(shape);
+      else planes.set(plane, [shape]);
+    }
+  }
+  return planes;
+}
+
+/**
+ * The areas of reader A's shapes, reader B's and their intersection, each a union of the
+ * reader's shapes, summed over the planes either drew in.
+ */
+export function shapeOverlap(a: readonly Selector[], b: readonly Selector[]): Overlap {
+  const left = byPlane(a);
+  const right = byPlane(b);
+  let sizeA = 0;
+  let sizeB = 0;
+  let both = 0;
+  for (const plane of new Set([...left.keys(), ...right.keys()])) {
+    const shapesA = left.get(plane) ?? [];
+    const shapesB = right.get(plane) ?? [];
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const shape of [...shapesA, ...shapesB]) {
+      const [sx0, sy0, sx1, sy1] = bounds(shape);
+      x0 = Math.min(x0, sx0);
+      y0 = Math.min(y0, sy0);
+      x1 = Math.max(x1, sx1);
+      y1 = Math.max(y1, sy1);
+    }
+    const width = x1 - x0;
+    const height = y1 - y0;
+    if (!(width > 0 && height > 0)) continue;
+    const step = Math.max(width, height) / CELLS;
+    const cell = step * step;
+    for (let y = y0 + step / 2; y < y1; y += step) {
+      for (let x = x0 + step / 2; x < x1; x += step) {
+        const inA = shapesA.some((shape) => inside(shape, x, y));
+        const inB = shapesB.some((shape) => inside(shape, x, y));
+        if (inA) sizeA += cell;
+        if (inB) sizeB += cell;
+        if (inA && inB) both += cell;
+      }
+    }
+  }
+  return { a: sizeA, b: sizeB, both };
+}

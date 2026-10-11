@@ -35,11 +35,13 @@ import setupReview from "./tours/setup.review.json";
 import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
 import signIn from "./tours/sign-in.json";
+import statistics from "./tours/statistics.json";
 import unlock from "./tours/unlock.json";
 import whatsNewCatalog from "./tours/whats-new.catalog.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
 import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
 import whatsNewReaders from "./tours/whats-new.readers.json";
+import whatsNewStatistics from "./tours/whats-new.statistics.json";
 
 /** Every built-in tour, by ID. */
 export const TOURS = {
@@ -74,11 +76,13 @@ export const TOURS = {
   "setup.structure": setupStructure as Tour,
   "setup.tasks": setupTasks as Tour,
   "sign-in": signIn as Tour,
+  statistics: statistics as Tour,
   unlock: unlock as Tour,
   "whats-new.guides": whatsNewGuides as Tour,
   "whats-new.catalog": whatsNewCatalog as Tour,
   "whats-new.phase-1b": whatsNewPhase1b as Tour,
   "whats-new.readers": whatsNewReaders as Tour,
+  "whats-new.statistics": whatsNewStatistics as Tour,
 } as const satisfies Record<string, Tour>;
 
 export type TourId = keyof typeof TOURS;

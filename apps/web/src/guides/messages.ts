@@ -202,6 +202,60 @@ const pageTours = defineMessages({
     defaultMessage:
       "Export: package a chosen part of the project's data for use outside the platform.",
   },
+  "guide.project.statistics": {
+    id: "guide.project.statistics",
+    defaultMessage:
+      "Statistics: the dataset's figures, each task's progress and the agreement between annotators, computed in this browser.",
+  },
+  "guide.statistics.page": {
+    id: "guide.statistics.page",
+    defaultMessage:
+      "Statistics are computed here, from the data you can decrypt. The server never sees answers, so it cannot compute them; nothing is sent back.",
+  },
+  "guide.statistics.filters": {
+    id: "guide.statistics.filters",
+    defaultMessage:
+      "Narrow the figures to a site, a modality, a task, an annotator or the days annotations were written.",
+  },
+  "guide.statistics.partial": {
+    id: "guide.statistics.partial",
+    defaultMessage:
+      "Independent tasks hide the others' answers until you submit yours, so figures that compare annotators cover only those items.",
+  },
+  "guide.statistics.dataset": {
+    id: "guide.statistics.dataset",
+    defaultMessage:
+      "Patients, studies, series and images, by site, modality and timepoint. Each chart has a table view.",
+  },
+  "guide.statistics.progress": {
+    id: "guide.statistics.progress",
+    defaultMessage:
+      "Items with as many submitted or accepted annotations as the task asks for readers.",
+  },
+  "guide.statistics.agreement": {
+    id: "guide.statistics.agreement",
+    defaultMessage:
+      "Agreement between all annotators: Fleiss' kappa and Krippendorff's alpha for choices, ICC for numbers, Dice and IoU for shapes and masks, each with the items it rests on.",
+  },
+  "guide.statistics.pairs": {
+    id: "guide.statistics.pairs",
+    defaultMessage:
+      "Each pair of annotators on the items both answered: Cohen's kappa, ICC or Dice.",
+  },
+  "guide.statistics.readers": {
+    id: "guide.statistics.readers",
+    defaultMessage:
+      "Each annotator's items done and agreement with the consensus: the recorded one, else the task's rule applied to every answer.",
+  },
+  "guide.statistics.distribution": {
+    id: "guide.statistics.distribution",
+    defaultMessage: "How often each label was given; the table splits it by annotator.",
+  },
+  "guide.statistics.masks": {
+    id: "guide.statistics.masks",
+    defaultMessage:
+      "Masks are compared only when you ask: every mask of items with two or more is downloaded and decrypted first.",
+  },
   "guide.devices.list": {
     id: "guide.devices.list",
     defaultMessage: "The browsers trusted to unlock your keys without asking.",
@@ -592,6 +646,11 @@ const pageTours = defineMessages({
     id: "guide.whatsNew.readers.consensus",
     defaultMessage:
       "Reviewers record a consensus (majority vote, median, STAPLE for masks, or a pick) next to the readers' answers. Exports carry both.",
+  },
+  "guide.whatsNew.statistics": {
+    id: "guide.whatsNew.statistics",
+    defaultMessage:
+      "New: a project's Statistics page shows the dataset's figures and the agreement between annotators, computed in your browser.",
   },
 });
 

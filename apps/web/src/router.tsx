@@ -132,6 +132,13 @@ const exportRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/Export.tsx"), "ExportPage"),
 });
 
+/** A project's statistics, computed in the browser (WP-82). */
+const statisticsRoute = createRoute({
+  getParentRoute: () => keysRoute,
+  path: "projects/$projectId/statistics",
+  component: lazyRouteComponent(() => import("./pages/Statistics.tsx"), "StatisticsPage"),
+});
+
 /**
  * The annotation workspace: immersive (no app chrome), with the selected worklist item, for
  * asset-level tasks the image of its series, and the volume shown of a series that holds several
@@ -281,6 +288,7 @@ const routeTree = rootRoute.addChildren([
       membersRoute,
       processorsRoute,
       exportRoute,
+      statisticsRoute,
       workspaceRoute,
       uploadRoute,
       projectSetupRoute,

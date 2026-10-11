@@ -20,4 +20,6 @@ export const WHATS_NEW: readonly WhatsNew[] = [
   { id: "catalog", tour: TOURS["whats-new.catalog"] },
   // WP-81: several readers per item, independent opinions and consensus.
   { id: "readers", tour: TOURS["whats-new.readers"] },
+  // WP-82: the statistics page.
+  { id: "statistics", tour: TOURS["whats-new.statistics"] },
 ];

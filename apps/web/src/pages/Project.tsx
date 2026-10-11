@@ -15,7 +15,16 @@ import {
   TabPanel,
   Tabs,
 } from "@yggdrasil/ui";
-import { ArrowLeft, Cpu, PackageOpen, PanelsTopLeft, Settings2, Upload, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Cpu,
+  PackageOpen,
+  PanelsTopLeft,
+  Settings2,
+  Upload,
+  Users,
+} from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import {
   defineMessage,
@@ -65,6 +74,7 @@ const messages = defineMessages({
   members: { id: "project.members", defaultMessage: "Members" },
   processors: { id: "project.processors", defaultMessage: "Processors" },
   export: { id: "project.export", defaultMessage: "Export" },
+  statistics: { id: "project.statistics", defaultMessage: "Statistics" },
   sections: { id: "project.sections", defaultMessage: "Project sections" },
   overview: { id: "project.overview", defaultMessage: "Overview" },
   audit: { id: "project.audit", defaultMessage: "Audit" },
@@ -473,6 +483,17 @@ export function ProjectPage() {
           >
             <Cpu aria-hidden />
             <FormattedMessage {...messages.processors} />
+          </Link>
+        )}
+        {hasData && (data.manifestVersion ?? 0) > 0 && (
+          <Link
+            to="/projects/$projectId/statistics"
+            params={{ projectId }}
+            className={`${buttonClasses("secondary")} hover:bg-subtle focus-visible:focus-ring`}
+            data-guide="project-statistics"
+          >
+            <BarChart3 aria-hidden />
+            <FormattedMessage {...messages.statistics} />
           </Link>
         )}
         {data.membership?.permissions.includes("data.export") && (
