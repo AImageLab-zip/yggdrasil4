@@ -203,7 +203,12 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
     settings: Settings,
 ) -> None:
     info = await client.get("/v1/instance")
-    assert info.json() == {"projectRequests": True, "termsUrl": None, "privacyUrl": None}
+    assert info.json() == {
+        "projectRequests": True,
+        "termsUrl": None,
+        "privacyUrl": None,
+        "institutionName": None,
+    }
     token = await verification_token(client, queued_code, new_email())
 
     app.dependency_overrides[get_app_settings] = lambda: settings.model_copy(
@@ -214,6 +219,7 @@ async def test_an_instance_without_requests_refuses_the_form_and_its_codes(
             "projectRequests": False,
             "termsUrl": None,
             "privacyUrl": None,
+            "institutionName": None,
         }
         closed = await client.post("/v1/project-requests", json=form(token))
         assert (closed.status_code, problem_type(closed)) == (404, "requests-closed")

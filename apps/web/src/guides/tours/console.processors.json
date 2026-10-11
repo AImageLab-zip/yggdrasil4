@@ -1,0 +1,29 @@
+{
+  "id": "console.processors",
+  "steps": [
+    {
+      "anchor": "console-catalog-intro",
+      "body": [
+        {
+          "message": "guide.console.processors.catalog"
+        }
+      ]
+    },
+    {
+      "anchor": "console-catalog-add",
+      "body": [
+        {
+          "message": "guide.console.processors.add"
+        }
+      ]
+    },
+    {
+      "anchor": "console-catalog-entry",
+      "body": [
+        {
+          "message": "guide.console.processors.entry"
+        }
+      ]
+    }
+  ]
+}

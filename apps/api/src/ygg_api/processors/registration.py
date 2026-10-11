@@ -136,11 +136,13 @@ async def project_processor(db: AsyncSession, row: Processor, project: Project) 
     )
 
 
-def descriptor_problems(descriptor: dict[str, Any], schema: str = DESCRIPTOR) -> list[InvalidParam]:
+def descriptor_problems(
+    descriptor: dict[str, Any], schema: str = DESCRIPTOR, at: str = "/body/descriptor"
+) -> list[InvalidParam]:
     found = contracts.validator(schema).iter_errors(descriptor)
     return [
         InvalidParam(
-            pointer="/body/descriptor" + "".join(f"/{part}" for part in error.absolute_path),
+            pointer=at + "".join(f"/{part}" for part in error.absolute_path),
             detail=error.message,
             code=str(error.validator),
         )

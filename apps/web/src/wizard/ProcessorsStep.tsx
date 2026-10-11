@@ -5,6 +5,10 @@
  * task of its type (a new task when the manifest has none). Registering a processor (its
  * descriptor, keys and token) needs the entry in the published manifest; the registrations of
  * a published manifest are managed below the entries.
+ *
+ * The installation's catalog (WP-79) lists the processors it offers, with the badge "Offered by
+ * {institution}": adding one makes the entry from the catalog's descriptor bytes exactly as a
+ * descriptor file would, and keeps them on the device for the register dialog.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Manifest, ProcessorDescriptor } from "@yggdrasil/specs";
@@ -18,20 +22,28 @@ import {
   SelectItem,
   TextField,
 } from "@yggdrasil/ui";
-import { FileUp } from "lucide-react";
+import { FileUp, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
 import { registry } from "../plugins.ts";
 import { processorsQuery } from "../processors/api.ts";
 import {
+  DescriptorDetails,
+  DetailsDisclosure,
+  OfferedBadge,
+} from "../processors/CatalogDetails.tsx";
+import { type OfferedProcessor, offeredProcessorsQuery } from "../processors/catalog.ts";
+import {
   bindable,
   entryIdOf,
   isProblem,
   newEntry,
+  type ParsedDescriptor,
   parseDescriptor,
 } from "../processors/descriptor.ts";
 import { keepDescriptor } from "../processors/keptDescriptors.ts";
+import { AccessBadge } from "../processors/ProcessorBadges.tsx";
 import { ProcessorsPanel } from "../processors/ProcessorsPanel.tsx";
 import { inputProblemText } from "../processors/RegisterDialog.tsx";
 import { IdField, ItemCard, initialConfig, moveItem, useText } from "./items.tsx";
@@ -81,6 +93,20 @@ const messages = defineMessages({
     id: "wizard.processors.outputsText",
     defaultMessage: "Each output writes proposals into a task of its type.",
   },
+  catalogTitle: {
+    id: "wizard.processors.catalogTitle",
+    defaultMessage: "Processors this installation offers",
+  },
+  catalogText: {
+    id: "wizard.processors.catalogText",
+    defaultMessage:
+      "Adding one makes an entry from its descriptor, as a descriptor file would. Its operator still gives you their public keys to register it.",
+  },
+  catalogNone: {
+    id: "wizard.processors.catalogNone",
+    defaultMessage: "This installation offers no processors yet.",
+  },
+  catalogAdd: { id: "wizard.processors.catalogAdd", defaultMessage: "Add to the manifest" },
   unpublished: {
     id: "wizard.processors.unpublished",
     defaultMessage: "Processors are registered once the manifest that enables them is published.",
@@ -95,6 +121,10 @@ const addedMessage = defineMessage<{ name: string; tasks: number }>({
 const outputMessage = defineMessage<{ output: string; type: string }>({
   id: "wizard.processors.output",
   defaultMessage: "Output {output} ({type})",
+});
+const describedMessage = defineMessage<{ name: string; version: string }>({
+  id: "wizard.processors.described",
+  defaultMessage: "{name} {version}",
 });
 const entryTitle = defineMessage<{ id: string }>({
   id: "wizard.processors.entryTitle",
@@ -236,6 +266,75 @@ function EntryCard({
   );
 }
 
+/** The processors the installation offers (WP-79), each added to the manifest in one step. */
+function CatalogSection({
+  readOnly,
+  onAdd,
+}: {
+  readOnly: boolean;
+  onAdd: (offered: OfferedProcessor) => void;
+}) {
+  const intl = useIntl();
+  const offered = useQuery(offeredProcessorsQuery);
+  const entries = offered.data ?? [];
+  return (
+    <Section title={intl.formatMessage(messages.catalogTitle)} guide="wizard-catalog">
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.catalogText} />
+      </p>
+      {offered.isSuccess && entries.length === 0 && (
+        <p className="text-sm text-fg-muted" data-guide="wizard-catalog-empty">
+          <FormattedMessage {...messages.catalogNone} />
+        </p>
+      )}
+      {entries.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {entries.map((entry) => {
+            const { descriptor } = entry.parsed;
+            return (
+              <li
+                key={entry.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3"
+                data-guide="wizard-catalog-entry"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="font-medium">
+                    {intl.formatMessage(describedMessage, {
+                      name: descriptor.name,
+                      version: descriptor.version,
+                    })}
+                  </span>
+                  {descriptor.description && (
+                    <span className="text-sm text-fg-muted">{descriptor.description}</span>
+                  )}
+                </div>
+                <OfferedBadge />
+                <AccessBadge access={descriptor.access} />
+                <Button
+                  isDisabled={readOnly}
+                  onPress={() => onAdd(entry)}
+                  data-guide="wizard-catalog-add"
+                >
+                  <Plus aria-hidden />
+                  <FormattedMessage {...messages.catalogAdd} />
+                </Button>
+                <DetailsDisclosure>
+                  <DescriptorDetails
+                    descriptor={descriptor}
+                    sha256={entry.parsed.sha256}
+                    image={entry.image}
+                    note={entry.note}
+                  />
+                </DetailsDisclosure>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
   const intl = useIntl();
   const { draft, edit } = useDraft(wizard);
@@ -257,6 +356,11 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
       setNotice(inputProblemText(intl, parsed));
       return;
     }
+    addParsed(parsed);
+  };
+
+  /** An entry (and tasks for its outputs) from a descriptor file's or a catalog entry's bytes. */
+  const addParsed = (parsed: ParsedDescriptor) => {
     const { descriptor } = parsed;
     let added = 0;
     let entryId: string | undefined;
@@ -335,9 +439,10 @@ export function ProcessorsStep({ wizard }: { wizard: WizardState }) {
             </Button>
           </FileTrigger>
         </Section>
+        <CatalogSection readOnly={wizard.readOnly} onAdd={(offered) => addParsed(offered.parsed)} />
       </ReadOnly>
       {wizard.published ? (
-        <ProcessorsPanel project={wizard.project} manifest={published} />
+        <ProcessorsPanel project={wizard.project} manifest={published} catalog={false} />
       ) : (
         <Notice>
           <FormattedMessage {...messages.unpublished} />

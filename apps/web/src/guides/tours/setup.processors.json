@@ -18,6 +18,14 @@
       ]
     },
     {
+      "anchor": "wizard-catalog",
+      "body": [
+        {
+          "message": "guide.setup.processors.catalog"
+        }
+      ]
+    },
+    {
       "anchor": "wizard-processor-add",
       "body": [
         {

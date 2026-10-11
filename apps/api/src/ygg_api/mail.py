@@ -5,6 +5,7 @@ never from a request: the request enqueues the job in its own transaction.
 """
 
 import asyncio
+import html as html_text
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -15,15 +16,28 @@ from ygg_api.settings import Settings
 SMTP_TIMEOUT_SECONDS = 30
 
 
+def signature(settings: Settings) -> tuple[str, str]:
+    """The line every email ends with, as text and as HTML: the installation's institution
+    (``YGG_INSTITUTION_NAME``, WP-79), or nothing when it names none."""
+    name = settings.institution_name
+    if not name:
+        return "", ""
+    return (
+        f"\n-- \nYggdrasil at {name}\n",
+        f'<p style="color:#666;font-size:12px">Yggdrasil at {html_text.escape(name)}</p>',
+    )
+
+
 def message(settings: Settings, *, to: str, subject: str, text: str, html: str) -> EmailMessage:
-    """A plain-text message with an HTML alternative."""
+    """A plain-text message with an HTML alternative, both ending with the signature."""
+    text_end, html_end = signature(settings)
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
     msg["To"] = to
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=settings.webauthn_rp_id)
-    msg.set_content(text)
-    msg.add_alternative(html, subtype="html")
+    msg.set_content(text + text_end)
+    msg.add_alternative(html + html_end, subtype="html")
     return msg
 
 

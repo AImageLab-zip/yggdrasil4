@@ -138,6 +138,10 @@ class AuditAction(StrEnum):
     PROJECT_REQUEST_DECLINE = "project-request.decline"
     PROJECT_REQUEST_ASK = "project-request.ask"
     PROJECT_REQUEST_PURGE = "project-request.purge"
+    PROCESSOR_CATALOG_ADD = "processor-catalog.add"
+    """A superadmin offered a processor in the installation's catalog (WP-79)."""
+    PROCESSOR_CATALOG_UPDATE = "processor-catalog.update"
+    PROCESSOR_CATALOG_WITHDRAW = "processor-catalog.withdraw"
 
 
 SITE_SCOPED = ("patient", "study", "series", "asset", "annotation", "job")

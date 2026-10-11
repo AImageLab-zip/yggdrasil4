@@ -349,6 +349,17 @@ class Settings(BaseSettings):
         "the web app links its terms of use (`/terms/`) and privacy notice (`/privacy/`) from "
         "the footer, sign-in and the request form; unset, it shows neither link (WP-54).",
     )
+    institution_name: str | None = Field(
+        None,
+        min_length=1,
+        max_length=200,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="The institution that runs this installation for its own projects (spec "
+        '§16), for example "AImageLab, University of Modena and Reggio Emilia". The web app '
+        "shows it in the header, on sign-in, in the About box and on the processor catalog's "
+        'badges ("Offered by …"), and emails name it; unset, the installation names no '
+        "institution (WP-79).",
+    )
     project_requests: bool = Field(
         True,
         description="Whether the public project request form is open. Turn it off on "
@@ -448,6 +459,15 @@ class Settings(BaseSettings):
         if value is not None and info.field_name == "tombstone_retention_days" and value < 2:
             # The sync horizon is one day inside the period.
             raise ValueError("YGG_TOMBSTONE_RETENTION_DAYS must be 0 (keep) or at least 2.")
+        return value
+
+    @field_validator("institution_name", mode="before")
+    @classmethod
+    def _institution_name(cls, value: object) -> object:
+        """Surrounding blanks dropped; a blank name is no name."""
+        if isinstance(value, str):
+            value = " ".join(value.split())
+            return value or None
         return value
 
     @model_validator(mode="after")

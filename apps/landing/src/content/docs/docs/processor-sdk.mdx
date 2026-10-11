@@ -79,7 +79,7 @@ A `descriptor.json` declares the processor's inputs, outputs, parameters, trigge
    ygg-processor keygen --keys processor-keys.json
    ```
 
-2. A project admin adds the processor to the project's manifest (setup, Processors step) with the descriptor file, publishes, then registers it under **Processors** with the descriptor and the public keys. The admin's browser signs the registration; the registration ID, a token and the **project root** are shown. The token is shown once. A processor with full-project access receives the project key, so the admin confirms that before signing.
+2. A project admin adds the processor to the project's manifest (setup, Processors step) with the descriptor file, or picks it from the processors the installation offers (the catalog a superadmin keeps in the console; the descriptor's bytes are the catalog's, and the badge "Offered by …" names the installation's institution, not a verification), publishes, then registers it under **Processors** with the descriptor and the public keys. The admin's browser signs the registration; the registration ID, a token and the **project root** are shown. The token is shown once. A processor with full-project access receives the project key, so the admin confirms that before signing.
 
 3. Check the registration and the project's signed log without claiming a job:
 

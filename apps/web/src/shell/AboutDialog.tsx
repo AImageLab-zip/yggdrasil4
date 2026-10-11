@@ -1,5 +1,6 @@
 import { Button, Dialog, DialogTrigger, Lockup, Modal } from "@yggdrasil/ui";
 import { defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { useInstitution } from "../api/instance.ts";
 import { build, sourceLink } from "../build.ts";
 
 const messages = defineMessages({
@@ -23,8 +24,10 @@ const messages = defineMessages({
   credits: { id: "about.credits", defaultMessage: "Credits" },
   creditsText: {
     id: "about.creditsText",
-    defaultMessage: "Built by AImageLab, University of Modena and Reggio Emilia, and contributors.",
+    defaultMessage:
+      "Developed by AImageLab, University of Modena and Reggio Emilia, and contributors.",
   },
+  institution: { id: "about.institution", defaultMessage: "Installation" },
   close: { id: "about.close", defaultMessage: "Close" },
 });
 
@@ -33,6 +36,7 @@ export function AboutButton() {
   const intl = useIntl();
   const known = /^[0-9a-f]{40}$/.test(build.commit);
   const source = sourceLink(build);
+  const institution = useInstitution();
 
   return (
     <DialogTrigger>
@@ -48,6 +52,14 @@ export function AboutButton() {
                 <FormattedMessage {...messages.summary} />
               </p>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                {institution && (
+                  <>
+                    <dt className="font-medium">
+                      <FormattedMessage {...messages.institution} />
+                    </dt>
+                    <dd data-guide="about-institution">{institution}</dd>
+                  </>
+                )}
                 <dt className="font-medium">
                   <FormattedMessage {...messages.version} />
                 </dt>

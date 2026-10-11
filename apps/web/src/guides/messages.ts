@@ -125,6 +125,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Per-job processors read only their jobs' inputs. Full-project ones hold the project key, and every member sees their badge.",
   },
+  "guide.processors.catalog": {
+    id: "guide.processors.catalog",
+    defaultMessage:
+      "Processors this installation offers. Add one to the manifest in the setup wizard, then register it here.",
+  },
   "guide.processors.jobs": {
     id: "guide.processors.jobs",
     defaultMessage:
@@ -349,6 +354,21 @@ const pageTours = defineMessages({
     id: "guide.console.users.table",
     defaultMessage: "Accounts with their status and last sign-in.",
   },
+  "guide.console.processors.catalog": {
+    id: "guide.console.processors.catalog",
+    defaultMessage:
+      "The processors this installation offers its projects. An entry is an offer, not a verification: a project registers it with its operator's keys before it reaches any data.",
+  },
+  "guide.console.processors.add": {
+    id: "guide.console.processors.add",
+    defaultMessage:
+      "Add a processor's descriptor file, with the container image to run (pinned by digest) and a note on who runs it.",
+  },
+  "guide.console.processors.entry": {
+    id: "guide.console.processors.entry",
+    defaultMessage:
+      "Each entry's details, image and note. Withdrawing stops offering it; projects that registered it keep it.",
+  },
   "guide.console.user.facts": {
     id: "guide.console.user.facts",
     defaultMessage: "The account's status, keys and sign-ins.",
@@ -466,6 +486,11 @@ const pageTours = defineMessages({
     defaultMessage:
       "Add an entry from a processor's descriptor file. This device keeps the file, encrypted, so registering it after publishing does not ask for it again.",
   },
+  "guide.setup.processors.catalog": {
+    id: "guide.setup.processors.catalog",
+    defaultMessage:
+      "Processors this installation offers. Adding one makes an entry from its descriptor, as a file would; you still register it with its operator's public keys after publishing.",
+  },
   "guide.setup.members.admins": {
     id: "guide.setup.members.admins",
     defaultMessage: "Invite a second admin: with one, the data is lost if that admin loses access.",
@@ -543,6 +568,15 @@ const pageTours = defineMessages({
     id: "guide.whatsNew.phase1b.guides",
     defaultMessage:
       "Guides remember what you have seen on every device, and the upload guide shows an example patient on an empty page.",
+  },
+  "guide.whatsNew.catalog.catalog": {
+    id: "guide.whatsNew.catalog.catalog",
+    defaultMessage:
+      "Admins can add processors this installation offers from the setup wizard's Processors step, instead of uploading a descriptor file. They still register each one with its operator's keys.",
+  },
+  "guide.whatsNew.catalog.institution": {
+    id: "guide.whatsNew.catalog.institution",
+    defaultMessage: "The header names the institution that runs this installation.",
   },
 });
 

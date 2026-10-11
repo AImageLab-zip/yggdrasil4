@@ -45,6 +45,8 @@ x-api-env: &api-env
   YGG_SMTP_USERNAME: ${YGG_SMTP_USERNAME:-}
   YGG_SMTP_FROM: ${YGG_SMTP_FROM:?set YGG_SMTP_FROM in deploy/.env}
   YGG_PROJECT_REQUESTS: ${YGG_PROJECT_REQUESTS:-}
+  # The institution the app and emails name (WP-79).
+  YGG_INSTITUTION_NAME: ${YGG_INSTITUTION_NAME:-}
   # The web app links the terms of use and the privacy notice on it (WP-54).
   YGG_SITE_URL: ${YGG_SITE_URL:-}
   YGG_MAX_REQUEST_BYTES: ${YGG_MAX_REQUEST_BYTES:-}

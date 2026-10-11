@@ -1,0 +1,426 @@
+/**
+ * The installation's processor catalog (WP-79, spec §10, §13): descriptors a superadmin offers to
+ * every project of the installation, each with an optional container image pinned by digest and a
+ * note on who runs it and how to get it. Project admins pick entries in the setup wizard; each
+ * project still registers the processor with its operator's keys, signed in an admin's browser.
+ * The catalog is an offer, not a verification: nothing here says an entry is verified.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, EmptyState, TextArea, TextField } from "@yggdrasil/ui";
+import { Ban, FileUp, Pencil } from "lucide-react";
+import { useState } from "react";
+import { FileTrigger } from "react-aria-components";
+import { defineMessage, defineMessages, FormattedMessage, useIntl } from "react-intl";
+import { errorMessage } from "../errors.ts";
+import { usePageGuide } from "../guides/GuideContext.tsx";
+import { TOURS } from "../guides/tours.ts";
+import {
+  DescriptorDetails,
+  DetailsDisclosure,
+  OfferedBadge,
+} from "../processors/CatalogDetails.tsx";
+import { bytesOf } from "../processors/catalog.ts";
+import { isProblem, type ParsedDescriptor, parseDescriptor } from "../processors/descriptor.ts";
+import { AccessBadge } from "../processors/ProcessorBadges.tsx";
+import { toasts } from "../toasts.ts";
+import {
+  type AdminCatalogEntry,
+  addCatalogEntry,
+  adminCatalogQuery,
+  type CatalogEntryFields,
+  updateCatalogEntry,
+  withdrawCatalogEntry,
+} from "./data.ts";
+import { formatWhen } from "./format.ts";
+import { ActionDialog, Failure, Footer } from "./ProjectActions.tsx";
+
+const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$/;
+
+const messages = defineMessages({
+  heading: { id: "admin.catalog.heading", defaultMessage: "Processors" },
+  intro: {
+    id: "admin.catalog.intro",
+    defaultMessage:
+      "The processors this installation offers to its projects. Project admins add an entry to their manifest, then register it with the public keys of whoever runs it. An entry is an offer, not a verification: it reaches no data until a project registers it.",
+  },
+  add: { id: "admin.catalog.add", defaultMessage: "Add from a descriptor file" },
+  loading: { id: "admin.catalog.loading", defaultMessage: "Loading the catalog…" },
+  none: { id: "admin.catalog.none", defaultMessage: "The catalog is empty." },
+  noneNext: {
+    id: "admin.catalog.noneNext",
+    defaultMessage:
+      "Add a processor's descriptor file (descriptor.json) to offer it to every project of this installation.",
+  },
+  notJson: { id: "admin.catalog.notJson", defaultMessage: "The file is not JSON text." },
+  withdrawn: { id: "admin.catalog.withdrawn", defaultMessage: "Withdrawn" },
+  edit: { id: "admin.catalog.edit", defaultMessage: "Edit" },
+  withdraw: { id: "admin.catalog.withdraw", defaultMessage: "Withdraw" },
+  addTitle: { id: "admin.catalog.addTitle", defaultMessage: "Add to the catalog" },
+  addSubmit: { id: "admin.catalog.addSubmit", defaultMessage: "Add to the catalog" },
+  added: { id: "admin.catalog.added", defaultMessage: "Added to the catalog." },
+  editTitle: { id: "admin.catalog.editTitle", defaultMessage: "Edit the catalog entry" },
+  editSubmit: { id: "admin.catalog.editSubmit", defaultMessage: "Change the entry" },
+  changed: { id: "admin.catalog.changed", defaultMessage: "The entry was changed." },
+  image: { id: "admin.catalog.image", defaultMessage: "Container image (optional)" },
+  imageHelp: {
+    id: "admin.catalog.imageHelp",
+    defaultMessage: "Pinned by digest: registry/name:tag@sha256:… (64 hexadecimal digits).",
+  },
+  imageInvalid: {
+    id: "admin.catalog.imageInvalid",
+    defaultMessage: "Expected an image reference ending in @sha256: and 64 lowercase hex digits.",
+  },
+  note: { id: "admin.catalog.note", defaultMessage: "Note (optional)" },
+  noteHelp: {
+    id: "admin.catalog.noteHelp",
+    defaultMessage:
+      "Who runs it and how to get it, for example: run the image yourself, or ask us to run it for your project.",
+  },
+  withdrawTitle: { id: "admin.catalog.withdrawTitle", defaultMessage: "Withdraw the entry" },
+  withdrawText: {
+    id: "admin.catalog.withdrawText",
+    defaultMessage:
+      "Projects no longer see it in the catalog. Projects that already registered it keep it and its jobs; withdrawing is final (add the file again to offer it again).",
+  },
+  withdrawnToast: {
+    id: "admin.catalog.withdrawnToast",
+    defaultMessage: "The entry was withdrawn.",
+  },
+  unknownAuthor: { id: "admin.catalog.unknownAuthor", defaultMessage: "a deleted account" },
+});
+
+const describedMessage = defineMessage<{ name: string; version: string }>({
+  id: "admin.catalog.described",
+  defaultMessage: "{name} {version}",
+});
+const invalidMessage = defineMessage<{ pointer: string; detail: string }>({
+  id: "admin.catalog.invalid",
+  defaultMessage: "Not a processor descriptor: {pointer} {detail}",
+});
+const addedByMessage = defineMessage<{ when: string; who: string }>({
+  id: "admin.catalog.addedBy",
+  defaultMessage: "Added {when} by {who}",
+});
+const withdrawnAtMessage = defineMessage<{ when: string }>({
+  id: "admin.catalog.withdrawnAt",
+  defaultMessage: "Withdrawn {when}",
+});
+
+/** The image and note fields of the add and edit dialogs; null for an invalid image. */
+function useFields(initial: CatalogEntryFields) {
+  const [image, setImage] = useState(initial.image ?? "");
+  const [note, setNote] = useState(initial.note ?? "");
+  const trimmed = image.trim();
+  const imageValid = trimmed === "" || IMAGE.test(trimmed);
+  const fields: CatalogEntryFields | null = imageValid
+    ? { image: trimmed || null, note: note.trim() || null }
+    : null;
+  return { image, setImage, note, setNote, imageValid, fields };
+}
+
+function FieldsForm({ form }: { form: ReturnType<typeof useFields> }) {
+  const intl = useIntl();
+  return (
+    <>
+      <TextField
+        label={intl.formatMessage(messages.image)}
+        description={intl.formatMessage(messages.imageHelp)}
+        value={form.image}
+        onChange={form.setImage}
+        maxLength={500}
+        isInvalid={!form.imageValid}
+        errorMessage={intl.formatMessage(messages.imageInvalid)}
+        data-guide="catalog-image-field"
+      />
+      <TextArea
+        label={intl.formatMessage(messages.note)}
+        description={intl.formatMessage(messages.noteHelp)}
+        value={form.note}
+        onChange={form.setNote}
+        maxLength={2000}
+        rows={3}
+        data-guide="catalog-note-field"
+      />
+    </>
+  );
+}
+
+function AddDialog({ parsed, close }: { parsed: ParsedDescriptor; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const form = useFields({ image: null, note: null });
+  const add = useMutation({
+    mutationFn: (fields: CatalogEntryFields) => addCatalogEntry(queryClient, parsed.bytes, fields),
+    onSuccess: () => {
+      toasts.add({ title: intl.formatMessage(messages.added), tone: "ok" }, { timeout: 5000 });
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.addTitle)}
+      isOpen
+      close={close}
+      guide="catalog-add-dialog"
+      className="max-h-[90dvh] max-w-2xl overflow-y-auto"
+    >
+      <DescriptorDetails descriptor={parsed.descriptor} sha256={parsed.sha256} />
+      <FieldsForm form={form} />
+      <Failure error={add.error} />
+      <Footer close={close}>
+        <Button
+          variant="primary"
+          isDisabled={!form.fields}
+          isPending={add.isPending}
+          onPress={() => form.fields && add.mutate(form.fields)}
+          data-guide="catalog-add-submit"
+        >
+          <FormattedMessage {...messages.addSubmit} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
+function EditDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const form = useFields({ image: entry.image, note: entry.note });
+  const change = useMutation({
+    mutationFn: (fields: CatalogEntryFields) => updateCatalogEntry(queryClient, entry.id, fields),
+    onSuccess: () => {
+      toasts.add({ title: intl.formatMessage(messages.changed), tone: "ok" }, { timeout: 5000 });
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.editTitle)}
+      isOpen
+      close={close}
+      guide="catalog-edit-dialog"
+    >
+      <FieldsForm form={form} />
+      <Failure error={change.error} />
+      <Footer close={close}>
+        <Button
+          variant="primary"
+          isDisabled={!form.fields}
+          isPending={change.isPending}
+          onPress={() => form.fields && change.mutate(form.fields)}
+          data-guide="catalog-edit-submit"
+        >
+          <FormattedMessage {...messages.editSubmit} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
+function WithdrawDialog({ entry, close }: { entry: AdminCatalogEntry; close: () => void }) {
+  const intl = useIntl();
+  const queryClient = useQueryClient();
+  const withdraw = useMutation({
+    mutationFn: () => withdrawCatalogEntry(queryClient, entry.id),
+    onSuccess: () => {
+      toasts.add(
+        { title: intl.formatMessage(messages.withdrawnToast), tone: "ok" },
+        { timeout: 5000 },
+      );
+      close();
+    },
+  });
+  return (
+    <ActionDialog
+      title={intl.formatMessage(messages.withdrawTitle)}
+      isOpen
+      close={close}
+      guide="catalog-withdraw-dialog"
+      alert
+    >
+      <p className="text-sm">
+        <FormattedMessage {...messages.withdrawText} />
+      </p>
+      <Failure error={withdraw.error} />
+      <Footer close={close}>
+        <Button
+          variant="danger"
+          isPending={withdraw.isPending}
+          onPress={() => withdraw.mutate()}
+          data-guide="catalog-withdraw-confirm"
+        >
+          <FormattedMessage {...messages.withdraw} />
+        </Button>
+      </Footer>
+    </ActionDialog>
+  );
+}
+
+function EntryCard({
+  entry,
+  onEdit,
+  onWithdraw,
+}: {
+  entry: AdminCatalogEntry;
+  onEdit: () => void;
+  onWithdraw: () => void;
+}) {
+  const intl = useIntl();
+  const { descriptor } = entry;
+  const name = typeof descriptor.name === "string" ? descriptor.name : "?";
+  const version = typeof descriptor.version === "string" ? descriptor.version : "?";
+  const access = descriptor.access === "full-project" ? "full-project" : "per-job";
+  const withdrawn = entry.withdrawnAt !== null;
+  // The server's copy of the bytes, parsed and hashed here for the details.
+  const parsed = useQuery({
+    queryKey: ["admin", "processor-catalog", entry.id, "parsed"],
+    queryFn: () => parseDescriptor(bytesOf(entry.descriptorBytes)),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const details = parsed.data && !isProblem(parsed.data) ? parsed.data : null;
+  return (
+    <li
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line p-3 ${withdrawn ? "bg-subtle" : ""}`}
+      data-guide="console-catalog-entry"
+      data-state={withdrawn ? "withdrawn" : "offered"}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium">
+          {intl.formatMessage(describedMessage, { name, version })}
+        </span>
+        <span className="text-xs text-fg-muted">
+          {intl.formatMessage(addedByMessage, {
+            when: formatWhen(intl, entry.createdAt, ""),
+            who: entry.createdByEmail ?? intl.formatMessage(messages.unknownAuthor),
+          })}
+          {entry.withdrawnAt &&
+            ` · ${intl.formatMessage(withdrawnAtMessage, {
+              when: formatWhen(intl, entry.withdrawnAt, ""),
+            })}`}
+        </span>
+      </div>
+      {withdrawn ? (
+        <Badge tone="neutral" data-guide="console-catalog-withdrawn">
+          <FormattedMessage {...messages.withdrawn} />
+        </Badge>
+      ) : (
+        <OfferedBadge />
+      )}
+      <AccessBadge access={access} />
+      {!withdrawn && (
+        <div className="flex flex-wrap gap-2">
+          <Button onPress={onEdit} data-guide="console-catalog-edit">
+            <Pencil aria-hidden />
+            <FormattedMessage {...messages.edit} />
+          </Button>
+          <Button variant="danger" onPress={onWithdraw} data-guide="console-catalog-withdraw">
+            <Ban aria-hidden />
+            <FormattedMessage {...messages.withdraw} />
+          </Button>
+        </div>
+      )}
+      {details && (
+        <DetailsDisclosure>
+          <DescriptorDetails
+            descriptor={details.descriptor}
+            sha256={details.sha256}
+            image={entry.image}
+            note={entry.note}
+          />
+        </DetailsDisclosure>
+      )}
+    </li>
+  );
+}
+
+type Dialog =
+  | { kind: "add"; parsed: ParsedDescriptor }
+  | { kind: "edit" | "withdraw"; entry: AdminCatalogEntry };
+
+/** The console's Processors section: the installation's catalog. */
+export function AdminProcessorsPage() {
+  usePageGuide(TOURS["console.processors"]);
+  const intl = useIntl();
+  const catalog = useQuery(adminCatalogQuery);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const entries = catalog.data ?? [];
+
+  const pick = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const parsed = await parseDescriptor(new Uint8Array(await file.arrayBuffer()));
+    if (isProblem(parsed)) {
+      setProblem(
+        parsed.code === "invalid"
+          ? intl.formatMessage(invalidMessage, { pointer: parsed.pointer, detail: parsed.detail })
+          : intl.formatMessage(messages.notJson),
+      );
+      return;
+    }
+    setProblem(null);
+    setDialog({ kind: "add", parsed });
+  };
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="admin-catalog">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="admin-catalog" className="flex-1 text-lg font-semibold">
+          <FormattedMessage {...messages.heading} />
+        </h2>
+        <FileTrigger
+          acceptedFileTypes={["application/json", ".json"]}
+          onSelect={(files) => void pick(files)}
+        >
+          <Button variant="primary" data-guide="console-catalog-add">
+            <FileUp aria-hidden />
+            <FormattedMessage {...messages.add} />
+          </Button>
+        </FileTrigger>
+      </div>
+      <p className="text-sm text-fg-muted" data-guide="console-catalog-intro">
+        <FormattedMessage {...messages.intro} />
+      </p>
+      {problem && (
+        <p role="alert" className="text-sm text-error-fg" data-guide="console-catalog-problem">
+          {problem}
+        </p>
+      )}
+      {catalog.isPending && (
+        <p role="status" className="text-sm text-fg-muted">
+          <FormattedMessage {...messages.loading} />
+        </p>
+      )}
+      {catalog.isError && (
+        <p role="alert" className="text-sm text-error-fg">
+          {errorMessage(intl, catalog.error)}
+        </p>
+      )}
+      {catalog.isSuccess &&
+        (entries.length === 0 ? (
+          <EmptyState
+            size="compact"
+            title={<FormattedMessage {...messages.none} />}
+            description={<FormattedMessage {...messages.noneNext} />}
+            data-guide="console-catalog-empty"
+          />
+        ) : (
+          <ul className="flex flex-col gap-2" data-guide="console-catalog">
+            {entries.map((entry) => (
+              <EntryCard
+                key={entry.id}
+                entry={entry}
+                onEdit={() => setDialog({ kind: "edit", entry })}
+                onWithdraw={() => setDialog({ kind: "withdraw", entry })}
+              />
+            ))}
+          </ul>
+        ))}
+      {dialog?.kind === "add" && <AddDialog parsed={dialog.parsed} close={() => setDialog(null)} />}
+      {dialog?.kind === "edit" && <EditDialog entry={dialog.entry} close={() => setDialog(null)} />}
+      {dialog?.kind === "withdraw" && (
+        <WithdrawDialog entry={dialog.entry} close={() => setDialog(null)} />
+      )}
+    </section>
+  );
+}

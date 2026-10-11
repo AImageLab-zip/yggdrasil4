@@ -139,6 +139,21 @@ const rateLimitedMessage = defineMessage<{ minutes: number }>({
     "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
 });
 
+const catalogMessages = defineMessages({
+  duplicate: {
+    id: "errors.catalogDuplicate",
+    defaultMessage: "The catalog already offers this descriptor file.",
+  },
+  withdrawn: {
+    id: "errors.catalogWithdrawn",
+    defaultMessage: "This entry is withdrawn and can no longer change.",
+  },
+  descriptorInvalid: {
+    id: "errors.descriptorInvalid",
+    defaultMessage: "Not a valid processor descriptor.",
+  },
+});
+
 const unexpectedMessage = defineMessage<{ detail: string }>({
   id: "errors.unexpected",
   defaultMessage: "Something went wrong ({detail}).",
@@ -186,6 +201,12 @@ export function errorMessage(intl: IntlShape, error: unknown): string {
         return intl.formatMessage(messages.requestClosed);
       case "own-account":
         return intl.formatMessage(messages.ownAccount);
+      case "catalog-duplicate":
+        return intl.formatMessage(catalogMessages.duplicate);
+      case "catalog-withdrawn":
+        return intl.formatMessage(catalogMessages.withdrawn);
+      case "descriptor-invalid":
+        return intl.formatMessage(catalogMessages.descriptorInvalid);
       default:
         return intl.formatMessage(unexpectedMessage, { detail: error.message });
     }

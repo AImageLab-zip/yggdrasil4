@@ -14,20 +14,24 @@
  *   descriptor, which the register dialog offers once published (kept on the device), and the
  *   proposal of the processor so registered carries the descriptor's name;
  * - a NIfTI series gets its geometry at upload (WP-63), so the processor reads it on that
- *   geometry and its proposal lies on it.
+ *   geometry and its proposal lies on it;
+ * - a superadmin offers the threshold descriptor in the installation's catalog (WP-79); a project
+ *   admin adds it from the catalog in the wizard, publishes, registers it with keys and runs a
+ *   job, under the badge "Offered by {institution}"; a withdrawn entry is no longer offered and
+ *   the project keeps its processor.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { type Browser, expect, type Page, type TestInfo, test } from "@playwright/test";
 import { sameGeometry } from "../../../packages/cornerstone/src/labelmapFile.ts";
 import { readVolumeFile } from "../../../packages/cornerstone/src/volumeFile.ts";
 import { newUid, orientationCt, orientationPhantom } from "../../../scripts/seed/synthetic.ts";
 import { expectNoViolations } from "./axe.ts";
-import { API_PORT } from "./env.ts";
+import { API_PORT, INSTITUTION } from "./env.ts";
 import { FreshProject } from "./fresh.ts";
-import { signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
+import { signInAsSuperadmin, signInWithOtp, unlockWithRecoveryCode } from "./helpers.ts";
 import { LOCAL_SERVICES_ARGS } from "./viewer.ts";
 
 const root = new URL("../../..", import.meta.url).pathname;
@@ -75,6 +79,7 @@ function runThreshold(
   testInfo: TestInfo,
   keysFile: string,
   { processorId, token, root }: { processorId: string; token: string; root: string },
+  descriptor = DESCRIPTOR,
 ) {
   const work = testInfo.outputPath("work");
   mkdirSync(work, { recursive: true });
@@ -83,7 +88,7 @@ function runThreshold(
     YGG_PROCESSOR_ID: processorId,
     YGG_PROCESSOR_TOKEN: token,
     YGG_PROCESSOR_KEYS: keysFile,
-    YGG_PROCESSOR_DESCRIPTOR: DESCRIPTOR,
+    YGG_PROCESSOR_DESCRIPTOR: descriptor,
     YGG_PROCESSOR_ROOT: root,
     YGG_PROCESSOR_STATE: testInfo.outputPath("processor-state.json"),
     YGG_PROCESSOR_WORK_DIR: work,
@@ -594,4 +599,159 @@ test("a NIfTI series: its geometry is written at upload, the processor reads on 
   });
 
   expect(errors).toEqual([]);
+});
+
+/**
+ * The superadmin's half of the catalog test: offers `descriptor` with an image and a note, and
+ * returns their page on the console's Processors section.
+ */
+async function offerInCatalog(browser: Browser, descriptor: string, unique: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await signInAsSuperadmin(page);
+  await page.locator('[data-guide="console-nav-processors"]').click();
+  await expect(page.getByRole("heading", { name: "Processors" })).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator('[data-guide="console-catalog-add"]').click();
+  await (await chooser).setFiles(descriptor);
+  const dialog = page.locator('[data-guide="catalog-add-dialog"]');
+  await expect(dialog.locator('[data-guide="catalog-details"]')).toContainText(
+    "ygg.threshold 1.0.0",
+  );
+  await expect(dialog).toContainText("it is not verified");
+  const image = dialog.getByRole("textbox", { name: "Container image (optional)" });
+  await image.fill("ghcr.io/example/ygg-threshold:1.0.0");
+  await expect(dialog.locator('[data-guide="catalog-add-submit"]')).toBeDisabled();
+  await image.fill(`ghcr.io/example/ygg-threshold:1.0.0@sha256:${"0a".repeat(32)}`);
+  await dialog
+    .getByRole("textbox", { name: "Note (optional)" })
+    .fill(`Run it yourself, or ask the lab (${unique}).`);
+  await expectNoViolations(page);
+  await dialog.locator('[data-guide="catalog-add-submit"]').click();
+  const entry = page.locator('[data-guide="console-catalog-entry"]', { hasText: unique });
+  await expect(dialog).toHaveCount(0);
+  // Added: the details hold the note; the badge names the institution, never "verified".
+  await entry.locator('[data-guide="catalog-details-toggle"] summary').click();
+  await expect(entry.locator('[data-guide="catalog-note"]')).toContainText(unique);
+  await expect(entry.locator('[data-guide="catalog-offered"]')).toHaveText(
+    `Offered by ${INSTITUTION}`,
+  );
+  await expectNoViolations(page);
+  return page;
+}
+
+test("catalog: a superadmin offers a processor; a project adds, registers and runs it", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  // The threshold descriptor with a description of this run: its own bytes, so a retry or another
+  // run's entry is never a duplicate, and the processor runs with exactly these bytes.
+  const unique = `catalog-${Date.now().toString(36)}`;
+  const descriptor = testInfo.outputPath("catalog-descriptor.json");
+  const document = JSON.parse(readFileSync(DESCRIPTOR, "utf8")) as Record<string, unknown>;
+  writeFileSync(
+    descriptor,
+    `${JSON.stringify({ ...document, description: `Offered in ${unique}.` }, null, 2)}\n`,
+  );
+  const consolePage = await offerInCatalog(browser, descriptor, unique);
+
+  const manifest = JSON.parse(MANIFEST) as Record<string, unknown>;
+  delete manifest.processors;
+  manifest.tasks = [];
+  const { project } = await FreshProject.createActive("catproc", JSON.stringify(manifest), [
+    "Modena",
+  ]);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithRecoveryCode(page, project.admin.recoveryCode);
+  // Every page names the institution and credits the software's developer.
+  await expect(page.locator('[data-guide="institution"]')).toHaveText(INSTITUTION);
+  const credit = page.locator('[data-guide="developed-by"]');
+  await expect(credit).toHaveText(/^Developed by AImageLab/);
+  await expect(credit).toHaveAttribute("href", "https://aimagelab.unimore.it");
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-manifest"]').click();
+  await page.locator('[data-guide="wizard-step-processors"]').click();
+  await page.locator('[data-guide="manifest-start-edit"]').click();
+  const offered = page.locator('[data-guide="wizard-catalog-entry"]', { hasText: unique });
+  await expect(offered.locator('[data-guide="catalog-offered"]')).toHaveText(
+    `Offered by ${INSTITUTION}`,
+  );
+  await offered.locator('[data-guide="catalog-details-toggle"] summary').click();
+  await expect(offered.locator('[data-guide="catalog-image"]')).toContainText("@sha256:0a0a");
+  await expectNoViolations(page);
+  await offered.locator('[data-guide="wizard-catalog-add"]').click();
+  await expect(page.locator('[data-guide="wizard-processor-notice"]')).toHaveText(
+    "Added Threshold segmentation. One task was added for its outputs (step Annotation tasks).",
+  );
+  const card = page.locator('[data-guide="wizard-processor"]');
+  await expect(card.getByRole("textbox", { name: "ID" })).toHaveValue("threshold");
+  await card.getByText("On upload: the uploader's app runs it on new series").click();
+  await page.locator('[data-guide="wizard-step-review"]').click();
+  await page.locator('[data-guide="manifest-publish"]').click();
+  await expect(page.locator('[data-guide="manifest-published"]')).toContainText(
+    "Version 2 of the manifest is published and signed.",
+  );
+
+  // Registered as any processor: the catalog's exact bytes (kept on this device when picked)
+  // and the operator's public keys, signed here.
+  const keysFile = testInfo.outputPath("processor-keys.json");
+  yggProcessor(["keygen", "--keys", keysFile]);
+  const publicKeys = yggProcessor(["public-keys", "--keys", keysFile]).stdout;
+  await openProcessors(page, project);
+  const listed = page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique });
+  await expect(listed.locator('[data-guide="catalog-offered"]')).toHaveText(
+    `Offered by ${INSTITUTION}`,
+  );
+  const entry = page.locator('[data-guide="processor-entry"]');
+  await entry.locator('[data-guide="processor-entry-register"]').click();
+  const dialog = page.locator('[data-guide="register-dialog"]');
+  const sha256 = createHash("sha256").update(readFileSync(descriptor)).digest("hex");
+  await expect(dialog.locator('[data-guide="register-kept"]')).toContainText(sha256.slice(0, 16));
+  await dialog.getByRole("textbox", { name: "Public keys" }).fill(publicKeys);
+  await dialog.locator('[data-guide="register-submit"]').click();
+  const processorId = await dialog.getByRole("textbox", { name: "Registration ID" }).inputValue();
+  const token = await dialog.getByRole("textbox", { name: "Token" }).inputValue();
+  const root = await dialog.getByRole("textbox", { name: "Project root" }).inputValue();
+  await dialog.locator('[data-guide="processor-token-done"]').click();
+  const row = page.locator('[data-guide="processor-row"]');
+  await expect(row).toContainText("Threshold segmentation 1.0.0");
+  await expect(row.locator('[data-guide="processor-descriptor-alert"]')).toHaveCount(0);
+
+  // A job on upload, which the processor runs with the catalog's descriptor file.
+  const files = orientationCt("Doe^John", "axial", {
+    patientId: "MRN-79",
+    description: "PHANTOM",
+    studyUid: newUid(),
+  }).files;
+  const paths = files.map((file, i) => {
+    const path = testInfo.outputPath(`catalog-phantom-${i}.dcm`);
+    writeFileSync(path, file);
+    return path;
+  });
+  await uploadPhantom(page, project, paths);
+  await expect(page.locator('[data-guide="upload-jobs"]')).toHaveText(
+    "Threshold segmentation: 1 job started on the new data.",
+  );
+  const { stderr } = runThreshold(testInfo, keysFile, { processorId, token, root }, descriptor);
+  await testInfo.attach("processor.log", { body: stderr, contentType: "text/plain" });
+  const [job] =
+    (
+      await project.admin.session.api.GET("/v1/projects/{project_id}/jobs", {
+        params: { path: { project_id: project.id } },
+      })
+    ).data?.items ?? [];
+  expect(job?.status).toBe("succeeded");
+
+  // Withdrawn, it is no longer offered; the project keeps its processor.
+  const offeredEntry = consolePage.locator('[data-guide="console-catalog-entry"]', {
+    hasText: unique,
+  });
+  await offeredEntry.locator('[data-guide="console-catalog-withdraw"]').click();
+  await consolePage.locator('[data-guide="catalog-withdraw-confirm"]').click();
+  await expect(offeredEntry).toHaveAttribute("data-state", "withdrawn");
+  await openProcessors(page, project);
+  await expect(page.locator('[data-guide="processor-row"]')).toContainText("Active");
+  await expect(
+    page.locator('[data-guide="processors-catalog-entry"]', { hasText: unique }),
+  ).toHaveCount(0);
 });

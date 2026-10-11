@@ -26,6 +26,14 @@
       ]
     },
     {
+      "anchor": "processors-catalog",
+      "body": [
+        {
+          "message": "guide.processors.catalog"
+        }
+      ]
+    },
+    {
       "anchor": "jobs-panel",
       "body": [
         {

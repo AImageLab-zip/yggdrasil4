@@ -26,6 +26,9 @@ export const ADMIN_COMMAND: readonly string[] = process.env.YGG_E2E_ADMIN
   ? (JSON.parse(process.env.YGG_E2E_ADMIN) as string[])
   : ["uv", "run", "ygg-admin"];
 
+/** The institution running the suite's installation (`YGG_INSTITUTION_NAME`, WP-79). */
+export const INSTITUTION = "E2E Institute of Imaging";
+
 /** API settings for every server process and `ygg-admin` call of the suite. */
 export const apiEnv: Record<string, string> = {
   YGG_DATABASE_URL: "postgresql://ygg:ygg@127.0.0.1:5432/ygg_e2e",
@@ -41,6 +44,8 @@ export const apiEnv: Record<string, string> = {
   YGG_PROJECT_REQUESTS_PER_IP: "100000",
   YGG_LOG_LEVEL: "WARNING",
   YGG_SITE_URL: SITE_URL,
+  // The institution the app names in its header and on catalog badges (WP-79).
+  YGG_INSTITUTION_NAME: INSTITUTION,
   // Multipart from 6 MiB in parts of 5 MiB (S3's minimum), so uploads test both paths cheaply.
   YGG_UPLOAD_MULTIPART_THRESHOLD_BYTES: String(6 * 2 ** 20),
   YGG_UPLOAD_PART_SIZE_BYTES: String(5 * 2 ** 20),

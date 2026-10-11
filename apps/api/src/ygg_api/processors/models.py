@@ -262,3 +262,39 @@ class JobLog(Base):
     """The processor's output signature (YGG1 1.1, specs/ygg1 §6.2; plaintext, spec §4): set for
     processor outputs written since WP-49, which members' clients verify before trusting them."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogEntry(IdMixin, TimestampMixin, Base):
+    """An entry of the installation's processor catalog (WP-79, spec §10): a processor descriptor
+    a superadmin offers to every project of the installation, with an optional container image
+    and a note on who runs it. Plaintext instance metadata (spec §4): it describes a program,
+    never patients, and holds no keys. A project adds an entry's descriptor to its manifest and
+    registers the processor itself, signed in an admin's browser, like any other.
+
+    Withdrawn entries are kept (projects that registered one keep their own copy of its
+    descriptor) and are no longer offered."""
+
+    __tablename__ = "processor_catalog"
+    __table_args__ = (
+        Index(
+            "uq_processor_catalog_offered_sha256",
+            "descriptor_sha256",
+            unique=True,
+            postgresql_where="withdrawn_at IS NULL",
+        ),
+    )
+
+    descriptor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    """The processor descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to."""
+    descriptor_bytes: Mapped[bytes] = mapped_column(LargeBinary)
+    """The descriptor file's exact bytes, which projects pick and registrations hash."""
+    descriptor_sha256: Mapped[bytes] = mapped_column(LargeBinary)
+    image: Mapped[str | None] = mapped_column(String(500))
+    """A container image reference pinned by digest (`name@sha256:…`), when the entry names one."""
+    note: Mapped[str | None] = mapped_column(String(2000))
+    """Who runs it and how to get it, in the superadmin's words."""
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    """The superadmin who added it; null once that account is deleted."""
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

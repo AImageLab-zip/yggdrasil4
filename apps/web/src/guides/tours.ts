@@ -7,6 +7,7 @@ import type { Tour } from "@yggdrasil/specs";
 import app from "./tours/app.json";
 import consoleAudit from "./tours/console.audit.json";
 import consoleHealth from "./tours/console.health.json";
+import consoleProcessors from "./tours/console.processors.json";
 import consoleProject from "./tours/console.project.json";
 import consoleProjects from "./tours/console.projects.json";
 import consoleRequest from "./tours/console.request.json";
@@ -35,6 +36,7 @@ import setupStructure from "./tours/setup.structure.json";
 import setupTasks from "./tours/setup.tasks.json";
 import signIn from "./tours/sign-in.json";
 import unlock from "./tours/unlock.json";
+import whatsNewCatalog from "./tours/whats-new.catalog.json";
 import whatsNewGuides from "./tours/whats-new.guides.json";
 import whatsNewPhase1b from "./tours/whats-new.phase-1b.json";
 
@@ -43,6 +45,7 @@ export const TOURS = {
   app: app as Tour,
   "console.audit": consoleAudit as Tour,
   "console.health": consoleHealth as Tour,
+  "console.processors": consoleProcessors as Tour,
   "console.project": consoleProject as Tour,
   "console.projects": consoleProjects as Tour,
   "console.request": consoleRequest as Tour,
@@ -72,6 +75,7 @@ export const TOURS = {
   "sign-in": signIn as Tour,
   unlock: unlock as Tour,
   "whats-new.guides": whatsNewGuides as Tour,
+  "whats-new.catalog": whatsNewCatalog as Tour,
   "whats-new.phase-1b": whatsNewPhase1b as Tour,
 } as const satisfies Record<string, Tour>;
 

@@ -1,0 +1,256 @@
+"""The installation's processor catalog (WP-79, spec §10, docs/architecture.md §12).
+
+Superadmins keep a list of processor descriptors the installation offers to its projects, each
+with an optional container image pinned by digest and a short note on who runs it and how to get
+it (``/v1/admin/processor-catalog``). Project admins pick an entry in the setup wizard instead of
+uploading the descriptor file (``GET /v1/processor-catalog`` lists the entries on offer).
+
+**A catalog entry is a server-side offer, not a signed claim.** Picking one only copies its
+descriptor bytes into a manifest entry, exactly as a descriptor file would; the processor joins a
+project only through the usual registration, signed in an admin's browser with the keys of
+whoever runs it, which commits to the SHA-256 of those bytes. A server that forges or alters an
+entry therefore gets no data without an admin registering it, and members check the registered
+descriptor against the signed record like any other (§4.6). Keys never appear in descriptors.
+
+Entries are checked like a registration's descriptor (the schema, the exact bytes parsing to
+it), plaintext instance metadata (spec §4), and every change is on the instance audit chain.
+Withdrawing keeps the row: projects that registered the processor keep their own copy of its
+descriptor, and the entry is no longer offered.
+"""
+
+import hashlib
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter
+from pydantic import Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ygg_api import audit
+from ygg_api.auth.models import User
+from ygg_api.auth.sessions import CurrentAuth, Superadmin
+from ygg_api.db import Session
+from ygg_api.errors import InvalidParam, ProblemError
+from ygg_api.processors.models import CatalogEntry
+from ygg_api.processors.registration import DescriptorBytes, descriptor_problems
+from ygg_api.schema import ApiModel, Base64Bytes
+
+router = APIRouter(prefix="/processor-catalog", tags=["catalog"])
+admin_router = APIRouter(prefix="/admin/processor-catalog", tags=["admin"])
+
+ADD = audit.AuditAction.PROCESSOR_CATALOG_ADD
+UPDATE = audit.AuditAction.PROCESSOR_CATALOG_UPDATE
+WITHDRAW = audit.AuditAction.PROCESSOR_CATALOG_WITHDRAW
+
+Image = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        max_length=500,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$",
+    ),
+]
+"""A container image reference pinned by digest: `registry/name[:tag]@sha256:<64 hex>`."""
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class CatalogEntryOut(ApiModel):
+    """An entry on offer, as project admins see it."""
+
+    id: uuid.UUID
+    descriptor: dict[str, Any]
+    """The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to."""
+    descriptor_bytes: Base64Bytes
+    """The descriptor file's exact bytes: picking the entry uses these, and a registration
+    commits to their SHA-256."""
+    descriptor_sha256: Base64Bytes
+    image: str | None
+    """The container image to run, pinned by digest, when the entry names one."""
+    note: str | None
+    """Who runs it and how to get it."""
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminCatalogEntry(CatalogEntryOut):
+    """An entry as superadmins see it, withdrawn ones included."""
+
+    created_by: uuid.UUID | None
+    """The superadmin who added it; null once that account is deleted."""
+    created_by_email: str | None
+    withdrawn_at: datetime | None
+
+
+class CatalogEntryIn(ApiModel):
+    """A new entry: the descriptor file's exact bytes, and optionally an image and a note."""
+
+    descriptor_bytes: DescriptorBytes
+    image: Image | None = None
+    note: Note | None = None
+
+
+class CatalogEntryChange(ApiModel):
+    """Members present are changed; null clears one."""
+
+    image: Image | None = Field(default=None)
+    note: Note | None = Field(default=None)
+
+
+def _out(row: CatalogEntry) -> CatalogEntryOut:
+    return CatalogEntryOut(
+        id=row.id,
+        descriptor=row.descriptor,
+        descriptor_bytes=row.descriptor_bytes,
+        descriptor_sha256=row.descriptor_sha256,
+        image=row.image,
+        note=row.note,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+async def _admin_out(db: AsyncSession, row: CatalogEntry) -> AdminCatalogEntry:
+    email = None
+    if row.created_by is not None:
+        email = await db.scalar(select(User.email).where(User.id == row.created_by))
+    return AdminCatalogEntry(
+        **_out(row).model_dump(),
+        created_by=row.created_by,
+        created_by_email=email,
+        withdrawn_at=row.withdrawn_at,
+    )
+
+
+def parse_descriptor(data: bytes) -> dict[str, Any]:
+    """The descriptor ``data`` holds, checked as a registration checks it (422 otherwise)."""
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ProblemError(
+            422,
+            "descriptor-invalid",
+            "The descriptor file is not JSON text.",
+            errors=[InvalidParam(pointer="/body/descriptorBytes", detail=str(exc), code="json")],
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ProblemError(
+            422,
+            "descriptor-invalid",
+            "The descriptor file must hold a JSON object.",
+            errors=[
+                InvalidParam(pointer="/body/descriptorBytes", detail="Not an object.", code="type")
+            ],
+        )
+    if problems := descriptor_problems(parsed, at="/body/descriptorBytes"):
+        raise ProblemError(
+            422, "descriptor-invalid", "The descriptor does not pass validation.", errors=problems
+        )
+    return parsed
+
+
+async def _locked(db: AsyncSession, entry_id: uuid.UUID) -> CatalogEntry:
+    row = await db.scalar(select(CatalogEntry).where(CatalogEntry.id == entry_id).with_for_update())
+    if row is None:
+        raise ProblemError(404, "not-found", "No such catalog entry.")
+    return row
+
+
+# --- Members ----------------------------------------------------------------------------------
+
+
+@router.get("")
+async def list_offered(_: CurrentAuth, db: Session) -> list[CatalogEntryOut]:
+    """The entries this installation offers to its projects, newest first. Withdrawn entries
+    are not listed."""
+    rows = await db.scalars(
+        select(CatalogEntry)
+        .where(CatalogEntry.withdrawn_at.is_(None))
+        .order_by(CatalogEntry.created_at.desc(), CatalogEntry.id.desc())
+    )
+    return [_out(row) for row in rows]
+
+
+# --- Superadmins ------------------------------------------------------------------------------
+
+
+@admin_router.get("")
+async def list_catalog(_: Superadmin, db: Session) -> list[AdminCatalogEntry]:
+    """Every entry, withdrawn ones included, newest first."""
+    rows = await db.scalars(
+        select(CatalogEntry).order_by(CatalogEntry.created_at.desc(), CatalogEntry.id.desc())
+    )
+    return [await _admin_out(db, row) for row in rows]
+
+
+@admin_router.post("", status_code=201)
+async def add_catalog_entry(
+    body: CatalogEntryIn, auth: Superadmin, db: Session
+) -> AdminCatalogEntry:
+    """Offer a processor to the installation's projects from its descriptor file's exact bytes.
+
+    The descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per
+    descriptor file (409 `catalog-duplicate`)."""
+    descriptor = parse_descriptor(body.descriptor_bytes)
+    sha256 = hashlib.sha256(body.descriptor_bytes).digest()
+    taken = await db.scalar(
+        select(CatalogEntry.id).where(
+            CatalogEntry.descriptor_sha256 == sha256, CatalogEntry.withdrawn_at.is_(None)
+        )
+    )
+    if taken is not None:
+        raise ProblemError(
+            409, "catalog-duplicate", "The catalog already offers this descriptor file."
+        )
+    row = CatalogEntry(
+        descriptor=descriptor,
+        descriptor_bytes=body.descriptor_bytes,
+        descriptor_sha256=sha256,
+        image=body.image,
+        note=body.note,
+        created_by=auth.user.id,
+    )
+    db.add(row)
+    await db.flush()
+    await audit.append(db, ADD, actor_id=auth.user.id, object_id=row.id, instance=True)
+    await db.commit()
+    await db.refresh(row)
+    return await _admin_out(db, row)
+
+
+@admin_router.patch("/{entry_id}")
+async def update_catalog_entry(
+    entry_id: uuid.UUID, body: CatalogEntryChange, auth: Superadmin, db: Session
+) -> AdminCatalogEntry:
+    """Change an entry's image or note (its descriptor stays: add a new entry for another
+    file). A withdrawn entry cannot change (409 `catalog-withdrawn`)."""
+    row = await _locked(db, entry_id)
+    if row.withdrawn_at is not None:
+        raise ProblemError(409, "catalog-withdrawn", "The entry is withdrawn.")
+    changed = False
+    for name in ("image", "note"):
+        if name in body.model_fields_set and getattr(row, name) != getattr(body, name):
+            setattr(row, name, getattr(body, name))
+            changed = True
+    if changed:
+        await audit.append(db, UPDATE, actor_id=auth.user.id, object_id=row.id, instance=True)
+    await db.commit()
+    await db.refresh(row)
+    return await _admin_out(db, row)
+
+
+@admin_router.post("/{entry_id}/withdraw")
+async def withdraw_catalog_entry(
+    entry_id: uuid.UUID, auth: Superadmin, db: Session
+) -> AdminCatalogEntry:
+    """Stop offering an entry. Projects that registered its processor keep it; withdrawing an
+    entry already withdrawn changes nothing."""
+    row = await _locked(db, entry_id)
+    if row.withdrawn_at is None:
+        row.withdrawn_at = datetime.now(UTC)
+        await audit.append(db, WITHDRAW, actor_id=auth.user.id, object_id=row.id, instance=True)
+    await db.commit()
+    await db.refresh(row)
+    return await _admin_out(db, row)

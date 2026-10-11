@@ -200,7 +200,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
-| [79](wp-79-instance-catalog.md) | Institution name and the installation's processor catalog (item 21) | G2 | M | todo |
+| [79](wp-79-instance-catalog.md) | Institution name and the installation's processor catalog (item 21) | G2 | M | done |
 
 The rest of Phase 2, in order (one WP per session, `/wp` picks the first available):
 
@@ -248,7 +248,7 @@ These need the owner, real infrastructure or third parties, so no session plans 
 - **First release:** push a `vX.Y.Z` tag to run `release.yml`, make the GHCR packages public, set `YGG_SITE_URL`, `YGG_APP_URL` and `YGG_STATUS_URL`, check `cosign verify` and `gh attestation verify`, and compare a local `deploy/reproducible.sh` run (with the release notes' arguments) with the published `<image>.platforms` digests (WP-76); publish the processor SDK to PyPI: set up the trusted publisher and the `pypi` environment, then push an `sdk-vX.Y.Z` tag (`sdk-release.yml`, WP-64).
 - **Content placeholders:** partners, sponsors and funders, donation channels, the CITATION.cff authors, a DOI and publications, the brand board (`docs/brand/`), the status page.
 - **GitGuardian:** exclude `specs/ygg1/vectors/` in its dashboard.
-- **Shared GPU processors:** decided (10 October 2026): AImageLab runs processors on its GPUs only on a custom request per project; its own algorithms become entries of UNIMORE's processor catalog (Phase 2 item 21, WP-79). Choose the algorithms to publish first and set the institution name of UNIMORE's installation.
+- **Shared GPU processors:** decided (10 October 2026): AImageLab runs processors on its GPUs only on a custom request per project; its own algorithms become entries of UNIMORE's processor catalog (Phase 2 item 21, WP-79, done). Choose the algorithms to publish first and add their descriptor files (with the image digest and a note) in the console's **Processors** section, and set `YGG_INSTITUTION_NAME="AImageLab, University of Modena and Reggio Emilia"` in UNIMORE's `deploy/.env` (then restart the API and worker).
 - **TotalSegmentator on a body CT and a GPU** (optional, WP-65): choose a public abdominal CT to download (an MSD or TCIA case) and a machine with a GPU, then run `e2e/totalsegmentator.spec.ts` as its README says.
 - **The hosted service's export worker:** decided (owner, after WP-54f): the hosted service runs the bundled export worker, which is on by default in `deploy/compose.yml`. The terms of use and privacy notice drafts say so (WP-54g: the operator can see exports while they are packaged; the admin is responsible for the exported data and for whom they give the link); still to do: review that text with the drafts, and check that the off-site backups exclude the bucket's `exports/` prefix.
 

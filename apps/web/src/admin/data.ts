@@ -502,3 +502,79 @@ export async function markRequestsSeen(queryClient: QueryClient): Promise<void> 
   unwrap(await api.POST("/v1/admin/project-requests/seen"));
   await queryClient.invalidateQueries({ queryKey: consoleSettingsQuery.queryKey });
 }
+
+// --- The installation's processor catalog (WP-79) -------------------------------------------
+
+export type AdminCatalogEntry = Schemas["AdminCatalogEntry"];
+
+/** Every catalog entry, withdrawn ones included, newest first. */
+export const adminCatalogQuery = queryOptions({
+  queryKey: ["admin", "processor-catalog"],
+  queryFn: async () => unwrap(await api.GET("/v1/admin/processor-catalog")),
+});
+
+/** After a change: the console's lists and the members' list of what is offered. */
+async function refreshCatalog(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    refresh(queryClient),
+    queryClient.invalidateQueries({ queryKey: ["processor-catalog"] }),
+  ]);
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+export interface CatalogEntryFields {
+  readonly image: string | null;
+  readonly note: string | null;
+}
+
+/** Offers a processor from its descriptor file's exact bytes. */
+export async function addCatalogEntry(
+  queryClient: QueryClient,
+  bytes: Uint8Array,
+  fields: CatalogEntryFields,
+): Promise<AdminCatalogEntry> {
+  const added = unwrap(
+    await api.POST("/v1/admin/processor-catalog", {
+      body: {
+        descriptorBytes: base64(bytes),
+        ...(fields.image && { image: fields.image }),
+        ...(fields.note && { note: fields.note }),
+      },
+    }),
+  );
+  await refreshCatalog(queryClient);
+  return added;
+}
+
+/** Changes an entry's image and note (null clears one). */
+export async function updateCatalogEntry(
+  queryClient: QueryClient,
+  entryId: string,
+  fields: CatalogEntryFields,
+): Promise<void> {
+  unwrap(
+    await api.PATCH("/v1/admin/processor-catalog/{entry_id}", {
+      params: { path: { entry_id: entryId } },
+      body: fields,
+    }),
+  );
+  await refreshCatalog(queryClient);
+}
+
+/** Stops offering an entry; projects that registered its processor keep it. */
+export async function withdrawCatalogEntry(
+  queryClient: QueryClient,
+  entryId: string,
+): Promise<void> {
+  unwrap(
+    await api.POST("/v1/admin/processor-catalog/{entry_id}/withdraw", {
+      params: { path: { entry_id: entryId } },
+    }),
+  );
+  await refreshCatalog(queryClient);
+}

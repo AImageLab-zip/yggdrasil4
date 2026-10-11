@@ -6,8 +6,12 @@
  *
  * Each registration's served descriptor is checked against the record an admin signed for it
  * (WP-48): a mismatch is shown as an alert, and such a processor cannot run.
+ *
+ * Below them, the processors the installation's catalog offers (WP-79), which admins add to the
+ * manifest in the setup wizard's Processors step.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { Manifest } from "@yggdrasil/specs";
 import { Badge, Button, Dialog, EmptyState, Modal } from "@yggdrasil/ui";
 import { Plus, ShieldAlert } from "lucide-react";
@@ -25,6 +29,8 @@ import {
   rotateToken,
   shareKey,
 } from "./api.ts";
+import { DescriptorDetails, DetailsDisclosure, OfferedBadge } from "./CatalogDetails.tsx";
+import { offeredProcessorsQuery } from "./catalog.ts";
 import { AccessBadge } from "./ProcessorBadges.tsx";
 import { RegisterDialog, TokenNotice, useProjectRoot } from "./RegisterDialog.tsx";
 
@@ -85,6 +91,16 @@ const messages = defineMessages({
     defaultMessage:
       "The descriptor the server shows is not the one an admin signed for this processor. It cannot run; tell an admin.",
   },
+  catalogTitle: { id: "processors.catalog.title", defaultMessage: "Offered by this installation" },
+  catalogText: {
+    id: "processors.catalog.text",
+    defaultMessage:
+      "Processors this installation offers to its projects. Add one to the manifest in the setup wizard, then register it with its operator's public keys.",
+  },
+  catalogWizard: {
+    id: "processors.catalog.wizard",
+    defaultMessage: "Add in the setup wizard",
+  },
   descriptorUnverified: {
     id: "processors.panel.descriptorUnverified",
     defaultMessage:
@@ -110,6 +126,64 @@ const titleMessage = defineMessage<{ action: string; name: string }>({
 });
 
 type Action = { kind: "token" | "revoke" | "remove"; processor: Processor };
+
+/** The installation's catalog (WP-79): what it offers, with a way to add it for admins. */
+function CatalogList({ project, canManage }: { project: Project; canManage: boolean }) {
+  const intl = useIntl();
+  const offered = useQuery(offeredProcessorsQuery);
+  const entries = offered.data ?? [];
+  if (entries.length === 0) return null;
+  return (
+    <section
+      className="flex flex-col gap-2"
+      aria-labelledby="processors-catalog"
+      data-guide="processors-catalog"
+    >
+      <h3 id="processors-catalog" className="text-base font-semibold">
+        <FormattedMessage {...messages.catalogTitle} />
+      </h3>
+      <p className="text-sm text-fg-muted">
+        <FormattedMessage {...messages.catalogText} />
+      </p>
+      <ul className="flex flex-col gap-2">
+        {entries.map((entry) => {
+          const { descriptor } = entry.parsed;
+          return (
+            <Row key={entry.id} guide="processors-catalog-entry">
+              <span className="min-w-0 flex-1 font-medium">
+                {intl.formatMessage(describedMessage, {
+                  name: descriptor.name,
+                  version: descriptor.version,
+                })}
+              </span>
+              <OfferedBadge />
+              <AccessBadge access={descriptor.access} />
+              {canManage && (
+                <Link
+                  to="/projects/$projectId/setup"
+                  params={{ projectId: project.id }}
+                  search={{ step: "processors" }}
+                  className="text-sm underline underline-offset-2"
+                  data-guide="processors-catalog-wizard"
+                >
+                  <FormattedMessage {...messages.catalogWizard} />
+                </Link>
+              )}
+              <DetailsDisclosure>
+                <DescriptorDetails
+                  descriptor={descriptor}
+                  sha256={entry.parsed.sha256}
+                  image={entry.image}
+                  note={entry.note}
+                />
+              </DetailsDisclosure>
+            </Row>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 function ActionDialog({
   project,
@@ -252,9 +326,12 @@ function ShareKey({ project, processor }: { project: Project; processor: Process
 export function ProcessorsPanel({
   project,
   manifest,
+  catalog = true,
 }: {
   project: Project;
   manifest: Manifest | undefined;
+  /** Whether to list the installation's catalog (the wizard's step lists it itself). */
+  catalog?: boolean;
 }) {
   const intl = useIntl();
   const processors = useQuery(processorsQuery(project.id));
@@ -383,6 +460,7 @@ export function ProcessorsPanel({
           ))}
         </ul>
       )}
+      {catalog && <CatalogList project={project} canManage={canManage} />}
       {registering && manifest && (
         <RegisterDialog
           projectId={project.id}

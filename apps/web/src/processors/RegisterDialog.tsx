@@ -29,9 +29,11 @@ import {
   type MessageDescriptor,
   useIntl,
 } from "react-intl";
+import { useInstitution } from "../api/instance.ts";
 import { errorMessage } from "../errors.ts";
 import { projectKeysQuery } from "../projects/data.ts";
 import { type Processor, register } from "./api.ts";
+import { type OfferedProcessor, offeredProcessorsQuery } from "./catalog.ts";
 import {
   type EntryProblem,
   entryProblems,
@@ -136,6 +138,18 @@ const keptMessage = defineMessage<{ sha256: string }>({
   id: "processors.register.kept",
   defaultMessage:
     "The descriptor file chosen in the setup wizard, kept encrypted on this device (SHA-256 {sha256}…). Choose another file to replace it.",
+});
+
+const catalogMessage = defineMessage<{ institution: string; sha256: string }>({
+  id: "processors.register.catalog",
+  defaultMessage:
+    "The descriptor offered by {institution} (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
+});
+
+const catalogHereMessage = defineMessage<{ sha256: string }>({
+  id: "processors.register.catalogHere",
+  defaultMessage:
+    "The descriptor offered by this installation (SHA-256 {sha256}…), not verified: check it is the file the processor runs with. Choose another file to replace it.",
 });
 
 const describedMessage = defineMessage<{ name: string; id: string; version: string }>({
@@ -295,14 +309,26 @@ export function RegisterDialog({
           (d) => entryProblems(d.descriptor, chosenEntry, tasks).length === 0,
         )
       : undefined;
-  const [fromWizard, setFromWizard] = useState<KeptDescriptor | null>(null);
+  // Else a descriptor the installation's catalog offers that fits the entry (WP-79): picked in
+  // the wizard on another device, or registered again. Its bytes are hashed like a file's.
+  const catalog = useQuery(offeredProcessorsQuery);
+  const catalogOffer =
+    !offered && chosenEntry && catalog.data
+      ? catalog.data.find(
+          (o) => entryProblems(o.parsed.descriptor, chosenEntry, tasks).length === 0,
+        )
+      : undefined;
+  const suggestion: KeptDescriptor | OfferedProcessor | undefined = offered ?? catalogOffer;
+  const [fromWizard, setFromWizard] = useState<KeptDescriptor | OfferedProcessor | null>(null);
   const [ownChoice, setOwnChoice] = useState(false);
   useEffect(() => {
-    if (ownChoice || !offered || offered === fromWizard) return;
-    setFromWizard(offered);
-    setBytes(offered.bytes);
-    setText(new TextDecoder().decode(offered.bytes));
-  }, [offered, ownChoice, fromWizard]);
+    if (ownChoice || !suggestion || suggestion === fromWizard) return;
+    setFromWizard(suggestion);
+    const offeredBytes = "parsed" in suggestion ? suggestion.parsed.bytes : suggestion.bytes;
+    setBytes(offeredBytes);
+    setText(new TextDecoder().decode(offeredBytes));
+  }, [suggestion, ownChoice, fromWizard]);
+  const institution = useInstitution();
 
   // The bytes the registration hashes: the chosen file's until the text is edited.
   useEffect(() => {
@@ -424,12 +450,24 @@ export function RegisterDialog({
               }
               data-guide="register-descriptor"
             />
-            {fromWizard && descriptor && (
+            {fromWizard && descriptor && !("parsed" in fromWizard) && (
               <p className="text-sm text-fg-muted" data-guide="register-kept">
                 <FormattedMessage
                   {...keptMessage}
                   values={{ sha256: hexOf(descriptor.sha256).slice(0, 16) }}
                 />
+              </p>
+            )}
+            {fromWizard && descriptor && "parsed" in fromWizard && (
+              <p className="text-sm text-fg-muted" data-guide="register-catalog">
+                {institution
+                  ? intl.formatMessage(catalogMessage, {
+                      institution,
+                      sha256: hexOf(descriptor.sha256).slice(0, 16),
+                    })
+                  : intl.formatMessage(catalogHereMessage, {
+                      sha256: hexOf(descriptor.sha256).slice(0, 16),
+                    })}
               </p>
             )}
             {descriptor && (

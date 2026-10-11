@@ -12,6 +12,7 @@ import { errorMessage } from "../errors.ts";
 import { GuideButton, usePageGuide } from "../guides/GuideContext.tsx";
 import { TOURS } from "../guides/tours.ts";
 import { AboutButton } from "../shell/AboutDialog.tsx";
+import { DevelopedBy, InstitutionName } from "../shell/Credit.tsx";
 import { LegalLinks } from "../shell/LegalLinks.tsx";
 import { toasts } from "../toasts.ts";
 
@@ -112,7 +113,10 @@ export function SignInPage() {
     <div className="flex min-h-dvh flex-col bg-canvas text-fg">
       <main className="flex flex-1 items-start justify-center px-4 pt-[12vh]">
         <div className="flex w-full max-w-sm flex-col gap-6">
-          <Lockup size="lg" />
+          <div className="flex flex-col gap-1">
+            <Lockup size="lg" />
+            <InstitutionName />
+          </div>
           <section className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-6">
             <h1 className="text-xl font-semibold">
               <FormattedMessage {...messages.title} />
@@ -215,6 +219,7 @@ export function SignInPage() {
       </main>
       <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2">
         <LegalLinks />
+        <DevelopedBy />
         <div className="flex gap-2">
           <GuideButton />
           <AboutButton />

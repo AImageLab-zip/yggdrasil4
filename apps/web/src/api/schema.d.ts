@@ -90,6 +90,75 @@ export interface paths {
         patch: operations["admin_change_console_settings"];
         trace?: never;
     };
+    "/v1/admin/processor-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Catalog
+         * @description Every entry, withdrawn ones included, newest first.
+         */
+        get: operations["admin_list_catalog"];
+        put?: never;
+        /**
+         * Add Catalog Entry
+         * @description Offer a processor to the installation's projects from its descriptor file's exact bytes.
+         *
+         *     The descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per
+         *     descriptor file (409 `catalog-duplicate`).
+         */
+        post: operations["admin_add_catalog_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/processor-catalog/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Catalog Entry
+         * @description Change an entry's image or note (its descriptor stays: add a new entry for another
+         *     file). A withdrawn entry cannot change (409 `catalog-withdrawn`).
+         */
+        patch: operations["admin_update_catalog_entry"];
+        trace?: never;
+    };
+    "/v1/admin/processor-catalog/{entry_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw Catalog Entry
+         * @description Stop offering an entry. Projects that registered its processor keep it; withdrawing an
+         *     entry already withdrawn changes nothing.
+         */
+        post: operations["admin_withdraw_catalog_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/project-requests": {
         parameters: {
             query?: never;
@@ -934,6 +1003,27 @@ export interface paths {
          * @description Sign a device out. Revoking the current session also clears its cookies.
          */
         delete: operations["me_revoke_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/processor-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Offered
+         * @description The entries this installation offers to its projects, newest first. Withdrawn entries
+         *     are not listed.
+         */
+        get: operations["catalog_list_offered"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2737,6 +2827,61 @@ export interface components {
              */
             uploads: number;
         };
+        /**
+         * AdminCatalogEntry
+         * @description An entry as superadmins see it, withdrawn ones included.
+         */
+        AdminCatalogEntry: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Createdby
+             * @description The superadmin who added it; null once that account is deleted.
+             */
+            createdBy: string | null;
+            /** Createdbyemail */
+            createdByEmail: string | null;
+            /**
+             * Descriptor
+             * @description The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.
+             */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: picking the entry uses these, and a registration
+             *     commits to their SHA-256.
+             */
+            descriptorBytes: string;
+            /** Descriptorsha256 */
+            descriptorSha256: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Image
+             * @description The container image to run, pinned by digest, when the entry names one.
+             */
+            image: string | null;
+            /**
+             * Note
+             * @description Who runs it and how to get it.
+             */
+            note: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Withdrawnat */
+            withdrawnAt: string | null;
+        };
         /** AdminJob */
         AdminJob: {
             /**
@@ -3521,7 +3666,7 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge";
+        AuditAction: "project.create" | "project.update" | "project.genesis" | "project.epoch" | "project.declare" | "project.quotas" | "project.delete" | "project.purge" | "member.invite" | "member.key" | "member.role" | "member.update" | "member.remove" | "invitation.revoke" | "manifest.publish" | "site.create" | "site.update" | "site.delete" | "secret.update" | "patient.create" | "patient.update" | "patient.delete" | "study.create" | "study.update" | "study.delete" | "series.create" | "series.update" | "series.delete" | "asset.upload" | "asset.delete" | "annotation.create" | "annotation.revise" | "annotation.submit" | "annotation.accept" | "annotation.reject" | "annotation.delete" | "processor.register" | "processor.wrap" | "processor.token" | "processor.revoke" | "processor.remove" | "job.create" | "job.grant" | "job.cancel" | "job.claim" | "job.complete" | "job.fail" | "job.requeue" | "job.expire" | "export.create" | "export.operator-visible" | "export.grant" | "export.claim" | "export.cancel" | "export.fail" | "export.ready" | "export.link" | "export.download" | "export.link-code-refused" | "export.revoke" | "export.expire" | "export.purge" | "export-worker.keys" | "user.identity-reset" | "user.keys-restore" | "user.suspend" | "user.reinstate" | "user.sessions-revoke" | "user.passkey-remove" | "project-request.approve" | "project-request.decline" | "project-request.ask" | "project-request.purge" | "processor-catalog.add" | "processor-catalog.update" | "processor-catalog.withdraw";
         /**
          * AuditEventOut
          * @description One audit event, with the hashes that chain it.
@@ -3603,6 +3748,74 @@ export interface components {
             publicKeys: components["schemas"]["ProcessorPublicKeys"];
             /** Version */
             version: string;
+        };
+        /**
+         * CatalogEntryChange
+         * @description Members present are changed; null clears one.
+         */
+        CatalogEntryChange: {
+            /** Image */
+            image?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * CatalogEntryIn
+         * @description A new entry: the descriptor file's exact bytes, and optionally an image and a note.
+         */
+        CatalogEntryIn: {
+            /** Descriptorbytes */
+            descriptorBytes: string;
+            /** Image */
+            image?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * CatalogEntryOut
+         * @description An entry on offer, as project admins see it.
+         */
+        CatalogEntryOut: {
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Descriptor
+             * @description The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.
+             */
+            descriptor: {
+                [key: string]: unknown;
+            };
+            /**
+             * Descriptorbytes
+             * @description The descriptor file's exact bytes: picking the entry uses these, and a registration
+             *     commits to their SHA-256.
+             */
+            descriptorBytes: string;
+            /** Descriptorsha256 */
+            descriptorSha256: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Image
+             * @description The container image to run, pinned by digest, when the entry names one.
+             */
+            image: string | null;
+            /**
+             * Note
+             * @description Who runs it and how to get it.
+             */
+            note: string | null;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
         };
         /** CeremonyOptions */
         CeremonyOptions: {
@@ -4758,6 +4971,12 @@ export interface components {
          * @description What the web app shows before anyone signs in.
          */
         InstanceInfo: {
+            /**
+             * Institutionname
+             * @description The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it
+             *     names none (WP-79).
+             */
+            institutionName: string | null;
             /**
              * Privacyurl
              * @description The privacy notice on the instance's landing site, or null when it has none.
@@ -7813,6 +8032,170 @@ export interface operations {
             };
         };
     };
+    admin_list_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogEntry"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_add_catalog_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogEntryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogEntry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_update_catalog_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogEntryChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogEntry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    admin_withdraw_catalog_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogEntry"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     admin_list_requests: {
         parameters: {
             query?: {
@@ -9645,6 +10028,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalog_list_offered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogEntryOut"][];
+                };
             };
             /** @description Client error */
             "4XX": {

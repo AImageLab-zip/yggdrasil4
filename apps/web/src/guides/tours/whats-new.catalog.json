@@ -1,0 +1,16 @@
+{
+  "id": "whats-new.catalog",
+  "steps": [
+    {
+      "anchor": "guide-button",
+      "body": [
+        {
+          "message": "guide.whatsNew.catalog.catalog"
+        },
+        {
+          "message": "guide.whatsNew.catalog.institution"
+        }
+      ]
+    }
+  ]
+}

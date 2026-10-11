@@ -55,6 +55,119 @@
         "title": "ActivityDay",
         "type": "object"
       },
+      "AdminCatalogEntry": {
+        "additionalProperties": false,
+        "description": "An entry as superadmins see it, withdrawn ones included.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The superadmin who added it; null once that account is deleted.",
+            "title": "Createdby"
+          },
+          "createdByEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdbyemail"
+          },
+          "descriptor": {
+            "additionalProperties": true,
+            "description": "The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.",
+            "title": "Descriptor",
+            "type": "object"
+          },
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The descriptor file's exact bytes: picking the entry uses these, and a registration\ncommits to their SHA-256.",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "descriptorSha256": {
+            "contentEncoding": "base64",
+            "title": "Descriptorsha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container image to run, pinned by digest, when the entry names one.",
+            "title": "Image"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who runs it and how to get it.",
+            "title": "Note"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "withdrawnAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawnat"
+          }
+        },
+        "required": [
+          "id",
+          "descriptor",
+          "descriptorBytes",
+          "descriptorSha256",
+          "image",
+          "note",
+          "createdAt",
+          "updatedAt",
+          "createdBy",
+          "createdByEmail",
+          "withdrawnAt"
+        ],
+        "title": "AdminCatalogEntry",
+        "type": "object"
+      },
       "AdminJob": {
         "additionalProperties": false,
         "properties": {
@@ -1795,7 +1908,10 @@
           "project-request.approve",
           "project-request.decline",
           "project-request.ask",
-          "project-request.purge"
+          "project-request.purge",
+          "processor-catalog.add",
+          "processor-catalog.update",
+          "processor-catalog.withdraw"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -1957,6 +2073,156 @@
           "announced"
         ],
         "title": "BundledWorkerOut",
+        "type": "object"
+      },
+      "CatalogEntryChange": {
+        "additionalProperties": false,
+        "description": "Members present are changed; null clears one.",
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "CatalogEntryChange",
+        "type": "object"
+      },
+      "CatalogEntryIn": {
+        "additionalProperties": false,
+        "description": "A new entry: the descriptor file's exact bytes, and optionally an image and a note.",
+        "properties": {
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:-]*@sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "descriptorBytes"
+        ],
+        "title": "CatalogEntryIn",
+        "type": "object"
+      },
+      "CatalogEntryOut": {
+        "additionalProperties": false,
+        "description": "An entry on offer, as project admins see it.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "descriptor": {
+            "additionalProperties": true,
+            "description": "The descriptor (`urn:ygg:schema:processor:descriptor:1`) the bytes parse to.",
+            "title": "Descriptor",
+            "type": "object"
+          },
+          "descriptorBytes": {
+            "contentEncoding": "base64",
+            "description": "The descriptor file's exact bytes: picking the entry uses these, and a registration\ncommits to their SHA-256.",
+            "title": "Descriptorbytes",
+            "type": "string"
+          },
+          "descriptorSha256": {
+            "contentEncoding": "base64",
+            "title": "Descriptorsha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The container image to run, pinned by digest, when the entry names one.",
+            "title": "Image"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who runs it and how to get it.",
+            "title": "Note"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "descriptor",
+          "descriptorBytes",
+          "descriptorSha256",
+          "image",
+          "note",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "CatalogEntryOut",
         "type": "object"
       },
       "CeremonyOptions": {
@@ -4329,6 +4595,18 @@
         "additionalProperties": false,
         "description": "What the web app shows before anyone signs in.",
         "properties": {
+          "institutionName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The institution that runs this installation (`YGG_INSTITUTION_NAME`), or null when it\nnames none (WP-79).",
+            "title": "Institutionname"
+          },
           "privacyUrl": {
             "anyOf": [
               {
@@ -4362,7 +4640,8 @@
         "required": [
           "projectRequests",
           "termsUrl",
-          "privacyUrl"
+          "privacyUrl",
+          "institutionName"
         ],
         "title": "InstanceInfo",
         "type": "object"
@@ -10318,6 +10597,220 @@
         ]
       }
     },
+    "/v1/admin/processor-catalog": {
+      "get": {
+        "description": "Every entry, withdrawn ones included, newest first.",
+        "operationId": "admin_list_catalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminCatalogEntry"
+                  },
+                  "title": "Response Admin List Catalog",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Catalog",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Offer a processor to the installation's projects from its descriptor file's exact bytes.\n\nThe descriptor must pass its schema (422 `descriptor-invalid`); one entry on offer per\ndescriptor file (409 `catalog-duplicate`).",
+        "operationId": "admin_add_catalog_entry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogEntryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCatalogEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add Catalog Entry",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/processor-catalog/{entry_id}": {
+      "patch": {
+        "description": "Change an entry's image or note (its descriptor stays: add a new entry for another\nfile). A withdrawn entry cannot change (409 `catalog-withdrawn`).",
+        "operationId": "admin_update_catalog_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogEntryChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCatalogEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Update Catalog Entry",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/processor-catalog/{entry_id}/withdraw": {
+      "post": {
+        "description": "Stop offering an entry. Projects that registered its processor keep it; withdrawing an\nentry already withdrawn changes nothing.",
+        "operationId": "admin_withdraw_catalog_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCatalogEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Withdraw Catalog Entry",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/project-requests": {
       "get": {
         "description": "Project requests by ID (oldest first).",
@@ -12954,6 +13447,52 @@
         "summary": "Revoke Session",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/v1/processor-catalog": {
+      "get": {
+        "description": "The entries this installation offers to its projects, newest first. Withdrawn entries\nare not listed.",
+        "operationId": "catalog_list_offered",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogEntryOut"
+                  },
+                  "title": "Response Catalog List Offered",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "List Offered",
+        "tags": [
+          "catalog"
         ]
       }
     },

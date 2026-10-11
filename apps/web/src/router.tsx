@@ -260,6 +260,13 @@ const adminAuditRoute = createRoute({
   component: lazyRouteComponent(() => import("./admin/AuditPage.tsx"), "AdminAuditPage"),
 });
 
+/** The installation's processor catalog (WP-79). */
+const adminProcessorsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "processors",
+  component: lazyRouteComponent(() => import("./admin/ProcessorsPage.tsx"), "AdminProcessorsPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   requestRoute,
@@ -286,6 +293,7 @@ const routeTree = rootRoute.addChildren([
       adminRequestRoute,
       adminUsersRoute,
       adminUserRoute,
+      adminProcessorsRoute,
       adminHealthRoute,
       adminAuditRoute,
     ]),
