@@ -56,6 +56,8 @@ Status: **has** (Yggdrasil 4 covers it), **planned** (a Phase 2 item of [later-p
 
 ## Gaps added to Phase 2 (parity epic, P1–P12)
 
+**Narrowed by the owner on 11 October 2026:** only P5, P7 and P9 stay; P4's video needs moved to Phase 2 item 8 without the NPZ export; P6 is a processor the owner aligns later; P1, P2, P3, P8, P10, P11 and P12 are dropped (a standard annotation view for every modality, no domain-specific tools). Gate G3 is to be redefined.
+
 - **P1** MetaImage (`.mha`, `.mhd` + raw) and volumes inside zip or tar archives at ingest; the raw `.nii` repair Yggdrasil 3 did.
 - **P2** Import of existing annotations by members: a NIfTI mask as a labelmap annotation (grid check against the series), GeoJSON on slides (with item 7); imported work is the member's own draft, not a proposal.
 - **P3** Raw archives attached to a patient (encrypted like any asset, never parsed), with the attachment type of item 13.

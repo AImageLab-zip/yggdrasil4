@@ -68,7 +68,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 
 **Deployment and CI**
 
-- The arm64 smoke has never run, and a GitHub-built image has not been compared with a local `deploy/reproducible.sh` build (owner's actions in `README.md`; WP-76).
+- A GitHub-built image has not been compared with a local `deploy/reproducible.sh` build (owner's actions in `README.md`; WP-76). The arm64 smoke has never run: not needed for now (owner, 11 October 2026).
 - Direct-mode external S3 (`YGG_S3_UPSTREAM=none`) is documented, not exercised; `deploy/smoke.sh` has pre-existing shellcheck findings (WP-76).
 - Action and image pins are updated by hand (no Dependabot or Renovate; WP-45).
 - Translations of the tour texts (Phase 2 item 22; WP-77).
@@ -79,13 +79,13 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 2. **Export: moved to Phase 1b** (owner decision, 6 October 2026; WP-54b to WP-54g, `docs/architecture.md` §18). Exports are asynchronous jobs packaged by an export worker, not in the browser; Phase 1b ships the Yggdrasil Native Export, CSV/Parquet/JSON for classifications and forms, NIfTI labelmaps and the dataset card. What stays here: a public **exporter plugin API** for the export worker (Python entry points, the contract the built-in formats use), the export of Phase 2 modalities as they land (video originals, OME-TIFF, GeoJSON for slides), and exports of dataset snapshots (item 6).
 3. **`ygg` CLI** (TypeScript compiled with Deno): **bulk upload only**, reusing `@yggdrasil/deid` and `packages/crypto`. `ygg export` is dropped: the export worker replaces it, and an export downloads with any HTTP client that resumes (`curl -L -C - -O <link>`). A small download helper for multi-part exports (fetch every part, resume, check the SHA-256s) may be added if users need one.
 4. **Standard exports, as exporter plugins running in the export worker:** DICOM SEG (including Label Map Segmentation, Sup 243) and DICOM SR (TID 1500); dataset layouts for nnU-Net, BIDS, MONAI, COCO and Hugging Face. They read the same granted objects as the native export and stream into the same archive parts.
-5. **Multi-reader review:** per-reader annotations and consensus rules (majority vote, STAPLE for masks, adjudicator).
+5. **Multiple annotators per item** (owner, 11 October 2026: different annotators' opinions are worth more than a single review): a task can ask for several annotators per item; each annotator's answer is kept as their own opinion, side by side, never overwritten by another's; review stays optional. Consensus (majority vote, STAPLE for masks, an adjudicator's choice) is a derived view over the opinions, never a replacement for them.
 6. **Dataset snapshots:** frozen releases with consensus applied, reproducible from revisions.
 7. **Whole-slide images:**
    - formats: DICOM-WSI, pyramidal TIFF, OME-TIFF, SVS (converted in the browser with wasm-vips);
    - viewer: OpenSeadragon or OpenLayers + geotiff.js;
    - chunk-range tile reads, `slide` selectors, GeoJSON export.
-8. **Video:** endoscopy and laparoscopy MP4/WebM, frame-accurate with WebCodecs; temporal annotations (interval, frame tag).
+8. **Video:** endoscopy and laparoscopy MP4/WebM (and AVI at ingest), frame-accurate with WebCodecs; temporal annotations (interval, frame tag); **the annotation frame rate is the project's choice** (owner, 11 October 2026): a task sets which frames are annotated, for example one frame per second, and the player steps between those frames; overlapping typed region layers.
 9. **Ultrasound:** stills and cine loops (DICOM multi-frame, MP4).
 10. **Surface meshes:** STL, PLY and OBJ with VTK.js; `mesh` selectors.
 11. **Signals:** ECG and EEG (DICOM waveform, EDF, WFDB) with a canvas waveform renderer; signal intervals.
@@ -94,10 +94,10 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 14. **Trusted-device approval:** recovery option C, with QR re-wrap between devices.
 15. **Annotation signatures:** authors sign annotations with Ed25519.
 16. **Observability:** OpenTelemetry traces and metrics.
-17. **Yggdrasil 3 re-upload guide**, and the re-upload of v3 projects through the new client.
+17. ~~Yggdrasil 3 re-upload guide~~: dropped (owner, 11 October 2026).
 18. **Thumbnails** generated at ingest for worklists, and **example images** in label guideline cards (deferred at G1: thumbnails need one more asset role, and example images are not patient data although every asset belongs to a patient's series; `docs/architecture.md` §15, deviation 8).
 19. **Annotation migration:** archive or migrate annotations so a manifest edit can remove a label, option or task in use (WP-16b only blocks it).
-20. **Parity with Yggdrasil 3** (owner, 10 October 2026: "at least feature parity"): the gaps P1–P12 of [y3-parity.md](y3-parity.md), beside the items above that already cover Yggdrasil 3 features (1, 7, 8, 10, 13). Gate G3 needs them.
+20. **Parity with Yggdrasil 3**, narrowed (owner, 11 October 2026): of the gaps of [y3-parity.md](y3-parity.md) only **P5** (slides: NDPI, MRXS, flat pictures to pyramidal TIFF, confocal endomicroscopy, with item 7), **P7** (crop, mirror, rotate photos as a transform) and **P9** (measurements and calibration) stay; P4's video needs are in item 8 (its NPZ export is dropped). P1, P2, P3, P8, P10, P11 and P12 are dropped: the platform covers every modality with a standard annotation view, not domain-specific tools. P6 (panoramic from CBCT) is a processor, which the owner aligns with AImageLab's other processors later.
 21. **The installation's processor catalog** (owner, 10 October 2026; revised 11 October 2026: every institution that runs Yggdrasil offers its own processors, not only AImageLab). WP-79.
     - **Institution name:** one instance setting names the institution hosting the installation (for UNIMORE, "AImageLab, University of Modena and Reggio Emilia"). The app shows it in the header or About box, in emails and on catalog badges; the API serves it to the web app (plaintext instance metadata, spec §4).
     - **"Developed by AImageLab" stays in every installation's footer**, whatever the institution name: the software's credit, not the operator's.
@@ -105,17 +105,19 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
     - **Projects pick from it:** the wizard's processor step (spec §11 step 6) and the project's Processors page list the catalog with the badge "Offered by {institution}"; an admin adds an entry instead of uploading a descriptor. Uploading a descriptor file stays possible for a project's own processors.
     - **Trust:** a catalog entry is a server-side offer, not a signed claim: the badge says the installation offers it, never that it is verified. Nothing changes for data access: registering a catalog processor is the same signed, per-project registration in the admin's browser with the processor's own keys (bound grants, trust anchor, audit), so a server that forges an entry still gets no data without an admin registering it.
     - **Keys stay out of descriptors:** one descriptor (one program) can be run by several institutions, each with its own keys; each project registers it with the keys of whoever runs it.
-    - **AImageLab's processors** (the dental models of P10 first) are entries of UNIMORE's catalog. An institution runs a processor's image on its own machine, or asks the processor's maker to run it: for AImageLab, a custom request per project on its GPUs (owner, 10 October 2026), never a default, because that processor decrypts the data.
+    - **AImageLab's processors** (the owner aligns them with the catalog later) are entries of UNIMORE's catalog. An institution runs a processor's image on its own machine, or asks the processor's maker to run it: for AImageLab, a custom request per project on its GPUs (owner, 10 October 2026), never a default, because that processor decrypts the data.
     - Later, optionally: an enrolment flow in which the operator's machine sends its public keys with a one-time code and the admin confirms their fingerprint, instead of pasting public keys.
 22. **Italian UI** (moved from Phase 3; owner, 10 October 2026: one of the next things to do, not required for G2 or G3): an `it` FormatJS catalog of every message, tour text and the landing site, a language switch, and RTL readiness checks.
 
-**Gate G3:** the Yggdrasil 3 projects have been re-uploaded.
+23. **Dataset and annotation statistics** (owner, 11 October 2026): a project page with the dataset's figures (patients, studies, series, images by site and modality; progress per task) and the annotations' figures, computed live **in the browser** from decrypted data (the server cannot compute them: it never sees answers): inter-annotator agreement (Cohen's kappa for pairs, Fleiss' kappa or Krippendorff's alpha for more annotators, ICC for numbers, Dice and IoU for masks and shapes), and each annotator's statistics (items done, agreement with the others and with consensus, label distribution). Needs item 5.
+24. **Interactive processors** (moved from Phase 3; owner, 11 October 2026: AImageLab has a SAM-based click-to-segment algorithm): a member clicks on the image and an interactive processor returns a mask while they work. A session is a job with a signed statement like any other (per-job access to the series it opens), kept open while the member works: clicks go to the processor and masks come back encrypted under the job's keys, and each result is a proposal the member keeps or edits. Needs a persistent connection (WebSocket or long poll) between browser, API and processor, and latency low enough to feel live.
+
+**Gate G3:** to be redefined by the owner (11 October 2026): its old definition, "the Yggdrasil 3 projects have been re-uploaded", went with item 17.
 
 ## Phase 3 — Ecosystem and 1.0
 
 - Plugin catalog and a community processor catalog (each installation's own catalog is Phase 2 item 21; running AImageLab's processors on its GPUs is a custom request per project).
 - Institutional SSO (OIDC/SAML) replacing the OTP step only.
-- Interactive AI tools: SAM-style click-to-segment processors over a persistent connection (a future release, owner 10 October 2026; Yggdrasil 3's SAM2 video prompts wait for it).
 - Helm chart for Kubernetes.
 - Zenodo DOIs for snapshots; read-only DICOMweb and FHIR ImagingStudy through a local key-holding gateway.
 - 1.0 release.
