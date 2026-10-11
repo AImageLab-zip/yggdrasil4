@@ -196,7 +196,7 @@ The suffixes keep the later numbers stable. Each WP leaves `main` green on its o
 
 ### Phase 2 — Parity and migration
 
-**Focus: feature completeness** (owner, 11 October 2026). The platform is in full development: work packages build features; releases, deployment and other owner's actions below wait until Phase 2 is done. Phase 2's items and the owner's decisions on them are in [later-phases.md](later-phases.md). Gate G3 is Phase 2 complete: every WP below `done` or `done-with-followups`.
+**Focus: feature completeness** (owner, 11 October 2026). The platform is in full development: work packages build features; releases, deployment and other owner's actions below wait until Phase 2 is done. Phase 2's items and the owner's decisions on them are in [later-phases.md](later-phases.md). Gate G3 is Phase 2 complete: every WP below `done` or `done-with-followups`. **Phase 3's features are unified into this list** (WP-102 to WP-105), with the Phase 1b follow-ups (WP-106, WP-107), so the chain builds every planned feature; only the Helm chart and the 1.0 release stay in Phase 3, deferred with the other release work. **Processing algorithms are not implemented by WPs** (owner, 11 October 2026): WPs add platform support, descriptors in `processors/` and documentation; the owner implements and activates processors on a GPU machine later.
 
 | WP | Title | Depends on | Size | Status |
 | --- | --- | --- | --- | --- |
@@ -228,6 +228,12 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [99](wp-99-device-approval.md) | Trusted-device approval (item 14) | 80 | M | todo |
 | [100](wp-100-annotation-signatures.md) | Annotation signatures (item 15) | 81 | M | todo |
 | [101](wp-101-observability.md) | Observability (item 16) | 79 | S | todo |
+| [102](wp-102-sso.md) | Institutional single sign-on (Phase 3 list: institutional SSO) | 101 | M | todo |
+| [103](wp-103-plugin-catalog.md) | Plugin API publication and plugin catalog (Phase 3 list: plugin catalog) | 102 | M | todo |
+| [104](wp-104-dicomweb-gateway.md) | DICOMweb and FHIR gateway (Phase 3 list: DICOMweb and FHIR ImagingStudy) | 103 | L | todo |
+| [105](wp-105-snapshot-dois.md) | DOIs for dataset snapshots (Phase 3 list: Zenodo DOIs) | 96 | S | todo |
+| [106](wp-106-followups-annotation-viewer.md) | Follow-ups: annotation, viewer and ingest (after-G2 list (later-phases.md): Annotation; Viewer, formats and ingest) | 105 | L | todo |
+| [107](wp-107-followups-platform.md) | Follow-ups: security, storage, export, keys and console (after-G2 list (later-phases.md): Security and the format; Storage and export; Processors; Keys and console) | 106 | L | todo |
 
 #### Owner's actions (no WPs)
 

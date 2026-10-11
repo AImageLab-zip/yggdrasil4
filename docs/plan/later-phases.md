@@ -8,6 +8,8 @@ Real patient data is allowed on the hosted service only after the review of the 
 
 ## After G2 — what Phase 1b left open
 
+WP-106 and WP-107 close the feature and bug items below; the deployment and CI items wait with the release work (owner, 11 October 2026).
+
 Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing lives only there. Each item names the WP whose notes give the detail. None blocks G2; the review may reorder them. Gotchas (how things work) stay in the handoff notes.
 
 **Security and the format**
@@ -112,9 +114,11 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
 23. **Dataset and annotation statistics** (owner, 11 October 2026): a project page with the dataset's figures (patients, studies, series, images by site and modality; progress per task) and the annotations' figures, computed live **in the browser** from decrypted data (the server cannot compute them: it never sees answers): inter-annotator agreement (Cohen's kappa for pairs, Fleiss' kappa or Krippendorff's alpha for more annotators, ICC for numbers, Dice and IoU for masks and shapes), and each annotator's statistics (items done, agreement with the others and with consensus, label distribution). Needs item 5.
 24. **Interactive processors** (moved from Phase 3; owner, 11 October 2026: AImageLab has a SAM-based click-to-segment algorithm): a member clicks on the image and an interactive processor returns a mask while they work. A session is a job with a signed statement like any other (per-job access to the series it opens), kept open while the member works: clicks go to the processor and masks come back encrypted under the job's keys, and each result is a proposal the member keeps or edits. Needs a persistent connection (WebSocket or long poll) between browser, API and processor, and latency low enough to feel live.
 
-**Gate G3:** Phase 2 is feature complete: every Phase 2 WP (WP-79 to WP-101, `README.md`) is done (owner, 11 October 2026; the old definition, "the Yggdrasil 3 projects have been re-uploaded", went with item 17).
+**Gate G3:** Phase 2 is feature complete: every Phase 2 WP (WP-79 to WP-107, `README.md`) is done (owner, 11 October 2026; the old definition, "the Yggdrasil 3 projects have been re-uploaded", went with item 17).
 
 ## Phase 3 — Ecosystem and 1.0
+
+**Unified into Phase 2** (owner, 11 October 2026): SSO is WP-102, the plugin catalog WP-103, the DICOMweb and FHIR gateway WP-104, snapshot DOIs WP-105. What stays here: the Helm chart and the 1.0 release, deferred with the other release work until the platform is feature complete.
 
 - Plugin catalog and a community processor catalog (each installation's own catalog is Phase 2 item 21; running AImageLab's processors on its GPUs is a custom request per project).
 - Institutional SSO (OIDC/SAML) replacing the OTP step only.

@@ -12,7 +12,8 @@ Uploads can find and hide identifying pixels.
 ## Scope
 
 - OCR (tesseract.js) highlighting of burned-in text before upload; a rectangle mask tool applied across a series before encryption.
-- A head CT/MRI defacing processor example.
+- The head CT/MRI defacing processor's descriptor in `processors/defacing/` with a README for its future implementation; derived (defaced) series as processor outputs if the platform needs a new output type.
+- **Processing algorithms are not implemented here** (owner, 11 October 2026): the WP adds the platform support, the processor's descriptor (manifest entry) in `processors/`, and documentation for a future session that implements and activates it on a GPU machine. Tests use a trivial CPU test processor, not the real algorithm.
 - HEIC photos at ingest.
 
 ## Out of scope
