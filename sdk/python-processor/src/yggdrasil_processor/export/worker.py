@@ -1098,6 +1098,8 @@ class _Export:
                 if type_ref.startswith("ygg.ontology.")
                 else "relations"
                 if type_ref.startswith("ygg.relation.")
+                else "labels"
+                if type_ref.startswith("ygg.temporal.")
                 else "options"
             )
             names = self.option_names(plan, task_id, fields)

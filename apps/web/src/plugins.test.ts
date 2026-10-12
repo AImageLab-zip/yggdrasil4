@@ -27,11 +27,12 @@ describe("built-in plugins", () => {
     expect(registry.modalities().map((m) => m.descriptor.id)).toEqual([
       "ygg.volume",
       "ygg.image2d",
+      "ygg.video",
       "ygg.forms",
     ]);
     // WP-83 added nine geometry types (measurements and the remaining shapes), WP-84 ontology
-    // terms, relations and attachments.
-    expect(registry.annotationTypes()).toHaveLength(22);
+    // terms, relations and attachments, WP-87 intervals and frame tags.
+    expect(registry.annotationTypes()).toHaveLength(24);
     // Every type has an editor or needs none (boolean), so the wizard can configure it.
     const editorless = registry.annotationTypes().filter((type) => !type.configEditor);
     expect(editorless.map((type) => type.id)).toEqual(["ygg.classification.boolean"]);

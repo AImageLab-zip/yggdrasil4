@@ -92,11 +92,15 @@ import s88 from "../../types/ygg.relation.link/body-v1.schema.json" with { type:
 import s89 from "../../types/ygg.relation.link/config-v1.schema.json" with { type: "json" };
 import s90 from "../../types/ygg.segmentation.labelmap/body-v1.schema.json" with { type: "json" };
 import s91 from "../../types/ygg.segmentation.labelmap/config-v1.schema.json" with { type: "json" };
-import s92 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
-import s93 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
-import s94 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
-import s95 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
-import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, AttachmentFileBody, AttachmentFileConfig, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryAngleBody, GeometryAngleConfig, GeometryBidirectionalBody, GeometryBidirectionalConfig, GeometryBoxBody, GeometryBoxConfig, GeometryCobbBody, GeometryCobbConfig, GeometryEllipseBody, GeometryEllipseConfig, GeometryFreehandBody, GeometryFreehandConfig, GeometryLineBody, GeometryLineConfig, GeometryOrientedBoxBody, GeometryOrientedBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, GeometryPolylineBody, GeometryPolylineConfig, GeometryProbeBody, GeometryProbeConfig, OntologyTermBody, OntologyTermConfig, RelationLinkBody, RelationLinkConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
+import s92 from "../../types/ygg.temporal.frame-tag/body-v1.schema.json" with { type: "json" };
+import s93 from "../../types/ygg.temporal.frame-tag/config-v1.schema.json" with { type: "json" };
+import s94 from "../../types/ygg.temporal.interval/body-v1.schema.json" with { type: "json" };
+import s95 from "../../types/ygg.temporal.interval/config-v1.schema.json" with { type: "json" };
+import s96 from "../../types/ygg.value.number/body-v1.schema.json" with { type: "json" };
+import s97 from "../../types/ygg.value.number/config-v1.schema.json" with { type: "json" };
+import s98 from "../../types/ygg.value.text/body-v1.schema.json" with { type: "json" };
+import s99 from "../../types/ygg.value.text/config-v1.schema.json" with { type: "json" };
+import type { AnnotationEnvelope, AnnotationPayload, Selector, EntityMeta, DeidReceipt, BundledWorkerAnnouncement, BundledWorkerAnnouncementResponse, BundledExportClaim, ExportCompleteRequest, ExportState, ExportFailRequest, ExportHeartbeatRequest, ExportHeartbeatResponse, ExportInputsPage, ExportLease, ExportManifestVersion, ExportPartCompleteRequest, ExportPartRequest, ExportPartResponse, ExportPurges, ExportWorkerRegistrationRequest, DatasetCard, ExportManifest, ExportParameters, ExportWorkerDescriptor, VolumeGeometry, Tour, Manifest, ModalityDescriptor, ClaimRequest, CompleteRequest, ProcessorContext, FailRequest, HeartbeatRequest, HeartbeatResponse, JobCreateRequest, JobLogEntry, JobLogRequest, Job, Lease, Processor, RegistrationRequest, RegistrationResponse, ResultsRequest, ResultsResponse, SignedLogPage, TokenResponse, UploadCompleteRequest, UploadRequest, UploadResponse, ProcessorDescriptor, AttachmentFileBody, AttachmentFileConfig, ClassificationBooleanBody, ClassificationBooleanConfig, ClassificationMultiBody, ClassificationMultiConfig, ClassificationOrdinalBody, ClassificationOrdinalConfig, ClassificationSingleBody, ClassificationSingleConfig, GeometryAngleBody, GeometryAngleConfig, GeometryBidirectionalBody, GeometryBidirectionalConfig, GeometryBoxBody, GeometryBoxConfig, GeometryCobbBody, GeometryCobbConfig, GeometryEllipseBody, GeometryEllipseConfig, GeometryFreehandBody, GeometryFreehandConfig, GeometryLineBody, GeometryLineConfig, GeometryOrientedBoxBody, GeometryOrientedBoxConfig, GeometryPointBody, GeometryPointConfig, GeometryPolygonBody, GeometryPolygonConfig, GeometryPolylineBody, GeometryPolylineConfig, GeometryProbeBody, GeometryProbeConfig, OntologyTermBody, OntologyTermConfig, RelationLinkBody, RelationLinkConfig, SegmentationLabelmapBody, SegmentationLabelmapConfig, TemporalFrameTagBody, TemporalFrameTagConfig, TemporalIntervalBody, TemporalIntervalConfig, ValueNumberBody, ValueNumberConfig, ValueTextBody, ValueTextConfig } from "./types.ts";
 
 /** Every schema, keyed by `$id`. */
 export const schemas = {
@@ -192,10 +196,14 @@ export const schemas = {
   "urn:ygg:schema:types:ygg.relation.link:config:1": s89,
   "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": s90,
   "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": s91,
-  "urn:ygg:schema:types:ygg.value.number:body:1": s92,
-  "urn:ygg:schema:types:ygg.value.number:config:1": s93,
-  "urn:ygg:schema:types:ygg.value.text:body:1": s94,
-  "urn:ygg:schema:types:ygg.value.text:config:1": s95,
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:body:1": s92,
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:config:1": s93,
+  "urn:ygg:schema:types:ygg.temporal.interval:body:1": s94,
+  "urn:ygg:schema:types:ygg.temporal.interval:config:1": s95,
+  "urn:ygg:schema:types:ygg.value.number:body:1": s96,
+  "urn:ygg:schema:types:ygg.value.number:config:1": s97,
+  "urn:ygg:schema:types:ygg.value.text:body:1": s98,
+  "urn:ygg:schema:types:ygg.value.text:config:1": s99,
 } as const;
 
 export type SchemaId = keyof typeof schemas;
@@ -293,6 +301,10 @@ export interface SchemaTypes {
   "urn:ygg:schema:types:ygg.relation.link:config:1": RelationLinkConfig;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:body:1": SegmentationLabelmapBody;
   "urn:ygg:schema:types:ygg.segmentation.labelmap:config:1": SegmentationLabelmapConfig;
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:body:1": TemporalFrameTagBody;
+  "urn:ygg:schema:types:ygg.temporal.frame-tag:config:1": TemporalFrameTagConfig;
+  "urn:ygg:schema:types:ygg.temporal.interval:body:1": TemporalIntervalBody;
+  "urn:ygg:schema:types:ygg.temporal.interval:config:1": TemporalIntervalConfig;
   "urn:ygg:schema:types:ygg.value.number:body:1": ValueNumberBody;
   "urn:ygg:schema:types:ygg.value.number:config:1": ValueNumberConfig;
   "urn:ygg:schema:types:ygg.value.text:body:1": ValueTextBody;

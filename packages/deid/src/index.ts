@@ -44,3 +44,4 @@ export { dicomReceipt, FILE_PROFILES, fileReceipt, PROFILE_VERSION } from "./rec
 export { TOOL } from "./tool.ts";
 export { importUidKey, remapUid } from "./uid.ts";
 export { TECHNICAL_TEXT } from "./unlisted.ts";
+export { deidentifyMp4, deidentifyWebm } from "./video/index.ts";

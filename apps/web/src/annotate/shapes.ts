@@ -422,6 +422,7 @@ export function useWorkspaceShapes({
       color: label.color,
       label: label.name,
       ...(tool.hole !== undefined && { hole: tool.hole }),
+      ...(entry.task.frameRate !== undefined && { frameRate: entry.task.frameRate }),
     };
   }, [tool, tasks, drawing, holeOk]);
 

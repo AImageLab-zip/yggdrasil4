@@ -75,6 +75,11 @@ const flagMessages: Record<string, MessageDescriptor> = defineMessages({
     id: "upload.review.flag.photo",
     defaultMessage: "Photos can show faces, name tags or other identifying details.",
   },
+  video: {
+    id: "upload.review.flag.video",
+    defaultMessage:
+      "Videos can show faces, and endoscopy towers often burn names and dates into the frames. Sound is removed.",
+  },
 });
 
 const unknownFlagMessage = defineMessage<{ flag: string }>({

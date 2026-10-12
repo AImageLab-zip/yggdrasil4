@@ -1,0 +1,13 @@
+{
+  "kind": "asset",
+  "format": "mp4",
+  "mediaType": "video/mp4",
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "codec": "avc1.64002a",
+    "frames": 7500,
+    "duration": 300,
+    "frameRate": 25
+  }
+}

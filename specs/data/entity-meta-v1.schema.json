@@ -124,7 +124,8 @@
           "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$(?!\\n)"
         },
         "dicom": { "$ref": "#/$defs/dicomStructure" },
-        "image": { "$ref": "#/$defs/imageStructure" }
+        "image": { "$ref": "#/$defs/imageStructure" },
+        "video": { "$ref": "#/$defs/videoStructure" }
       },
       "additionalProperties": false
     },
@@ -227,6 +228,39 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "videoStructure": {
+      "title": "VideoAssetStructure",
+      "description": "Structure of an MP4 or WebM video's video track (the first one), read from its container at ingest. Frames are numbered from 0 in presentation order; pixel selectors' `frame` and temporal annotations name them.",
+      "type": "object",
+      "required": ["width", "height", "codec", "frames", "duration"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1, "maximum": 16384 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 16384 },
+        "codec": {
+          "description": "The track's codec as a WebCodecs codec string, for example `avc1.64001f` or `vp09.00.10.08`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)"
+        },
+        "frames": {
+          "description": "Number of frames of the track.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration": {
+          "description": "Duration of the track in seconds, from the start of its first frame to the end of its last.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "frameRate": {
+          "description": "Average frames per second (`frames` / `duration`).",
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "additionalProperties": false

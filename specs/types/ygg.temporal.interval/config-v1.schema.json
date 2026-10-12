@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.temporal.interval:config:1",
+  "title": "TemporalIntervalConfig",
+  "description": "Task configuration of `ygg.temporal.interval@1`: the labels of a video's intervals (phases, events), each a run of frames.",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

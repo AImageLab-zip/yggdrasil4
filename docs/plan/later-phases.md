@@ -87,7 +87,7 @@ Collected by WP-78 from the handoff notes of WP-38 to WP-77, so that nothing liv
    - formats: DICOM-WSI, pyramidal TIFF, OME-TIFF, SVS (converted in the browser with wasm-vips);
    - viewer: OpenSeadragon or OpenLayers + geotiff.js;
    - chunk-range tile reads, `slide` selectors, GeoJSON export.
-8. **Video:** endoscopy and laparoscopy MP4/WebM (and AVI at ingest), frame-accurate with WebCodecs; temporal annotations (interval, frame tag); **the annotation frame rate is the project's choice** (owner, 11 October 2026): a task sets which frames are annotated, for example one frame per second, and the player steps between those frames; overlapping typed region layers.
+8. **Video:** endoscopy and laparoscopy MP4/WebM (and AVI at ingest), frame-accurate with WebCodecs; temporal annotations (interval, frame tag); **the annotation frame rate is the project's choice** (owner, 11 October 2026): a task sets which frames are annotated, for example one frame per second, and the player steps between those frames; overlapping typed region layers. **WP-87 (partial, 12 October 2026):** MP4 and WebM upload with container metadata stripped, the WebCodecs player, the task's annotation frame rate, shapes on frames, intervals and frame tags, export; per-frame masks (with their export as image sequences) and AVI remain.
 9. **Ultrasound:** stills and cine loops (DICOM multi-frame, MP4).
 10. **Surface meshes:** STL, PLY and OBJ with VTK.js; `mesh` selectors.
 11. **Signals:** ECG and EEG (DICOM waveform, EDF, WFDB) with a canvas waveform renderer; signal intervals.

@@ -175,6 +175,12 @@
           "description": "ID of the modality entry the task binds to. Required at the series and asset levels.",
           "$ref": "urn:ygg:schema:common:1#/$defs/localId"
         },
+        "frameRate": {
+          "description": "Annotation frame rate of a task on videos: how many frames per second readers annotate. Frame k of the annotated frames is the first frame whose presentation time is at or after k / `frameRate` seconds; the player steps between them and shapes are drawn only on them. Every frame when absent.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000
+        },
         "regionOf": {
           "description": "ID of the task whose annotations a region-level task targets.",
           "$ref": "urn:ygg:schema:common:1#/$defs/localId"

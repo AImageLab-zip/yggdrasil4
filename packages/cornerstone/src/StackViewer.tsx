@@ -6,6 +6,7 @@
  * never the pixels, so image coordinates stay those of the stored file; so does a picture's
  * display transform (crop, mirror, rotation; WP-85), from which point the viewer sets the camera
  * itself (`transform.ts`). 2D masks (asset-level labelmaps) show over the image they lie on.
+ * Videos (WP-87) are stacks of their frames, decoded with WebCodecs, with a player's controls.
  *
  * Loaded lazily (`lazy.tsx`) with Cornerstone.
  */
@@ -21,11 +22,13 @@ import { ToolGroupManager, Enums as ToolsEnums } from "@cornerstonejs/tools";
 import type { ViewerProps } from "@yggdrasil/plugin-api";
 import { IconButton, Menu, MenuItem, MenuTrigger, ToggleButton } from "@yggdrasil/ui";
 import {
+  annotationFrames,
   type PictureTransform,
   ToolbarGroup,
   useShapeLayer,
   useShortcut,
   useUndo,
+  useVideoLayer,
   useViewerCell,
 } from "@yggdrasil/viewer-shell";
 import { Contrast, Hand, RotateCcw, Search, SunMedium, ZoomIn } from "lucide-react";
@@ -36,7 +39,7 @@ import { Calibration } from "./Calibration.tsx";
 import { renderingEngine, startCornerstone } from "./engine.ts";
 import { dicomVolume } from "./geometry.ts";
 import { ImageLabelmapOverlay, type PixelSampler } from "./LabelmapOverlay.tsx";
-import { imageIdOf, registerSource, releaseAsset } from "./loader.ts";
+import { imageIdOf, registerSource, releaseAsset, videoTrackOf } from "./loader.ts";
 import { CropMask, PictureTools } from "./PictureTransform.tsx";
 import {
   Drafts,
@@ -63,6 +66,8 @@ import {
 } from "./stack.ts";
 import { exposeViewer } from "./testHooks.ts";
 import { displayMap, fittedCamera, isIdentity } from "./transform.ts";
+import { VideoBar } from "./VideoBar.tsx";
+import { decoderConfig, VideoError } from "./video.ts";
 
 const messages = defineMessages({
   group: { id: "stackViewer.group", defaultMessage: "Image viewer" },
@@ -83,6 +88,15 @@ const messages = defineMessages({
     defaultMessage: "Some images of this series could not be shown.",
   },
   empty: { id: "stackViewer.empty", defaultMessage: "This series has no readable images." },
+  noWebcodecs: {
+    id: "stackViewer.noWebcodecs",
+    defaultMessage:
+      "This browser cannot decode videos (it has no WebCodecs). Use a recent Chrome, Edge or Firefox.",
+  },
+});
+const codecMessage = defineMessage<{ codec: string }>({
+  id: "stackViewer.codec",
+  defaultMessage: "This browser cannot decode this video's codec ({codec}).",
 });
 
 const presetNames = defineMessages({
@@ -94,7 +108,8 @@ const presetNames = defineMessages({
 
 const unsupported = defineMessage<{ format: string }>({
   id: "stackViewer.unsupported",
-  defaultMessage: "This viewer shows DICOM, PNG and JPEG images, not {format}.",
+  defaultMessage:
+    "This viewer shows DICOM, PNG and JPEG images and MP4 and WebM videos, not {format}.",
 });
 const position = defineMessage<{ index: number; count: number }>({
   id: "stackViewer.position",
@@ -113,7 +128,13 @@ const windowChange = defineMessage<{ preset: string }>({
   defaultMessage: "Window: {preset}",
 });
 
-const SUPPORTED = new Set(["application/dicom", "image/png", "image/jpeg"]);
+const SUPPORTED = new Set([
+  "application/dicom",
+  "image/png",
+  "image/jpeg",
+  "video/mp4",
+  "video/webm",
+]);
 
 type Tool = "window-level" | "pan" | "zoom" | "magnify";
 
@@ -135,7 +156,8 @@ interface Overlay {
 type Status =
   | { kind: "loading" }
   | { kind: "ready"; modality?: string }
-  | { kind: "error"; message: "failed" | "empty" }
+  | { kind: "error"; message: "failed" | "empty" | "noWebcodecs" }
+  | { kind: "codec"; codec: string }
   | { kind: "unsupported"; format: string };
 
 /** The camera and display state the view controls change, for undo. */
@@ -166,6 +188,11 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
   /** The workspace's shapes as of the last render, for Cornerstone's event handlers. */
   const layerRef = useRef(layer);
   layerRef.current = layer;
+  const videoLayer = useVideoLayer();
+  const videoLayerRef = useRef(videoLayer);
+  videoLayerRef.current = videoLayer;
+  /** A video series (one video asset, WP-87): its frames' times, once its index is read. */
+  const [video, setVideo] = useState<{ times: readonly number[]; duration: number } | null>(null);
   /** A transform shown instead of the stored one (the whole picture while cropping, WP-85). */
   const [preview, setPreview] = useState<PictureTransform | null>(null);
   const previewRef = useRef(preview);
@@ -231,8 +258,24 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         return;
       }
       for (const asset of assets) {
-        registerSource(asset.id, { mediaType: asset.meta.mediaType, read: () => read(asset.id) });
+        const { mediaType, format } = asset.meta;
+        registerSource(asset.id, {
+          mediaType,
+          read: () => read(asset.id),
+          ...(asset.meta.video && {
+            video: {
+              format: format === "webm" ? "webm" : "mp4",
+              size: asset.size ?? 0,
+              read: (start: number, end: number) => read(asset.id, start, end),
+            },
+          }),
+        });
       }
+      // A video's index (its frames' times) is read before its first frame is shown.
+      const videoId = assets.length === 1 && assets[0]?.meta.video ? assets[0].id : undefined;
+      const track = videoId ? await videoTrackOf(videoId) : undefined;
+      if (track) await decoderConfig(track);
+      if (closed) return;
       const engine = renderingEngine();
       engine.enableElement({
         viewportId,
@@ -369,11 +412,21 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       });
       listen(host, Enums.Events.CAMERA_MODIFIED, update);
       listen(host, Enums.Events.VOI_MODIFIED, update);
-      /** Tells the workspace which image of the open series is on screen. */
+      /** Tells the workspace which image (and a video's frame) of the open series is on screen. */
       const publish = () => {
         const shapes = layerRef.current;
-        const assetId = images[viewport.getCurrentImageIdIndex()]?.assetId;
+        const index = viewport.getCurrentImageIdIndex();
+        const assetId = images[index]?.assetId;
         if (assetId) shapes?.onImage?.(target.id, assetId);
+        if (assetId && track) {
+          videoLayerRef.current?.onFrame?.({
+            seriesId: target.id,
+            assetId,
+            frame: index,
+            time: track.times[index] ?? 0,
+            times: track.times,
+          });
+        }
       };
       /** The image a linked move asked for, so arriving there is not sent back. */
       let followed: number | undefined;
@@ -394,7 +447,8 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         if (imageIds.includes(event.detail?.imageId)) setLoadFailed(true);
       }) as EventListener);
 
-      await viewport.setStack(imageIds, Math.floor((imageIds.length - 1) / 2));
+      // A video starts at its first frame, other stacks in their middle.
+      await viewport.setStack(imageIds, track ? 0 : Math.floor((imageIds.length - 1) / 2));
       if (closed) return;
       present(true);
       viewport.render();
@@ -404,6 +458,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       )?.modality as string | undefined;
       update();
       setStatus({ kind: "ready", modality });
+      if (track) setVideo({ times: track.times, duration: track.duration });
       exposeViewer(target.id, viewport, imageIds, host);
       if (link) {
         joined = link.join((point, fraction) => {
@@ -420,6 +475,7 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         leave = () => joined?.leave();
       }
       const half = stackHalfSpacing(assets);
+      const annotated = new Map<number, ReadonlySet<number>>();
       // Voxel selectors need the series' canonical geometry: DICOM stacks that form a volume.
       const layout = dicomVolume(assets);
       const volume = layout.ok ? layout.geometry : null;
@@ -442,6 +498,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
             size: [data.dimensions[0], data.dimensions[1]],
           };
         },
+        // A video's annotated frames at a task's annotation frame rate (WP-87).
+        ...(track && {
+          annotationFrame: (frame: number, rate: number) => {
+            let frames = annotated.get(rate);
+            if (!frames) {
+              frames = new Set(annotationFrames(track.times, rate));
+              annotated.set(rate, frames);
+            }
+            return frames.has(frame);
+          },
+        }),
         // Images with a pixel spacing measure in millimetres; pictures in pixels (WP-83).
         millimetres: () => {
           const image = images[viewport.getCurrentImageIdIndex()];
@@ -468,11 +535,17 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     })().catch((error: unknown) => {
       if (closed) return;
       console.error(error);
-      setStatus({ kind: "error", message: "failed" });
+      if (error instanceof VideoError && error.code === "no-webcodecs") {
+        setStatus({ kind: "error", message: "noWebcodecs" });
+      } else if (error instanceof VideoError && error.code === "codec") {
+        const codec = assets[0]?.meta.video?.codec ?? "";
+        setStatus({ kind: "codec", codec });
+      } else setStatus({ kind: "error", message: "failed" });
     });
 
     return () => {
       closed = true;
+      setVideo(null);
       presentRef.current = () => {};
       leave();
       setShapeView(null);
@@ -518,6 +591,22 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
     const index = images.findIndex(({ assetId }) => assetId === requested);
     if (index >= 0) void viewport.setImageIdIndex(index);
   }, [ready, requested, assets]);
+
+  // The workspace asks the player for a frame (a temporal annotation's start, WP-87).
+  const seek = videoLayer?.seek?.seriesId === target.id ? videoLayer.seek : undefined;
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!ready || !seek || !viewport || !video) return;
+    const frame = Math.min(Math.max(0, seek.frame), video.times.length - 1);
+    if (viewport.getCurrentImageIdIndex() !== frame) void viewport.setImageIdIndex(frame);
+  }, [ready, seek?.nonce, video]);
+
+  /** Shows a video frame, resolving once it is on screen. */
+  const goToFrame = useCallback(async (frame: number) => {
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.getCurrentImageIdIndex() === frame) return;
+    await viewport.setImageIdIndex(frame);
+  }, []);
 
   const selectTool = (next: Tool) => {
     const toolGroupId = toolGroupRef.current;
@@ -727,7 +816,18 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
         onPreview={setPreview}
       />
       <ShapeKeys seriesId={target.id} drafts={drafts} enabled={controls} />
-      {ready && <Overlays overlay={overlay} />}
+      {ready && <Overlays overlay={overlay} video={video !== null} />}
+      {ready && video && (
+        <VideoBar
+          times={video.times}
+          duration={video.duration}
+          frame={overlay.index}
+          go={goToFrame}
+          {...(videoLayer?.frameRate !== undefined && { frameRate: videoLayer.frameRate })}
+          controls={active}
+          keys={stepping}
+        />
+      )}
       {ready && loadFailed && (
         <p
           role="alert"
@@ -739,6 +839,9 @@ export default function StackViewer({ target, assets, read }: ViewerProps) {
       )}
       {status.kind === "loading" && <Note>{intl.formatMessage(messages.loading)}</Note>}
       {status.kind === "error" && <Note alert>{intl.formatMessage(messages[status.message])}</Note>}
+      {status.kind === "codec" && (
+        <Note alert>{intl.formatMessage(codecMessage, { codec: status.codec })}</Note>
+      )}
     </div>
   );
 }
@@ -767,9 +870,11 @@ export function pixelValue(
   return image.preScale?.scaled ? stored : stored * (image.slope ?? 1) + (image.intercept ?? 0);
 }
 
-function Overlays({ overlay }: { overlay: Overlay }) {
+function Overlays({ overlay, video }: { overlay: Overlay; video: boolean }) {
   const intl = useIntl();
   const { index, count, voi, scale, edges } = overlay;
+  // A video's place is in its player's bar.
+  if (video) return null;
   const text =
     "pointer-events-none absolute font-mono text-xs text-white/85 [text-shadow:0_0_2px_black]";
   return (

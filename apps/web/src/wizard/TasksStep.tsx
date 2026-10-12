@@ -65,6 +65,12 @@ const messages = defineMessages({
   modality: { id: "wizard.tasks.modality", defaultMessage: "Modality" },
   regionOf: { id: "wizard.tasks.regionOf", defaultMessage: "Regions of" },
   readers: { id: "wizard.tasks.readers", defaultMessage: "Readers per item" },
+  frameRate: { id: "wizard.tasks.frameRate", defaultMessage: "Annotation frame rate" },
+  frameRateText: {
+    id: "wizard.tasks.frameRateText",
+    defaultMessage:
+      "Frames per second readers annotate on each video, for example 1; the player steps between them. Empty: every frame.",
+  },
   readersText: {
     id: "wizard.tasks.readersText",
     defaultMessage: "Each reader keeps their own annotation; 1 to 20.",
@@ -179,6 +185,13 @@ function regionTargets(draft: Draft, self: string) {
   );
 }
 
+/** Whether a modality entry holds videos (its plugin's selectors include media time, WP-87). */
+function isVideoEntry(draft: Draft, id: string | undefined): boolean {
+  const entry = draft.modalities.find((candidate) => candidate.id === id);
+  const plugin = entry && registry.modality(entry.plugin);
+  return plugin?.descriptor.coordinateSpaces.includes("media-time") ?? false;
+}
+
 /** Moves `task` to `level`, keeping its binding when it still fits and picking one otherwise. */
 function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
   task.level = level;
@@ -202,6 +215,7 @@ function bind(draft: Draft, task: DraftTask, level: TaskLevel): void {
     delete task.modality;
     delete task.regionOf;
   }
+  if (!isVideoEntry(draft, task.modality)) delete task.frameRate;
 }
 
 /** A new task's level: series with a fitting modality entry if it can, else patient, else any. */
@@ -382,8 +396,9 @@ function TaskFields({
             value={entries.some((e) => e.id === task.modality) ? (task.modality ?? null) : null}
             onChange={(key) =>
               key !== null &&
-              update((t) => {
+              update((t, d) => {
                 t.modality = String(key);
+                if (!isVideoEntry(d, t.modality)) delete t.frameRate;
               })
             }
             isRequired
@@ -397,6 +412,25 @@ function TaskFields({
             ))}
           </Select>
         )}
+        {(task.level === "series" || task.level === "asset") &&
+          isVideoEntry(draft, task.modality) && (
+            <NumberField
+              label={intl.formatMessage(messages.frameRate)}
+              description={intl.formatMessage(messages.frameRateText)}
+              value={task.frameRate ?? Number.NaN}
+              onChange={(rate) =>
+                update((t) => {
+                  if (Number.isNaN(rate) || rate <= 0) delete t.frameRate;
+                  else t.frameRate = rate;
+                })
+              }
+              minValue={0.001}
+              maxValue={1000}
+              formatOptions={{ maximumFractionDigits: 3 }}
+              className="w-56"
+              data-guide="task-frame-rate"
+            />
+          )}
         {task.level === "region" && (
           <Select
             label={intl.formatMessage(messages.regionOf)}

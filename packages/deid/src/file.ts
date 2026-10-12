@@ -33,12 +33,17 @@ export interface ImageDeidResult extends FileDeidResult {
 const EXTENSIONS: readonly (readonly [string, string])[] = [
   ["nii.gz", "nii.gz"],
   ["jpeg", "jpeg"],
+  ["webm", "webm"],
   ["nhdr", "nrrd"],
   ["nrrd", "nrrd"],
   ["dcm", "dcm"],
   ["nii", "nii"],
   ["png", "png"],
   ["jpg", "jpg"],
+  ["mp4", "mp4"],
+  ["m4v", "mp4"],
+  ["mov", "mov"],
+  ["mkv", "mkv"],
 ];
 
 /**

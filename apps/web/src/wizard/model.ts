@@ -53,6 +53,8 @@ export interface DraftTask extends DraftField {
   assignment?: "open" | "assigned";
   independent?: boolean;
   consensus?: ConsensusRule;
+  /** Annotation frame rate on videos (WP-87). */
+  frameRate?: number;
 }
 
 /** A processor entry (spec §10): its descriptor, keys and token come with its registration. */

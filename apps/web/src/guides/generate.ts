@@ -88,6 +88,9 @@ export function taskSteps(
       entry.trigger === "interactive" && (entry.outputs ?? []).some((o) => o.task === task.id),
   );
   const assist = assisted ? step("assist", [message("task.assist")], { within }) : [];
+  // Tasks on videos with an annotation frame rate (WP-87) say which frames they annotate.
+  const frames =
+    task.frameRate !== undefined ? [message("task.frameRate", { rate: task.frameRate })] : [];
 
   if (type?.shape) {
     const geometry = type.shape.geometry.toLowerCase();
@@ -103,7 +106,7 @@ export function taskSteps(
               label: nameOf(text, label.name, label.id),
               key: key(index === 0 ? keys.tool : undefined),
             }),
-            ...(index === 0 ? [...guideline, ...required] : []),
+            ...(index === 0 ? [...frames, ...guideline, ...required] : []),
             ...plain(text, labelGuides.get(label.id)),
           ],
           { within, title },
@@ -178,8 +181,14 @@ export function taskSteps(
       ? "task.relation"
       : type?.id.startsWith("ygg.attachment.")
         ? "task.attachment"
-        : undefined;
-  if (special) return step(within, [message(special), ...required, ...guideline], { title });
+        : type?.id === "ygg.temporal.interval"
+          ? "task.interval"
+          : type?.id === "ygg.temporal.frame-tag"
+            ? "task.frameTag"
+            : undefined;
+  if (special) {
+    return step(within, [message(special), ...frames, ...required, ...guideline], { title });
+  }
   const keysOf = type?.numberKeys;
   const count = keysOf
     ? Math.min(
@@ -264,6 +273,8 @@ export function workspaceTour(options: WorkspaceTourOptions): Tour {
     ...step("workspace-viewer", [message("workspace.viewer")]),
     // Shown only on a picture, to members who may upload (WP-85).
     ...step("stack-picture", [message("workspace.picture")]),
+    // Shown only on a video (WP-87).
+    ...step("video-bar", [message("workspace.video")]),
     ...step("workspace-task-panel", [
       message("workspace.tasks"),
       ...(canWrite ? [] : [message("workspace.readOnly")]),

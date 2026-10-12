@@ -788,3 +788,32 @@ def test_reference_types_columns() -> None:
     assert native.asset_suffix(meta) == ".pdf"
     assert native.asset_suffix({**meta, "mediaType": "application/x-unknown"}) == ".bin"
     assert native.asset_references({"files": [stored]}) == {a: None}
+
+
+def test_temporal_types_columns() -> None:
+    """WP-87: intervals and frame tags in the task tables, and videos' suffixes."""
+    from yggdrasil_processor.export import native, tables
+
+    config = {"labels": [{"id": "cut", "name": "Cutting", "color": "#E5484D"}]}
+    names = {"cut": "Cutting"}
+    interval = {"label": "cut", "start": 10, "end": 20, "startTime": 1, "endTime": 2}
+    columns = tables.answer_columns(None, "ygg.temporal.interval@1", config)
+    assert [c.name for c in columns] == ["intervals.count", "intervals"]
+    values = tables.answer_values(
+        None, "ygg.temporal.interval@1", config, {"intervals": [interval]}, names
+    )
+    assert values == {"intervals.count": 1, "intervals": [{**interval, "name": "Cutting"}]}
+    tag = {"label": "cut", "frame": 3, "time": 0.3}
+    tags = tables.answer_values(None, "ygg.temporal.frame-tag@1", config, {"tags": [tag]}, names)
+    assert tags == {"tags.count": 1, "tags": [{**tag, "name": "Cutting"}]}
+    empty = tables.finish_values(
+        tables.answer_values(None, "ygg.temporal.frame-tag@1", config, None, names),
+        tables.answer_columns(None, "ygg.temporal.frame-tag@1", config),
+    )
+    assert empty == {"tags.count": None, "tags": None}
+    assert native.asset_suffix({"kind": "asset", "format": "mp4", "mediaType": "video/mp4"}) == (
+        ".mp4"
+    )
+    assert native.asset_suffix({"kind": "asset", "format": "webm", "mediaType": "video/webm"}) == (
+        ".webm"
+    )

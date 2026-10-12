@@ -1,0 +1,62 @@
+{
+  "manifestVersion": 1,
+  "modalities": [
+    {
+      "id": "laparoscopy",
+      "plugin": "ygg.video@1",
+      "name": "Laparoscopy",
+      "formats": ["mp4", "webm"],
+      "deid": {
+        "profile": "strip-metadata"
+      },
+      "layout": "player"
+    }
+  ],
+  "structure": {
+    "requiredSeries": [
+      {
+        "modality": "laparoscopy"
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "phases",
+      "name": "Surgical phases",
+      "type": "ygg.temporal.interval@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "config": {
+        "labels": [
+          {
+            "id": "dissection",
+            "name": "Dissection",
+            "color": "#E5484D"
+          },
+          {
+            "id": "suturing",
+            "name": "Suturing",
+            "color": "#0091FF"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tools",
+      "name": "Instruments",
+      "type": "ygg.geometry.box@1",
+      "level": "series",
+      "modality": "laparoscopy",
+      "frameRate": 0,
+      "config": {
+        "labels": [
+          {
+            "id": "grasper",
+            "name": "Grasper",
+            "color": "#30A46C"
+          }
+        ]
+      }
+    }
+  ]
+}

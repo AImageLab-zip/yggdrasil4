@@ -253,4 +253,6 @@ export interface ViewerData {
 export interface ViewerAsset {
   readonly id: string;
   readonly meta: AssetMeta;
+  /** Plaintext bytes, where the host knows them: videos are read by range (WP-87). */
+  readonly size?: number;
 }

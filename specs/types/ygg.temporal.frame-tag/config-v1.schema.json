@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ygg:schema:types:ygg.temporal.frame-tag:config:1",
+  "title": "TemporalFrameTagConfig",
+  "description": "Task configuration of `ygg.temporal.frame-tag@1`: the labels a reader tags single frames of a video with (events, key frames).",
+  "type": "object",
+  "required": ["labels"],
+  "properties": { "labels": { "$ref": "urn:ygg:schema:common:1#/$defs/labels" } },
+  "additionalProperties": false
+}

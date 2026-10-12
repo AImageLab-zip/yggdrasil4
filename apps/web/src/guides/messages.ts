@@ -676,6 +676,21 @@ const generated = defineMessages({
     defaultMessage:
       "Attach files such as reports or archives. Each file is encrypted on this device before it is uploaded and is never opened by the platform; Download decrypts it here again.",
   },
+  "guide.task.interval": {
+    id: "guide.task.interval",
+    defaultMessage:
+      "Mark runs of frames of the video: pick a label, step to the first frame, Start an interval here, then step to its last frame and End here. Each interval autosaves; its arrows go to its start and end.",
+  },
+  "guide.task.frameTag": {
+    id: "guide.task.frameTag",
+    defaultMessage:
+      "Tag single frames of the video: pick a label, step to the frame, then Tag this frame. Each tag autosaves.",
+  },
+  "guide.task.frameRate": {
+    id: "guide.task.frameRate",
+    defaultMessage:
+      "This task annotates {rate} {rate, plural, one {frame} other {frames}} per second: ← and → step between those frames, and shapes go only on them.",
+  },
   "guide.task.required": {
     id: "guide.task.required",
     defaultMessage: "Required before the section can be submitted.",
@@ -815,6 +830,11 @@ const generated = defineMessages({
     id: "guide.workspace.picture",
     defaultMessage:
       "Crop, mirror or rotate this picture for every reader. The stored image is unchanged and shapes keep their place on it.",
+  },
+  "guide.workspace.video": {
+    id: "guide.workspace.video",
+    defaultMessage:
+      "The video player: Space plays and pauses, ↑ and ↓ step one frame, ← and → step between the frames the tasks annotate, and the bar below seeks. Frames are decoded on this device.",
   },
   "guide.workspace.tasks": {
     id: "guide.workspace.tasks",

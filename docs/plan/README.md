@@ -214,7 +214,7 @@ The rest of Phase 2, in order (one WP per session, `/wp` picks the first availab
 | [84](wp-84-ontology-relations.md) | Ontology terms, relations and attachments (item 13) | 83 | M | done-with-followups |
 | [85](wp-85-photo-transforms.md) | Photo editing: crop, mirror, rotate (item 20) | 83 | S | done-with-followups |
 | [86](wp-86-interactive-processors.md) | Interactive processors (click-to-segment) (item 24) | 79 | L | done-with-followups |
-| [87](wp-87-video.md) | Video: frame-accurate annotation (item 8) | 83 | L | todo |
+| [87](wp-87-video.md) | Video: frame-accurate annotation (item 8) | 83 | L | partial |
 | [88](wp-88-slides.md) | Whole-slide images (item 7, item 20) | 83 | L | todo |
 | [89](wp-89-ultrasound.md) | Ultrasound stills and cine loops (item 9) | 87 | M | todo |
 | [90](wp-90-meshes.md) | Surface meshes (item 10) | 83 | M | todo |

@@ -666,6 +666,7 @@ export interface AssetMeta {
   mediaType: string;
   dicom?: DicomAssetStructure;
   image?: ImageAssetStructure;
+  video?: VideoAssetStructure;
 }
 /**
  * What a viewer needs to place a DICOM instance in its series without downloading it (specs/geometry/volume-v1.md §3).
@@ -751,6 +752,29 @@ export interface ImageAssetStructure {
    * The EXIF orientation (1–8) read before de-identification removed it; viewers apply it. 1 when absent.
    */
   orientation?: number;
+}
+/**
+ * Structure of an MP4 or WebM video's video track (the first one), read from its container at ingest. Frames are numbered from 0 in presentation order; pixel selectors' `frame` and temporal annotations name them.
+ */
+export interface VideoAssetStructure {
+  width: number;
+  height: number;
+  /**
+   * The track's codec as a WebCodecs codec string, for example `avc1.64001f` or `vp09.00.10.08`.
+   */
+  codec: string;
+  /**
+   * Number of frames of the track.
+   */
+  frames: number;
+  /**
+   * Duration of the track in seconds, from the start of its first frame to the end of its last.
+   */
+  duration: number;
+  /**
+   * Average frames per second (`frames` / `duration`).
+   */
+  frameRate?: number;
 }
 /**
  * How a series was de-identified (spec §4, §7). The uploader's client writes it and the server stores it as plaintext with the series; the server cannot check it against the ciphertext.
@@ -1292,6 +1316,10 @@ export interface Task {
    * ID of the modality entry the task binds to. Required at the series and asset levels.
    */
   modality?: LocalId;
+  /**
+   * Annotation frame rate of a task on videos: how many frames per second readers annotate. Frame k of the annotated frames is the first frame whose presentation time is at or after k / `frameRate` seconds; the player steps between them and shapes are drawn only on them. Every frame when absent.
+   */
+  frameRate?: number;
   /**
    * ID of the task whose annotations a region-level task targets.
    */
@@ -2956,6 +2984,74 @@ export interface LabelmapSegment {
  * Task configuration of `ygg.segmentation.labelmap@1`. Multi-label labelmap stored as an encrypted NIfTI asset aligned with the target's volume geometry (specs/geometry/volume-v1.md).
  */
 export interface SegmentationLabelmapConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.temporal.frame-tag@1`, carried in the encrypted payload: the reader's tagged frames of a video. One annotation per reader and target holds all their tags of the task; a frame may carry several labels, each once.
+ */
+export interface TemporalFrameTagBody {
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  tags: [TemporalFrameTag, ...TemporalFrameTag[]];
+}
+export interface TemporalFrameTag {
+  /**
+   * ID of the label.
+   */
+  label: LocalId;
+  /**
+   * The tagged frame, from 0 in presentation order.
+   */
+  frame: number;
+  /**
+   * Presentation time of `frame` in seconds from the track's first frame.
+   */
+  time: number;
+}
+/**
+ * Task configuration of `ygg.temporal.frame-tag@1`: the labels a reader tags single frames of a video with (events, key frames).
+ */
+export interface TemporalFrameTagConfig {
+  labels: Labels;
+}
+/**
+ * Annotation body of `ygg.temporal.interval@1`, carried in the encrypted payload: the reader's intervals of a video, each a label and a run of frames. One annotation per reader and target holds all their intervals of the task. Frames are numbered from 0 in presentation order (`data/entity-meta-v1` `video`); intervals of one label may overlap those of another.
+ */
+export interface TemporalIntervalBody {
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  intervals: [TemporalInterval, ...TemporalInterval[]];
+}
+export interface TemporalInterval {
+  /**
+   * ID of the label.
+   */
+  label: LocalId;
+  /**
+   * The interval's first frame.
+   */
+  start: number;
+  /**
+   * The interval's last frame (inclusive), at or after `start`.
+   */
+  end: number;
+  /**
+   * Presentation time of `start` in seconds from the track's first frame, as the reader's player read it.
+   */
+  startTime: number;
+  /**
+   * Presentation time of `end` in seconds.
+   */
+  endTime: number;
+}
+/**
+ * Task configuration of `ygg.temporal.interval@1`: the labels of a video's intervals (phases, events), each a run of frames.
+ */
+export interface TemporalIntervalConfig {
   labels: Labels;
 }
 /**

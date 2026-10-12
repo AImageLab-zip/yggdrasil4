@@ -160,8 +160,9 @@ export function initialConfig(type: string): Record<string, unknown> | undefined
     case "ygg.relation.link@1":
       return { relations: [empty("relation-1")] };
     default:
-      // Every geometry type's config is a list of labels (WP-83 added nine).
-      return type.startsWith("ygg.geometry.")
+      // Every geometry type's config is a list of labels (WP-83 added nine), and so are the
+      // temporal types' (WP-87).
+      return type.startsWith("ygg.geometry.") || type.startsWith("ygg.temporal.")
         ? { labels: [{ ...empty("label-1"), color: LABEL_PALETTE[0] }] }
         : undefined;
   }

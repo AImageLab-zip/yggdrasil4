@@ -12,6 +12,8 @@
  *   the instance again.
  * - PNG and JPEG: decoded with `ImageDecoder` (`decode.ts`) into an image object, with this
  *   module's metadata provider describing its pixels.
+ * - MP4 and WebM videos (WP-87): each frame (`?frame=<n>`, from 1) decoded with WebCodecs
+ *   (`video.ts`) from samples read by range, described like a picture.
  */
 import { cache, Enums, imageLoader, metaData, type Types, utilities } from "@cornerstonejs/core";
 import { prefetchPart10Instance, wadouri } from "@cornerstonejs/dicom-image-loader";
@@ -19,6 +21,7 @@ import { Enums as MetadataEnums, utilities as metadataUtilities } from "@corners
 import type { AssetMeta } from "@yggdrasil/specs";
 import { type DecodedImage, decodeImage } from "./decode.ts";
 import type { StackImage } from "./stack.ts";
+import { VideoFrames, type VideoSource } from "./video.ts";
 
 export const SCHEME = "ygg";
 
@@ -32,6 +35,8 @@ export interface ImageSource {
    * loader describes its image plane from it, so a volume can be laid out first (WP-19).
    */
   readonly dicom?: AssetMeta["dicom"];
+  /** A video's container and ranged reader: its frames are decoded from samples read by range. */
+  readonly video?: VideoSource;
 }
 
 export const baseImageId = (assetId: string) => `${SCHEME}:${assetId}`;
@@ -53,6 +58,8 @@ const pictures = new Map<string, Record<string, unknown>>();
 const decodes = new Map<string, { readonly frames: Set<number>; running: number }>();
 /** Instances whose pixel data was dropped from the metadata store once decoded. */
 const released = new Set<string>();
+/** Each video's decoder, by asset. */
+const videos = new Map<string, VideoFrames>();
 
 /** Makes `assetId` loadable; a viewer calls this before showing its images. */
 export function registerSource(assetId: string, source: ImageSource): void {
@@ -65,6 +72,8 @@ export function registerSource(assetId: string, source: ImageSource): void {
  */
 export function releaseAsset(assetId: string, imageIds: readonly string[]): void {
   sources.delete(assetId);
+  videos.get(assetId)?.close();
+  videos.delete(assetId);
   instances.delete(assetId);
   naturalized.delete(assetId);
   decodes.delete(assetId);
@@ -89,6 +98,8 @@ export function uncacheImage(imageId: string): void {
 /** Forgets every asset (the keys locked). */
 export function releaseAll(): void {
   sources.clear();
+  for (const frames of videos.values()) frames.close();
+  videos.clear();
   instances.clear();
   naturalized.clear();
   decodes.clear();
@@ -195,6 +206,27 @@ async function loadDicom(imageId: string, options: Record<string, unknown>) {
     decoding.running--;
     if (decodes.get(assetId) === decoding) releasePixels(assetId);
   }
+}
+
+/** A video's decoder, made on first use. */
+function videoFrames(assetId: string): VideoFrames {
+  let frames = videos.get(assetId);
+  if (!frames) {
+    const video = source(assetId).video;
+    if (!video) throw new Error(`asset ${assetId} is not a video`);
+    frames = new VideoFrames(video);
+    videos.set(assetId, frames);
+  }
+  return frames;
+}
+
+/** A video's track (frame times, size, codec), read from its container's index. */
+export const videoTrackOf = (assetId: string) => videoFrames(assetId).track;
+
+async function loadVideoFrame(imageId: string): Promise<Types.IImage> {
+  const decoded = await videoFrames(assetOf(imageId)).frame((frameOf(imageId) ?? 1) - 1);
+  pictures.set(imageId, pictureModules(decoded));
+  return pictureImage(imageId, decoded);
 }
 
 async function loadPicture(imageId: string): Promise<Types.IImage> {
@@ -309,7 +341,11 @@ export function registerYggLoader(): void {
   imageLoader.registerImageLoader(SCHEME, (imageId, options) => {
     const { mediaType } = source(assetOf(imageId));
     const promise =
-      mediaType === "application/dicom" ? loadDicom(imageId, options ?? {}) : loadPicture(imageId);
+      mediaType === "application/dicom"
+        ? loadDicom(imageId, options ?? {})
+        : mediaType.startsWith("video/")
+          ? loadVideoFrame(imageId)
+          : loadPicture(imageId);
     return { promise };
   });
   metaData.addProvider((type: string, imageId: string) => {

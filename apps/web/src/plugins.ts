@@ -7,9 +7,11 @@ import { classificationTypes } from "@yggdrasil/annotation-classification";
 import { geometryTypes } from "@yggdrasil/annotation-geometry";
 import { referenceTypes } from "@yggdrasil/annotation-references";
 import { segmentationTypes } from "@yggdrasil/annotation-segmentation";
+import { temporalTypes } from "@yggdrasil/annotation-temporal";
 import { valueTypes } from "@yggdrasil/annotation-values";
 import { forms } from "@yggdrasil/modality-forms";
 import { image2d } from "@yggdrasil/modality-image2d";
+import { video } from "@yggdrasil/modality-video";
 import { volume } from "@yggdrasil/modality-volume";
 import { PluginRegistry } from "@yggdrasil/plugin-api";
 import { withStubIngest } from "./upload/stub/stub.ts";
@@ -18,7 +20,7 @@ import { withStubIngest } from "./upload/stub/stub.ts";
 const stub = import.meta.env.VITE_YGG_STUB_INGEST === "1";
 
 export const registry = new PluginRegistry();
-for (const modality of [volume, image2d, forms]) {
+for (const modality of [volume, image2d, video, forms]) {
   registry.registerModality(stub && modality !== forms ? withStubIngest(modality) : modality);
 }
 for (const type of [
@@ -27,6 +29,7 @@ for (const type of [
   ...geometryTypes,
   ...segmentationTypes,
   ...referenceTypes,
+  ...temporalTypes,
 ]) {
   registry.registerAnnotationType(type);
 }

@@ -17,6 +17,8 @@ import {
   type SequenceName,
   ShapeLayerContext,
   UndoStack,
+  type VideoLayer,
+  VideoLayerContext,
   ViewerSlot,
   WorkspaceShell,
 } from "@yggdrasil/viewer-shell";
@@ -29,6 +31,7 @@ import { apiBackend, reviewBackend, syncIo } from "../annotate/backend.ts";
 import { calibrationOf, storeCalibration } from "../annotate/calibration.ts";
 import { labelmapSelector, useWorkspaceLabelmaps } from "../annotate/labelmaps.ts";
 import { useAutosaveLifecycle } from "../annotate/lifecycle.ts";
+import { annotationFrameRate, PlayerPosition } from "../annotate/player.ts";
 import { ReviewDrafts } from "../annotate/reviews.ts";
 import { AnnotationSession } from "../annotate/session.ts";
 import { useWorkspaceShapes } from "../annotate/shapes.ts";
@@ -38,7 +41,7 @@ import { hasAssetTasks, pathOf, sectionsOf } from "../annotate/tasks.ts";
 import { storeTransform, transformOf } from "../annotate/transform.ts";
 import { ApiError } from "../api/client.ts";
 import { meQuery } from "../auth/session.ts";
-import { assetLoader, seriesAssetsQuery } from "../data/assets.ts";
+import { assetGeometry, assetLoader, seriesAssetsQuery } from "../data/assets.ts";
 import type { ProjectIndex, StudyEntry } from "../data/projectIndex.ts";
 import { projectIndexQuery } from "../data/sync.ts";
 import { errorMessage } from "../errors.ts";
@@ -297,7 +300,11 @@ function SeriesViewer({
     const rows = new Map(query.data.assets.map(({ row }) => [row.id, row]));
     const loader = assetLoader(projectId);
     return {
-      assets: query.data.assets.map(({ row, meta }) => ({ id: row.id, meta })),
+      assets: query.data.assets.map(({ row, meta }) => ({
+        id: row.id,
+        meta,
+        ...plaintextSize(row),
+      })),
       read: (assetId, start, end) => {
         const row = rows.get(assetId);
         if (!row) return Promise.reject(new Error(`asset ${assetId} is not in this series`));
@@ -442,6 +449,15 @@ function TopBar({
       <AccountMenu compact />
     </>
   );
+}
+
+/** An asset's plaintext size from its container's (none for a row that is not a container). */
+function plaintextSize(row: Parameters<typeof assetGeometry>[0]): { size?: number } {
+  try {
+    return { size: assetGeometry(row).plaintextLength };
+  } catch {
+    return {};
+  }
 }
 
 type WorkspaceSearch = { item?: string; asset?: string; volume?: number; form?: UrlFormFilters };
@@ -593,6 +609,30 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
   const shapeLayer = assist.shownShape
     ? { ...shapes.layer, shapes: [...shapes.layer.shapes, assist.shownShape] }
     : shapes.layer;
+  // Videos (WP-87): the player's position for temporal fields, the frames it steps between.
+  const [player] = useState(() => new PlayerPosition());
+  const [seek, setSeek] = useState<VideoLayer["seek"]>();
+  const seriesId = series?.id;
+  useEffect(() => {
+    player.set(null);
+    setSeek(undefined);
+  }, [player, seriesId]);
+  const frameRate = annotationFrameRate(manifest, series?.modality, shapes.tool?.taskId);
+  const videoLayer = useMemo(
+    (): VideoLayer => ({
+      ...(frameRate !== undefined && { frameRate }),
+      ...(seek && { seek }),
+      onFrame: (position) => player.set(position),
+    }),
+    [frameRate, seek, player],
+  );
+  const media = useMemo(
+    () =>
+      player.services(seriesId, (frame) => {
+        if (seriesId) setSeek({ seriesId, frame, nonce: Date.now() });
+      }),
+    [player, seriesId],
+  );
   // Background sync: every device draft of the project reaches the server, after unlocking (the
   // workspace mounts with the keys) and when the connection comes back.
   const runSync = () => {
@@ -672,62 +712,65 @@ function Workspace({ project, userId }: { project: Project; userId: string }) {
 
   return (
     <ShapeLayerContext.Provider value={shapeLayer}>
-      <LabelmapLayerContext.Provider value={labelmapLayer}>
-        <AssistLayerContext.Provider value={assist.layer}>
-          <AssistContext.Provider value={assist}>
-            <WorkspaceShell
-              header={
-                <TopBar
-                  project={project}
-                  manifest={manifest}
+      <VideoLayerContext.Provider value={videoLayer}>
+        <LabelmapLayerContext.Provider value={labelmapLayer}>
+          <AssistLayerContext.Provider value={assist.layer}>
+            <AssistContext.Provider value={assist}>
+              <WorkspaceShell
+                header={
+                  <TopBar
+                    project={project}
+                    manifest={manifest}
+                    index={index.data}
+                    located={located}
+                  />
+                }
+                worklist={worklist}
+                taskPanel={
+                  <TaskPanel
+                    project={project}
+                    userId={userId}
+                    manifest={manifest}
+                    registry={registry}
+                    item={open}
+                    summary={<ItemSummary located={located} />}
+                    session={session}
+                    sync={sync}
+                    reviews={reviews}
+                    mode={mode}
+                    onModeChange={setMode}
+                    onOpen={openQueued}
+                    onOpenItem={(id) => void navigate({ search: { item: id } })}
+                    queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
+                    onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
+                    shapes={shapes}
+                    labelmaps={labelmaps}
+                    media={media}
+                  />
+                }
+                // Undo follows annotations by key, so it stays across the images of an item.
+                undoScope={item ?? ""}
+                undo={undo}
+                onGuide={() => startGuide()}
+              >
+                <ViewerArea
+                  projectId={project.id}
                   index={index.data}
                   located={located}
+                  entries={entries}
+                  volume={volume}
+                  onVolume={(next) =>
+                    void navigate({
+                      search: { item, asset, ...(next > 0 && { volume: next }) },
+                      replace: true,
+                    })
+                  }
                 />
-              }
-              worklist={worklist}
-              taskPanel={
-                <TaskPanel
-                  project={project}
-                  userId={userId}
-                  manifest={manifest}
-                  registry={registry}
-                  item={open}
-                  summary={<ItemSummary located={located} />}
-                  session={session}
-                  sync={sync}
-                  reviews={reviews}
-                  mode={mode}
-                  onModeChange={setMode}
-                  onOpen={openQueued}
-                  onOpenItem={(id) => void navigate({ search: { item: id } })}
-                  queueAfter={queued && queued.target === onScreen ? queued.after : undefined}
-                  onAsset={(id) => void navigate({ search: { item, asset: id, volume } })}
-                  shapes={shapes}
-                  labelmaps={labelmaps}
-                />
-              }
-              // Undo follows annotations by key, so it stays across the images of an item.
-              undoScope={item ?? ""}
-              undo={undo}
-              onGuide={() => startGuide()}
-            >
-              <ViewerArea
-                projectId={project.id}
-                index={index.data}
-                located={located}
-                entries={entries}
-                volume={volume}
-                onVolume={(next) =>
-                  void navigate({
-                    search: { item, asset, ...(next > 0 && { volume: next }) },
-                    replace: true,
-                  })
-                }
-              />
-            </WorkspaceShell>
-          </AssistContext.Provider>
-        </AssistLayerContext.Provider>
-      </LabelmapLayerContext.Provider>
+              </WorkspaceShell>
+            </AssistContext.Provider>
+          </AssistLayerContext.Provider>
+        </LabelmapLayerContext.Provider>
+      </VideoLayerContext.Provider>
     </ShapeLayerContext.Provider>
   );
 }

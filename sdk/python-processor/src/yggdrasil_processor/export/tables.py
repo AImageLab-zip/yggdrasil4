@@ -137,7 +137,14 @@ def answer_columns(
     if family == "ygg.attachment.file":
         b = base or "files"
         return [Column(f"{b}.count", "integer"), Column(b, "json")]
+    if family in _TEMPORAL:
+        b = base or _TEMPORAL[family]
+        return [Column(f"{b}.count", "integer"), Column(b, "json")]
     return [Column(base or "body", "json")]
+
+
+_TEMPORAL = {"ygg.temporal.interval": "intervals", "ygg.temporal.frame-tag": "tags"}
+"""The temporal types (WP-87) and the body list each keeps: intervals, or tagged frames."""
 
 
 _TERM_PARTS = ("name", "system", "code")
@@ -255,6 +262,17 @@ def answer_values(
                 }
                 for f in files
             ]
+    elif family in _TEMPORAL:
+        b = base or _TEMPORAL[family]
+        items = (
+            [item for item in (body.get(_TEMPORAL[family]) or []) if isinstance(item, Mapping)]
+            if body
+            else []
+        )
+        if body is not None:
+            out[f"{b}.count"] = len(items)
+            # Each interval or tag with its label's name; frames from 0, times in seconds.
+            out[b] = [{**item, "name": names.get(str(item.get("label")))} for item in items]
     else:
         out[base or "body"] = dict(body) if body is not None else None
     return out

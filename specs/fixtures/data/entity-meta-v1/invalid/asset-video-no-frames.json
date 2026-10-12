@@ -1,0 +1,6 @@
+{
+  "kind": "asset",
+  "format": "webm",
+  "mediaType": "video/webm",
+  "video": { "width": 640, "height": 480, "codec": "vp8", "frames": 0, "duration": 1 }
+}

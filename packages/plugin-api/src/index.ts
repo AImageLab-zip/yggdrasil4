@@ -66,8 +66,12 @@ export {
   type AnnotationServices,
   AnnotationServicesContext,
   type LinkableAnnotation,
+  type MediaPosition,
+  type MediaServices,
   type StoredFile,
+  timecode,
   useAnnotationServices,
+  useMediaPosition,
 } from "./services.ts";
 export {
   type AnswerLookup,

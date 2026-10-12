@@ -6,7 +6,7 @@
 import type { AcceptRule, FileProbe } from "@yggdrasil/plugin-api";
 import { dicomLayout, EXPLICIT_LITTLE, IMPLICIT_LITTLE } from "./bare.ts";
 
-export type FileFormat = "dicom" | "nifti" | "nrrd" | "png" | "jpeg";
+export type FileFormat = "dicom" | "nifti" | "nrrd" | "png" | "jpeg" | "mp4" | "webm";
 
 /** What one plugin ingests. */
 export interface IngestConfig {
@@ -29,6 +29,19 @@ export const isDicom = (head: Uint8Array) => ascii(head, 128, 4) === "DICM";
 export const isPng = (head: Uint8Array) => startsWith(head, PNG);
 export const isJpeg = (head: Uint8Array) => startsWith(head, [0xff, 0xd8, 0xff]);
 export const isGzip = (head: Uint8Array) => startsWith(head, [0x1f, 0x8b]);
+/**
+ * An MP4 or QuickTime file: a file type box first, or (older QuickTime files) a movie, media data
+ * or free box first in a file named as a video.
+ */
+export function isMp4({ head, name }: FileProbe): boolean {
+  const type = ascii(head, 4, 4);
+  if (type === "ftyp") return true;
+  return (
+    ["moov", "mdat", "wide", "free", "skip"].includes(type) && /\.(?:mov|mp4|m4v)$/i.test(name)
+  );
+}
+/** A WebM or Matroska file: the EBML magic number. */
+export const isWebm = (head: Uint8Array) => startsWith(head, [0x1a, 0x45, 0xdf, 0xa3]);
 /** An NRRD header, attached or detached (`.nhdr`). */
 export const isNrrd = (head: Uint8Array) => ascii(head, 0, 7) === "NRRD000";
 
@@ -199,6 +212,8 @@ export function acceptRules(config: IngestConfig): AcceptRule[] {
     },
     png: { format: "png", headBytes: 8, matches: ({ head }) => isPng(head) },
     jpeg: { format: "jpeg", headBytes: 3, matches: ({ head }) => isJpeg(head) },
+    mp4: { format: "mp4", headBytes: 8, matches: isMp4 },
+    webm: { format: "webm", headBytes: 4, matches: ({ head }) => isWebm(head) },
   };
   return config.formats.map((format) => rules[format]);
 }

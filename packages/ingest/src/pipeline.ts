@@ -17,11 +17,13 @@ import {
   type DeidResult,
   deidentify,
   deidentifyJpeg,
+  deidentifyMp4,
   deidentifyNifti,
   deidentifyNiftiPair,
   deidentifyNrrd,
   deidentifyPart10,
   deidentifyPng,
+  deidentifyWebm,
   dicomHeaderLength,
   dicomReceipt,
   fileReceipt,
@@ -87,6 +89,19 @@ const MEDIA_TYPES: Readonly<Record<FileFormat, string>> = {
   nrrd: "application/octet-stream",
   png: "image/png",
   jpeg: "image/jpeg",
+  mp4: "video/mp4",
+  webm: "video/webm",
+};
+
+/**
+ * Risks left in the pixels of formats that name none: camera and screen pictures (`photo`) and
+ * videos (`video`: faces, and text an endoscopy tower burns in).
+ */
+const RISK_FLAGS: Partial<Record<FileFormat, readonly string[]>> = {
+  png: ["photo"],
+  jpeg: ["photo"],
+  mp4: ["video"],
+  webm: ["video"],
 };
 
 /**
@@ -271,6 +286,14 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           ...(orientation ? { orientation } : {}),
         };
         return { bytes: result.bytes, changes: result.changes, meta: { ...meta, image } };
+      }
+      case "mp4":
+      case "webm": {
+        const result = format === "mp4" ? await deidentifyMp4(input) : await deidentifyWebm(input);
+        const { width, height, codec, samples, duration } = result.track;
+        const frames = samples.length;
+        const video = { width, height, codec, frames, duration, frameRate: frames / duration };
+        return { bytes: result.bytes, changes: result.changes, meta: { ...meta, video } };
       }
     }
   }
@@ -486,7 +509,7 @@ export function createIngest(config: IngestConfig): IngestPipeline {
           assets: [single.files],
           bytes: single.files.reduce((sum, file) => sum + (files[file]?.size ?? 0), 0),
           label,
-          riskFlags: single.format === "png" || single.format === "jpeg" ? ["photo"] : [],
+          riskFlags: RISK_FLAGS[single.format] ?? [],
         });
       }
       return { series, rejected: rejected.sort((a, b) => a.file - b.file) };

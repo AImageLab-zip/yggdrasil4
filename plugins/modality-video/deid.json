@@ -1,0 +1,10 @@
+{
+  "profiles": [
+    {
+      "id": "strip-metadata",
+      "name": "Strip metadata",
+      "description": "Removes container metadata from MP4 and WebM videos: titles, comments, tags, locations, creation dates, encoder names and attachments. The frames are kept as recorded."
+    }
+  ],
+  "options": []
+}

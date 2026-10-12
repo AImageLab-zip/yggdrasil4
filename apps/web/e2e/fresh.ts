@@ -1032,6 +1032,33 @@ export class FreshProject {
     return JSON.parse(new TextDecoder().decode(plaintext));
   }
 
+  /** The complete source assets of series `seriesId`: opened metadata and plaintext. */
+  async assetsOf(
+    seriesId: string,
+  ): Promise<{ id: string; meta: Record<string, unknown>; bytes: Uint8Array }[]> {
+    const listed = ok(
+      await this.admin.session.api.GET("/v1/projects/{project_id}/assets", {
+        params: { path: { project_id: this.id }, query: { seriesId, limit: 1000 } },
+      }),
+      "listing the series' assets",
+    );
+    const rows = listed.items.filter(
+      (row) => row.role === "source" && row.state === "complete" && row.deletedAt === null,
+    );
+    return Promise.all(
+      rows.map(async (row) => {
+        const key = await this.objectKey(row.id, row.encMeta.sealedKey);
+        const plaintext = openBoundObject(key, fromBase64(row.encMeta.enc), {
+          context: { type: "entity-meta", projectId: this.id, kind: "asset", parentId: seriesId },
+          objectId: row.id,
+          revision: row.encMeta.revision,
+        });
+        const meta = JSON.parse(new TextDecoder().decode(plaintext)) as Record<string, unknown>;
+        return { id: row.id, meta, bytes: await this.readAsset(row.id) };
+      }),
+    );
+  }
+
   /** The plaintext of asset `assetId`, downloaded and decrypted. */
   async readAsset(assetId: string): Promise<Uint8Array> {
     const { api } = this.admin.session;

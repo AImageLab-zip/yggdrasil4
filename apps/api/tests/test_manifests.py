@@ -68,7 +68,7 @@ def test_rules_reject_unknown_builtin_plugins() -> None:
 
 def test_builtin_descriptors_load_and_name_builtin_types() -> None:
     descriptors = contracts.modality_descriptors()
-    assert sorted(descriptors) == ["ygg.forms@1", "ygg.image2d@1", "ygg.volume@1"]
+    assert sorted(descriptors) == ["ygg.forms@1", "ygg.image2d@1", "ygg.video@1", "ygg.volume@1"]
     for descriptor in descriptors.values():
         assert all(contracts.builtin_annotation_type(t) for t in descriptor["annotationTypes"])
     assert not contracts.builtin_annotation_type("ygg.value.number@2")

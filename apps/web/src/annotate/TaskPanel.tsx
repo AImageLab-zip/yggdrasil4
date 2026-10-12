@@ -9,6 +9,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import {
   type AnnotationServices,
   AnnotationServicesContext,
+  type MediaServices,
   type PluginRegistry,
   type ShapeKind,
   type StoredFile,
@@ -202,6 +203,8 @@ export interface TaskPanelProps {
   shapes: WorkspaceShapes;
   /** Labelmap tasks, the brush and the reader's masks (shared with the viewers). */
   labelmaps: WorkspaceLabelmaps;
+  /** The open series' video player, for temporal tasks (WP-87). */
+  media?: MediaServices;
 }
 
 /** Reads a manifest name: opened text, or a placeholder for text this member cannot open. */
@@ -323,6 +326,7 @@ export function TaskPanel({
   onAsset,
   shapes,
   labelmaps,
+  media,
 }: TaskPanelProps) {
   const intl = useIntl();
   const queryClient = useQueryClient();
@@ -880,8 +884,9 @@ export function TaskPanel({
     (): AnnotationServices => ({
       linkable,
       download: (file: StoredFile) => downloadFile(project.id, file),
+      ...(media && { media }),
     }),
-    [linkable, project.id],
+    [linkable, project.id, media],
   );
   const seriesId = item.series?.id;
   const attachFor = (section: Section): ((file: File) => Promise<StoredFile>) | undefined => {

@@ -75,6 +75,10 @@ export interface DrawingTool {
    * ring with the polygon gestures, and the viewer hands the polygon with its new hole to `cut`.
    */
   readonly hole?: string;
+  /**
+   * The task's annotation frame rate on videos (WP-87): shapes go only on its annotated frames.
+   */
+  readonly frameRate?: number;
 }
 
 /**

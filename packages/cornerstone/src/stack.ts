@@ -8,7 +8,10 @@ import { add, cross, dot, scaled, sub, type Vec3 } from "./geometry.ts";
 
 export type { Vec3 };
 
-/** One image of a stack: an asset, and a frame (1-based) of a multi-frame DICOM instance. */
+/**
+ * One image of a stack: an asset, and a frame (1-based) of a multi-frame DICOM instance or of a
+ * video.
+ */
 export interface StackImage {
   readonly assetId: string;
   readonly frame?: number;
@@ -17,7 +20,7 @@ export interface StackImage {
 /**
  * The images of a series in display order. DICOM instances are sorted by their position along
  * the slice normal (`specs/geometry/volume-v1.md` §3), then by Instance Number; other assets keep
- * the upload order. Multi-frame instances contribute one image per frame.
+ * the upload order. Multi-frame instances and videos contribute one image per frame.
  */
 export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
   const keyed = assets.map((asset, index) => {
@@ -34,7 +37,8 @@ export function stackImages(assets: readonly ViewerAsset[]): StackImage[] {
     (a, b) => compare(a.along, b.along) || compare(a.instance, b.instance) || a.index - b.index,
   );
   return keyed.flatMap(({ asset }) => {
-    const frames = asset.meta.dicom?.frames ?? 1;
+    // A video's frames (WP-87), and a multi-frame instance's.
+    const frames = asset.meta.video?.frames ?? asset.meta.dicom?.frames ?? 1;
     if (frames <= 1) return [{ assetId: asset.id }];
     return Array.from({ length: frames }, (_, i) => ({ assetId: asset.id, frame: i + 1 }));
   });

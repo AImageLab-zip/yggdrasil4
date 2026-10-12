@@ -21,6 +21,7 @@
     "@cornerstonejs/metadata": "catalog:",
     "@cornerstonejs/tools": "catalog:",
     "@cornerstonejs/utils": "catalog:",
+    "@yggdrasil/deid": "workspace:*",
     "@yggdrasil/plugin-api": "workspace:*",
     "@yggdrasil/specs": "workspace:*",
     "@yggdrasil/ui": "workspace:*",

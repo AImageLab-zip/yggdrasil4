@@ -1,0 +1,400 @@
+/**
+ * Videos (WP-87), on a 64 × 48 H.264 MP4 of 30 frames at 10 frames per second whose frame n has
+ * luma 8n, a key frame every 10 frames and two B-frames, with a patient's name, a doctor's, a
+ * place and a date in its metadata (`packages/deid/tests/video/frames.mp4`):
+ *
+ * - uploaded through the real ingest: the review flags it, its metadata is gone from the stored
+ *   file, and its frames are listed in the asset metadata;
+ * - the player shows each frame exactly (decoded from memory with WebCodecs, never a Blob or URL,
+ *   under a production CSP), stepping one frame and between the frames a task annotates at one
+ *   frame per second, forwards and back past key frames;
+ * - a box drawn on an annotated frame (refused on the others) and an interval marked at two frames
+ *   autosave, and after a reload sit on the same frames;
+ * - the export holds the video without its metadata, and the task tables the box's frame and the
+ *   interval.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { ok } from "../../../scripts/seed/client.ts";
+import { expectNoViolations } from "./axe.ts";
+import { WEB_URL } from "./env.ts";
+import { FreshProject } from "./fresh.ts";
+import { signInWithOtp, unlockHere, unlockWithDeviceKey } from "./helpers.ts";
+import {
+  drawnShapes,
+  enableViewerHooks,
+  instrumentPlaintext,
+  LOCAL_SERVICES_ARGS,
+  leaks,
+  strictCsp,
+  viewerHook,
+} from "./viewer.ts";
+
+const MANIFEST = JSON.stringify({
+  manifestVersion: 1,
+  modalities: [
+    {
+      id: "lap",
+      plugin: "ygg.video@1",
+      name: "Laparoscopy",
+      formats: ["mp4", "webm"],
+      deid: { profile: "strip-metadata" },
+    },
+  ],
+  structure: { timepoints: [{ id: "surgery", name: "Surgery" }] },
+  tasks: [
+    {
+      id: "tools",
+      name: "Instruments",
+      type: "ygg.geometry.box@1",
+      level: "series",
+      modality: "lap",
+      frameRate: 1,
+      config: { labels: [{ id: "grasper", name: "Grasper", color: "#30A46C" }] },
+    },
+    {
+      id: "phases",
+      name: "Phases",
+      type: "ygg.temporal.interval@1",
+      level: "series",
+      modality: "lap",
+      config: { labels: [{ id: "dissection", name: "Dissection", color: "#E5484D" }] },
+    },
+  ],
+});
+
+test.use({ launchOptions: { args: LOCAL_SERVICES_ARGS } });
+test.describe.configure({ mode: "serial" });
+
+/** Where the dev Garage serves the presigned URLs (deploy/dev.env). */
+const STORAGE_ORIGIN = "http://127.0.0.1:3900";
+const VIDEO = readFileSync(
+  new URL("../../../packages/deid/tests/video/frames.mp4", import.meta.url),
+);
+const IDENTIFYING = ["Rossi", "Bianchi", "Ospedale", "Lavf"];
+
+let project: FreshProject;
+let series = "";
+
+/** The red of frame `n` (luma 8n, limited range): what the decoder gives back, within rounding. */
+const expectedRed = (n: number) => Math.max(0, Math.min(255, 1.164 * (8 * n - 16)));
+
+/** The frame on screen and its red at the image's centre. */
+async function frameShown(page: Page): Promise<{ index: number; red: number }> {
+  const hook = viewerHook(page, series);
+  return { index: await hook.index(), red: (await hook.imageValues([32, 24]))[0] ?? -1 };
+}
+
+async function expectFrame(page: Page, n: number): Promise<void> {
+  await expect
+    .poll(async () => {
+      const { index, red } = await frameShown(page);
+      return index === n && Math.abs(red - expectedRed(n)) <= 6;
+    })
+    .toBe(true);
+}
+
+const viewerReady = (page: Page) =>
+  expect(page.locator('[data-guide="stack-viewer"]')).toHaveAttribute("data-state", "ready", {
+    timeout: 30_000,
+  });
+
+const saved = (page: Page) =>
+  expect(page.locator('[data-guide="save-state"]').first()).toHaveText("All changes saved.", {
+    timeout: 30_000,
+  });
+
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const hook = viewerHook(page, series);
+  const [x0, y0] = await hook.clientPointOfImage(from);
+  const [x1, y1] = await hook.clientPointOfImage(to);
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x1, y1, { steps: 8 });
+  await page.mouse.up();
+}
+
+async function openSeries(page: Page): Promise<void> {
+  await page.goto(`/projects/${project.id}/workspace?item=${series}`);
+  await unlockHere(page);
+  await viewerReady(page);
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  ({ project } = await FreshProject.createActive("video", MANIFEST, ["Modena"]));
+});
+
+test("upload a video, step through its frames, draw at one frame per second, mark an interval, reload", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(instrumentPlaintext);
+  await page.addInitScript(enableViewerHooks);
+  await strictCsp(page, STORAGE_ORIGIN);
+  const root = testInfo.outputPath("video");
+  mkdirSync(`${root}/LAP-001`, { recursive: true });
+  writeFileSync(`${root}/LAP-001/clip.mp4`, VIDEO);
+
+  await test.step("upload through the real ingest: flagged, then confirmed", async () => {
+    await signInWithOtp(page, project.admin.email);
+    await unlockWithDeviceKey(page, project.admin.device);
+    await page.getByRole("link", { name: project.title }).click();
+    await page.locator('[data-guide="project-upload"]').click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator('[data-guide="upload-choose-folder"]').click();
+    await (await chooser).setFiles(root);
+    await expect(page.locator('[data-guide="upload-scan"]')).toContainText("1 file");
+    await expect(page.locator('[data-guide="upload-rejected"]')).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Pseudonym" }).fill("LAP-001");
+    const status = page.locator('[data-guide="upload-status"]');
+    await page.locator('[data-guide="upload-review"]').click();
+    await expect(status).toHaveAttribute("data-phase", "review");
+    const reviewed = page.locator('[data-guide="upload-review-series"]');
+    await expect(reviewed).toHaveAttribute("data-state", "unconfirmed", { timeout: 60_000 });
+    await expect(reviewed).toContainText("endoscopy towers often burn names");
+    await expectNoViolations(page);
+    await reviewed.locator('[data-guide="upload-review-confirm"]').click();
+    await page.locator('[data-guide="upload-start"]').click();
+    await expect(status).toHaveText("Upload complete.", { timeout: 120_000 });
+  });
+
+  await test.step("the stored video lost its metadata and lists its frames", async () => {
+    await page.goto("/");
+    await unlockWithDeviceKey(page, project.admin.device);
+    await page.getByRole("link", { name: project.title }).click();
+    await page.locator('[data-guide="project-workspace"]').click();
+    await expect(page.locator('[data-guide="worklist-tree"]')).toBeVisible();
+    for (const kind of ["patient", "study"]) {
+      await page.locator(`[data-guide="worklist-${kind}"]`).first().getByRole("button").click();
+    }
+    await page.locator('[data-guide="worklist-series"]').first().click();
+    await expect(page).toHaveURL(/item=/);
+    series = new URL(page.url()).searchParams.get("item") ?? "";
+    expect(series).not.toBe("");
+    const [asset] = await project.assetsOf(series);
+    expect(asset?.meta).toMatchObject({
+      format: "mp4",
+      mediaType: "video/mp4",
+      video: { width: 64, height: 48, frames: 30, duration: 3, frameRate: 10 },
+    });
+    const text = Buffer.from(asset?.bytes ?? new Uint8Array()).toString("latin1");
+    expect(IDENTIFYING.filter((word) => text.includes(word))).toEqual([]);
+    expect(asset?.bytes.length).toBe(VIDEO.length);
+  });
+
+  await openSeries(page);
+  const viewer = page.locator('[data-guide="workspace-viewer"]');
+  const time = page.locator('[data-guide="video-time"]');
+
+  await test.step("each frame exactly: one at a time, and at one frame per second", async () => {
+    await expect(time).toHaveText("0:00.000 / 0:03.000 · frame 1 of 30");
+    await expect(page.locator('[data-guide="video-rate-note"]')).toHaveText(
+      "Annotating 1 frame per second",
+    );
+    await expectFrame(page, 0);
+    await viewer.hover();
+    await page.keyboard.press("ArrowRight");
+    await expectFrame(page, 10);
+    await expect(time).toHaveText("0:01.000 / 0:03.000 · frame 11 of 30");
+    await page.keyboard.press("ArrowDown");
+    await expectFrame(page, 11);
+    await page.keyboard.press("ArrowRight");
+    await expectFrame(page, 20);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expectFrame(page, 23);
+    // Back past two key frames: decoded again from frame 0.
+    await viewerHook(page, series).setIndex(3);
+    await expectFrame(page, 3);
+    await page.keyboard.press("ArrowLeft");
+    await expectFrame(page, 0);
+    await expectNoViolations(page);
+  });
+
+  await test.step("play from the start, then pause", async () => {
+    // The previous step ended on the first frame.
+    await expectFrame(page, 0);
+    await page.locator('[data-guide="video-play"]').click();
+    await expect.poll(async () => (await frameShown(page)).index).toBeGreaterThan(5);
+    await page.locator('[data-guide="video-play"]').click();
+    const paused = (await frameShown(page)).index;
+    await page.waitForTimeout(500);
+    expect((await frameShown(page)).index).toBe(paused);
+    await expectFrame(page, paused);
+  });
+
+  await test.step("a box only on an annotated frame", async () => {
+    await viewerHook(page, series).setIndex(4);
+    await expectFrame(page, 4);
+    await viewer.hover();
+    await page.keyboard.press("o");
+    await expect(page.getByText("This task annotates some frames only")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expectFrame(page, 10);
+    await expect(page.getByText("This task annotates some frames only")).toHaveCount(0);
+    await drag(page, [10, 10], [40, 30]);
+    await expect
+      .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))
+      .toEqual([10]);
+    // The tool down, then the box deselected: the arrow keys step the player again.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("an interval from frame 11 to frame 21", async () => {
+    const field = page.locator('[data-guide="task-phases"]');
+    await expect(field.locator('[data-guide="temporal-position"]')).toHaveText(
+      "Frame 11 · 0:01.000",
+    );
+    await field.getByRole("button", { name: "Start an interval here" }).click();
+    await viewer.hover();
+    await page.keyboard.press("ArrowRight");
+    await expectFrame(page, 20);
+    await field.getByRole("button", { name: "End Dissection here" }).click();
+    await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
+      "0:01.000 – 0:02.000 (frames 11–21)",
+    );
+    await saved(page);
+  });
+
+  await test.step("the server holds the box's frame and the interval", async () => {
+    await expect
+      .poll(
+        async () => {
+          const rows = await project.annotations(series);
+          return rows
+            .map(({ row, payload }) => ({
+              task: row.task,
+              body: payload.body,
+              frame: (payload as { selector?: { frame?: number } }).selector?.frame,
+            }))
+            .sort((a, b) => a.task.localeCompare(b.task));
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          task: "phases@1",
+          body: {
+            intervals: [{ label: "dissection", start: 10, end: 20, startTime: 1, endTime: 2 }],
+          },
+          frame: undefined,
+        },
+        {
+          task: "tools@1",
+          body: expect.objectContaining({ label: "grasper" }),
+          frame: 10,
+        },
+      ]);
+  });
+
+  await test.step("after a reload, the box and the interval sit on the same frames", async () => {
+    await page.reload();
+    await unlockHere(page);
+    await viewerReady(page);
+    await expectFrame(page, 0);
+    expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    const field = page.locator('[data-guide="task-phases"]');
+    await expect(field.locator('[data-guide="temporal-interval-span"]')).toHaveText(
+      "0:01.000 – 0:02.000 (frames 11–21)",
+    );
+    await field.getByRole("button", { name: "Show the end of Dissection" }).click();
+    await expectFrame(page, 20);
+    await field.getByRole("button", { name: "Show the start of Dissection" }).click();
+    await expectFrame(page, 10);
+    await expect
+      .poll(async () => (await drawnShapes(page, "stack")).shapes.map((s) => s.selector.frame))
+      .toEqual([10]);
+    await viewer.hover();
+    await page.keyboard.press("ArrowDown");
+    await expectFrame(page, 11);
+    expect((await drawnShapes(page, "stack")).shapes).toEqual([]);
+    await expectNoViolations(page);
+    // Submitted, so the export (which leaves drafts out) takes them.
+    const submit = page.locator('[data-guide="submit-tasks"]').first();
+    await submit.click();
+    await expect(submit).toHaveText("Submitted.", { timeout: 30_000 });
+  });
+
+  expect(await leaks(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the export holds the video without its metadata, and the frames in its tables", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  await signInWithOtp(page, project.admin.email);
+  await unlockWithDeviceKey(page, project.admin.device);
+  await page.getByRole("link", { name: project.title }).click();
+  await page.locator('[data-guide="project-export"]').click();
+  await expect(page.locator('[data-guide="export-page"]')).toBeVisible();
+  await page.locator('[data-guide="export-register-bundled-open"]').click();
+  const dialog = page.locator('[data-guide="export-register-bundled"]');
+  await dialog.locator('[data-guide="export-register-submit"]').click();
+  await expect(dialog.getByRole("status")).toContainText("Registered.");
+  await dialog.locator('[data-guide="export-register-done"]').click();
+  await expect(page.locator('[data-guide="export-tree-patient"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
+  await page.getByRole("button", { name: "Choose every patient shown" }).click();
+  const tasks: Locator = page.locator('[data-guide="export-task"]');
+  for (const name of ["Instruments", "Phases"]) {
+    await tasks.getByText(name, { exact: true }).click();
+    await expect(tasks.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  }
+  await page.locator('[data-guide="export-card"]').getByLabel("Title").fill("Video");
+  await page.locator('[data-guide="export-licence"]').getByRole("textbox").fill("CC BY 4.0");
+  await page.getByRole("button", { name: /^Export 1 patient, .* and 2 annotations$/ }).click();
+  await expect(page.locator('[data-guide="export-started"]')).toBeVisible({ timeout: 60_000 });
+  const exports = ok(
+    await project.admin.session.api.GET("/v1/projects/{project_id}/exports", {
+      params: { path: { project_id: project.id } },
+    }),
+    "listing exports",
+  );
+  const exportId = exports.items[0]?.id ?? "";
+  const row = page.locator(`[data-guide="export-row"][data-export="${exportId}"]`);
+  await expect(row).toHaveAttribute("data-status", "ready", { timeout: 150_000 });
+  await row.locator('[data-guide="export-copy-link"]').click();
+  const link = await page
+    .getByRole("dialog")
+    .locator('[data-guide="export-link-value"] input')
+    .inputValue();
+  const token = link.split("/x/")[1] ?? "";
+  const response = await fetch(`${WEB_URL}/x/${token}/1`, { redirect: "follow" });
+  expect(response.status).toBe(200);
+  const path = testInfo.outputPath("video.zip");
+  writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
+  const script =
+    "import csv, io, json, sys, zipfile\n" +
+    "z = zipfile.ZipFile(sys.argv[1])\n" +
+    "videos = [n for n in z.namelist() if n.endswith('.mp4')]\n" +
+    "print(json.dumps({'videos': {n: z.read(n).decode('latin1') for n in videos},\n" +
+    "  'tables': {n: list(csv.DictReader(io.StringIO(z.read(n).decode())))\n" +
+    "  for n in z.namelist() if n.startswith('tables/tasks/') and n.endswith('.csv')}}))\n";
+  const { videos, tables } = JSON.parse(
+    execFileSync("python3", ["-c", script, path], { encoding: "utf8", maxBuffer: 1 << 26 }),
+  ) as { videos: Record<string, string>; tables: Record<string, Record<string, string>[]> };
+  const [video] = Object.values(videos);
+  expect(video?.length).toBe(VIDEO.length);
+  expect(IDENTIFYING.filter((word) => video?.includes(word))).toEqual([]);
+  expect(tables["tables/tasks/tools.csv"]?.[0]).toMatchObject({ shape: "Box", frame: "10" });
+  const phases = tables["tables/tasks/phases.csv"]?.[0] ?? {};
+  expect(phases["intervals.count"]).toBe("1");
+  expect(JSON.parse(phases.intervals ?? "[]")).toEqual([
+    {
+      label: "dissection",
+      name: "Dissection",
+      start: 10,
+      end: 20,
+      startTime: 1,
+      endTime: 2,
+    },
+  ]);
+});

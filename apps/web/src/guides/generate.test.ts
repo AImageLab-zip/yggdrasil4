@@ -181,6 +181,48 @@ describe("generated tours", () => {
     );
   });
 
+  it("tell video tasks how to mark frames and which frames they annotate (WP-87)", () => {
+    const labels = [{ id: "a", name: "Cutting", color: "#E5484D" }];
+    const tasks = [
+      {
+        id: "phases",
+        name: "Phases",
+        type: "ygg.temporal.interval@1",
+        level: "series",
+        modality: "mri",
+        config: { labels },
+      },
+      {
+        id: "events",
+        name: "Events",
+        type: "ygg.temporal.frame-tag@1",
+        level: "series",
+        modality: "mri",
+        config: { labels },
+      },
+      {
+        id: "tools",
+        name: "Tools",
+        type: "ygg.geometry.box@1",
+        level: "series",
+        modality: "mri",
+        frameRate: 1,
+        config: { labels },
+      },
+    ];
+    const manifest = { ...brain, tasks } as unknown as Manifest;
+    const lines = readable(workspaceTour({ ...options, manifest }));
+    expect(lines.find((line) => line.startsWith("task-phases"))).toMatch(
+      /^task-phases \| Phases \| Mark runs of frames of the video:/,
+    );
+    expect(lines.find((line) => line.startsWith("task-events"))).toMatch(
+      /^task-events \| Events \| Tag single frames of the video:/,
+    );
+    expect(lines.find((line) => line.startsWith("shape-label-a (in task-tools)"))).toContain(
+      "This task annotates 1 frame per second",
+    );
+  });
+
   it("tell viewers they only read, and leave out submitting and the queue", () => {
     const lines = readable(workspaceTour({ ...options, manifest: brain, canWrite: false }));
     expect(lines.some((line) => line.includes("not change them"))).toBe(true);

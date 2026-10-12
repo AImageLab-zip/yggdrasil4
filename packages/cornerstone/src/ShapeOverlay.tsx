@@ -111,6 +111,11 @@ const messages = defineMessages({
     id: "shapes.imageOnly",
     defaultMessage: "This task is drawn on single images: use the stack layout.",
   },
+  notAnnotated: {
+    id: "shapes.notAnnotated",
+    defaultMessage:
+      "This task annotates some frames only: step to one with the player's annotation frame buttons.",
+  },
   noSpace: {
     id: "shapes.noSpace",
     defaultMessage:
@@ -166,6 +171,11 @@ export interface ShapeView {
   readonly millimetres?: () => boolean;
   /** Where probes and ROI statistics read image values (WP-83); none when it cannot. */
   readonly values?: () => ValueSource | null;
+  /**
+   * Whether a video's frame is one a task annotates at `rate` frames per second (WP-87); absent
+   * on images that are not a video's frames.
+   */
+  readonly annotationFrame?: (frame: number, rate: number) => boolean;
 }
 
 /** The gesture a shape kind is drawn with. */
@@ -428,16 +438,31 @@ function drawingIn(
       space: { space: "patient-LPS", frameOfReference: "series" },
     };
   } else if (image && assets.length === 1 && (assets[0]?.meta.dicom?.frames ?? 1) <= 1) {
+    // One picture, or one video whose frames the selector names (WP-87).
     drawing = {
       ok: true,
       target: { kind: "series", id: seriesId },
-      space: { space: "pixel", frame: 0, pixels: image.pixels },
+      space: {
+        space: "pixel",
+        frame: assets[0]?.meta.video ? image.frame : 0,
+        pixels: image.pixels,
+      },
     };
   } else {
     drawing = { ok: false, reason: "noSpace" };
   }
   if (drawing.ok && tool.kind === "box" && !boxesAligned(drawing.space, plane)) {
     return { ok: false, reason: "noBoxes" };
+  }
+  // A task with an annotation frame rate draws on its annotated frames only.
+  if (
+    drawing.ok &&
+    image &&
+    tool.frameRate &&
+    view.annotationFrame &&
+    !view.annotationFrame(image.frame, tool.frameRate)
+  ) {
+    return { ok: false, reason: "notAnnotated" };
   }
   return drawing;
 }

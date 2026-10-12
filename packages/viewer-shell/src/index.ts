@@ -81,4 +81,12 @@ export {
   viewerLayouts,
 } from "./slots.tsx";
 export { type UndoCommand, UndoStack, type UndoState } from "./undo.ts";
+export {
+  annotationFrames,
+  timecode,
+  useVideoLayer,
+  type VideoLayer,
+  VideoLayerContext,
+  type VideoPosition,
+} from "./video.ts";
 export { WorkspaceShell, type WorkspaceShellProps } from "./WorkspaceShell.tsx";

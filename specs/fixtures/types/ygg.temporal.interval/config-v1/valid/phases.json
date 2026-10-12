@@ -1,0 +1,6 @@
+{
+  "labels": [
+    { "id": "dissection", "name": "Dissection", "color": "#E5484D" },
+    { "id": "bleeding", "name": "Bleeding", "color": "#0091FF" }
+  ]
+}
